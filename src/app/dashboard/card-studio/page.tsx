@@ -899,6 +899,8 @@ export default function CardStudioPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [manageToolsOpen, setManageToolsOpen] = useState(false);
   const [reportFilter, setReportFilter] = useState<ReportFilter>('all');
+  // Learners from last term whom nobody has said are back yet.
+  const [returnFilter, setReturnFilter] = useState<'all' | 'back' | 'waiting'>('all');
   const [groupMode, setGroupMode] = useState<GroupMode>('hierarchy');
   const [manageSort, setManageSort] = useState<ManageSortMode>('hierarchy');
   const [collapsedClasses, setCollapsedClasses] = useState<Set<string>>(new Set());
@@ -1001,6 +1003,7 @@ export default function CardStudioPage() {
           gradeLevel:r.grade||'',
           sectionClass:r.section_class||r.classes?.name||'',
           classId:r.class_id??null,
+          awaitingReturn: r.session_status === 'carryover_unconfirmed',
           profileUrl:`${window.location.origin}/dashboard/profile`,
           schoolId:(r as any).school_id??null,
           isHidden: !!r.is_deleted,
@@ -1018,10 +1021,12 @@ export default function CardStudioPage() {
     loadManageConfig(cardType); loadRecords(cardType); loadDbCards(cardType);
     setSelectedIds(new Set());
     // Only a different kind of card starts afresh; coming back to this tab keeps the view.
-    if (filteredType.current !== cardType) { filteredType.current = cardType; setStatusFilter('all'); setReportFilter('all'); }
+    if (filteredType.current !== cardType) { filteredType.current = cardType; setStatusFilter('all'); setReportFilter('all'); setReturnFilter('all'); }
   },[cardType,canAccess,activeTab,showHiddenAccounts,loadManageConfig,loadRecords,loadDbCards]); // eslint-disable-line
 
-  useEffect(()=>{ setSelectedIds(new Set()); },[manageQuery,selectedClass,selectedGrade,selectedSchool,statusFilter,reportFilter,resultTerm]);
+  // Changing a filter clears the ticks, except the learner a link asked for.
+  const linkedLearner = useRef<string | null>(null);
+  useEffect(()=>{ setSelectedIds(new Set(linkedLearner.current ? [linkedLearner.current] : [])); linkedLearner.current = null; },[manageQuery,selectedClass,selectedGrade,selectedSchool,statusFilter,reportFilter,returnFilter,resultTerm]);
 
   useEffect(() => {
     setTermStudents([]);
@@ -1094,7 +1099,7 @@ export default function CardStudioPage() {
 
   // Auto-select class & student when deep-linked from a Class Workspace (?class_id=...&student_id=...)
   const urlClassId = searchParams.get('class_id');
-  const urlStudentId = searchParams.get('student_id');
+  const urlStudentId = searchParams.get('student_id') || searchParams.get('student');
   const appliedClassDeepLink = useRef(false);
   useEffect(() => {
     if (appliedClassDeepLink.current || (!urlClassId && !urlStudentId) || records.length === 0) return;
@@ -1108,13 +1113,20 @@ export default function CardStudioPage() {
     const target = matchByStudent || matchByClass;
     if (target) {
       if (target.school && !schoolLock) setSelectedSchool(target.school);
-      if (target.gradeLevel) setSelectedGrade(target.gradeLevel);
+      // A class can hold more than one level: only a link to one learner narrows by level.
+      if (matchByStudent && target.gradeLevel) setSelectedGrade(target.gradeLevel);
       if (target.sectionClass) {
         setSelectedClass(target.sectionClass);
       }
+      // A class opens on the learners who are back, unless nobody has been confirmed yet.
+      const inClass = records.filter((r) => r.classId === urlClassId);
+      if (urlClassId && !matchByStudent && inClass.some((r) => r.awaitingReturn) && inClass.some((r) => !r.awaitingReturn)) setReturnFilter('back');
       if (urlStudentId && matchByStudent) {
+        linkedLearner.current = urlStudentId;
         setSelectedIds(new Set([urlStudentId]));
       }
+    } else if (urlClassId) {
+      toast.message('Nobody is in this class yet, so everyone is shown.');
     }
   }, [urlClassId, urlStudentId, records, schoolLock]);
 
@@ -1297,6 +1309,7 @@ export default function CardStudioPage() {
       if (statusFilter !== 'all' && status !== statusFilter) return false;
       if (search.card && status !== search.card) return false;
       if (!matchesReportFilter(r, reportFilter)) return false;
+      if (!termOn && returnFilter !== 'all' && !!r.awaitingReturn !== (returnFilter === 'waiting')) return false;
       if (search.report && !matchesReportFilter(r, search.report)) return false;
       const place = placeOf(r);
       return matchesCardSearch({
@@ -1309,7 +1322,7 @@ export default function CardStudioPage() {
       }, search);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [holders, manageQuery, statusFilter, reportFilter, dbCardsMap, recordRcCode]);
+  }, [holders, manageQuery, statusFilter, reportFilter, returnFilter, termOn, dbCardsMap, recordRcCode]);
 
   const manageHierarchyFilter = useMemo((): HierarchyFilterState => ({
     school: selectedSchool,
@@ -1338,6 +1351,7 @@ export default function CardStudioPage() {
 
   const manageFiltersActive = statusFilter !== 'all'
     || reportFilter !== 'all'
+    || returnFilter !== 'all'
     || selectedSchool !== 'all'
     || selectedGrade !== 'all'
     || selectedClass !== 'all'
@@ -1347,6 +1361,7 @@ export default function CardStudioPage() {
   const resetManageFilters = () => {
     setStatusFilter('all');
     setReportFilter('all');
+    setReturnFilter('all');
     setSelectedSchool('all');
     setSelectedGrade('all');
     setSelectedClass('all');
@@ -1399,6 +1414,10 @@ export default function CardStudioPage() {
       key: 'card', label: 'Card', value: statusFilter, onChange: (v: string) => setStatusFilter(v as StatusFilter),
       options: [{ value: 'all', label: 'Any' }, ...cardChoices.map(([v, l]) => ({ value: v, label: `${l} (${counts.card[v] ?? 0})` }))],
     }] : []),
+    ...(isStudentList && !termOn && (returnFilter !== 'all' || holders.some((r) => r.awaitingReturn)) ? [{
+      key: 'return', label: 'This term', value: returnFilter, onChange: (v: string) => setReturnFilter(v as 'all' | 'back' | 'waiting'),
+      options: [{ value: 'all', label: 'Everyone' }, { value: 'back', label: 'In class this term' }, { value: 'waiting', label: 'Not yet said to be back' }],
+    }] : []),
     ...(reportChoices.length > 1 ? [{
       key: 'report', label: termOn ? `Result in ${termOn.term}` : 'Result this term', value: reportFilter, onChange: (v: string) => setReportFilter(v as ReportFilter),
       options: [{ value: 'all', label: 'Any' }, ...reportChoices.map(([v, l, n]) => ({ value: v, label: `${l} (${n})` }))],
@@ -1424,6 +1443,7 @@ export default function CardStudioPage() {
     ...(selectedGrade !== 'all' ? [{ key: 'grade', label: selectedGrade, onClear: () => setSelectedGrade('all') }] : []),
     ...(selectedClass !== 'all' ? [{ key: 'section', label: sectionFilterLabel(selectedClass), onClear: () => setSelectedClass('all') }] : []),
     ...(statusFilter !== 'all' ? [{ key: 'card', label: CARD_CHOICES.find(([v]) => v === statusFilter)?.[1] ?? statusFilter, onClear: () => setStatusFilter('all') }] : []),
+    ...(returnFilter !== 'all' && !termOn ? [{ key: 'return', label: returnFilter === 'back' ? 'In class this term' : 'Not yet said to be back', onClear: () => setReturnFilter('all') }] : []),
     ...(reportFilter !== 'all' ? [{ key: 'report', label: REPORT_CHOICES.find(([v]) => v === reportFilter)?.[1] ?? reportFilter, onClear: () => setReportFilter('all') }] : []),
   ];
 
@@ -1524,6 +1544,15 @@ export default function CardStudioPage() {
       toast.error('Could not copy to clipboard');
     }
   }, [recordRcCode]);
+
+  const copyLogins = async (list: CardRecord[]) => {
+    const host = window.location.host;
+    const text = [`Log in: ${host}/login`, `Check a result: ${host}/result-check`, '', ...list.map((r, i) => [
+      `${i + 1}. ${r.name}`, r.email !== 'N/A' ? `Email: ${r.email}` : '', r.tempPassword ? `Password: ${r.tempPassword}` : '', `Card code: ${recordRcCode(r)}`,
+    ].filter(Boolean).join(' | '))].join('\n');
+    try { await navigator.clipboard.writeText(text); toast.success(`Copied logins for ${list.length}`); }
+    catch { toast.error('Could not copy. Please try again.'); }
+  };
 
   // Bound mounted rows/QR canvases, not the dataset used for class printing or bulk actions.
   const [managePage, setManagePage] = useState(1);
@@ -2262,9 +2291,9 @@ export default function CardStudioPage() {
     return [
       { label: `Print ${plural(items.length, 'card')}`, icon: <PrinterIcon />, tone: 'primary' as const, disabled: !items.length,
         onSelect: () => void printManageCards(items, `Access Cards — ${title}`, { groupBy: bySection ? 'section' as const : 'grade' as const }) },
-      { label: 'Print class list', hint: `${plural(withResult, 'student')} with a published result`, icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !withResult,
+      { label: 'Print card codes', hint: `For parents. ${plural(withResult, 'student')} with a published result`, icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !withResult,
         onSelect: () => void printManageRosterPdf(items, `RC roster — ${title}`, bySection ? { splitByClass: false } : { splitByClass: true }) },
-      { label: 'Save class list as PDF', icon: <ArrowDownTrayIcon />, hidden: cardType !== 'student', disabled: !withResult,
+      { label: 'Save card codes as PDF', icon: <ArrowDownTrayIcon />, hidden: cardType !== 'student', disabled: !withResult,
         onSelect: () => void saveManageRosterPdf(items, `rc-roster-${title}`, bySection ? { splitByClass: false } : { splitByClass: true }) },
     ];
   };
@@ -2299,10 +2328,11 @@ export default function CardStudioPage() {
           { label: `Create ${plural(missing.length, 'missing card')}`, icon: <CreditCardIcon />, tone: 'primary', hidden: !missing.length || !!ticked, disabled: bulkIssuing, onSelect: createMissing },
         ] },
         { label: 'Save or copy', actions: [
-          { label: 'Print a list of names', hint: 'Name, class and result. Choose the columns', icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !people.length, onSelect: () => setNamesToPrint(people.map(asListStudent)) },
+          { label: 'Print a list', hint: 'Name, class and result. Choose the columns', icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !people.length, onSelect: () => setNamesToPrint(people.map(asListStudent)) },
           { label: 'Login sheet (PDF)', hint: 'Email, password and card code', icon: <DocumentTextIcon />, disabled: !people.length, onSelect: () => void saveLoginSheet(people) },
           { label: 'Spreadsheet (CSV)', icon: <ArrowDownTrayIcon />, disabled: !people.length, onSelect: () => exportManageCsv(people, `${cardType}-cards`) },
           { label: 'Copy names and codes', icon: <ClipboardIcon />, disabled: !people.length, onSelect: () => void copyRcSummaryList(people) },
+          { label: 'Copy logins and codes', hint: 'Ready to paste in WhatsApp', icon: <ClipboardIcon />, hidden: cardType !== 'student', disabled: !people.length, onSelect: () => void copyLogins(people) },
         ] },
         { label: 'Select', actions: [
           { label: `Everyone (${filtered.length})`, icon: <CheckCircleIcon />, disabled: !filtered.length || manageView === 'roster', onSelect: () => pick(filtered) },

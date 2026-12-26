@@ -214,6 +214,9 @@ export async function GET(request: NextRequest) {
 
     if (loadError) return NextResponse.json({ error: loadError.message }, { status: 500 });
 
+    // The class itself gives the class name; the copy on the person can be from before a rename.
+    rows = rows.map((r: any) => (r.role === 'student' && r.classes?.name ? { ...r, section_class: r.classes.name } : r));
+
     // Attach authoritative canonical session_status ('confirmed_current' | 'carryover_unconfirmed' | 'withdrawn')
     // to every student row so Result Builder, Students Directory, and Card Studio always agree
     // 100% with Class Roster & Accountability (including returning students whose roster started this term).

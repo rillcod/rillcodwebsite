@@ -1,11 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
-import { ArrowLeftIcon, ArrowPathIcon, ArrowsRightLeftIcon, CheckCircleIcon, ExclamationTriangleIcon, MagnifyingGlassIcon, UserGroupIcon } from '@/lib/icons';
-import { MOBILE_PAGE_ROOT } from '@/components/mobile/mobile-styles';
+import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, MagnifyingGlassIcon, UserGroupIcon } from '@/lib/icons';
 
 type ClassRow = { id: string; name: string; teacher_id?: string | null; current_students?: number; portal_users?: { full_name?: string } | null; schools?: { name?: string } | null };
 type Candidate = { id: string; full_name: string; email?: string; current_class_name?: string; current_teacher_name?: string; requires_transfer_request?: boolean; pending_transfer_request_id?: string | null };
@@ -16,12 +13,12 @@ type TransferRequest = {
   from_teacher?: { full_name?: string } | null; requester?: { full_name?: string } | null;
 };
 
-export default function TransferRequestCenterPage() {
+/** Asking another teacher for learners, and answering what others asked for. A part of Move learners. */
+export function TransferRequests({ classId = '' }: { classId?: string }) {
   const { profile, loading: authLoading } = useAuth();
-  const searchParams = useSearchParams();
   const [tab, setTab] = useState<'request' | 'review'>('request');
   const [classes, setClasses] = useState<ClassRow[]>([]);
-  const [destinationId, setDestinationId] = useState(searchParams.get('class') ?? '');
+  const [destinationId, setDestinationId] = useState(classId);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [requests, setRequests] = useState<TransferRequest[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -118,11 +115,7 @@ export default function TransferRequestCenterPage() {
 
   if (authLoading || loading) return <div className="flex min-h-[60vh] items-center justify-center"><ArrowPathIcon className="h-8 w-8 animate-spin text-primary" /></div>;
 
-  return <div className={`mx-auto max-w-6xl space-y-6 ${MOBILE_PAGE_ROOT}`}>
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div><div className="mb-2 flex items-center gap-2 text-xs font-black uppercase tracking-widest text-primary"><ArrowsRightLeftIcon className="h-4 w-4" /> Class management</div><h1 className="text-3xl font-black text-foreground">Student Transfer Center</h1><p className="mt-1 text-sm text-muted-foreground">Request students from another teacher or quickly review requests sent to you.</p></div>
-      <Link href={searchParams.get('class') ? `/dashboard/classes/${searchParams.get('class')}?operation=roster` : '/dashboard/classes'} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-bold text-foreground"><ArrowLeftIcon className="h-4 w-4" /> {searchParams.get('class') ? 'Back to class' : 'Back to Classes'}</Link>
-    </div>
+  return <div className="space-y-6">
     {message && <div className={`flex gap-2 rounded-xl border p-4 text-sm ${message.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}>{message.ok ? <CheckCircleIcon className="h-5 w-5 shrink-0" /> : <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />}<span>{message.text}</span></div>}
     {progress && <div className="rounded-xl border border-primary/20 bg-primary/5 p-4"><div className="flex justify-between text-xs font-bold text-foreground"><span>{progress.label}</span><span>{progress.done}/{progress.total}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} /></div></div>}
     <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card p-2">

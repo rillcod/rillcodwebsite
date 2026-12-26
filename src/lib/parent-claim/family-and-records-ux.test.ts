@@ -78,9 +78,9 @@ describe('Records & Family Directory enhancements', () => {
 
   it('persists filters in URL and offers RC code copy, claim link copy, and family filters', () => {
     expect(recordsPage).toContain('window.history.replaceState(null, \'\', targetUrl)');
-    expect(recordsPage).toContain('Needs Parent Claim');
-    expect(recordsPage).toContain('Siblings 2+');
-    expect(recordsPage).toContain('Copy Claim Link');
-    expect(recordsPage).toContain('Write Report');
+    expect(recordsPage).toContain("'No parent linked'");
+    expect(recordsPage).toContain("'Has brothers or sisters'");
+    expect(recordsPage).toContain('Copy parent link');
+    expect(recordsPage).toContain('Write report');
   });
 });

@@ -3,16 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
+import { PeopleTools } from '@/components/people/PeopleList';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from 'sonner';
-import {
-  EnvelopeIcon, KeyIcon, ArrowPathIcon, CheckCircleIcon,
-  XCircleIcon, MagnifyingGlassIcon, UserGroupIcon, BoltIcon,
-  ClockIcon, BuildingOfficeIcon, ExclamationTriangleIcon,
-  ChevronLeftIcon, FunnelIcon, ShieldCheckIcon, BanknotesIcon,
-  DocumentTextIcon, EyeIcon, XMarkIcon, PaperAirplaneIcon, ChatBubbleLeftRightIcon,
-  PrinterIcon, ClipboardIcon,
-} from '@/lib/icons';
+import { EnvelopeIcon, KeyIcon, ArrowPathIcon, CheckCircleIcon, BoltIcon, ExclamationTriangleIcon, BanknotesIcon, DocumentTextIcon, XMarkIcon, PaperAirplaneIcon, ChatBubbleLeftRightIcon } from '@/lib/icons';
 import { isSpecialEnrollment, normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import { fetchActionJson } from '@/lib/async-timeout';
 import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, type CardHolder } from '@/lib/cards/printCard';
@@ -61,6 +55,22 @@ interface DispatchModalState {
   } | null;
 }
 
+const LOGIN_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
+const HEALTH_LISTS: Array<[string, string, string]> = [
+  ['awaitingVerification', 'Payments to check', '/dashboard/prospective-students'],
+  ['unonboardedPaid', 'Paid, no login', '/dashboard/students/resend-credentials?filter=not_activated'],
+  ['termPaidNotOnboarded', 'Paid this term, no login', '/dashboard/students/resend-credentials?filter=not_activated'],
+  ['failedEmails', 'Emails that failed', '/dashboard/students/resend-credentials?filter=not_activated'],
+  ['studentsNoClass', 'Learners with no class', '/dashboard/students'],
+  ['consentPendingReview', 'Consent forms to read', '/dashboard/consent-forms?view=needs_review'],
+  ['claimDeliveryFailures24h', 'Parent codes not delivered today', '/dashboard/parent-claims?tab=audit&action=code_delivery_failed'],
+  ['claimCompletionFailures24h', 'Parents who could not finish joining today', '/dashboard/parent-claims?tab=audit&action=completion_failed'],
+  ['parentsZeroChildren', 'Parents with no child linked', '/dashboard/parent-claims?tab=unlinked'],
+  ['legacyCollisions', 'Old accounts that clash', '/dashboard/parent-claims?tab=links'],
+  ['paymentsNoReceipt', 'Payments with no receipt', '/dashboard/finance?workspace=collections&ops=approvals'],
+  ['duplicatePaymentInvoices', 'Double invoices', '/dashboard/finance?workspace=invoices&ops=invoices'],
+];
+
 export default function ResendCredentialsPage() {
   const { profile, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
@@ -76,7 +86,6 @@ export default function ResendCredentialsPage() {
   const [schoolFilter, setSchoolFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkResending, setBulkResending] = useState(false);
-  const [showAdminTools, setShowAdminTools] = useState(false);
   const [sending, setSending] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
@@ -622,580 +631,109 @@ export default function ResendCredentialsPage() {
   return (
     <div className="max-w-6xl mx-auto py-2 sm:py-6 space-y-6 mobile-page-root">
       <PeopleTabs />
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Link href="/dashboard/students" className="hidden md:inline-flex text-muted-foreground hover:text-foreground transition-colors">
-              <ChevronLeftIcon className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold text-foreground">Login Credentials &amp; Cards</h1>
-          </div>
-          <p className="text-muted-foreground text-sm">
-            Activate students, resend logins by Email or WhatsApp, copy login slips, or print access cards.
-          </p>
+          <h1 className="text-2xl font-bold text-foreground">Logins</h1>
+          <p className="text-sm text-muted-foreground">{activatedCount} of {students.length} approved learners can log in.</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowAdminTools(v => !v)}
-              className={`flex items-center gap-2 px-3.5 py-2 border rounded-xl text-xs font-bold transition-colors ${
-                showAdminTools
-                  ? 'bg-primary/10 border-primary/40 text-primary'
-                  : 'bg-card hover:bg-muted border-border text-foreground'
-              }`}
-            >
-              <ShieldCheckIcon className="w-4 h-4" />
-              <span>Admin Tools</span>
-              {healthIssueCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                  {healthIssueCount}
-                </span>
-              )}
-            </button>
-          )}
-          <button
-            onClick={handleBulkActivate}
-            disabled={bulkRunning || notActivatedCount === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-colors"
-          >
-            {bulkRunning ? (
-              <ArrowPathIcon className="w-4 h-4 animate-spin" />
-            ) : (
-              <BoltIcon className="w-4 h-4" />
-            )}
-            Activate All ({notActivatedCount})
+        {notActivatedCount > 0 && (
+          <button type="button" onClick={handleBulkActivate} disabled={bulkRunning} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            {bulkRunning ? 'Making logins…' : `Make logins for all ${notActivatedCount}`}
           </button>
-        </div>
-      </div>
-
-      {/* Collapsible Admin Maintenance & Onboarding Health Drawer */}
-      {isAdmin && showAdminTools && (
-        <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <h2 className="text-xs font-black uppercase tracking-widest text-foreground">Admin Maintenance &amp; Health</h2>
-              {health && healthIssueCount === 0 && (
-                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold"><CheckCircleIcon className="w-3.5 h-3.5" /> All clear</span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRepair}
-                disabled={repairing}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
-              >
-                {repairing ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheckIcon className="w-3.5 h-3.5" />}
-                Repair Onboarding
-              </button>
-              <button
-                onClick={handleMigrateParents}
-                disabled={migratingParents}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
-              >
-                {migratingParents ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <UserGroupIcon className="w-3.5 h-3.5" />}
-                Fix Legacy Parents
-              </button>
-              <button
-                onClick={handleMergeDuplicates}
-                disabled={mergingDupes}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
-              >
-                {mergingDupes ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <UserGroupIcon className="w-3.5 h-3.5" />}
-                Merge Duplicates
-              </button>
-            </div>
-          </div>
-          {health && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
-              {([
-                ['awaitingVerification', 'Awaiting verify', '/dashboard/prospective-students'],
-                ['unonboardedPaid', 'Paid, not onboarded', '/dashboard/students/resend-credentials?filter=not_activated'],
-                ['termPaidNotOnboarded', 'Term paid, pending', '/dashboard/students/resend-credentials?filter=not_activated'],
-                ['failedEmails', 'Failed emails', '/dashboard/students/resend-credentials?filter=not_activated'],
-                ['studentsNoClass', 'No class', '/dashboard/students'],
-                ['consentPendingReview', 'Consent review', '/dashboard/consent-forms?view=needs_review'],
-                ['claimDeliveryFailures24h', 'Code failed (24h)', '/dashboard/parent-claims?tab=audit&action=code_delivery_failed'],
-                ['claimCompletionFailures24h', 'Claim failed (24h)', '/dashboard/parent-claims?tab=audit&action=completion_failed'],
-                ['parentsZeroChildren', 'Parents 0 kids', '/dashboard/parent-claims?tab=unlinked'],
-                ['legacyCollisions', 'Legacy accounts', '/dashboard/parent-claims?tab=links'],
-                ['paymentsNoReceipt', 'No receipt', '/dashboard/finance?workspace=collections&ops=approvals'],
-                ['duplicatePaymentInvoices', 'Duplicate invoices', '/dashboard/finance?workspace=invoices&ops=invoices'],
-              ] as [string, string, string][]).map(([key, label, href]) => {
-                const v = health[key] ?? 0;
-                return (
-                  <Link
-                    key={key}
-                    href={href}
-                    aria-label={`${label}: ${v}. Open worklist`}
-                    className={`rounded-xl border p-3 text-center transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${v > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-border bg-muted/20'}`}
-                  >
-                    <div className={`text-xl font-black ${v > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>{v}</div>
-                    <div className="text-[9px] text-muted-foreground mt-0.5 leading-tight">{label}</div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {isAdmin && healthError && (
-        <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <span>{healthError}</span>
-          <button type="button" onClick={() => void loadHealth()} className="px-4 py-2 rounded-xl border border-rose-500/30 text-xs font-black uppercase tracking-widest hover:bg-rose-500/10">Retry health check</button>
-        </div>
-      )}
-
-      {/* Stats bar */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl text-center">
-          <div className="text-2xl font-black text-foreground">{students.length}</div>
-          <div className="text-xs text-muted-foreground mt-1">Total Approved</div>
-        </div>
-        <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 text-center">
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{activatedCount}</div>
-          <div className="text-xs text-muted-foreground mt-1">Portal Accounts Created</div>
-        </div>
-        <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 text-center">
-          <div className="text-2xl font-black text-amber-600 dark:text-amber-400">{notActivatedCount}</div>
-          <div className="text-xs text-muted-foreground mt-1">Awaiting Activation</div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-wrap gap-3 items-center">
-        <div className="relative flex-1 min-w-52">
-          <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input aria-label="Search students"
-            type="text"
-            placeholder="Search name, RC code, email, phone, class, school…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-violet-500"
-          />
-        </div>
-        <div className="flex items-center gap-1 flex-wrap">
-          {(['all', 'not_activated', 'activated'] as FilterType[]).map(f => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors ${
-                filter === f
-                  ? 'bg-violet-600 text-white'
-                  : 'bg-muted/40 text-muted-foreground hover:text-foreground border border-border'
-              }`}
-            >
-              {f === 'not_activated' ? 'Not Activated' : f === 'activated' ? 'Activated' : 'All'}
-            </button>
-          ))}
-        </div>
-        {distinctSchools.length > 1 && (
-          <select
-            aria-label="Filter by school"
-            value={schoolFilter}
-            onChange={e => setSchoolFilter(e.target.value)}
-            className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-violet-500 max-w-[200px]"
-          >
-            <option value="all">All Schools</option>
-            {distinctSchools.map(sc => <option key={sc} value={sc}>{sc}</option>)}
-          </select>
         )}
-        <select
-          aria-label="Filter by enrolment type"
-          value={enrollType}
-          onChange={e => setEnrollType(e.target.value)}
-          className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-violet-500"
-        >
-          <option value="all">All Types</option>
-          <option value="school">Partner School</option>
-          <option value="in_person">In-Person</option>
-          <option value="online">Online</option>
-          <option value="special">Special Programme</option>
-        </select>
       </div>
 
-      {/* Bulk action bar when rows are selected */}
+      <PeopleTools
+        search={search} onSearch={setSearch}
+        labels={{ 'Can log in': 'Can log in', 'No login yet': 'No login yet' }}
+        kinds={{ 'Can log in': activatedCount, 'No login yet': notActivatedCount }}
+        kind={filter === 'activated' ? 'Can log in' : filter === 'not_activated' ? 'No login yet' : 'all'} total={students.length}
+        onKind={(kind) => setFilter(kind === 'Can log in' ? 'activated' : kind === 'No login yet' ? 'not_activated' : 'all')}
+        filters={[
+          { key: 'school', label: 'School', value: schoolFilter, choices: distinctSchools.map((value) => ({ value, label: value })), onChange: setSchoolFilter },
+          { key: 'type', label: 'Kind of enrolment', value: enrollType, onChange: setEnrollType, choices: [
+            { value: 'school', label: 'Partner school' }, { value: 'in_person', label: 'In person' }, { value: 'online', label: 'Online' }, { value: 'special', label: 'Special programme' },
+          ] },
+        ]}
+        onClear={() => { setSearch(''); setFilter('all'); setSchoolFilter('all'); setEnrollType('all'); }}
+        count={visibleStudents.length} onRefresh={() => void load()} busy={loading}
+      />
+
       {selectedIds.size > 0 && (
-        <div className="bg-violet-600/10 border border-violet-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-bold text-foreground">
-            {selectedIds.size} student{selectedIds.size === 1 ? '' : 's'} selected
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set())}
-              className="px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-muted-foreground hover:text-foreground"
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              disabled={bulkResending}
-              onClick={() => void handleBulkResendSelected()}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
-            >
-              {bulkResending ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <EnvelopeIcon className="w-3.5 h-3.5" />}
-              {bulkResending ? 'Sending…' : `Send / Resend Selected (${selectedIds.size})`}
-            </button>
-          </div>
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-foreground">
+          <span className="mr-auto">{selectedIds.size} picked</span>
+          <button type="button" onClick={() => setSelectedIds(new Set())} className={LOGIN_BUTTON}>Clear</button>
+          <button type="button" disabled={bulkResending} onClick={() => void handleBulkResendSelected()} className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground disabled:opacity-50">{bulkResending ? 'Sending…' : 'Send logins'}</button>
         </div>
       )}
 
-      {/* Table */}
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-10 h-10 border-4 border-violet-500 border-t-transparent rounded-full animate-spin" />
-        </div>
-      ) : visibleStudents.length === 0 ? (
-        <div className="text-center py-16 text-muted-foreground">
-          <UserGroupIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>No students match your filters.</p>
-        </div>
-      ) : (
-        <div className="bg-card border border-border rounded-2xl overflow-hidden">
-          {/* Mobile-First Card View — every CTA clearly labeled & easy to tap */}
-          <div className="md:hidden divide-y divide-border">
-            {visibleStudents.map(s => {
-              const isActivated = !!s.user_id;
-              const isDone = done[s.id];
-              const isChecked = selectedIds.has(s.id);
+      <section aria-label="Logins" className="overflow-hidden rounded-2xl border border-border bg-card">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-border bg-muted/40 px-3 text-sm font-semibold text-foreground sm:px-4">
+          <input type="checkbox" className="h-5 w-5 accent-primary" checked={allVisibleSelected} disabled={!visibleStudents.length}
+            onChange={() => setSelectedIds((prev) => { const next = new Set(prev); visibleStudents.forEach((s) => { if (allVisibleSelected) next.delete(s.id); else next.add(s.id); }); return next; })} />
+          Pick all {visibleStudents.length}
+        </label>
+        {!visibleStudents.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading ? 'Loading…' : 'Nobody matches. Try fewer letters, or clear the filters.'}</p> : (
+          <ul className="divide-y divide-border">
+            {visibleStudents.map((s) => {
+              const active = !!s.user_id;
+              const ask = (action: DispatchModalState['action']) => setDispatchModal({ isOpen: true, action, student: s, result: null });
+              const mail = done[s.id] || s.credEmail?.status === 'sent' ? 'Email sent' : s.credEmail?.status === 'failed' ? 'Email failed' : s.credEmail ? 'Email waiting' : '';
               return (
-                <div key={s.id} className={`p-3.5 space-y-3 ${isChecked ? 'bg-violet-500/5' : ''}`}>
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${s.full_name || 'student'}`}
-                      checked={isChecked}
-                      onChange={() => {
-                        setSelectedIds(prev => {
-                          const next = new Set(prev);
-                          if (next.has(s.id)) next.delete(s.id);
-                          else next.add(s.id);
-                          return next;
-                        });
-                      }}
-                      className="mt-1 h-4 w-4 accent-violet-600 cursor-pointer shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-sm text-foreground">{s.full_name || 'Student'}</span>
-                        {s.rc_code && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-black font-mono bg-primary/10 text-primary border border-primary/20 rounded select-all">
-                            {s.rc_code}
-                          </span>
-                        )}
-                        <span className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
-                          isActivated
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                            : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/25'
-                        }`}>
-                          {isActivated ? 'Active' : 'Not Activated'}
-                        </span>
-                        {isDone && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            Sent ✓
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {[s.school_name, s.section_class || s.grade_level].filter(Boolean).join(' · ') || 'No school assigned'}
+                <li key={s.id} className="flex items-start gap-3 px-3 py-3 text-sm sm:px-4">
+                  <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-primary" aria-label={`Pick ${s.full_name || 'learner'}`} checked={selectedIds.has(s.id)}
+                    onChange={() => setSelectedIds((prev) => { const next = new Set(prev); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next; })} />
+                  <div className="min-w-0 flex-1 sm:flex sm:items-start sm:gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-base font-bold text-foreground">{s.full_name || 'Learner'}</p>
+                      <p className="break-words text-muted-foreground">{[s.section_class || s.grade_level, s.school_name].filter(Boolean).join(' · ') || 'No school'}</p>
+                      <p className="break-all text-muted-foreground">{[s.student_email, s.parent_email && `Parent: ${s.parent_email}`, s.rc_code].filter(Boolean).join(' · ')}</p>
+                      <p className="flex flex-wrap gap-x-3 font-semibold">
+                        <span className={active ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}>{active ? 'Can log in' : 'No login yet'}</span>
+                        {mail && <span className={mail === 'Email failed' ? 'text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}>{mail}</span>}
+                        {(s.status === 'paid' || s.status === 'partially_paid') && <span className="text-muted-foreground">{s.status === 'paid' ? 'Paid' : 'Part paid'}</span>}
                       </p>
-                      {(s.student_email || s.parent_email) && (
-                        <p className="text-[11px] font-mono text-muted-foreground truncate">
-                          {s.student_email || s.parent_email}
-                        </p>
-                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-start gap-2 sm:mt-0 sm:max-w-md sm:justify-end">
+                      <button type="button" disabled={sending[s.id]} onClick={() => ask(active ? 'resend' : 'activate')} className={active ? LOGIN_BUTTON : 'min-h-11 rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50'}>{active ? 'New password and send' : 'Make login and send'}</button>
+                      <details>
+                        <summary className={`${LOGIN_BUTTON} cursor-pointer list-none`}>More</summary>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" disabled={sendingWa[s.id]} onClick={() => ask('whatsapp')} className={LOGIN_BUTTON}>WhatsApp</button>
+                          <button type="button" onClick={() => handleCopyQuick(s)} className={LOGIN_BUTTON}>Copy login</button>
+                          {active && <button type="button" onClick={() => setLastCreatedCredentials({ studentId: s.id, studentName: s.full_name || 'Student', studentEmail: s.student_email || '', parentEmail: s.parent_email || undefined })} className={LOGIN_BUTTON}>See login</button>}
+                          {active && <button type="button" onClick={() => void handlePrintCard(s)} className={LOGIN_BUTTON}>Print card</button>}
+                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('receipt')} className={LOGIN_BUTTON}>Send receipt</button>}
+                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('balance')} className={LOGIN_BUTTON}>Send balance</button>}
+                        </div>
+                      </details>
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={sending[s.id]}
-                      onClick={() => setDispatchModal({ isOpen: true, action: isActivated ? 'resend' : 'activate', student: s, result: null })}
-                      className={`min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-colors ${
-                        isActivated
-                          ? 'bg-primary text-primary-foreground hover:opacity-95'
-                          : 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                      }`}
-                    >
-                      {isActivated ? <ArrowPathIcon className="w-3.5 h-3.5 shrink-0" /> : <KeyIcon className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{isActivated ? 'Reset & Resend' : 'Activate & Send'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sendingWa[s.id]}
-                      onClick={() => setDispatchModal({ isOpen: true, action: 'whatsapp', student: s, result: null })}
-                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
-                    >
-                      <ChatBubbleLeftRightIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>WhatsApp</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyQuick(s)}
-                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold"
-                    >
-                      <ClipboardIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>Copy Login</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handlePrintCard(s)}
-                      disabled={!isActivated}
-                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold disabled:opacity-40"
-                    >
-                      <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>Print Card</span>
-                    </button>
-                  </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
+        )}
+      </section>
 
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/30">
-                  <th className="w-10 px-3 py-3 text-center">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all visible students"
-                      checked={allVisibleSelected}
-                      onChange={() => {
-                        setSelectedIds(prev => {
-                          const next = new Set(prev);
-                          if (allVisibleSelected) visibleStudents.forEach(s => next.delete(s.id));
-                          else visibleStudents.forEach(s => next.add(s.id));
-                          return next;
-                        });
-                      }}
-                      className="h-4 w-4 accent-violet-600 cursor-pointer"
-                    />
-                  </th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Student</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Logins</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">School &amp; Class</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Portal</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Delivery</th>
-                  <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visibleStudents.map(s => {
-                  const isActivated = !!s.user_id;
-                  const isDone = done[s.id];
-                  const isChecked = selectedIds.has(s.id);
-                  return (
-                    <tr key={s.id} className={`hover:bg-muted/40 transition-colors ${isChecked ? 'bg-violet-500/5' : ''}`}>
-                      <td className="px-3 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${s.full_name || 'student'}`}
-                          checked={isChecked}
-                          onChange={() => {
-                            setSelectedIds(prev => {
-                              const next = new Set(prev);
-                              if (next.has(s.id)) next.delete(s.id);
-                              else next.add(s.id);
-                              return next;
-                            });
-                          }}
-                          className="h-4 w-4 accent-violet-600 cursor-pointer"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-foreground flex items-center gap-1.5 flex-wrap">
-                          <span>{s.full_name}</span>
-                          {s.rc_code && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-black font-mono bg-primary/10 text-primary border border-primary/20 rounded select-all">
-                              {s.rc_code}
-                            </span>
-                          )}
-                          {s.status === 'paid' && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 rounded">
-                              Paid
-                            </span>
-                          )}
-                          {s.status === 'partially_paid' && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded">
-                              Installment
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-muted-foreground mt-0.5">
-                          {s.created_at ? new Date(s.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="space-y-1.5">
-                          <div>
-                            <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Student</div>
-                            <div className="text-xs font-semibold text-foreground truncate max-w-[200px]">{s.student_email || '—'}</div>
-                          </div>
-                          {s.parent_email && (
-                            <div>
-                              <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Parent</div>
-                              <div className="text-xs font-semibold text-foreground truncate max-w-[200px]">{s.parent_email}</div>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
-                          <BuildingOfficeIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                          <span className="truncate max-w-[170px]">{s.school_name || 'Unassigned'}</span>
-                        </div>
-                        {(s.grade_level || s.section_class) && (
-                          <div className="mt-1 flex items-center gap-1 flex-wrap">
-                            {s.grade_level && (
-                              <span className="px-1.5 py-0.5 rounded bg-muted text-foreground text-[10px] font-bold border border-border">
-                                {s.grade_level}
-                              </span>
-                            )}
-                            {s.section_class && s.section_class !== s.grade_level && (
-                              <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
-                                {s.section_class}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {isActivated ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
-                            <CheckCircleIcon className="w-4 h-4" /> Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs font-semibold">
-                            <ClockIcon className="w-4 h-4" /> Pending
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {s.credEmail ? (
-                          s.credEmail.status === 'sent' ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
-                              <CheckCircleIcon className="w-3.5 h-3.5" /> Sent
-                            </span>
-                          ) : s.credEmail.status === 'failed' ? (
-                            <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                              <XCircleIcon className="w-3.5 h-3.5" /> Failed
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs font-semibold">
-                              <ClockIcon className="w-3.5 h-3.5" /> Queued
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {isSpecialEnrollment(s.enrollment_type) && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setDispatchModal({ isOpen: true, action: 'receipt', student: s, result: null })}
-                                title="Send payment receipt"
-                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-muted-foreground hover:text-emerald-700 dark:hover:text-emerald-400 rounded-lg transition-colors"
-                              >
-                                <DocumentTextIcon className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDispatchModal({ isOpen: true, action: 'balance', student: s, result: null })}
-                                title="Send balance reminder"
-                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-amber-600/20 border border-border hover:border-amber-500/40 text-muted-foreground hover:text-amber-700 dark:hover:text-amber-400 rounded-lg transition-colors"
-                              >
-                                <BanknotesIcon className="w-4 h-4" />
-                              </button>
-                            </>
-                          )}
-                          {isActivated && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyQuick(s)}
-                                title="Copy login details & RC code"
-                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-muted/80 border border-border text-muted-foreground hover:text-foreground rounded-lg transition-colors"
-                              >
-                                <ClipboardIcon className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handlePrintCard(s)}
-                                title="Print student access card"
-                                className="inline-flex items-center justify-center p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 rounded-lg transition-colors"
-                              >
-                                <PrinterIcon className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setLastCreatedCredentials({
-                                  studentId: s.id,
-                                  studentName: s.full_name || 'Student',
-                                  studentEmail: s.student_email || '',
-                                  parentEmail: s.parent_email || undefined,
-                                })}
-                                title="View login details"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-muted/80 border border-border text-foreground rounded-lg text-xs font-semibold transition-colors"
-                              >
-                                <EyeIcon className="w-3.5 h-3.5" /> View
-                              </button>
-                            </>
-                          )}
-                          {isActivated && !!(s.parent_email || s.parent_phone) && (
-                            <button
-                              type="button"
-                              onClick={() => setDispatchModal({ isOpen: true, action: 'whatsapp', student: s, result: null })}
-                              title="Send login via WhatsApp & Email"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <ChatBubbleLeftRightIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span className="hidden sm:inline">WhatsApp</span>
-                            </button>
-                          )}
-                          {isDone ? (
-                            <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold px-2">Sent</span>
-                          ) : isActivated ? (
-                            <button
-                              type="button"
-                              onClick={() => setDispatchModal({ isOpen: true, action: 'resend', student: s, result: null })}
-                              title="Reset password and resend credentials email"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-violet-600/20 border border-border hover:border-violet-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <EnvelopeIcon className="w-3.5 h-3.5" />
-                              <span>Resend</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setDispatchModal({ isOpen: true, action: 'activate', student: s, result: null })}
-                              title="Create portal account and send login credentials"
-                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <KeyIcon className="w-3.5 h-3.5" />
-                              <span>Activate</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {isAdmin && (
+        <details className="rounded-2xl border border-border bg-card">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-foreground">Things to put right{healthError ? ' (could not check)' : healthIssueCount > 0 ? ` (${healthIssueCount})` : ''}</summary>
+          <div className="space-y-3 border-t border-border p-4">
+            {healthError && <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-foreground">{healthError}<button type="button" onClick={() => void loadHealth()} className={LOGIN_BUTTON}>Try again</button></p>}
+            {health && healthIssueCount === 0 && <p className="text-sm text-muted-foreground">Nothing needs you now.</p>}
+            {health && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {HEALTH_LISTS.filter(([key]) => (health[key] ?? 0) > 0).map(([key, label, href]) => (
+                <li key={key}><Link href={href} className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted">{label}<span className="text-amber-800 dark:text-amber-300">{health[key]}</span></Link></li>
+              ))}
+            </ul>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={handleRepair} disabled={repairing} className={LOGIN_BUTTON}>{repairing ? 'Working…' : 'Finish half-done registrations'}</button>
+              <button type="button" onClick={handleMigrateParents} disabled={migratingParents} className={LOGIN_BUTTON}>{migratingParents ? 'Working…' : 'Join old parent accounts'}</button>
+              <button type="button" onClick={handleMergeDuplicates} disabled={mergingDupes} className={LOGIN_BUTTON}>{mergingDupes ? 'Working…' : 'Join double learners'}</button>
+            </div>
           </div>
-          <div className="px-4 py-3 border-t border-border text-xs text-muted-foreground">
-            Showing {visibleStudents.length} of {students.length} approved students
-          </div>
-        </div>
+        </details>
       )}
 
       {/* Copyable Credentials Modal */}

@@ -157,8 +157,6 @@ function isCrossTenantContentEditorPath(path: string): boolean {
 /** Student roster / registration tools (not the self-service /students page). */
 function isStudentManagementPath(path: string): boolean {
   if (path.startsWith("/dashboard/students/bulk")) return true;
-  if (path.startsWith("/dashboard/students/import")) return true;
-  if (path.startsWith("/dashboard/students/bulk-delete")) return true;
   if (path.startsWith("/dashboard/students/register")) return true;
   if (path.startsWith("/dashboard/students/resend-credentials")) return true;
   return false;

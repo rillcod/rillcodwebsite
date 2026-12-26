@@ -10,6 +10,7 @@ import {
 } from '@/lib/icons';
 import { areSisterSchools } from '@/lib/schools/sister-school';
 import { canonicalGrade } from '@/lib/classes/naming';
+import { TransferRequests } from '@/components/classes/TransferRequests';
 import { MOBILE_PAGE_ROOT } from '@/components/mobile/mobile-styles';
 
 type ClassRow = {
@@ -51,6 +52,7 @@ export default function ClassTransferPage() {
   // Opened from a class, so the way back is that class.
   const cameFrom = searchParams.get('from');
   const preselectApplied = useRef(false);
+  const [part, setPart] = useState<'move' | 'requests'>(searchParams.get('part') === 'requests' ? 'requests' : 'move');
 
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
@@ -287,15 +289,12 @@ export default function ClassTransferPage() {
             <ArrowsRightLeftIcon className="h-5 w-5 flex-shrink-0 text-primary" />
             <span className="text-xs font-bold uppercase tracking-widest text-primary">Class Management</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-foreground sm:text-3xl">Transfer Students</h1>
+          <h1 className="text-2xl font-extrabold text-foreground sm:text-3xl">Move learners</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Move students from one class to their correct class. Pick a class, select students, choose the destination.
+            {part === 'move' ? 'Pick a class, tick the learners, then choose where they go.' : 'Ask another teacher for learners, or answer what they asked for.'}
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Link href={`/dashboard/classes/transfer-requests${cameFrom ? `?class=${cameFrom}` : ''}`} className="inline-flex items-center gap-2 self-start rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 transition-colors">
-            <ArrowsRightLeftIcon className="h-4 w-4" /> Ownership Requests
-          </Link>
           <Link href={cameFrom ? `/dashboard/classes/${cameFrom}?operation=roster` : '/dashboard/classes'}
             className="inline-flex items-center gap-2 self-start rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition-colors hover:border-primary/50">
             <ArrowLeftIcon className="h-4 w-4" /> {cameFrom ? 'Back to class' : 'Back to Classes'}
@@ -303,6 +302,14 @@ export default function ClassTransferPage() {
         </div>
       </div>
 
+      <div role="group" aria-label="Move learners" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:max-w-md">
+        {([['move', 'Move now'], ['requests', 'Requests']] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={part === key} onClick={() => setPart(key)}
+            className={`min-h-11 rounded-lg px-3 text-sm font-bold ${part === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>
+        ))}
+      </div>
+
+      {part === 'requests' ? <TransferRequests classId={cameFrom ?? ''} /> : <>
       {error && (
         <div className="flex items-center gap-3 p-4 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-sm rounded-xl">
           <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />
@@ -537,6 +544,7 @@ export default function ClassTransferPage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

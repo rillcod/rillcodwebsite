@@ -4,14 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
 import {
-  buildListGroups, classListCsv, classListHtml, columnsWithData, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig,
+  buildListGroups, classColumns, classListCsv, classListHtml, columnsWithData, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig, pastTermStudents,
   type ListColumn, type ListConfig, type ListStudent,
 } from '@/lib/classes/class-list';
 import { downloadListPdf } from '@/lib/classes/class-list-pdf';
 import { printHtml } from '@/lib/print/print-document';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 
-type ClassOption = { id: string; name: string; schoolName?: string | null };
+type ClassOption = {
+  id: string; name: string; schoolName?: string | null;
+  /** Learners on its list in each earlier term. A class with none that term is not offered for it. */
+  termCounts?: Record<string, number>;
+  /** Closed or hidden today, so it is offered only for an earlier term. */
+  away?: boolean;
+};
 type SavedLayout = { id: string; classId: string; title: string; config: ListConfig };
 type SavedList = { id: string; classId: string; className: string; title: string; count: number; updated_at: string; config: ListConfig };
 
@@ -27,37 +33,51 @@ async function readJson(res: Response, fallback: string) {
   return json;
 }
 
-/** Make, print, save and reopen your own student lists for one class or several. */
-export function ClassListMaker({ classes = [], initialIds = [], people, session, onClose }: {
+/** The one window for printing names, from any screen: choose the columns, print, save and reopen. */
+export function ClassListMaker({ classes: allClasses = [], initialIds = [], terms = [], initialTerm = '', people, start, session: sessionNow, onClose }: {
   classes?: ClassOption[]; initialIds?: string[];
+  /** Earlier terms that can be printed, and the one to start on. */
+  terms?: Array<{ id: string; label: string }>; initialTerm?: string;
   /** The names a screen is showing. When given, exactly these are listed and no class is chosen. */
   people?: ListStudent[];
+  /** The heading and columns that suit the screen it is opened from. */
+  start?: Partial<ListConfig>;
   session: string; onClose: () => void;
 }) {
   const [tab, setTab] = useState<'make' | 'bank'>('make');
+  const [term, setTerm] = useState(initialTerm);
+  const then = terms.find((t) => t.id === term) ?? null;
+  const session = then?.label ?? sessionNow;
+  const classes = useMemo(() => allClasses.filter((c) => then ? !c.termCounts || (c.termCounts[then.id] ?? 0) > 0 : !c.away), [allClasses, then]);
   const [picked, setPicked] = useState<string[]>(initialIds);
   const [loaded, setLoaded] = useState<Record<string, ListStudent[]>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [config, setConfig] = useState<ListConfig>(people ? NAMES_ON_SCREEN : LIST_PRESETS[0].config);
+  const [config, setConfig] = useState<ListConfig>(people ? { ...NAMES_ON_SCREEN, ...start } : LIST_PRESETS[0].config);
   const [blank, setBlank] = useState('');
   const [layouts, setLayouts] = useState<SavedLayout[]>([]);
   const [bank, setBank] = useState<SavedList[]>([]);
   const [bankNote, setBankNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const nameOf = useCallback((id: string) => classes.find((c) => c.id === id)?.name ?? 'Class', [classes]);
+  const nameOf = useCallback((id: string) => allClasses.find((c) => c.id === id)?.name ?? 'Class', [allClasses]);
+  // The same class has a different list in each term.
+  const keyOf = useCallback((id: string) => `${then?.id ?? ''}|${id}`, [then?.id]);
   const set = (patch: Partial<ListConfig>) => setConfig((c) => ({ ...c, ...patch }));
 
   // Always read fresh, so a phone number saved a moment ago is on the list.
   const loadStudents = useCallback(async (id: string) => {
+    const key = keyOf(id);
     try {
-      const json = await readJson(await fetch(`/api/classes/${id}/students`, { cache: 'no-store' }), 'could not be loaded');
-      setFailed(({ [id]: _gone, ...rest }) => rest);
-      setLoaded((all) => ({ ...all, [id]: (json.students ?? []).map((s: ListStudent) => ({ ...s, class_name: nameOf(id) })) }));
+      const json = await readJson(await fetch(then ? `/api/classes/${id}/term-history?term_id=${then.id}` : `/api/classes/${id}/students`, { cache: 'no-store' }), 'could not be loaded');
+      const list: ListStudent[] = then
+        ? pastTermStudents(json.students ?? [], nameOf(id), allClasses.find((c) => c.id === id)?.schoolName)
+        : (json.students ?? []).map((s: ListStudent) => ({ ...s, class_name: nameOf(id) }));
+      setFailed(({ [key]: _gone, ...rest }) => rest);
+      setLoaded((all) => ({ ...all, [key]: list }));
     } catch (e) {
-      setFailed((all) => ({ ...all, [id]: e instanceof Error ? e.message : 'could not be loaded' }));
+      setFailed((all) => ({ ...all, [key]: e instanceof Error ? e.message : 'could not be loaded' }));
     }
-  }, [nameOf]);
+  }, [nameOf, keyOf, then, allClasses]);
 
   const loadSaved = useCallback(async (ids: string[]) => {
     const results = await Promise.all(ids.map(async (id) => {
@@ -71,16 +91,24 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
   }, [nameOf]);
 
   useEffect(() => {
-    for (const id of picked) if (!loaded[id] && !failed[id]) void loadStudents(id);
-    void loadSaved(picked);
+    for (const id of picked) if (!loaded[keyOf(id)] && !failed[keyOf(id)]) void loadStudents(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked]);
+  }, [picked, term]);
+  useEffect(() => { void loadSaved(picked); }, [picked, loadSaved]);
+  const chooseTerm = (next: string) => {
+    setTerm(next);
+    // A class that did not run in that term has no list to print.
+    setPicked((all) => all.filter((id) => { const c = allClasses.find((x) => x.id === id); return next ? !c?.termCounts || (c.termCounts[next] ?? 0) > 0 : !c?.away; }));
+  };
 
-  const students = useMemo(() => people ?? picked.flatMap((id) => loaded[id] ?? []), [people, picked, loaded]);
-  const offered = useMemo(() => (people ? columnsWithData(people) : (Object.keys(LIST_COLUMNS) as ListColumn[]).filter((c) => c !== 'result')), [people]);
+  const students = useMemo(() => people ?? picked.flatMap((id) => loaded[keyOf(id)] ?? []), [people, picked, loaded, keyOf]);
+  const offered = useMemo(() => (people ? columnsWithData(people) : classColumns(Boolean(then))), [people, then]);
   const knowsResult = offered.includes('result');
-  const waiting = picked.some((id) => !loaded[id] && !failed[id]);
-  const problems = picked.filter((id) => failed[id]);
+  const mixed = Boolean(people?.some((p) => p.kind && p.kind !== 'Student'));
+  // Ready layouts that need a phone number are left out where the screen has none.
+  const presets = LIST_PRESETS.filter((p) => !mixed && (!people || (!p.config.columns.includes('phone') && p.config.who !== 'no_phone') || offered.includes('phone')));
+  const waiting = picked.some((id) => !loaded[keyOf(id)] && !failed[keyOf(id)]);
+  const problems = picked.filter((id) => failed[keyOf(id)]);
   const grades = useMemo(() => [...new Set(students.map((s) => s.grade).filter(Boolean) as string[])].sort(compareClassNames), [students]);
   // A grade left over from another class would quietly empty the list.
   const active = useMemo(() => {
@@ -100,6 +128,15 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
     subtitle, origin: typeof window === 'undefined' ? '' : window.location.origin,
     printedOn: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
   }), [groups, active, subtitle]);
+
+  // Drawing thousands of rows on every tap is slow on a phone. The print has them all.
+  const PREVIEW = 200;
+  const shown = useMemo(() => {
+    if (total <= PREVIEW) return html;
+    let left = PREVIEW;
+    const some = groups.flatMap((g) => { const rows = g.rows.slice(0, Math.max(0, left)); left -= rows.length; return rows.length ? [{ ...g, rows }] : []; });
+    return classListHtml(some, active, { subtitle, origin: window.location.origin, printedOn: '' });
+  }, [html, total, groups, active, subtitle]);
 
   const ready = !waiting && (total > 0 || active.spareRows > 0);
   const bankTitle = [active.title.trim() || 'Class list', active.grade, picked.length > 1 ? `${picked.length} classes` : '', session].filter(Boolean).join(' · ');
@@ -179,7 +216,7 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
 
   return (
     <Modal
-      isOpen onClose={onClose} size="xl" title="Print a student list"
+      isOpen onClose={onClose} size="xl" title="Print a list"
       footer={tab === 'make' ? (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
           <button type="button" className={BTN} disabled={!ready || !total} onClick={() => void copy()}>Copy</button>
@@ -197,7 +234,17 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
           ))}
         </div>}
 
-        {classes.length > 1 && (
+        {!people && terms.length > 0 && tab === 'make' && (
+          <label className="block space-y-1 text-sm font-semibold text-foreground">Term
+            <select className={INPUT} value={then?.id ?? ''} onChange={(e) => chooseTerm(e.target.value)}>
+              <option value="">Now ({sessionNow})</option>
+              {terms.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+            {then && <span className="block text-xs font-normal text-muted-foreground">These are the learners who were in the class that term. Parent phone numbers are the latest ones.</span>}
+          </label>
+        )}
+
+        {allClasses.length > 1 && (
           <details open={picked.length === 0} className="rounded-lg border border-border">
             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-bold text-foreground">
               {picked.length === 0 ? 'Choose a class' : picked.length === 1 ? nameOf(picked[0]) : `${picked.length} classes`} <span className="font-normal text-muted-foreground">· tap to change</span>
@@ -233,9 +280,9 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
           </div>
         ) : (
           <>
-            {!people && <div className="flex flex-wrap gap-2">
-              {LIST_PRESETS.map((p) => (
-                <button key={p.id} type="button" onClick={() => setConfig(p.config)} aria-pressed={config.title === p.config.title}
+            {presets.length > 0 && <div className="flex flex-wrap gap-2">
+              {presets.map((p) => (
+                <button key={p.id} type="button" onClick={() => setConfig(people && p.config.who === 'this_session' ? { ...p.config, who: 'everyone' } : p.config)} aria-pressed={config.title === p.config.title}
                   className={`${CHIP} ${config.title === p.config.title ? ON : OFF}`}>{p.label}</button>
               ))}
             </div>}
@@ -296,10 +343,10 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Who is on it
                 <select className={INPUT} value={config.who} onChange={(e) => set({ who: e.target.value as ListConfig['who'] })}>
-                  {people ? <option value="everyone">Everyone shown on the screen</option> : (
+                  {people ? <><option value="everyone">Everyone shown on the screen</option>{offered.includes('phone') && <option value="no_phone">Only with no parent phone</option>}</> : (
                     <>
-                      <option value="this_session">This session&apos;s learners</option>
-                      <option value="everyone">Everyone on the class list</option>
+                      <option value="this_session">{then ? 'Learners of that term' : <>This session&apos;s learners</>}</option>
+                      <option value="everyone">{then ? 'Also those who left that term' : 'Everyone on the class list'}</option>
                       <option value="with_phone">Only with a parent phone</option>
                       <option value="no_phone">Only with no parent phone</option>
                     </>
@@ -322,6 +369,7 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Order
                 <select className={INPUT} value={config.sort} onChange={(e) => set({ sort: e.target.value as ListConfig['sort'] })}>
+                  {people && <option value="screen">As on the screen</option>}
                   <option value="name">A to Z</option><option value="grade">Grade, then A to Z</option><option value="class">Class, then A to Z</option>
                 </select>
               </label>
@@ -338,21 +386,24 @@ export function ClassListMaker({ classes = [], initialIds = [], people, session,
               <label className="space-y-1 text-sm font-semibold text-foreground">Extra empty lines
                 <input type="number" min={0} max={60} className={INPUT} value={config.spareRows} onChange={(e) => set({ spareRows: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} />
               </label>
+              <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-foreground sm:self-end">
+                <input type="checkbox" className="h-5 w-5" checked={config.signatures} onChange={(e) => set({ signatures: e.target.checked })} /> Places to sign
+              </label>
             </div>
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {!people && !picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} learner${total === 1 ? '' : 's'}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
+                  {!people && !picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} ${mixed ? 'people' : total === 1 ? 'learner' : 'learners'}${total > PREVIEW ? `. The first ${PREVIEW} are shown here, and all of them print` : ''}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
                 </p>
                 {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
               </div>
               {problems.map((id) => (
                 <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-                  {nameOf(id)}: {failed[id]} <button type="button" className="font-bold underline" onClick={() => void loadStudents(id)}>Try again</button>
+                  {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold underline" onClick={() => void loadStudents(id)}>Try again</button>
                 </p>
               ))}
-              {ready && <iframe title="List preview" sandbox="" srcDoc={html} className="h-[420px] w-full rounded-lg border border-border bg-white" />}
+              {ready && <iframe title="List preview" sandbox="" srcDoc={shown} className="h-[420px] w-full rounded-lg border border-border bg-white" />}
             </div>
           </>
         )}

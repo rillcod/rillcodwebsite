@@ -1704,8 +1704,8 @@ function SchoolSelfView() {
                 <div className="text-center py-8">
                   <UserGroupIcon className="w-10 h-10 mx-auto text-muted-foreground mb-2" />
                   <p className="text-muted-foreground text-sm">No students registered yet</p>
-                  <Link href="/dashboard/students/import" className="inline-flex items-center gap-1.5 mt-3 text-xs text-primary hover:text-primary transition-colors">
-                    <PlusIcon className="w-3.5 h-3.5" /> Import Students
+                  <Link href="/dashboard/classes" className="inline-flex items-center gap-1.5 mt-3 text-xs text-primary hover:text-primary transition-colors">
+                    <PlusIcon className="w-3.5 h-3.5" /> Add learners in their class
                   </Link>
                 </div>
               ) : (

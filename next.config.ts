@@ -149,6 +149,27 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        // Pages folded into the one that already did the job; saved links still arrive.
+        source: '/dashboard/classes/:id/cards',
+        destination: '/dashboard/card-studio?type=student&class_id=:id',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/classes/transfer-requests',
+        destination: '/dashboard/classes/transfer?part=requests',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/students/:old(bulk-enroll|import)',
+        destination: '/dashboard/classes',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/students/bulk-delete',
+        destination: '/dashboard/card-studio?type=student',
+        permanent: false,
+      },
+      {
         source: '/dashboard/identity-cards',
         destination: '/dashboard/card-studio',
         permanent: true,

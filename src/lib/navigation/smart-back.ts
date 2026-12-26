@@ -199,8 +199,6 @@ export function resolveMobileScreenTitle(
   if (clean === '/dashboard/support') return 'Support Desk';
   if (clean === '/dashboard/students/resend-credentials') return 'Logins';
   if (clean === '/dashboard/students/bulk-register') return 'Bulk Register';
-  if (clean === '/dashboard/students/bulk-enroll') return 'Bulk Enrol';
-  if (clean === '/dashboard/students/import') return 'Import Students';
   if (clean === '/dashboard/parents/add') return 'Add Parent';
   if (/^\/dashboard\/parents\/edit\//.test(clean)) return 'Edit Parent';
   if (/^\/dashboard\/classes\/[^/]+/.test(clean)) return 'Class Details';

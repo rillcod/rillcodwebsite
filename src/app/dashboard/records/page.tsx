@@ -4,13 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { roleHasCapability } from '@/lib/auth/capabilities';
-import { MagnifyingGlassIcon, ArrowDownTrayIcon, ArrowPathIcon, PrinterIcon, RectangleGroupIcon, UserGroupIcon } from '@/lib/icons';
+
 import Link from 'next/link';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { toast } from 'sonner';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
+import { PeopleList, PeopleTools, type PeopleFilter } from '@/components/people/PeopleList';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import type { ListStudent } from '@/lib/classes/class-list';
 import { fetchCardConfig, buildBulkPrintHtml, openPrintWindow, type CardHolder, type CardFieldConfig } from '@/lib/cards/printCard';
 import { fetchActionJson, friendlyActionError } from '@/lib/async-timeout';
 
@@ -57,7 +60,7 @@ type Reg = {
 type SortKey = 'registered' | 'name' | 'school' | 'klass' | 'type' | 'status' | 'source' | 'account' | 'batch';
 type FamilyFilter = 'all' | 'current_term' | 'old_term' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
 
-const INPUT = 'px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary';
+const ACTION = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 const TYPE_COLOR: Record<string, string> = {
   Student: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
   Teacher: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
@@ -71,6 +74,11 @@ const ACCT_COLOR: Record<string, string> = {
   Inactive: 'text-amber-700 dark:text-amber-300',
   Deleted: 'text-rose-700 dark:text-rose-300',
 };
+const SORTS = [
+  { value: 'registered:desc', label: 'Newest first' }, { value: 'registered:asc', label: 'Oldest first' },
+  { value: 'name:asc', label: 'Name, A to Z' }, { value: 'school:asc', label: 'School' }, { value: 'klass:asc', label: 'Class' },
+  { value: 'type:asc', label: 'Type' }, { value: 'status:asc', label: 'Status' }, { value: 'batch:asc', label: 'Batch' }, { value: 'account:asc', label: 'Account' },
+];
 const SORT_LABELS: Record<SortKey, string> = {
   registered: 'Registration date',
   name: 'Name',
@@ -91,20 +99,12 @@ function normCompact(value?: string | null) {
   return String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function StatCard({ label, value, active, onClick }: { label: string; value: number; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`text-left rounded-2xl border px-4 py-3 transition-all ${active ? 'border-primary/60 bg-primary/10' : 'border-border bg-card hover:bg-muted/60'}`}
-    >
-      <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground truncate">{label}</p>
-      <p className="text-2xl font-black text-foreground mt-0.5 tabular-nums">{value}</p>
-    </button>
-  );
-}
-
-function Select({ value, onChange, children }: { value: string; onChange: (value: any) => void; children: React.ReactNode }) {
-  return <select value={value} onChange={e => onChange(e.target.value)} className={INPUT + ' min-h-11 cursor-pointer'}>{children}</select>;
+const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Every word typed is somewhere on the record, in any order. A phone or code also matches without its spaces. */
+function matches(values: Array<string | null | undefined>, typed: string): boolean {
+  const all = plain(values.filter(Boolean).join(' | '));
+  const tight = normCompact(typed);
+  return plain(typed).split(/\s+/).every((word) => all.includes(word)) || (tight.length >= 4 && values.some((value) => normCompact(value).includes(tight)));
 }
 
 export default function RecordsPage() {
@@ -137,7 +137,6 @@ export default function RecordsPage() {
   const [fBatch, setFBatch] = useState('all');
   const [showPw, setShowPw] = useState(false);
   const [copied, setCopied] = useState('');
-  const [view, setView] = useState<'table' | 'cards'>(() => searchParams.get('view') === 'table' ? 'table' : 'cards');
   const [sortKey, setSortKey] = useState<SortKey>('registered');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
@@ -155,13 +154,12 @@ export default function RecordsPage() {
     if (fSource !== 'all') params.set('source', fSource);
     if (fStatus !== 'all') params.set('status', fStatus);
     if (fFamily !== 'all') params.set('family', fFamily);
-    if (view === 'table') params.set('view', 'table');
     const qs = params.toString();
     const targetUrl = `/dashboard/records${qs ? `?${qs}` : ''}`;
     if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
       window.history.replaceState(null, '', targetUrl);
     }
-  }, [tab, q, fType, fSchool, fClass, fSource, fStatus, fFamily, view]);
+  }, [tab, q, fType, fSchool, fClass, fSource, fStatus, fFamily]);
 
   const loadPeople = useCallback(async () => {
     if (authLoading || !isStaff) return;
@@ -284,23 +282,7 @@ export default function RecordsPage() {
 
   const peopleFiltered = useMemo(() => rows.filter(r => {
     const s = q.trim().toLowerCase();
-    const sCompact = normCompact(s);
-    const mq = !s || [
-      r.name,
-      r.email,
-      r.phone,
-      r.rcCode,
-      r.school,
-      r.klass,
-      r.parentName,
-      r.parentEmail,
-      ...(r.siblingNames ?? []),
-      ...(r.familyChildren ?? []),
-    ].some(value => {
-      if (!value) return false;
-      const lower = value.toLowerCase();
-      return lower.includes(s) || (sCompact.length >= 4 && normCompact(value).includes(sCompact));
-    });
+    const mq = !s || matches([r.name, r.email, r.phone, r.rcCode, r.school, r.klass, r.parentName, r.parentEmail, ...(r.siblingNames ?? []), ...(r.familyChildren ?? [])], s);
 
     const matchesFamily =
       fFamily === 'all' ? true
@@ -328,12 +310,8 @@ export default function RecordsPage() {
 
   const regsFiltered = useMemo(() => regs.filter(r => {
     const s = q.trim().toLowerCase();
-    const sCompact = normCompact(s);
     const rc = r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : '');
-    const mq = !s || [r.name, r.email, rc, r.school, r.klass, r.batchName].some(value => {
-      if (!value) return false;
-      return value.toLowerCase().includes(s) || (sCompact.length >= 4 && normCompact(value).includes(sCompact));
-    });
+    const mq = !s || matches([r.name, r.email, rc, r.school, r.klass, r.batchName], s);
     return mq && (fSchool === 'all' || r.school === fSchool) && (fClass === 'all' || r.klass === fClass)
       && (fSource === 'all' || r.source === fSource) && (fBatch === 'all' || r.batchId === fBatch)
       && (fAccount === 'all' || r.account === fAccount);
@@ -341,7 +319,7 @@ export default function RecordsPage() {
 
   const activeRows: Array<Rec | Reg> = tab === 'people' ? peopleFiltered : regsFiltered;
   const { visibleRecords: visibleRows, currentPage, pageCount } = cardPreviewPage(activeRows, page);
-  useEffect(() => { setPage(1); }, [activeRows, view]);
+  useEffect(() => { setPage(1); }, [activeRows]);
   const rowSelectionKey = (row: Rec | Reg) => `${tab}:${'type' in row ? row.type : ''}:${row.id}`;
   const selectedVisibleRows = activeRows.filter((row) => selectedRows.has(rowSelectionKey(row)));
   const allVisibleSelected = activeRows.length > 0 && selectedVisibleRows.length === activeRows.length;
@@ -396,51 +374,42 @@ export default function RecordsPage() {
     setFBatch('all');
   }
 
-  const hasActiveFilters = Boolean(
-    q.trim() || fType !== 'all' || fSchool !== 'all' || fClass !== 'all'
-    || fSource !== 'all' || fStatus !== 'all' || fFamily !== 'all'
-    || fAccount !== 'all' || fBatch !== 'all',
-  );
+  const choices = (list: string[]) => list.map((value) => ({ value, label: value }));
+  const from: any[] = tab === 'people' ? rows : regs;
+  const familyChoices: Array<[FamilyFilter, string, number]> = [
+    ['current_term', 'In class this term', familyStats.currentTermStudents], ['old_term', 'Not confirmed this term', familyStats.oldTermStudents],
+    ['linked', 'Parent linked', familyStats.linkedStudents], ['unlinked', 'No parent linked', familyStats.unlinkedStudents],
+    ['siblings', 'Has brothers or sisters', familyStats.siblingRecords], ['qr_claim', 'Parent joined by code', familyStats.qrClaims], ['consent_form', 'From a consent form', familyStats.consentForms],
+  ];
+  const filters: PeopleFilter[] = [
+    { key: 'school', label: 'School', value: fSchool, choices: choices(uniq(from, 'school')), onChange: setFSchool },
+    { key: 'class', label: 'Class', value: fClass, choices: choices(uniq(from, 'klass').sort(compareClassNames)), onChange: setFClass },
+    ...(tab === 'people' ? [
+      { key: 'family', label: 'Term and family', value: fFamily, choices: familyChoices.filter(([key, , n]) => n > 0 || key === fFamily).map(([value, label, n]) => ({ value, label: `${label} (${n})` })), onChange: (value: string) => setFFamily(value as FamilyFilter) },
+      { key: 'source', label: 'Where they came from', value: fSource, choices: choices(uniq(rows, 'source')), onChange: setFSource },
+      { key: 'status', label: 'Status', value: fStatus, choices: choices(uniq(rows, 'status')), onChange: setFStatus },
+    ] : [
+      { key: 'account', label: 'Account', value: fAccount, choices: Object.keys(acctCounts).map((value) => ({ value, label: `${value} (${acctCounts[value]})` })), onChange: setFAccount },
+      { key: 'source', label: 'How it was made', value: fSource, choices: choices(uniq(regs, 'source')), onChange: setFSource },
+      { key: 'batch', label: 'Batch', value: fBatch, choices: registrationBatches.map((batch) => ({ value: batch.id, label: batch.label })), onChange: setFBatch },
+    ]),
+  ];
 
   function exportCsv() {
     // Standard exports never include reusable login secrets.
-    let head: string[];
-    let lines: string[];
-    if (tab === 'people') {
-      head = ['Name', 'Type', 'RC Code', 'Email', 'Phone', 'Parent / Family', 'School', 'Class / Grade', 'Program', 'Source', 'Status', 'Registered'];
-      lines = peopleFiltered.map(r => [
-        r.name,
-        r.type,
-        r.rcCode || '',
-        r.email,
-        r.phone || '',
-        r.type === 'Student'
-          ? (r.parentLinked ? `${r.parentName || 'Linked'}${r.siblingCount ? ` (+${r.siblingCount} sibling)` : ''}` : 'Unlinked')
-          : r.type === 'Parent' && r.familyChildren?.length
-            ? r.familyChildren.join('; ')
-            : '',
-        r.school,
-        r.klass,
-        r.program,
-        r.source,
-        r.status,
-        r.registered ? new Date(r.registered).toLocaleDateString('en-GB') : '',
-      ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-    } else {
-      head = ['Name', 'RC Code', 'Email', 'Grade', 'School', 'Registration Type', 'Batch', 'Status', 'Account', 'Registered'];
-      lines = regsFiltered.map(r => [
-        r.name,
-        r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : ''),
-        r.email,
-        r.klass,
-        r.school,
-        r.source,
-        r.batchName,
-        r.status,
-        r.account,
-        r.registered ? new Date(r.registered).toLocaleDateString('en-GB') : '',
-      ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-    }
+    const head = ['Name', 'RC Code', 'Email', 'Grade', 'School', 'Registration Type', 'Batch', 'Status', 'Account', 'Registered'];
+    const lines = regsFiltered.map(r => [
+      r.name,
+      r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : ''),
+      r.email,
+      r.klass,
+      r.school,
+      r.source,
+      r.batchName,
+      r.status,
+      r.account,
+      r.registered ? new Date(r.registered).toLocaleDateString('en-GB') : '',
+    ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
     const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -448,10 +417,20 @@ export default function RecordsPage() {
     a.click();
   }
 
+  const [listOpen, setListOpen] = useState(false);
+  /** Everyone chosen, or everyone on the screen, for the shared list window. */
+  const listPeople = (): ListStudent[] => ((selectedVisibleRows.length ? selectedVisibleRows : peopleFiltered) as Rec[]).map((r) => ({
+    id: r.id, full_name: r.name, kind: r.type, rc: r.rcCode || null, email: r.email || null, contact: r.phone || r.email || null,
+    school_name: r.school || null, class_name: r.klass || null, programme: r.program || null, status: r.status || null, registered: r.registered ? fmtDate(r.registered) : null,
+    parent_name: r.parentName ?? null, parent_email: r.parentEmail ?? null,
+    family: r.type === 'Student' ? (r.parentLinked ? r.parentName || 'Parent linked' : 'No parent linked')
+      : r.type === 'Parent' && r.familyChildren?.length ? r.familyChildren.join(', ') : null,
+  }));
+
   async function printList(explicitRows?: Array<Rec | Reg>, mode: 'print' | 'save' = 'print') {
-    const isPeople = tab === 'people';
-    const data = explicitRows ?? (isPeople ? peopleFiltered : regsFiltered);
-    const includeCredentials = !isPeople && canViewCredentials && showPw;
+    if (tab === 'people') { if (activeRows.length) setListOpen(true); return; }
+    const data = (explicitRows ?? regsFiltered) as Reg[];
+    const includeCredentials = canViewCredentials && showPw;
     if (!data.length || printing) return;
     const preview = mode === 'print' ? window.open('', '_blank') : null;
     if (mode === 'print' && !preview) {
@@ -461,32 +440,11 @@ export default function RecordsPage() {
     if (preview) preview.document.body.textContent = 'Preparing your records PDF...';
     setPrinting(true);
     try {
-      const title = isPeople ? 'People & Family Records' : includeCredentials ? 'Registration Credentials' : 'Registration Records';
-      const columns = isPeople
-        ? ['#', 'Name', 'Type', 'RC Code', 'Email / Phone', 'School', 'Class', 'Family / Source', 'Status', 'Registered']
-        : includeCredentials
-          ? ['#', 'Name', 'RC Code', 'Login email', 'Password', 'Grade', 'School', 'Batch', 'Status', 'Account', 'Registered']
-          : ['#', 'Name', 'RC Code', 'Login email', 'Grade', 'School', 'Batch', 'Status', 'Account', 'Registered'];
+      const title = includeCredentials ? 'Registration Credentials' : 'Registration Records';
+      const columns = includeCredentials
+        ? ['#', 'Name', 'RC Code', 'Login email', 'Password', 'Grade', 'School', 'Batch', 'Status', 'Account', 'Registered']
+        : ['#', 'Name', 'RC Code', 'Login email', 'Grade', 'School', 'Batch', 'Status', 'Account', 'Registered'];
       const pdfRows = data.map((row, index) => {
-        if ('type' in row) {
-          const familyCol = row.type === 'Student'
-            ? `${row.source}${row.parentLinked ? ` · ${row.parentName || 'Parent linked'}` : ' · Unlinked'}`
-            : row.type === 'Parent' && row.familyChildren?.length
-              ? `${row.familyChildren.length} child(ren)`
-              : row.source;
-          return [
-            index + 1,
-            row.name,
-            row.type,
-            row.rcCode || '—',
-            row.email || row.phone || '—',
-            row.school,
-            row.klass,
-            familyCol,
-            row.status,
-            fmtDate(row.registered),
-          ];
-        }
         const rc = row.rcCode || (row.portalUserId ? accessCardCodeForStudent(row.portalUserId) : '—');
         return [
           index + 1,
@@ -616,437 +574,99 @@ export default function RecordsPage() {
   return (
     <div className="space-y-5 p-1 pb-10 mobile-page-root">
       <PeopleTabs />
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {listOpen && (
+        <ClassListMaker
+          people={listPeople()}
+          start={{ title: fType === 'all' ? 'People' : `${fType}s`, columns: ['name', 'kind', 'rc', 'contact', 'school', 'class', 'family'], sort: 'screen', group: 'none' }}
+          session={fSchool !== 'all' ? fSchool : ''}
+          onClose={() => setListOpen(false)}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-foreground tracking-tight">Records &amp; Family Directory</h1>
-          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            Search by name, RC code, email, phone, parent, or sibling. Filters stay saved in the address bar when you open a record and come back.
-          </p>
+          <h1 className="text-2xl font-bold text-foreground">{tab === 'people' ? 'People' : 'Registrations'}</h1>
+          <p className="text-sm text-muted-foreground">{tab === 'people' ? 'Learners, parents and teachers. Tap a name to see everything and act on it.' : 'Every login made here, with the batch it came from.'}</p>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-          <button disabled={tab === 'people' ? loading : regsLoading} onClick={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"><ArrowPathIcon className="w-4 h-4" /> Refresh</button>
-          <button onClick={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined)} disabled={printing || activeCount === 0} className="min-h-11 inline-flex items-center gap-2 px-3 rounded-xl bg-primary text-primary-foreground disabled:opacity-40 text-sm font-medium"><PrinterIcon className="w-4 h-4" />{printing ? 'Preparing PDF…' : selectedVisibleRows.length ? `Print selected (${selectedVisibleRows.length})` : `Print results (${activeCount})`}</button>
-          <button onClick={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined, 'save')} disabled={printing || activeCount === 0} className="min-h-11 inline-flex items-center gap-2 px-3 rounded-xl border border-border disabled:opacity-40 text-sm font-medium"><ArrowDownTrayIcon className="w-4 h-4" />Download PDF</button>
-          {tab === 'registrations' && canViewCredentials && (
-            <button onClick={() => printCards(selectedVisibleRows.length ? (selectedVisibleRows as Reg[]) : regsFiltered)} disabled={regsFiltered.length === 0} className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-40 text-xs font-black text-amber-800 dark:text-amber-200"><RectangleGroupIcon className="w-4 h-4" /> Print Cards</button>
-          )}
-          {tab === 'people' && (fType === 'Student' || fType === 'all') && (
-            <Link
-              href={`/dashboard/card-studio?tab=manage&type=student&view=roster${fSchool !== 'all' ? `&school=${encodeURIComponent(fSchool)}` : ''}`}
-              className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-black text-emerald-700 dark:text-emerald-300"
-            >
-              <UserGroupIcon className="w-4 h-4" /> RC Roster Print
-            </Link>
-          )}
-          <button onClick={exportCsv} disabled={activeCount === 0} className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-xs font-black text-primary-foreground shadow-lg"><ArrowDownTrayIcon className="w-4 h-4" /> CSV ({activeCount})</button>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="inline-flex rounded-xl border border-border bg-card p-1">
-        {(['people', 'registrations'] as const).map(t => (
-          <button key={t} onClick={() => switchTab(t)} className={`px-4 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${tab === t ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:text-foreground'}`}>
-            {t === 'people' ? 'People & Families' : 'Registrations & Logins'}
-          </button>
-        ))}
-      </div>
-
-      {/* Stat cards (click to filter) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {tab === 'people' ? (
-          <>
-            <StatCard label="All people" value={rows.length} active={fType === 'all' && fFamily === 'all'} onClick={() => { setFType('all'); setFFamily('all'); }} />
-            {['Student', 'Parent', 'Teacher', 'Lead', 'Prospect'].filter(t => typeCounts[t]).map(t => (
-              <StatCard key={t} label={t + 's'} value={typeCounts[t] ?? 0} active={fType === t} onClick={() => setFType(fType === t ? 'all' : t)} />
-            ))}
-          </>
-        ) : (
-          <>
-            <StatCard label="All logins" value={regs.length} active={fAccount === 'all'} onClick={() => setFAccount('all')} />
-            {['Active', 'Inactive'].map(a => (
-              <StatCard key={a} label={a} value={acctCounts[a] ?? 0} active={fAccount === a} onClick={() => setFAccount(fAccount === a ? 'all' : a)} />
-            ))}
-            {['Bulk register', 'Single student'].filter(t => regs.some(r => r.source === t)).map(t => (
-              <StatCard key={t} label={t} value={regs.filter(r => r.source === t).length} active={fSource === t} onClick={() => setFSource(fSource === t ? 'all' : t)} />
-            ))}
-          </>
-        )}
-      </div>
-
-      {/* Smart Family & Claim Quick Filters */}
-      {tab === 'people' && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {([
-            ['all', `All (${rows.length})`],
-            ['current_term', `This Term (${familyStats.currentTermStudents})`],
-            ...(familyStats.oldTermStudents > 0 ? [['old_term', `Old Term Unconfirmed (${familyStats.oldTermStudents})`] as [FamilyFilter, string]] : []),
-            ['linked', `Parent Linked (${familyStats.linkedStudents})`],
-            ['unlinked', `Needs Parent Claim (${familyStats.unlinkedStudents})`],
-            ['siblings', `Siblings 2+ (${familyStats.siblingRecords})`],
-            ['qr_claim', `QR Claimed (${familyStats.qrClaims})`],
-            ['consent_form', `Consent Form (${familyStats.consentForms})`],
-          ] as Array<[FamilyFilter, string]>).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFFamily(fFamily === key ? 'all' : key)}
-              className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                fFamily === key
-                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Filter bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <div className="relative col-span-2 sm:col-span-3 lg:col-span-2">
-          <MagnifyingGlassIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            aria-label="Search records"
-            value={q}
-            onChange={e => setQ(e.target.value)}
-            placeholder="Search name, RC-code, email, phone, parent or sibling…"
-            className={INPUT + ' w-full pl-9'}
-          />
-        </div>
-        <Select value={fSchool} onChange={setFSchool}><option value="all">All schools</option>{uniq(tab === 'people' ? rows : regs, 'school').map(s => <option key={s} value={s}>{s}</option>)}</Select>
-        <Select value={fClass} onChange={setFClass}><option value="all">All classes / grades</option>{uniq(tab === 'people' ? rows : regs, 'klass').map(c => <option key={c} value={c}>{c}</option>)}</Select>
-        {tab === 'people' ? (
-          <>
-            <Select value={fSource} onChange={setFSource}><option value="all">All sources</option>{uniq(rows, 'source').map(s => <option key={s} value={s}>{s}</option>)}</Select>
-            <Select value={fStatus} onChange={setFStatus}><option value="all">All statuses</option>{uniq(rows, 'status').map(s => <option key={s} value={s}>{s}</option>)}</Select>
-          </>
-        ) : (
-          <>
-            <Select value={fSource} onChange={setFSource}><option value="all">All registration types</option>{uniq(regs, 'source').map(s => <option key={s} value={s}>{s}</option>)}</Select>
-            <Select value={fBatch} onChange={setFBatch}><option value="all">All batches</option>{registrationBatches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}</Select>
-            {canViewCredentials ? (
-              <button onClick={() => setShowPw(v => !v)} className={INPUT + ' cursor-pointer text-left lg:col-span-2'}>{showPw ? 'Hide temporary passwords' : 'Reveal temporary passwords'}</button>
-            ) : (
-              <div className={INPUT + ' lg:col-span-2 text-muted-foreground'}>Credentials restricted to administrators</div>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
-        <label className="flex items-center gap-2 text-xs font-bold text-foreground">
-          <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} disabled={activeRows.length === 0} className="accent-primary" />
-          Select all filtered ({activeRows.length})
-        </label>
-        {selectedVisibleRows.length > 0 && <span className="text-xs text-primary font-black">{selectedVisibleRows.length} selected</span>}
-        {selectedVisibleRows.length > 0 && <button onClick={() => setSelectedRows(new Set())} className="text-xs font-bold text-muted-foreground hover:text-foreground">Clear selection</button>}
-        {hasActiveFilters && (
-          <button onClick={clearAllFilters} className="text-xs font-bold text-primary hover:underline">
-            Reset filters
-          </button>
-        )}
-        <span className="ml-auto hidden text-[10px] text-muted-foreground sm:inline">Ctrl/Cmd + P prints selected rows, or all filtered rows when none are selected.</span>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Sort</span>
-          <Select value={sortKey} onChange={setSortKey}>
-            {(tab === 'people'
-              ? ['registered', 'name', 'type', 'school', 'klass', 'source', 'status']
-              : ['registered', 'name', 'school', 'klass', 'source', 'batch', 'status', 'account']
-            ).map(k => <option key={k} value={k}>{SORT_LABELS[k as SortKey]}</option>)}
-          </Select>
-          <button onClick={() => setSortDir(d => d === 'asc' ? 'desc' : 'asc')} className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-black text-foreground">
-            {sortDir === 'asc' ? 'Ascending' : 'Descending'}
-          </button>
-        </div>
-        <div className="inline-flex rounded-xl border border-border bg-background p-1">
-          {(['table', 'cards'] as const).map(v => (
-            <button key={v} onClick={() => setView(v)} className={`min-h-11 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest ${view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
-              {v === 'table' ? 'Table' : 'Cards'}
-            </button>
+        <div role="group" aria-label="What to show" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1">
+          {([['people', 'People'], ['registrations', 'Registrations']] as const).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => switchTab(key)} className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>
           ))}
         </div>
       </div>
 
-      {err && tab === 'people' && <div className="px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-sm">{err}</div>}
-      {tab === 'registrations' && regsError && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-          <div>
-            <p className="text-sm font-black text-foreground">Registration records are temporarily unavailable</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Your data is safe. Retry the live register without leaving this page.</p>
+      <PeopleTools
+        search={q} onSearch={setQ}
+        kinds={tab === 'people' ? typeCounts : {}} kind={tab === 'people' ? fType : 'all'} total={totalCount} onKind={(kind) => setFType(fType === kind ? 'all' : kind)}
+        filters={filters}
+        sort={`${sortKey}:${sortDir}`} sorts={SORTS.filter((choice) => tab === 'registrations' || !/^(batch|account)/.test(choice.value)).filter((choice) => tab === 'people' || !choice.value.startsWith('type'))}
+        onSort={(value) => { const [key, dir] = value.split(':'); setSortKey(key as SortKey); setSortDir(dir as 'asc' | 'desc'); }}
+        onClear={clearAllFilters}
+        onPrint={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined)}
+        printing={printing ? 'Preparing…' : selectedVisibleRows.length ? `Print ${selectedVisibleRows.length} picked` : 'Print a list'}
+        count={printing ? 0 : activeCount}
+        onRefresh={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} busy={tab === 'people' ? loading : regsLoading}
+        more={tab === 'registrations' ? (
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+            {canViewCredentials && <button type="button" aria-pressed={showPw} onClick={() => setShowPw((v) => !v)} className={ACTION}>{showPw ? 'Hide passwords' : 'Show passwords'}</button>}
+            {canViewCredentials && <button type="button" disabled={!regsFiltered.length} onClick={() => void printCards(selectedVisibleRows.length ? (selectedVisibleRows as Reg[]) : regsFiltered)} className={ACTION}>Print login cards</button>}
+            <button type="button" disabled={printing || !activeCount} onClick={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined, 'save')} className={ACTION}>Download PDF</button>
+            <button type="button" disabled={!activeCount} onClick={exportCsv} className={ACTION}>Excel</button>
           </div>
-          <button onClick={() => void loadRegistrations()} disabled={regsLoading} className="rounded-xl bg-foreground px-4 py-2 text-xs font-black text-background disabled:opacity-50">
-            {regsLoading ? 'Retrying…' : 'Retry'}
-          </button>
+        ) : undefined}
+      />
+
+      {selectedVisibleRows.length > 0 && (
+        <p role="status" className="flex flex-wrap items-center gap-x-4 rounded-xl border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-foreground">
+          <span className="py-3">{selectedVisibleRows.length} picked</span>
+          <button type="button" onClick={() => setSelectedRows(new Set())} className="min-h-11 text-primary hover:underline">Clear</button>
+        </p>
+      )}
+      {((tab === 'people' && err) || (tab === 'registrations' && regsError)) && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+          <span>{tab === 'people' ? err : regsError}</span>
+          <button type="button" onClick={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} className={ACTION}>Try again</button>
         </div>
       )}
 
-      {/* Datasheet */}
-      {view === 'cards' ? (
-        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {visibleRows.map((row: any) => {
-            const rc = row.rcCode || (row.portalUserId ? accessCardCodeForStudent(row.portalUserId) : null);
-            return (
-              <div key={`${tab}-${row.type ?? ''}-${row.id}`} className="rounded-2xl border border-border bg-card p-4 hover:border-primary/40 transition-colors flex flex-col justify-between">
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <input type="checkbox" checked={selectedRows.has(rowSelectionKey(row))} onChange={() => toggleRow(row)} className="mt-1 accent-primary shrink-0" aria-label={`Select ${row.name}`} />
-                      <div className="min-w-0">
-                        <p className="font-bold text-foreground break-words">{row.name || 'Unnamed'}</p>
-                        <p className="text-xs text-muted-foreground break-all mt-0.5">{row.email || row.phone || '—'}</p>
+      {tab === 'people' ? (
+        <PeopleList
+          rows={visibleRows as Rec[]} total={activeCount}
+          picked={(row) => selectedRows.has(rowSelectionKey(row as Rec))} onPick={(row) => toggleRow(row as Rec)}
+          allPicked={allVisibleSelected} onPickAll={toggleAllVisible}
+          onOpen={setInspectRow} onCopy={(row) => void copy(row.rcCode, `${row.id}:rc`, `Copied ${row.rcCode}`)} copied={copied}
+          empty={loading ? 'Loading people…' : err ? 'The list could not be loaded.' : 'Nobody matches. Try fewer letters, or clear the filters.'}
+        />
+      ) : (
+        <section aria-label="Registrations" className="overflow-hidden rounded-2xl border border-border bg-card">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-border bg-muted/40 px-3 text-sm font-semibold text-foreground sm:px-4">
+            <input type="checkbox" className="h-5 w-5 accent-primary" checked={allVisibleSelected} disabled={!activeRows.length} onChange={toggleAllVisible} /> Pick all {activeCount}
+          </label>
+          {!regsFiltered.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{regsLoading || (!regsLoaded && !regsError) ? 'Loading registrations…' : regsError ? 'Registration records could not be loaded.' : 'Nothing matches.'}</p> : (
+            <ul className="divide-y divide-border">
+              {(visibleRows as Reg[]).map((r) => {
+                const rc = r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : null);
+                return (
+                  <li key={r.id} className="flex items-start gap-3 px-3 py-3 sm:px-4">
+                    <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-primary" checked={selectedRows.has(rowSelectionKey(r))} onChange={() => toggleRow(r)} aria-label={`Pick ${r.name}`} />
+                    <div className="min-w-0 flex-1 text-sm">
+                      <p className="flex flex-wrap items-center gap-x-2"><span className="break-words text-base font-bold text-foreground">{r.name}</span><span className={`font-semibold ${ACCT_COLOR[r.account] ?? 'text-muted-foreground'}`}>{r.account}</span></p>
+                      <p className="break-words text-muted-foreground">{[r.klass, r.school, r.batchName, r.registered ? fmtDate(r.registered) : ''].filter(Boolean).join(' · ')}</p>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        {r.email && <button type="button" onClick={() => void copy(r.email, r.id + 'e', 'Email copied')} className={`${ACTION} max-w-full break-all`}>{copied === r.id + 'e' ? 'Copied' : r.email}</button>}
+                        {canViewCredentials && showPw && r.password && <button type="button" onClick={() => void copy(r.password, r.id + 'p', 'Password copied')} className={`${ACTION} font-mono`}>{copied === r.id + 'p' ? 'Copied' : r.password}</button>}
+                        {rc && <button type="button" onClick={() => void copy(rc, `${r.id}:rrc`, `Copied ${rc}`)} className={`${ACTION} font-mono`}>{copied === `${r.id}:rrc` ? 'Copied' : rc}</button>}
+                        {r.portalUserId ? <>
+                          <button type="button" onClick={() => window.open(resultCheckHref(r), '_blank', 'noopener,noreferrer')} className={ACTION}>Result</button>
+                          {canViewCredentials && <button type="button" onClick={() => void printCards([r])} className={ACTION}>Print card</button>}
+                        </> : <span className="self-center text-muted-foreground">No live account</span>}
                       </div>
                     </div>
-                    {tab === 'people' ? (
-                      <span className={`shrink-0 text-[9px] font-black px-2 py-0.5 rounded-full border ${TYPE_COLOR[row.type] ?? 'bg-muted text-foreground border-border'}`}>{row.type}</span>
-                    ) : (
-                      <span className={`shrink-0 text-[10px] font-black ${ACCT_COLOR[row.account] ?? 'text-muted-foreground'}`}>{row.account}</span>
-                    )}
-                  </div>
-
-                  {/* RC Code + Family / Sibling Strip */}
-                  {(rc || row.type === 'Student' || (row.type === 'Parent' && row.familyChildren?.length > 0)) && (
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      {rc && (
-                        <button
-                          type="button"
-                          onClick={() => void copy(rc, `${row.id}:rc`, `Copied ${rc}`)}
-                          className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-black text-primary hover:bg-primary/20 transition-colors"
-                          title="Tap to copy RC student number"
-                        >
-                          {rc}{copied === `${row.id}:rc` ? ' ✓' : ''}
-                        </button>
-                      )}
-                      {tab === 'people' && row.type === 'Student' && row.sessionStatus === 'confirmed_current' && (
-                        <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-200">
-                          This Term
-                        </span>
-                      )}
-                      {tab === 'people' && row.type === 'Student' && row.sessionStatus === 'carryover_unconfirmed' && (
-                        <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                          Old Term
-                        </span>
-                      )}
-                      {tab === 'people' && row.type === 'Student' && (
-                        row.parentLinked ? (
-                          <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                            ✓ {row.parentName ? `Parent: ${row.parentName}` : 'Parent linked'}
-                            {row.siblingCount > 0 ? ` · +${row.siblingCount} sibling${row.siblingCount !== 1 ? 's' : ''}` : ''}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                            Needs parent claim
-                          </span>
-                        )
-                      )}
-                      {tab === 'people' && row.type === 'Parent' && Array.isArray(row.familyChildren) && row.familyChildren.length > 0 && (
-                        <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                          {row.familyChildren.length} {row.familyChildren.length === 1 ? 'child' : 'siblings'}: {row.familyChildren.slice(0, 3).join(', ')}{row.familyChildren.length > 3 ? '…' : ''}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
-                    <div><p className="text-muted-foreground text-[10px] uppercase font-black">School</p><p className="text-foreground truncate">{row.school || '—'}</p></div>
-                    <div><p className="text-muted-foreground text-[10px] uppercase font-black">Class / Grade</p><p className="text-foreground truncate">{row.klass || '—'}</p></div>
-                    {tab === 'registrations' ? (
-                      <>
-                        <div><p className="text-muted-foreground text-[10px] uppercase font-black">Type</p><p className="text-foreground truncate">{row.source || '—'}</p></div>
-                        <div><p className="text-muted-foreground text-[10px] uppercase font-black">Batch</p><p className="text-foreground truncate">{row.batchName || '—'}</p></div>
-                      </>
-                    ) : (
-                      <>
-                        <div><p className="text-muted-foreground text-[10px] uppercase font-black">Source</p><p className="text-foreground truncate">{row.source || '—'}</p></div>
-                        <div><p className="text-muted-foreground text-[10px] uppercase font-black">Registered</p><p className="text-foreground truncate">{fmtDate(row.registered)}</p></div>
-                      </>
-                    )}
-                  </div>
-
-                  {tab === 'registrations' && canViewCredentials && (
-                    <div className="mt-3 rounded-xl border border-border bg-background p-3">
-                      <p className="text-[10px] uppercase font-black text-muted-foreground">Temporary password</p>
-                      <button
-                        onClick={() => showPw && copy(row.password, row.id + 'cp', 'Password copied')}
-                        disabled={!showPw || !row.password}
-                        className="font-mono text-amber-700 dark:text-amber-300 text-sm hover:text-amber-800 dark:hover:text-amber-200 disabled:cursor-default"
-                      >
-                        {showPw ? (row.password || '—') : '••••••'}{copied === row.id + 'cp' && ' ✓'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 mt-4 pt-3 border-t border-border/60">
-                  {tab === 'people' ? (
-                    <>
-                      <button type="button" onClick={() => setInspectRow(row)} className="min-h-10 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-black uppercase tracking-widest">
-                        Details
-                      </button>
-                      <button type="button" onClick={() => router.push(row.href)} className="min-h-10 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[10px] font-black uppercase tracking-widest">
-                        Open
-                      </button>
-                      {row.type === 'Student' && (
-                        <>
-                          <button
-                            onClick={() => router.push(`/dashboard/reports/builder?student=${encodeURIComponent(row.id)}`)}
-                            className="min-h-10 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[10px] font-black uppercase tracking-widest"
-                          >
-                            Write Report
-                          </button>
-                          {rc && (
-                            <button
-                              onClick={() => window.open(`/result-check/${encodeURIComponent(rc)}?via=qr`, '_blank', 'noopener,noreferrer')}
-                              className="min-h-10 px-2.5 py-1.5 rounded-lg border border-primary/30 text-primary hover:bg-primary/10 text-[10px] font-black uppercase tracking-widest"
-                            >
-                              Result Card
-                            </button>
-                          )}
-                          {rc && !row.parentLinked && (
-                            <button
-                              onClick={() => void copy(`${window.location.origin}/parent-claim?code=${encodeURIComponent(rc)}`, `${row.id}:claim`, 'Copied parent claim link')}
-                              className="min-h-10 px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 text-[10px] font-black uppercase tracking-widest"
-                            >
-                              Copy Claim Link
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <button onClick={() => copy(row.email, row.id + 'ce', 'Email copied')} className="min-h-10 px-3 py-1.5 rounded-lg border border-border text-foreground text-[10px] font-black uppercase tracking-widest">Copy Email</button>
-                      {canViewCredentials && showPw && row.password && <button onClick={() => copy(row.password, row.id + 'cp2', 'Password copied')} className="min-h-10 px-3 py-1.5 rounded-lg border border-border text-foreground text-[10px] font-black uppercase tracking-widest">Copy Password</button>}
-                      {row.portalUserId && (
-                        <button onClick={() => window.open(resultCheckHref(row), '_blank', 'noopener,noreferrer')} className="min-h-10 px-3 py-1.5 rounded-lg border border-primary/30 text-primary text-[10px] font-black uppercase tracking-widest">Result Card</button>
-                      )}
-                      {canViewCredentials && <button onClick={() => printCards([row])} className="min-h-10 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[10px] font-black uppercase tracking-widest">Print Card</button>}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {activeCount === 0 && !regsLoading && !regsError && <div className="sm:col-span-2 xl:col-span-3 px-3 py-12 text-center text-muted-foreground text-sm">No records match your filters.</div>}
-          {tab === 'registrations' && regsLoading && <div className="sm:col-span-2 xl:col-span-3 px-3 py-12 text-center text-muted-foreground text-sm">Loading registration records…</div>}
-        </div>
-      ) : (
-        <div className="border border-border rounded-2xl overflow-hidden bg-card">
-          <div className="overflow-auto max-h-[64vh]">
-            {tab === 'people' ? (
-              <table className="w-full text-sm min-w-[960px]">
-                <thead className="sticky top-0 z-10 bg-muted text-[10px] uppercase tracking-widest text-muted-foreground shadow-sm">
-                  <tr>
-                    <th className="px-3 py-3"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="accent-primary" aria-label="Select all filtered records" /></th>
-                    {['Name', 'Type', 'RC Code', 'Parent / Family', 'Email / Phone', 'School', 'Class / Grade', 'Source', 'Actions'].map(h => (
-                      <th key={h} className="text-left font-black px-3 py-3 whitespace-nowrap">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(visibleRows as Rec[]).map(r => (
-                    <tr key={`${r.type}-${r.id}`} onClick={() => router.push(r.href)} className="border-t border-border even:bg-muted/30 hover:bg-primary/5 cursor-pointer transition-colors">
-                      <td className="px-3 py-2.5"><input type="checkbox" checked={selectedRows.has(rowSelectionKey(r))} onChange={() => toggleRow(r)} onClick={(e) => e.stopPropagation()} className="accent-primary" aria-label={`Select ${r.name}`} /></td>
-                      <td className="px-3 py-2.5 font-bold text-foreground whitespace-nowrap">{r.name}</td>
-                      <td className="px-3 py-2.5"><span className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${TYPE_COLOR[r.type] ?? 'bg-muted text-foreground border-border'}`}>{r.type}</span></td>
-                      <td className="px-3 py-2.5 whitespace-nowrap font-mono text-xs" onClick={(e) => e.stopPropagation()}>
-                        {r.rcCode ? (
-                          <button type="button" onClick={() => void copy(r.rcCode, `${r.id}:trc`, `Copied ${r.rcCode}`)} className="text-primary font-bold hover:underline">
-                            {r.rcCode}
-                          </button>
-                        ) : '—'}
-                      </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap text-xs">
-                        {r.type === 'Student' ? (
-                          r.parentLinked ? (
-                            <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                              {r.parentName || 'Linked'}{r.siblingCount ? ` (+${r.siblingCount})` : ''}
-                            </span>
-                          ) : (
-                            <span className="text-amber-700 dark:text-amber-300 font-semibold">Unlinked</span>
-                          )
-                        ) : r.type === 'Parent' && r.familyChildren?.length ? (
-                          <span className="text-foreground">{r.familyChildren.slice(0, 2).join(', ')}{r.familyChildren.length > 2 ? ` +${r.familyChildren.length - 2}` : ''}</span>
-                        ) : '—'}
-                      </td>
-                      <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap text-xs">{r.email || r.phone || '—'}</td>
-                      <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.school || '—'}</td>
-                      <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.klass || '—'}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap"><span className="text-[10px] font-bold text-muted-foreground">{r.source}</span></td>
-                      <td className="px-3 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => setInspectRow(r)} className="text-[10px] font-black uppercase tracking-wider text-primary hover:underline">Details</button>
-                          <button type="button" onClick={() => router.push(r.href)} className="text-[10px] font-black uppercase tracking-wider text-foreground hover:underline">Open</button>
-                          {r.type === 'Student' && (
-                            <button type="button" onClick={() => router.push(`/dashboard/reports/builder?student=${encodeURIComponent(r.id)}`)} className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 hover:underline">Report</button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {peopleFiltered.length === 0 && <tr><td colSpan={10} className="px-3 py-12 text-center text-muted-foreground text-sm">No records match your filters.</td></tr>}
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-sm min-w-[1020px]">
-                <thead className="sticky top-0 z-10 bg-muted text-[10px] uppercase tracking-widest text-muted-foreground shadow-sm">
-                  <tr>
-                    <th className="px-3 py-3"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="accent-primary" aria-label="Select all filtered registrations" /></th>
-                    {['Name', 'RC Code', 'Login Email', ...(canViewCredentials ? ['Password'] : []), 'Grade', 'School', 'Batch', 'Account', 'Registered', 'Actions'].map(h => (
-                      <th key={h} className="text-left font-black px-3 py-3 whitespace-nowrap">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(visibleRows as Reg[]).map(r => {
-                    const rc = r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : null);
-                    return (
-                      <tr key={r.id} className="border-t border-border even:bg-muted/30 hover:bg-primary/5 transition-colors">
-                        <td className="px-3 py-2.5"><input type="checkbox" checked={selectedRows.has(rowSelectionKey(r))} onChange={() => toggleRow(r)} className="accent-primary" aria-label={`Select ${r.name}`} /></td>
-                        <td className="px-3 py-2.5 font-bold text-foreground whitespace-nowrap">{r.name}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap font-mono text-xs">
-                          {rc ? (
-                            <button type="button" onClick={() => void copy(rc, `${r.id}:rrc`, `Copied ${rc}`)} className="text-primary font-bold hover:underline">{rc}</button>
-                          ) : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap"><button onClick={() => copy(r.email, r.id + 'e', 'Email copied')} className="hover:text-foreground" title="Copy email">{r.email || '—'}{copied === r.id + 'e' && ' ✓'}</button></td>
-                        {canViewCredentials && (
-                          <td className="px-3 py-2.5 whitespace-nowrap font-mono"><button onClick={() => showPw && copy(r.password, r.id + 'p', 'Password copied')} disabled={!showPw || !r.password} className="text-amber-700 dark:text-amber-300 hover:text-amber-800 dark:hover:text-amber-200 disabled:cursor-default" title={showPw ? 'Copy temporary password' : 'Reveal passwords to enable copying'}>{showPw ? (r.password || '—') : '••••••'}{copied === r.id + 'p' && ' ✓'}</button></td>
-                        )}
-                        <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.klass || '—'}</td>
-                        <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.school || '—'}</td>
-                        <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.batchName || '—'}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap"><span className={`text-[10px] font-black ${ACCT_COLOR[r.account] ?? 'text-muted-foreground'}`}>{r.account}</span></td>
-                        <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{r.registered ? new Date(r.registered).toLocaleDateString('en-GB') : '—'}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          {r.portalUserId ? (
-                            <div className="flex items-center gap-2">
-                              <button onClick={() => window.open(resultCheckHref(rowForReg(r)), '_blank', 'noopener,noreferrer')} className="text-[10px] font-black uppercase tracking-widest text-primary hover:text-primary/80">
-                                Result
-                              </button>
-                              {canViewCredentials && (
-                                <button onClick={() => printCards([r])} className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300 hover:underline">
-                                  Card
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[10px] font-bold text-muted-foreground">No live account</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {regsFiltered.length === 0 && <tr><td colSpan={12} className="px-3 py-12 text-center text-muted-foreground text-sm">{regsError ? 'Use Retry above to load registration records.' : regsLoading || !regsLoaded ? 'Loading registration records…' : 'No registrations match your filters.'}</td></tr>}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
 
       {pageCount > 1 && (
@@ -1056,10 +676,6 @@ export default function RecordsPage() {
           <button disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-xl border border-border px-4 disabled:opacity-40">Next</button>
         </div>
       )}
-      <p className="text-[10px] text-muted-foreground px-1">
-        Showing <span className="text-foreground font-bold">{visibleRows.length}</span> of {activeCount} filtered ({totalCount} total) {tab === 'people' ? 'records' : 'registrations'} ·
-        {tab === 'people' ? ' tap any RC code to copy ·' : canViewCredentials ? ' reveal credentials before copying ·' : ' credential secrets are restricted ·'} live data, no stale copies.
-      </p>
 
       {/* Quick-Inspect Record Detail Drawer */}
       {inspectRow && (() => {
@@ -1089,20 +705,20 @@ export default function RecordsPage() {
               <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border bg-muted/20">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-black text-foreground truncate">{inspectRow.name || 'Unnamed'}</h3>
+                    <h3 className="text-base font-semibold text-foreground truncate">{inspectRow.name || 'Unnamed'}</h3>
                     {inspectRow.type && (
-                      <span className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${TYPE_COLOR[inspectRow.type] ?? 'bg-muted text-foreground border-border'}`}>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${TYPE_COLOR[inspectRow.type] ?? 'bg-muted text-foreground border-border'}`}>
                         {inspectRow.type}
                       </span>
                     )}
                     {inspectRow.sessionStatus === 'confirmed_current' && (
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-200">
-                        This Term
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-200">
+                        In class this term
                       </span>
                     )}
                     {inspectRow.sessionStatus === 'carryover_unconfirmed' && (
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
-                        Old Term
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+                        Not confirmed this term
                       </span>
                     )}
                   </div>
@@ -1114,36 +730,36 @@ export default function RecordsPage() {
                   type="button"
                   onClick={() => setInspectRow(null)}
                   aria-label="Close record details"
-                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                  className="min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
                 >
                   ✕
                 </button>
               </div>
 
-              <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="p-5 space-y-4 overflow-y-auto text-sm">
                 {/* Identity & Contact Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="rounded-xl border border-border bg-background p-3 space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">RC Access Code</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Card code</p>
                     {rc ? (
                       <button
                         type="button"
                         onClick={() => void copy(rc, `${inspectRow.id}:drc`, `Copied ${rc}`)}
-                        className="font-mono text-sm font-black text-primary hover:underline"
+                        className="font-mono text-sm font-semibold text-primary hover:underline"
                       >
                         {rc} {copied === `${inspectRow.id}:drc` ? '✓' : '· Tap to copy'}
                       </button>
                     ) : <p className="text-muted-foreground">—</p>}
                   </div>
                   <div className="rounded-xl border border-border bg-background p-3 space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Status &amp; Source</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Status</p>
                     <p className="font-bold text-foreground capitalize">
                       {inspectRow.status || 'Active'} · <span className="text-muted-foreground font-semibold">{inspectRow.source || 'Portal'}</span>
                     </p>
-                    <p className="text-[10px] text-muted-foreground">Registered: {fmtDate(inspectRow.registered)}</p>
+                    <p className="text-xs text-muted-foreground">Registered: {fmtDate(inspectRow.registered)}</p>
                   </div>
                   <div className="rounded-xl border border-border bg-background p-3 space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Email</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Email</p>
                     {inspectRow.email ? (
                       <button
                         type="button"
@@ -1155,12 +771,12 @@ export default function RecordsPage() {
                     ) : <p className="text-muted-foreground">—</p>}
                   </div>
                   <div className="rounded-xl border border-border bg-background p-3 space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Phone / WhatsApp</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Phone / WhatsApp</p>
                     {inspectRow.phone ? (
                       <div className="flex items-center gap-2 flex-wrap">
                         <a href={`tel:${inspectRow.phone}`} className="font-bold text-foreground hover:text-primary">{inspectRow.phone}</a>
                         {waHref && (
-                          <a href={waHref} target="_blank" rel="noopener noreferrer" className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black text-[10px] hover:bg-emerald-500/25">
+                          <a href={waHref} target="_blank" rel="noopener noreferrer" className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold text-xs hover:bg-emerald-500/25">
                             WhatsApp
                           </a>
                         )}
@@ -1172,7 +788,7 @@ export default function RecordsPage() {
                 {/* Family / Sibling Section */}
                 {(inspectRow.type === 'Student' || (inspectRow.type === 'Parent' && inspectRow.familyChildren?.length > 0)) && (
                   <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-1.5">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Family &amp; Parent Link</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Family</p>
                     {inspectRow.type === 'Student' ? (
                       inspectRow.parentLinked ? (
                         <p className="text-emerald-700 dark:text-emerald-300 font-bold">
@@ -1181,7 +797,7 @@ export default function RecordsPage() {
                         </p>
                       ) : (
                         <p className="text-amber-800 dark:text-amber-300 font-bold">
-                          Not yet linked to a parent portal — share the Parent Claim link below.
+                          No parent yet. Send the parent link below.
                         </p>
                       )
                     ) : (
@@ -1198,49 +814,49 @@ export default function RecordsPage() {
                 <button
                   type="button"
                   onClick={() => { const h = inspectRow.href; setInspectRow(null); router.push(h); }}
-                  className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black uppercase tracking-wider"
+                  className="min-h-11 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold"
                 >
-                  Open Profile
+                  Open record
                 </button>
                 {profile?.role === 'admin' && [
                   ...(inspectRow.type === 'Student' ? [['Send login', '/dashboard/students/resend-credentials']] : []),
                   ...(['Student', 'Teacher', 'Parent', 'School'].includes(inspectRow.type) ? [['Account', '/dashboard/users']] : []),
                 ].map(([label, page]) => (
-                  <Link key={page} href={`${page}?search=${encodeURIComponent(inspectRow.email || inspectRow.name)}`} className="px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black uppercase tracking-wider">{label}</Link>
+                  <Link key={page} href={`${page}?search=${encodeURIComponent(inspectRow.email || inspectRow.name)}`} className="min-h-11 inline-flex items-center px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-sm font-semibold">{label}</Link>
                 ))}
                 {inspectRow.type === 'Student' && (
                   <button
                     type="button"
                     onClick={() => { const sid = inspectRow.id; setInspectRow(null); router.push(`/dashboard/reports/builder?student=${encodeURIComponent(sid)}`); }}
-                    className="px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black uppercase tracking-wider"
+                    className="min-h-11 inline-flex items-center px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-sm font-semibold"
                   >
-                    Write Report
+                    Write report
                   </button>
                 )}
                 {rc && (
                   <button
                     type="button"
                     onClick={() => window.open(`/result-check/${encodeURIComponent(rc)}?via=qr`, '_blank', 'noopener,noreferrer')}
-                    className="px-3 py-2 rounded-xl border border-primary/30 bg-primary/10 text-primary text-[11px] font-black uppercase tracking-wider"
+                    className="min-h-11 inline-flex items-center px-3 rounded-xl border border-primary/30 bg-primary/10 text-primary text-sm font-semibold"
                   >
-                    Result Card
+                    Result
                   </button>
                 )}
                 {rc && inspectRow.type === 'Student' && !inspectRow.parentLinked && (
                   <button
                     type="button"
                     onClick={() => void copy(`${window.location.origin}/parent-claim?code=${encodeURIComponent(rc)}`, `${inspectRow.id}:dclaim`, 'Copied parent claim link')}
-                    className="px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[11px] font-black uppercase tracking-wider"
+                    className="min-h-11 inline-flex items-center px-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-sm font-semibold"
                   >
-                    Copy Claim Link
+                    Copy parent link
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={copySummary}
-                  className="ml-auto px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[11px] font-bold"
+                  className="ml-auto min-h-11 inline-flex items-center px-3 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-sm font-bold"
                 >
-                  Copy Details
+                  Copy details
                 </button>
               </div>
             </div>
@@ -1251,6 +867,3 @@ export default function RecordsPage() {
   );
 }
 
-function rowForReg(r: Reg): Reg {
-  return r;
-}

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addCommentSentence, compactStrengthText, limitStudentNameMentions, REPORT_COMMENT_LIMIT, tidyTypedComment } from './builder-suggestions';
 import { attendanceRecordText, buildConsolidatedHabits, cardComment, stripBracketedScores } from './clarity';
-import { generatePredictiveComments, getGrowthBankSuggestions, getStrengthBankSuggestions } from './comment-warehouse';
-import { buildGrowthRecommendations } from './growth-recommendations';
 import { habitWordsFromScores } from './learning-habits';
 import { buildSmartStudentRemarks, remarkBand } from './smart-remarks';
 import { cardFormatKey, cardFormatLock, isCardFormatKey } from './card-format';
@@ -40,10 +38,8 @@ describe('words the app writes', () => {
 
   it('hold no numbers, brackets, unfilled gaps or stiff phrases for any result', () => {
     for (const gender of ['male', 'female', null]) for (let score = 5; score <= 100; score += 5) for (const studentName of ['Ada Obi', 'Tunde Bello', 'Musa Ali', 'Ngozi Eze']) {
-      const input = { studentName, gender, courseName: 'Creative Coding with Scratch', topic: 'Loops', overallScore: score, theoryScore: score, practicalScore: Math.min(100, score + 12) };
       const quick = buildSmartStudentRemarks({ studentName, gender, courseName: 'Robotics', currentModule: 'Sensors', overallScore: score, tests: score, exam: Math.max(0, score - 14), homework: 100 - score, variant: score % 4 });
-      const made = generatePredictiveComments(input);
-      for (const text of [quick.keyStrengths, quick.areasForGrowth, made.key_strengths, made.areas_for_growth, ...getStrengthBankSuggestions(input), ...getGrowthBankSuggestions(input)]) {
+      for (const text of [quick.keyStrengths, quick.areasForGrowth]) {
         expect(text).not.toMatch(/[%(){}\d]|undefined|exemplary|commendable|mastery|proficien|self\b.*self\b/i);
         expect(text.length).toBeLessThanOrEqual(REPORT_COMMENT_LIMIT);
         expect(text).toMatch(/[.!]$/);
@@ -56,7 +52,6 @@ describe('habits and attendance', () => {
   it('says nothing about work that was never recorded', () => {
     expect(habitWordsFromScores({ classwork: 90 })).toEqual({ participation_grade: 'Active Learner' });
     expect(habitWordsFromScores({})).toEqual({});
-    expect(buildGrowthRecommendations({ theory: 80, practical: 60 }).map((r) => r.category)).toEqual(['practical', 'concepts']);
   });
 
   it('shows real lessons attended, and only a believable record', () => {

@@ -203,21 +203,21 @@ export async function GET(
     }
 
     const studentIds = Array.from(latestByStudent.keys());
-    const [{ data: studentProfiles }, { data: reportRows }] = await Promise.all([
-      studentIds.length > 0
-        ? admin
-            .from('portal_users')
-            .select('id, full_name, email, section_class, grade')
-            .in('id', studentIds)
-        : Promise.resolve({ data: [] }),
-      studentIds.length > 0
-        ? admin
-            .from('student_progress_reports')
-            .select('id, student_id, overall_score, overall_grade, is_published, report_term, report_period')
-            .in('student_id', studentIds)
-            .ilike('report_term', `%${selectedTerm.term_label}%`)
-        : Promise.resolve({ data: [] }),
+    const [profiles, reports, contacts] = await Promise.all([
+      fetchRowsByIds<any>(studentIds, (ids) => admin.from('portal_users')
+        .select('id, full_name, email, section_class, grade, gender, date_of_birth, metadata').in('id', ids)),
+      fetchRowsByIds<any>(studentIds, (ids) => admin.from('student_progress_reports')
+        .select('id, student_id, overall_score, overall_grade, is_published, report_term, report_period, student_grade')
+        .in('student_id', ids).ilike('report_term', `%${selectedTerm.term_label}%`)),
+      fetchRowsByIds<any>(studentIds, (ids) => admin.from('students')
+        .select('user_id, parent_name, parent_phone, parent_email').in('user_id', ids)),
     ]);
+    if (profiles.error || reports.error || contacts.error) {
+      return NextResponse.json({ error: 'The class list could not be loaded. Please try again.' }, { status: 500 });
+    }
+    const studentProfiles = profiles.data;
+    const reportRows = reports.data;
+    const contactOf = new Map<string, any>(contacts.data.map((row) => [row.user_id, row]));
 
     const profileMap = new Map<string, any>();
     for (const p of (studentProfiles ?? []) as any[]) {
@@ -243,6 +243,8 @@ export async function GET(
         const row = latestByStudent.get(sid)!;
         const prof = profileMap.get(sid);
         const rep = reportByStudent.get(sid);
+        const onFile = contactOf.get(sid);
+        const said = (key: string) => String(onFile?.[key] || prof?.metadata?.[key] || '').trim() || null;
         const statusNorm = String(row.status || 'active').toLowerCase();
         // Moving someone after the term ended does not mean they left during it.
         const isWithdrawn = selectedTerm.is_current
@@ -254,7 +256,13 @@ export async function GET(
           class_then_id: fromElsewhere.length > 0 ? row.class_id : null,
           full_name: prof?.full_name || 'Student',
           email: prof?.email || null,
-          grade: prof?.grade || prof?.section_class || null,
+          // The grade on that term's report is the grade they were in then.
+          grade: rep?.student_grade || prof?.grade || prof?.section_class || null,
+          gender: prof?.gender || null,
+          date_of_birth: prof?.date_of_birth || null,
+          parent_name: said('parent_name'),
+          parent_phone: said('parent_phone'),
+          parent_email: said('parent_email'),
           status: isWithdrawn ? 'withdrawn' : statusNorm === 'completed' ? 'completed' : 'active',
           started_at: row.started_at,
           ended_at: row.ended_at,

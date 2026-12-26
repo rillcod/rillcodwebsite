@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildListGroups, classListCsv, classListHtml, columnsWithData, displayPhone, LIST_PRESETS, listIsLandscape, listKey, NAMES_ON_SCREEN, normalizeListConfig, resultWord, type ListConfig } from './class-list';
+import { buildListGroups, classListCsv, classListHtml, columnsWithData, displayPhone, LIST_PRESETS, listIsLandscape, listKey, NAMES_ON_SCREEN, normalizeListConfig, pastTermStudents, resultWord, type ListConfig } from './class-list';
 
 const students = [
   { id: '11111111-1111-4111-8111-111111111111', full_name: 'Zainab <b>Bello</b>', grade: 'JSS 1', class_name: 'JSS 1A', parent_name: 'Mrs Bello', parent_phone: '+2348031234567' },
@@ -35,6 +35,17 @@ describe('class lists', () => {
   it('opens damaged layouts and gives one key per list', () => {
     expect(normalizeListConfig({ columns: ['nope'], spareRows: 'x' })).toMatchObject({ columns: ['name', 'grade'], spareRows: 0 });
     expect(listKey('Parent phone list', 'First Term 2026/2027')).toBe(listKey(' parent PHONE list ', 'first term 2026/2027'));
+  });
+  it('prints an earlier term with the class they were in then, and leaves out those who had left', () => {
+    const then = pastTermStudents([
+      { id: students[0].id, full_name: 'Zainab Bello', grade: 'JSS 1', parent_phone: '08031234567', status: 'completed', has_report: true, report_published: true },
+      { id: students[1].id, full_name: 'Ada Okafor', class_then: 'JSS 2 Old', status: 'active' },
+      { id: students[2].id, full_name: 'Left Early', status: 'withdrawn' },
+    ], 'JSS 1A', 'Test School');
+    const groups = buildListGroups(then, LIST_PRESETS[0].config);
+    expect(groups.map((g) => [g.label, g.rows.map((r) => r.full_name)])).toEqual([['JSS 1A', ['Zainab Bello']], ['JSS 2 Old', ['Ada Okafor']]]);
+    expect(groups[0].rows[0]).toMatchObject({ parent_phone: '08031234567', result: 'Published', school_name: 'Test School' });
+    expect(buildListGroups(then, { ...LIST_PRESETS[0].config, who: 'everyone' }).flatMap((g) => g.rows)).toHaveLength(3);
   });
   it('leaves foreign numbers as typed', () => { expect(displayPhone('+44 7911 123456')).toBe('+44 7911 123456'); });
 });

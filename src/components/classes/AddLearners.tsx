@@ -569,7 +569,7 @@ const person = (s: SchoolLearner) => (
             <p className="font-bold text-foreground">New logins</p>
             <span className="flex gap-4">
               <button type="button" onClick={() => void copyLogins(logins)} className={link}>Copy</button>
-              <Link href={`/dashboard/classes/${classId}/cards`} className={link}>Print cards</Link>
+              <Link href={`/dashboard/card-studio?type=student&class_id=${classId}`} className={link}>Print cards</Link>
             </span>
           </div>
           {logins.map((a) => <p key={a.id} className="break-all text-xs text-muted-foreground"><strong className="text-foreground">{a.name}</strong> {a.email} / {a.password}</p>)}

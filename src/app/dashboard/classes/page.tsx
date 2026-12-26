@@ -294,7 +294,9 @@ export default function ClassesPage() {
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
           {listMakerOpen && (
             <ClassListMaker
-              classes={(pastTerm ? listed : inUse).map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '' }))}
+              classes={listed.map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '', termCounts: c.term_counts ?? {}, away: isPutAway(c) || Boolean(c.hidden) }))}
+              terms={pastTerms}
+              initialTerm={pastTerm?.id}
               initialIds={[]}
               session={getSessionBoundary().periodLabel}
               onClose={() => setListMakerOpen(false)}
@@ -328,14 +330,6 @@ export default function ClassesPage() {
                     </button>
                   )}
                   <Link
-                    href="/dashboard/classes/transfer-requests"
-                    onClick={() => setShowMoreMenu(false)}
-                    className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                  >
-                    <ArrowsRightLeftIcon className="h-4 w-4 text-amber-500" />
-                    Requests between teachers
-                  </Link>
-                  <Link
                     href="/dashboard/classes/transfer"
                     onClick={() => setShowMoreMenu(false)}
                     className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
@@ -343,16 +337,6 @@ export default function ClassesPage() {
                     <ArrowsRightLeftIcon className="h-4 w-4 text-primary" />
                     Move learners between classes
                   </Link>
-                  {profile?.role !== 'school' && (
-                    <Link
-                      href="/dashboard/students/bulk-enroll"
-                      onClick={() => setShowMoreMenu(false)}
-                      className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                    >
-                      <UserGroupIcon className="h-4 w-4 text-emerald-500" />
-                      Add learners from a file
-                    </Link>
-                  )}
                   {(profile?.role === 'admin' || profile?.role === 'school') && (
                     <button
                       type="button"

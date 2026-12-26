@@ -19,7 +19,7 @@ export async function downloadListPdf(html: string, filename: string): Promise<v
   doc.text(side, width - 10, 15, { align: 'right' });
 
   autoTable(doc, {
-    startY: 28, margin: { left: 10, right: 10, bottom: 12 }, theme: 'grid', rowPageBreak: 'avoid', showHead: 'everyPage',
+    startY: Math.max(28, 15 + side.length * 4.5), margin: { left: 10, right: 10, bottom: 12 }, theme: 'grid', rowPageBreak: 'avoid', showHead: 'everyPage',
     head: [Array.from(table.querySelectorAll('thead th')).map((th) => plain(th.textContent?.trim() ?? ''))],
     body: Array.from(table.querySelectorAll('tbody tr')).map((tr) => Array.from(tr.children).map((td) => ({
       content: plain(td.textContent?.replace(/\s+/g, ' ').trim() ?? ''),
@@ -32,6 +32,14 @@ export async function downloadListPdf(html: string, filename: string): Promise<v
     headStyles: { fillColor: [243, 244, 246], textColor: [17, 24, 39], fontStyle: 'bold', fontSize: 9 },
     columnStyles: { 0: { cellWidth: 10, halign: 'center' } },
   });
+  const sign = Array.from(page.querySelectorAll('footer p')).map((p) => plain(p.textContent ?? ''));
+  if (sign.length) {
+    let y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 24;
+    if (y > height - 14) { doc.addPage(); y = 40; }
+    const each = (width - 20) / sign.length;
+    doc.setFont('helvetica', 'normal').setFontSize(10).setDrawColor(17, 24, 39);
+    sign.forEach((label, i) => { doc.line(10 + i * each, y, 10 + (i + 1) * each - 8, y); doc.text(label, 10 + i * each, y + 5); });
+  }
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i += 1) {
     doc.setPage(i).setFontSize(8.5).text(`Page ${i} of ${pages}`, width - 10, height - 5, { align: 'right' });

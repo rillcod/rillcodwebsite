@@ -20,8 +20,11 @@ import {
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
 import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, holderCode, type CardHolder } from '@/lib/cards/printCard';
-import { buildStudentRosterRows, buildRosterPdfGroups, downloadStudentRosterPdf, compareClassNames } from '@/lib/cards/exportRoster';
-import { brandContact } from '@/config/brand';
+import { compareClassNames } from '@/lib/cards/exportRoster';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { PeopleTabs } from '@/components/people/PeopleTabs';
+import { resultWord, type ListStudent } from '@/lib/classes/class-list';
+import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { isSpecialEnrollment } from '@/lib/registration/enrollment-types';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
 import { ResultTermPicker, type ResultTerm } from '@/components/reports/ResultTermPicker';
@@ -985,199 +988,24 @@ export default function StudentsPage() {
     setSyncing(false);
   };
 
-  // ── Official RC Roster PDF export (replaces raw CSV) ────────
-  const handlePrintRcRosterPdf = async () => {
-    const list = filtered.length > 0 ? filtered : students;
-    if (list.length === 0) return;
-    const rows = buildStudentRosterRows(
-      list.map((s: any) => ({
-        id: s.id,
-        name: s.full_name || 'Student',
-        gradeLevel: s.grade_level || s.grade || null,
-        sectionClass: classNameOf(s) || null,
-      })),
-      typeof window !== 'undefined' ? window.location.origin : 'https://rillcod.com',
-    );
-    const cardConfig = await fetchCardConfig('student');
-    const groups = buildRosterPdfGroups(rows, 'class');
-    await downloadStudentRosterPdf(rows, {
-      title: [filterSchoolReg ? `RC Roster — ${filterSchoolReg}` : 'Official Student RC Roster', resultTerm && `${resultTerm.term} ${resultTerm.period}`].filter(Boolean).join(' — '),
-      orgName: cardConfig.orgName,
-      orgWebsite: cardConfig.orgWebsite,
-      accentColor: cardConfig.accentColor,
-      origin: typeof window !== 'undefined' ? window.location.origin : undefined,
-      pdfGroups: groups.length > 0 ? groups : undefined,
-      groupMode: 'class',
-      mode: 'print',
-      filename: `rc-roster-${new Date().toISOString().slice(0, 10)}.pdf`,
+  /** The learners on the screen, for the shared list window. */
+  const [listOpen, setListOpen] = useState(false);
+  const listPeople = (): ListStudent[] => {
+    const programmeOf = new Map(programsList.map((p: any) => [p.id, p.name as string]));
+    const classById = new Map(classList.map((c: any) => [c.id, c]));
+    return filtered.map((s: any) => {
+      const enrolled = s._source === 'enrolled';
+      const account = enrolled ? s.id : s.user_id;
+      return {
+        id: s.id, full_name: s.full_name || 'Student', email: s.email || s.student_email || null, grade: s.grade_level || s.grade || null, gender: s.gender ?? null,
+        date_of_birth: s.date_of_birth ?? null, parent_name: s.parent_name ?? null, parent_phone: s.parent_phone ?? null, parent_email: s.parent_email ?? null,
+        school_name: s.school_name ?? null, class_name: classNameOf(s) || null, programme: classById.get(s.class_id)?.programs?.name ?? programmeOf.get(classById.get(s.class_id)?.program_id) ?? null,
+        // An application has no account yet, so it has no card code.
+        rc: account ? formatAccessCardCodeDisplay(accessCardCodeForStudent(account)) : null,
+        status: enrolled ? 'Enrolled' : 'Application',
+        ...(resultTerm ? { result: resultWord(s.has_published_report, s.has_draft_report) } : {}),
+      };
     });
-  };
-
-  // ── Professional registry print ────────────────────────────
-  const handlePrintRegistry = () => {
-    const docRef = `SR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-
-    // Build document title from active filters
-    const parts: string[] = [];
-    if (resultTerm) parts.push(`Results in ${resultTerm.term} ${resultTerm.period}`);
-    if (filterSchoolReg) parts.push(filterSchoolReg);
-    if (filterGradeReg) parts.push(`Grade: ${filterGradeReg}`);
-    if (filterClassReg) parts.push(`Class: ${filterClassReg}`);
-    if (sourceFilter === 'enrolled') parts.push('Enrolled Students');
-    else if (sourceFilter === 'applications') parts.push('Applications');
-    if (filter !== 'all') parts.push(`${filter.charAt(0).toUpperCase() + filter.slice(1)} Status`);
-    const subtitle = parts.length > 0 ? parts.join(' — ') : 'All Students';
-
-    // Build program lookup: class_id → program name
-    const progById: Record<string, string> = {};
-    programsList.forEach((p: any) => { if (p.id) progById[p.id] = p.name; });
-    const classProgramName = (classId: string | null | undefined): string => {
-      if (!classId) return '—';
-      const cls = classList.find((c: any) => c.id === classId);
-      return (cls?.program_id && progById[cls.program_id]) ? progById[cls.program_id] : '—';
-    };
-
-    const maleCount   = filtered.filter(s => (s.gender ?? '').toLowerCase() === 'male').length;
-    const femaleCount = filtered.filter(s => (s.gender ?? '').toLowerCase() === 'female').length;
-
-    const rows = filtered.map((s, i) => {
-      const isEnrolled = s._source === 'enrolled';
-      const cls = s.section_class || (s.class_id && classMap[s.class_id]) || '—';
-      const grade = s.grade_level || '—';
-      const email = s.student_email || s.email || s.parent_email || '—';
-      const school = s.school_name || '—';
-      const programme = classProgramName(s.class_id);
-      const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb';
-      return `
-        <tr style="background:${bg};border-bottom:1px solid #e5e7eb;">
-          <td style="padding:7px 10px;color:#9ca3af;font-size:11px;text-align:center;">${i + 1}</td>
-          <td style="padding:7px 10px;font-weight:700;font-size:11px;">${s.full_name ?? '—'}</td>
-          <td style="padding:7px 10px;color:#0369a1;font-size:11px;font-weight:700;">${grade}</td>
-          <td style="padding:7px 10px;font-size:10px;text-align:center;">
-            ${s.gender === 'male' ? `<span style="background:#dbeafe;color:#1d4ed8;padding:2px 7px;border-radius:9999px;font-weight:700;font-size:9px;">M</span>` : s.gender === 'female' ? `<span style="background:#fce7f3;color:#be185d;padding:2px 7px;border-radius:9999px;font-weight:700;font-size:9px;">F</span>` : '<span style="color:#9ca3af;">—</span>'}
-          </td>
-          <td style="padding:7px 10px;color:#6b7280;font-size:11px;">${cls}</td>
-          <td style="padding:7px 10px;color:#6b7280;font-size:11px;">${school}</td>
-          <td style="padding:7px 10px;color:#6b7280;font-size:11px;">${email}</td>
-          <td style="padding:7px 10px;color:#ea580c;font-size:11px;font-weight:800;text-transform:uppercase;">${programme}</td>
-          <td style="padding:7px 10px;font-size:10px;text-align:center;">
-            <span style="padding:2px 8px;border-radius:9999px;font-weight:700;font-size:9px;background:${isEnrolled ? '#d1fae5' : '#ede9fe'};color:${isEnrolled ? '#065f46' : '#4c1d95'};">
-              ${isEnrolled ? 'Enrolled' : 'Application'}
-            </span>
-          </td>
-          <td style="padding:7px 10px;border-left:1px solid #d1d5db;min-width:70px;">&nbsp;</td>
-        </tr>`;
-    }).join('');
-
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
-      <title>Student Registry — ${subtitle}</title>
-      <style>
-        @page { size: A4; margin: 18mm 15mm 20mm 15mm; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; color: #111827; margin: 0; }
-        table { border-collapse: collapse; width: 100%; }
-        thead tr { background: #1e3a8a; color: #fff; }
-        th { padding: 8px 10px; text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; }
-        .no-print { display: none; }
-        @media screen { .no-print { display: block; } }
-      </style>
-    </head><body>
-
-    <!-- Print Button (screen only) -->
-    <div class="no-print" style="padding:12px;text-align:right;background:#f3f4f6;border-bottom:1px solid #e5e7eb;">
-      <button onclick="window.print()" style="padding:8px 20px;background:#1e3a8a;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px;">
-        🖨 Print / Save as PDF
-      </button>
-    </div>
-
-    <!-- Letterhead -->
-    <div style="display:flex;align-items:center;gap:16px;border-bottom:3px solid #1e3a8a;padding-bottom:14px;margin-bottom:20px;">
-      <img src="${window.location.origin}/logo.png" alt="Rillcod" style="width:60px;height:60px;object-fit:contain;flex-shrink:0;" onerror="this.style.display='none'" />
-      <div style="flex:1;">
-        <div style="font-size:20px;font-weight:900;color:#1e3a8a;letter-spacing:-0.5px;line-height:1.1;">RILLCOD TECHNOLOGIES</div>
-        <div style="font-size:11px;color:#6b7280;margin-top:2px;">Coding Today, Innovating Tomorrow</div>
-        <div style="font-size:10px;color:#9ca3af;margin-top:2px;">26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City &nbsp;·&nbsp; ${brandContact.phoneShort} &nbsp;·&nbsp; ${brandContact.email}</div>
-      </div>
-      <div style="text-align:right;flex-shrink:0;">
-        <div style="font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:1.5px;">Official Document</div>
-        <div style="font-size:14px;font-weight:900;color:#1e3a8a;text-transform:uppercase;">Student Registry</div>
-        <div style="font-size:10px;color:#9ca3af;margin-top:4px;">${dateStr}</div>
-      </div>
-    </div>
-
-    <!-- Title block -->
-    <div style="background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%);border-radius:10px;padding:14px 20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;">
-      <div>
-        <div style="font-size:16px;font-weight:900;color:#fff;">Student Registry — ${subtitle}</div>
-        <div style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:3px;">${filtered.length} student${filtered.length !== 1 ? 's' : ''} listed</div>
-      </div>
-      <div style="text-align:right;color:rgba(255,255,255,0.6);font-size:10px;">
-        <div>Ref: <strong style="color:#fff;">${docRef}</strong></div>
-        <div>Generated by: ${profile?.full_name ?? profile?.email ?? 'Staff'}</div>
-      </div>
-    </div>
-
-    <!-- Metadata grid -->
-    <table style="margin-bottom:16px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
-      <tr>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;width:16%;">Filter</td>
-        <td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:11px;font-weight:600;width:34%;">${subtitle}</td>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;border-left:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;width:16%;">Total Students</td>
-        <td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:11px;font-weight:700;color:#1e3a8a;width:34%;">${filtered.length}</td>
-      </tr>
-      <tr>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;">School</td>
-        <td style="padding:8px 14px;font-size:11px;">${filterSchoolReg || 'All Schools'}</td>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;border-left:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;">Grade</td>
-        <td style="padding:8px 14px;font-size:11px;color:#0369a1;font-weight:700;">${filterGradeReg || 'All Grades'}</td>
-      </tr>
-      <tr>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;">Class</td>
-        <td style="padding:8px 14px;font-size:11px;">${filterClassReg || 'All Classes'}</td>
-        <td style="padding:8px 14px;background:#f9fafb;border-right:1px solid #e5e7eb;border-left:1px solid #e5e7eb;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.8px;">Gender Split</td>
-        <td style="padding:8px 14px;font-size:11px;"><span style="color:#1d4ed8;font-weight:700;">${maleCount} Male</span> &nbsp;·&nbsp; <span style="color:#be185d;font-weight:700;">${femaleCount} Female</span></td>
-      </tr>
-    </table>
-
-    <!-- Student table -->
-    <table>
-      <thead>
-        <tr>
-          <th style="width:4%;text-align:center;">#</th>
-          <th style="width:20%;">Student Full Name</th>
-          <th style="width:7%;color:#bae6fd;">Grade</th>
-          <th style="width:8%;text-align:center;">Gender</th>
-          <th style="width:12%;">Class</th>
-          <th style="width:17%;">School</th>
-          <th style="width:14%;">Email Address</th>
-          <th style="width:10%;">Programme</th>
-          <th style="width:8%;text-align:center;">Type</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
-
-    <!-- Footer -->
-    <div style="margin-top:28px;padding-top:14px;border-top:2px solid #1e3a8a;display:flex;justify-content:space-between;align-items:flex-end;">
-      <div>
-        <div style="font-size:10px;color:#9ca3af;margin-bottom:6px;">Prepared by</div>
-        <div style="border-top:1px solid #374151;width:160px;padding-top:4px;font-size:10px;color:#6b7280;">${profile?.full_name ?? 'Staff Member'} &nbsp;·&nbsp; ${profile?.role ?? ''}</div>
-      </div>
-      <div style="text-align:center;">
-        <div style="font-size:10px;color:#9ca3af;margin-bottom:6px;">Authorised Signature</div>
-        <div style="border-top:1px solid #374151;width:180px;padding-top:4px;font-size:10px;color:#6b7280;">School Administrator &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-size:9px;color:#d1d5db;">Ref: ${docRef}</div>
-        <div style="font-size:9px;color:#d1d5db;">Printed: ${dateStr}</div>
-        <div style="font-size:9px;color:#d1d5db;">rillcod.com/verify — Confidential</div>
-      </div>
-    </div>
-
-    </body></html>`;
-
-    printHtml(html);
   };
 
   const handlePrintLoginSlip = async (s: any) => {
@@ -1379,6 +1207,14 @@ export default function StudentsPage() {
 
   return (
     <>
+      {listOpen && (
+        <ClassListMaker
+          people={listPeople()}
+          start={{ title: [filterSchoolReg, filterClassReg].filter(Boolean).join(' - ') || 'Student list', columns: ['name', 'grade', 'gender', 'class', 'school', 'programme'], group: 'none' }}
+          session={resultTerm ? `${resultTerm.term} ${resultTerm.period}` : sessionBoundary.periodLabel}
+          onClose={() => setListOpen(false)}
+        />
+      )}
       {/* ── Bulk Enrol Modal ────────────────────────────── */}
       {showBulkEnrolModal && (
         <div className="mobile-native-dialog fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
@@ -1793,6 +1629,7 @@ export default function StudentsPage() {
       )}
 
       <div className="min-h-screen bg-background text-foreground mobile-page-root">
+        <div className="px-3 pt-3 sm:px-6"><PeopleTabs /></div>
         <div className="space-y-4 sm:space-y-5">
 
           {/* ── Compact Modern Header Bar ───────────────────── */}
@@ -1857,31 +1694,19 @@ export default function StudentsPage() {
                             className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
                             <UserPlusIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Bulk Register Students
                           </Link>
-                          <Link href="/dashboard/students/import" onClick={() => setShowToolsMenu(false)}
-                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
-                            <ArrowDownTrayIcon className="w-4 h-4 text-primary" /> Import from CSV
-                          </Link>
-                          <Link href="/dashboard/students/bulk-enroll" onClick={() => setShowToolsMenu(false)}
-                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
-                            <AcademicCapIcon className="w-4 h-4 text-primary" /> Bulk Enrol to Programs
-                          </Link>
                           <Link href="/dashboard/classes" onClick={() => setShowToolsMenu(false)}
                             className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
                             <UserGroupIcon className="w-4 h-4 text-cyan-600 dark:text-cyan-400" /> Manage Classes
                           </Link>
                           <div className="my-1.5 border-t border-border" />
                           <p className="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Print &amp; Sync</p>
-                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintRegistry(); }}
+                          <button type="button" onClick={() => { setShowToolsMenu(false); setListOpen(true); }}
                             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
-                            <PrinterIcon className="w-4 h-4 text-muted-foreground" /> Print Student List
+                            <PrinterIcon className="w-4 h-4 text-muted-foreground" /> Print a list
                           </button>
                           <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintAllLoginSlips(); }}
                             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
                             <KeyIcon className="w-4 h-4 text-primary" /> Print All Access Cards
-                          </button>
-                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintRcRosterPdf(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
-                            <ArrowDownTrayIcon className="w-4 h-4 text-primary" /> Download RC Roster PDF
                           </button>
                           <button type="button" disabled={syncing} onClick={() => { setShowToolsMenu(false); handleSync(); }}
                             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left disabled:opacity-50">
@@ -1898,9 +1723,9 @@ export default function StudentsPage() {
                       {profile?.role === 'admin' && (
                         <>
                           <div className="my-1.5 border-t border-border" />
-                          <Link href="/dashboard/students/bulk-delete" onClick={() => setShowToolsMenu(false)}
+                          <Link href="/dashboard/card-studio?type=student" onClick={() => setShowToolsMenu(false)}
                             className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors">
-                            <ExclamationTriangleIcon className="w-4 h-4" /> Bulk Wipe Students
+                            <ExclamationTriangleIcon className="w-4 h-4" /> Delete accounts
                           </Link>
                         </>
                       )}

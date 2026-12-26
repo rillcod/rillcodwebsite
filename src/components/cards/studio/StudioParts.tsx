@@ -13,6 +13,8 @@ export type CardRecord = ReportStatusInput & {
   /** Today's class. Printed cards always use this. */
   gradeLevel: string; sectionClass: string; classId?: string | null;
   profileUrl: string; schoolId: string | null; isHidden?: boolean;
+  /** In the class last term; nobody has said they are back yet. */
+  awaitingReturn?: boolean;
   /** Where they were in the term being looked at. Lists and filters use this. */
   then?: { grade: string; section: string; school: string; movedTo: string | null };
 };

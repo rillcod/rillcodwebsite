@@ -66,12 +66,14 @@ function isDivider(e: NavEntry): e is NavDivider {
   return "divider" in e;
 }
 
-function isNavActive(pathname: string, href: string) {
+function isNavActive(pathname: string, href: string, isAdmin: boolean) {
   const targetPath = href.split("?")[0].replace(/\/$/, "") || "/";
   const currentPath = pathname.replace(/\/$/, "") || "/";
   if (targetPath === "/dashboard") return currentPath === targetPath;
   // Logins and Accounts are parts of People, not of Students.
   if (["/dashboard/users", "/dashboard/students/resend-credentials"].includes(currentPath)) return targetPath === "/dashboard/records";
+  // An admin reaches Students through People; others have Students in their own menu.
+  if (targetPath === "/dashboard/records" && isAdmin && currentPath.startsWith("/dashboard/students")) return true;
   return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
 }
 
@@ -368,11 +370,6 @@ export default function DashboardNavigation() {
             name: "Teachers",
             href: "/dashboard/teachers",
             icon: AcademicCapIcon,
-          },
-          {
-            name: "Students",
-            href: "/dashboard/students",
-            icon: UserGroupIcon,
           },
           { name: "Parents", href: "/dashboard/parents", icon: UserPlusIcon },
           {
@@ -1063,10 +1060,10 @@ export default function DashboardNavigation() {
     .filter((item): item is NavItem => !!item)
     .slice(0, 4);
   const activeMobileItem = [...navItems]
-    .filter((item) => isNavActive(pathname, item.href))
+    .filter((item) => isNavActive(pathname, item.href, profile?.role === "admin"))
     .sort((a, b) => b.href.split('?')[0].length - a.href.split('?')[0].length)[0];
   const mobileTitle = resolveMobileScreenTitle(pathname, activeMobileItem?.name);
-  const menuActive = !bottomNavItems.some((item) => isNavActive(pathname, item.href));
+  const menuActive = !bottomNavItems.some((item) => isNavActive(pathname, item.href, profile?.role === "admin"));
 
   const handleLogout = () => {
     void signOut();
@@ -1219,7 +1216,7 @@ export default function DashboardNavigation() {
                   <NavLink
                     key={item.name}
                     item={item}
-                    active={isNavActive(pathname, item.href)}
+                    active={isNavActive(pathname, item.href, profile?.role === "admin")}
                     setMobileOpen={setMobileOpen}
                   />
                 ));
@@ -1269,7 +1266,7 @@ export default function DashboardNavigation() {
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         >
           {bottomNavItems.map(({ name, href, icon: Icon }) => {
-            const active = isNavActive(pathname, href);
+            const active = isNavActive(pathname, href, profile?.role === "admin");
             const shortName =
               name === "My Classes"
                 ? "Classes"
@@ -1376,6 +1373,7 @@ function NavSection({
   pathname: string;
   setMobileOpen: (o: boolean) => void;
 }) {
+  const { profile } = useAuth();
   const [isOpen, setIsOpen] = useState(true);
 
   return (
@@ -1407,7 +1405,7 @@ function NavSection({
                 <NavLink
                   key={item.name}
                   item={item}
-                  active={isNavActive(pathname, item.href)}
+                  active={isNavActive(pathname, item.href, profile?.role === "admin")}
                   setMobileOpen={setMobileOpen}
                   sub
                 />

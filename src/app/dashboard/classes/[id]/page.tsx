@@ -48,7 +48,6 @@ import type { CarryOver } from '@/components/classes/AddLearners';
 import { ClassworkMarks } from '@/components/classes/ClassworkMarks';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
-import { resultWord } from '@/lib/classes/class-list';
 import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
 import { toast } from 'sonner';
@@ -2067,7 +2066,7 @@ export default function ClassDetailPage() {
                     </summary>
                     <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
                       <Link
-                        href={`/dashboard/classes/${id}/cards`}
+                        href={`/dashboard/card-studio?type=student&class_id=${id}`}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
                       >
                         <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -2399,10 +2398,6 @@ export default function ClassDetailPage() {
                                   <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
                                   Move to another class
                                 </Link>
-                                <Link href={`/dashboard/classes/transfer-requests?class=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
-                                  <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Requests between teachers
-                                </Link>
                                   </>
                                 )}
                                 <p className="px-3 pt-2 text-xs font-bold text-muted-foreground">Logins and printing</p>
@@ -2422,20 +2417,20 @@ export default function ClassDetailPage() {
                                   <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-primary" />
                                   Save logins as PDF
                                 </button>
-                                <Link href={`/dashboard/classes/${id}/cards`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
+                                <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
                                   <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
                                   Student cards
                                 </Link>
                                 <button
                                   type="button"
                                   onClick={() => { setShowRosterActions(false); printBlankClassMarkSheet({
-                                          students: confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
+                                          students: viewingLockedTerm && termSnapshot ? termSnapshot.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
                                           className: cls?.name,
                                           courseName: cls?.programs?.name,
                                           schoolName: cls?.schools?.name,
                                           schoolLogoUrl: cls?.schools?.logo_url,
-                                          term: cls?.academic_terms?.term_label,
-                                          academicYear: cls?.academic_terms?.academic_year,
+                                          term: viewingLockedTerm && termSnapshot ? termSnapshot.term.term_label : cls?.academic_terms?.term_label,
+                                          academicYear: viewingLockedTerm && termSnapshot ? termSnapshot.term.academic_year : cls?.academic_terms?.academic_year,
                                           instructorName: cls?.portal_users?.full_name,
                                           scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
                                         }); }}
@@ -2472,13 +2467,11 @@ export default function ClassDetailPage() {
                     )}
                     {listMakerOpen && cls && (
                       <ClassListMaker
-                        people={selectedHistoryTermId && termSnapshot ? termSnapshot.students.map((s) => ({
-                          id: s.id, full_name: s.full_name, grade: s.grade, class_name: cls.name,
-                          school_name: cls.schools?.name || cls.school_name || '', result: resultWord(s.report_published, s.has_report && !s.report_published),
-                        })) : undefined}
+                        terms={termHistoryList.filter((t) => !t.is_current && (t.student_count > 0 || (t.elsewhere_count ?? 0) > 0)).map((t) => ({ id: t.id, label: `${t.term_label} ${t.academic_year}` }))}
+                        initialTerm={selectedHistoryTermId}
                         classes={[{ id: String(id), name: cls.name, schoolName: cls.schools?.name || cls.school_name || '' }]}
                         initialIds={[String(id)]}
-                        session={selectedHistoryTermId && termSnapshot ? `${termSnapshot.term.term_label} ${termSnapshot.term.academic_year}` : currentSessionLabel}
+                        session={currentSessionLabel}
                         onClose={() => setListMakerOpen(false)}
                       />
                     )}
@@ -3445,7 +3438,7 @@ export default function ClassDetailPage() {
                                         Results
                                       </Link>
                                       <Link
-                                        href={`/dashboard/classes/${id}/cards?student=${student.id}`}
+                                        href={`/dashboard/card-studio?type=student&class_id=${id}&student_id=${student.id}`}
                                         title={`Open ID / Access Card for ${student.full_name}`}
                                         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-foreground transition-colors hover:border-primary/50"
                                       >

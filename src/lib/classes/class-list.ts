@@ -6,6 +6,10 @@ export type ListStudent = {
   id: string; full_name: string; email?: string | null; grade?: string | null; gender?: string | null;
   date_of_birth?: string | null; parent_name?: string | null; parent_phone?: string | null; parent_email?: string | null;
   school_name?: string | null; class_name?: string | null; session_status?: string | null;
+  /** The card code when the screen already has it. Null for someone who has none. */
+  rc?: string | null;
+  /** Student, Parent, Teacher. Left out on a list of learners only. */
+  kind?: string | null; programme?: string | null; contact?: string | null; family?: string | null; status?: string | null; registered?: string | null;
   /** Their report in the term being looked at. Left out when the screen does not know. */
   result?: 'Published' | 'Draft' | 'None';
 };
@@ -16,10 +20,15 @@ export function resultWord(published: number | boolean | null | undefined, draft
 }
 
 export const LIST_COLUMNS = {
-  name: 'Student', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
+  name: 'Name', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
   parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School', result: 'Result',
+  kind: 'Type', programme: 'Programme', contact: 'Phone or email', family: 'Family', status: 'Status', registered: 'Registered',
 } as const;
 export type ListColumn = keyof typeof LIST_COLUMNS;
+/** Columns only some screens know. They are offered where there is something to show. */
+const EXTRA_COLUMNS: readonly ListColumn[] = ['result', 'kind', 'programme', 'contact', 'family', 'status', 'registered'];
+export const classColumns = (withResult: boolean): ListColumn[] =>
+  (Object.keys(LIST_COLUMNS) as ListColumn[]).filter((c) => !EXTRA_COLUMNS.includes(c) || (withResult && c === 'result'));
 
 export type ListConfig = {
   title: string;
@@ -28,16 +37,19 @@ export type ListConfig = {
   blanks: string[];
   who: 'everyone' | 'this_session' | 'with_phone' | 'no_phone' | 'has_result' | 'published' | 'draft' | 'no_result';
   grade: string;
-  sort: 'name' | 'grade' | 'class';
+  /** 'screen' keeps the order the list was given in. */
+  sort: 'name' | 'grade' | 'class' | 'screen';
   group: 'none' | 'class' | 'grade' | 'school';
   paper: 'auto' | 'portrait' | 'landscape';
   /** Empty numbered lines at the end, for names added by hand. */
   spareRows: number;
+  /** Places to sign at the end. */
+  signatures: boolean;
 };
 
 const base: ListConfig = {
   title: 'Class list', columns: ['name', 'grade'], blanks: [], who: 'this_session', grade: '',
-  sort: 'name', group: 'class', paper: 'auto', spareRows: 0,
+  sort: 'name', group: 'class', paper: 'auto', spareRows: 0, signatures: false,
 };
 
 export const LIST_PRESETS: Array<{ id: string; label: string; config: ListConfig }> = [
@@ -68,10 +80,11 @@ export function normalizeListConfig(raw: unknown): ListConfig {
     blanks: (Array.isArray(c.blanks) ? c.blanks : []).map((b) => String(b).slice(0, 40)).slice(0, 20),
     who: pick(c.who, ['everyone', 'this_session', 'with_phone', 'no_phone', 'has_result', 'published', 'draft', 'no_result'], base.who),
     grade: String(c.grade ?? ''),
-    sort: pick(c.sort, ['name', 'grade', 'class'], base.sort),
+    sort: pick(c.sort, ['name', 'grade', 'class', 'screen'], base.sort),
     group: pick(c.group, ['none', 'class', 'grade', 'school'], base.group),
     paper: pick(c.paper, ['auto', 'portrait', 'landscape'], base.paper),
     spareRows: Math.max(0, Math.min(60, Math.trunc(Number(c.spareRows)) || 0)),
+    signatures: c.signatures === true,
   };
 }
 
@@ -93,11 +106,28 @@ export function listCell(s: ListStudent, column: ListColumn): string {
     case 'parent': return s.parent_name ?? '';
     case 'phone': return displayPhone(s.parent_phone);
     case 'parent_email': return s.parent_email ?? '';
-    case 'rc': return formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id));
+    case 'rc': return s.rc === undefined ? formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id)) : s.rc ?? '';
     case 'login': return s.email ?? '';
     case 'school': return s.school_name ?? '';
     case 'result': return s.result ?? '';
+    case 'kind': case 'programme': case 'contact': case 'family': case 'status': case 'registered': return s[column] ?? '';
   }
+}
+
+type TermRow = {
+  id: string; full_name: string; email?: string | null; grade?: string | null; gender?: string | null; date_of_birth?: string | null;
+  parent_name?: string | null; parent_phone?: string | null; parent_email?: string | null;
+  class_then?: string | null; status?: string; has_report?: boolean; report_published?: boolean;
+};
+/** One earlier term's list, ready to print: the class they were in THEN. Those who left before the end are kept apart. */
+export function pastTermStudents(rows: readonly TermRow[], className: string, schoolName?: string | null): ListStudent[] {
+  return rows.map((s) => ({
+    id: s.id, full_name: s.full_name, email: s.email, grade: s.grade, gender: s.gender, date_of_birth: s.date_of_birth,
+    parent_name: s.parent_name, parent_phone: s.parent_phone, parent_email: s.parent_email,
+    class_name: s.class_then || className, school_name: schoolName ?? '',
+    session_status: s.status === 'withdrawn' ? 'left_that_term' : null,
+    result: resultWord(s.report_published, s.has_report && !s.report_published),
+  }));
 }
 
 export type ListGroup = { label: string; rows: ListStudent[] };
@@ -110,7 +140,7 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
     if (seen.has(key)) return false;
     seen.add(key);
     if (config.grade && (s.grade ?? '') !== config.grade) return false;
-    if (config.who === 'this_session') return s.session_status !== 'carryover_unconfirmed';
+    if (config.who === 'this_session') return s.session_status !== 'carryover_unconfirmed' && s.session_status !== 'left_that_term';
     if (config.who === 'with_phone') return Boolean(phoneKey(s.parent_phone));
     if (config.who === 'no_phone') return !phoneKey(s.parent_phone);
     if (config.who === 'has_result') return s.result === 'Published' || s.result === 'Draft';
@@ -118,7 +148,8 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
     if (config.who === 'draft') return s.result === 'Draft';
     if (config.who === 'no_result') return s.result === 'None';
     return true;
-  }).sort((a, b) =>
+  });
+  if (config.sort !== 'screen') rows.sort((a, b) =>
     (config.sort === 'grade' ? cmp(a.grade, b.grade) : config.sort === 'class' ? cmp(a.class_name, b.class_name) : 0) || cmp(a.full_name, b.full_name));
   if (config.group === 'none') return rows.length ? [{ label: '', rows }] : [];
   const groups = new Map<string, ListStudent[]>();
@@ -130,7 +161,7 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
 }
 
 /** Room each column needs, in characters. Decides the paper when it is left on automatic. */
-const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20, result: 10 };
+const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20, result: 10, kind: 9, programme: 18, contact: 22, family: 22, status: 10, registered: 11 };
 export function listIsLandscape(config: ListConfig): boolean {
   if (config.paper !== 'auto') return config.paper === 'landscape';
   return config.columns.reduce((n, c) => n + WIDTH[c], 0) + config.blanks.reduce((n, b) => n + Math.max(10, b.length), 0) > 92;
@@ -142,6 +173,12 @@ export function classListHtml(groups: readonly ListGroup[], config: ListConfig, 
   subtitle: string; origin: string; printedOn: string;
 }): string {
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
+  // A list with parents or teachers on it does not call everyone a learner.
+  const mixed = groups.some((g) => g.rows.some((s) => s.kind && s.kind !== 'Student'));
+  const word = mixed ? (total === 1 ? 'person' : 'people') : total === 1 ? 'learner' : 'learners';
+  const count = (gender: string) => groups.reduce((n, g) => n + g.rows.filter((s) => String(s.gender ?? '').toLowerCase() === gender).length, 0);
+  const girlsAndBoys = config.columns.includes('gender') && !mixed ? `<br>${count('male')} boys, ${count('female')} girls` : '';
+  const sign = config.signatures ? '<footer><p>Prepared by</p><p>Authorised signature</p><p>Date</p></footer>' : '';
   const span = 1 + config.columns.length + config.blanks.length;
   const head = `<tr><th class="n">No</th>${config.columns.map((c) => `<th class="c-${c}">${LIST_COLUMNS[c]}</th>`).join('')}${config.blanks.map((b) => `<th class="b">${esc(b) || '&nbsp;'}</th>`).join('')}</tr>`;
   const spare = (from: number) => Array.from({ length: config.spareRows }, (_, i) =>
@@ -162,10 +199,11 @@ header aside{margin-left:auto;text-align:right;font-size:9.5pt;color:#374151;whi
 table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #9ca3af;padding:5px 6px;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
 th{background:#f3f4f6;font-size:9.5pt}.n{width:30px;text-align:center;color:#4b5563}
-.c-name{font-weight:700;min-width:36mm}.c-phone,.c-rc,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
+.c-name{font-weight:700;min-width:36mm}.c-phone,.c-rc,.c-registered,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
 .b{min-width:9mm}.spare td{height:27px}.g{break-after:avoid}.g td{background:#e5e7eb;font-weight:700}.g span{font-weight:400;color:#374151}
+footer{display:flex;gap:24px;margin-top:22mm;break-inside:avoid}footer p{flex:1;margin:0;border-top:1px solid #111827;padding-top:4px;font-size:10pt}
 @media screen{body{padding:14px}}
-</style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1><p>${esc(info.subtitle)}</p></div><aside>${total} learner${total === 1 ? '' : 's'}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table></body></html>`;
+</style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1><p>${esc(info.subtitle)}</p></div><aside>${total} ${word}${girlsAndBoys}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table>${sign}</body></html>`;
 }
 
 /** Opens in Excel with phone numbers and RC codes kept as text. */

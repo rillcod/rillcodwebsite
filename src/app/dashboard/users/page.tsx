@@ -5,16 +5,10 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
+import { PeopleTools } from '@/components/people/PeopleList';
 import { useAuth } from '@/contexts/auth-context';
 import { roleHasCapability } from '@/lib/auth/capabilities';
-import {
-    ShieldCheckIcon, MagnifyingGlassIcon, UserGroupIcon,
-    AcademicCapIcon, BuildingOfficeIcon, UserIcon,
-    ArrowPathIcon, EnvelopeIcon, PhoneIcon,
-    PencilIcon, TrashIcon, XMarkIcon, CheckIcon, PlusIcon,
-    BoltIcon, ExclamationTriangleIcon, KeyIcon, CheckCircleIcon,
-    UserPlusIcon, ClipboardDocumentCheckIcon,
-} from '@/lib/icons';
+import { ArrowPathIcon, XMarkIcon, CheckIcon, BoltIcon, ExclamationTriangleIcon, CheckCircleIcon } from '@/lib/icons';
 import { generateTempPassword } from '@/lib/utils/password';
 
 type PortalUser = {
@@ -28,6 +22,8 @@ type PortalUser = {
     school_id?: string;
 };
 
+const ROLE_WORD: Record<string, string> = { admin: 'Office', teacher: 'Teacher', school: 'School', parent: 'Parent', student: 'Learner' };
+const ACCOUNT_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 const ROLES = ['admin', 'teacher', 'school', 'parent', 'student'];
 
 export default function UsersPage() {
@@ -69,7 +65,6 @@ export default function UsersPage() {
     const [gapData, setGapData] = useState<any | null>(null);
     const [gapCount, setGapCount] = useState<number | null>(null);
     const [gapError, setGapError] = useState('');
-    const [showConflicts, setShowConflicts] = useState(false);
 
     // Reset password state
     const [resetTarget, setResetTarget] = useState<{ id: string; name: string; email?: string } | null>(null);
@@ -308,14 +303,6 @@ export default function UsersPage() {
         return matchesSearch && matchesRole;
     });
 
-    const roleFilters = [
-        { id: 'all', label: 'All Users', icon: UserGroupIcon },
-        { id: 'admin', label: 'Admins', icon: ShieldCheckIcon },
-        { id: 'teacher', label: 'Teachers', icon: AcademicCapIcon },
-        { id: 'school', label: 'Partners', icon: BuildingOfficeIcon },
-        { id: 'parent', label: 'Parents', icon: UserGroupIcon },
-        { id: 'student', label: 'Students', icon: UserIcon },
-    ];
 
     const roleBadge = (role: string) => {
         const map: Record<string, string> = {
@@ -328,16 +315,6 @@ export default function UsersPage() {
         return map[role] ?? 'bg-card shadow-sm text-muted-foreground border-border';
     };
 
-    const avatarGrad = (role: string) => {
-        const map: Record<string, string> = {
-            admin: 'from-rose-600 to-rose-400',
-            teacher: 'from-primary to-primary',
-            school: 'from-sky-600 to-sky-400',
-            parent: 'from-violet-600 to-violet-400',
-            student: 'from-emerald-600 to-emerald-400',
-        };
-        return map[role] ?? 'from-muted to-background';
-    };
 
     if (authLoading || !profile) return (
         <div className="min-h-screen flex items-center justify-center bg-background mobile-page-root">
@@ -358,80 +335,19 @@ export default function UsersPage() {
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
                 <PeopleTabs />
 
-                {/* Compact Modern Header Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
-                            <ShieldCheckIcon className="w-7 h-7 text-primary shrink-0" />
-                            Users
-                        </h1>
-                        <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span>{(userTotal ?? users.length).toLocaleString()} accounts</span>
-                            {filtered.length !== users.length && (
-                                <>
-                                    <span>·</span>
-                                    <span className="text-foreground font-semibold">showing {filtered.length}</span>
-                                </>
-                            )}
-                            {gapCount !== null && gapCount > 0 && (
-                                <>
-                                    <span>·</span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowConflicts(!showConflicts)}
-                                        className="text-amber-600 dark:text-amber-400 font-semibold underline decoration-amber-500/40 underline-offset-2"
-                                    >
-                                        {gapCount} conflicts found
-                                    </button>
-                                </>
-                            )}
-                        </p>
+                        <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
+                        <p className="text-sm text-muted-foreground">{(userTotal ?? users.length).toLocaleString()} accounts{filtered.length !== users.length ? `, showing ${filtered.length}` : ''}</p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => {
+                    <button type="button" onClick={() => {
                                 setCreateForm(previous => ({
                                     ...previous,
                                     password: previous.password || generateTempPassword(),
                                 }));
                                 setShowCreate(true);
                                 setCreateErr('');
-                            }}
-                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl transition-colors shadow-sm min-h-[42px]"
-                        >
-                            <PlusIcon className="w-4 h-4" /> Create User
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleSync}
-                            disabled={syncing}
-                            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors disabled:opacity-50 min-h-[42px] ${gapCount ? 'bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25' : 'bg-card border border-border text-foreground hover:bg-muted'}`}
-                        >
-                            {syncing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <BoltIcon className="w-4 h-4" />}
-                            {syncing ? 'Syncing…' : gapCount ? `Sync (${gapCount})` : 'Sync'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleRemoveOrphans}
-                            disabled={syncing}
-                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors disabled:opacity-50 bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 min-h-[42px]"
-                            title="Permanently remove unused student rows only; protected and ownership records are skipped"
-                        >
-                            <TrashIcon className="w-4 h-4" />
-                            Purge Orphans
-                        </button>
-                        <button
-                            type="button"
-                            onClick={load}
-                            className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[42px]"
-                            title="Refresh"
-                        >
-                            <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                            <span className="hidden sm:inline">Refresh</span>
-                        </button>
-                    </div>
+                            }} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">Add an account</button>
                 </div>
 
                 {pageError && (
@@ -488,217 +404,63 @@ export default function UsersPage() {
                     </div>
                 )}
 
-                {/* Conflict Details Panel */}
-                {showConflicts && gapData && (
-                    <div className="bg-amber-600/10 border border-amber-500/20 rounded-xl p-6 mb-8 animate-in fade-in slide-in-from-top-4 duration-500">
-                        <div className="flex items-center justify-between mb-6">
-                            <div>
-                                <h3 className="text-amber-600 dark:text-amber-400 font-black text-lg flex items-center gap-2 italic uppercase">
-                                    <BoltIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" /> Conflict Audit
-                                </h3>
-                                <p className="text-muted-foreground text-xs mt-1">Repair safe gaps automatically. Identity-ID conflicts remain visible for evidence-aware review; records are never deleted merely because an authentication repair failed.</p>
+                <PeopleTools
+                    search={search} onSearch={setSearch} hint="Name or email"
+                    kinds={Object.fromEntries(ROLES.map((role) => [role, users.filter((u) => u.role === role).length]).filter(([, n]) => Number(n) > 0))}
+                    labels={{ admin: 'Office', teacher: 'Teachers', school: 'Schools', parent: 'Parents', student: 'Learners' }}
+                    kind={roleFilter} total={users.length} onKind={(role) => setRoleFilter(roleFilter === role ? 'all' : role)}
+                    onClear={() => { setSearch(''); setRoleFilter('all'); }}
+                    count={filtered.length} onRefresh={() => void load()} busy={loading}
+                />
+
+                <section aria-label="Accounts" className="overflow-hidden rounded-2xl border border-border bg-card">
+                    {!filtered.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading ? 'Loading…' : 'Nobody matches. Try fewer letters.'}</p> : (
+                        <ul className="divide-y divide-border">
+                            {filtered.map((u) => (
+                                <li key={u.id} className="flex flex-col gap-2 px-3 py-3 text-sm sm:flex-row sm:items-center sm:px-4">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="flex flex-wrap items-center gap-2">
+                                            <span className="break-words text-base font-bold text-foreground">{u.full_name}</span>
+                                            <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${roleBadge(u.role)}`}>{ROLE_WORD[u.role] ?? u.role}</span>
+                                            {!u.is_active && <span className="font-semibold text-amber-800 dark:text-amber-300">Switched off</span>}
+                                        </p>
+                                        <p className="break-all text-muted-foreground">{[u.email, u.phone, `Joined ${new Date(u.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`].filter(Boolean).join(' · ')}</p>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {u.role === 'teacher' && <Link href="/dashboard/teachers" className={ACCOUNT_BUTTON}>Schools</Link>}
+                                        <button type="button" onClick={() => openEdit(u)} className={ACCOUNT_BUTTON}>Edit</button>
+                                        <button type="button" onClick={() => { setResetTarget({ id: u.id, name: u.full_name, email: u.email }); setResetPw(generateTempPassword()); setResetDonePw(null); setResetCopied(false); setResetMsg(null); }} className={ACCOUNT_BUTTON}>New password</button>
+                                        {u.id !== profile?.id && <button type="button" onClick={() => handleDelete(u)} disabled={deleting === u.id} className={`${ACCOUNT_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === u.id ? 'Removing…' : 'Remove'}</button>}
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+
+                <details className="rounded-2xl border border-border bg-card">
+                    <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold text-foreground">Things to put right{gapCount ? ` (${gapCount})` : ''}</summary>
+                    <div className="space-y-4 border-t border-border p-4">
+                        {!gapCount && !gapError && <p className="text-sm text-muted-foreground">Every account and its login match.</p>}
+                        <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={handleSync} disabled={syncing} className={ACCOUNT_BUTTON}>{syncing ? 'Working…' : 'Repair accounts and logins'}</button>
+                            <button type="button" onClick={handleRemoveOrphans} disabled={syncing} className={`${ACCOUNT_BUTTON} text-rose-700 dark:text-rose-300`}>Clear unused learner records</button>
+                        </div>
+                        {([['Logins with no account', gapData?.auth_without_portal, false], ['Account and login do not match', gapData?.id_mismatches, true], ['Accounts with no login', gapData?.portal_needing_auth, true]] as Array<[string, any[] | undefined, boolean]>).map(([title, list, removable]) => !!list?.length && (
+                            <div key={title}>
+                                <h2 className="text-sm font-bold text-foreground">{title} ({list.length})</h2>
+                                <ul className="mt-1 divide-y divide-border">
+                                    {list.map((u: any) => (
+                                        <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                                            <span className="min-w-0 break-all text-foreground">{u.name || u.email}{u.role ? ` · ${ROLE_WORD[u.role] ?? u.role}` : ''}</span>
+                                            {removable && <button type="button" onClick={() => handleDelete(u)} className={ACCOUNT_BUTTON}>Remove and keep records</button>}
+                                        </li>
+                                    ))}
+                                </ul>
                             </div>
-                            <button onClick={() => setShowConflicts(false)} className="text-muted-foreground hover:text-foreground">
-                                <XMarkIcon className="w-5 h-5" />
-                            </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {/* Ghost Accounts (Auth without Portal) */}
-                            {gapData.auth_without_portal?.length > 0 && (
-                                <div className="bg-card shadow-sm rounded-xl p-4 border border-border">
-                                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-3 ml-1">Ghost Accounts (Auth-Only)</h4>
-                                    <div className="space-y-2">
-                                        {gapData.auth_without_portal.map((u: any) => (
-                                            <div key={u.id} className="flex items-center justify-between p-3 bg-card shadow-sm rounded-xl border border-border hover:border-amber-500/30 transition-all group">
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-bold text-foreground truncate">{u.email}</p>
-                                                    <p className="text-[9px] text-muted-foreground font-mono truncate">{u.id}</p>
-                                                </div>
-                                                <button
-                                                    onClick={handleSync}
-                                                    disabled={syncing}
-                                                    className="p-1 px-3 text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl hover:bg-amber-500/30 transition-all disabled:opacity-50"
-                                                >
-                                                    REPAIR
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Portal ID Mismatches */}
-                            {gapData.id_mismatches?.length > 0 && (
-                                <div className="bg-card shadow-sm rounded-xl p-4 border border-border">
-                                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-3 ml-1">ID Mismatches</h4>
-                                    <div className="space-y-2">
-                                        {gapData.id_mismatches.map((u: any) => (
-                                            <div key={u.id} className="flex items-center justify-between p-3 bg-card shadow-sm rounded-xl border border-border hover:border-amber-500/30 transition-all group">
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-bold text-foreground truncate">{u.name || u.email}</p>
-                                                    <p className="text-[9px] text-amber-600/60 dark:text-amber-400/60 font-mono truncate">ID: {u.id}</p>
-                                                </div>
-                                                <button
-                                                    onClick={() => handleDelete(u)}
-                                                    className="p-1 px-3 text-[10px] font-black bg-rose-600/20 text-rose-600 dark:text-rose-400 rounded-xl hover:bg-rose-600 hover:text-foreground transition-all opacity-0 group-hover:opacity-100"
-                                                >
-                                                    ARCHIVE FOR REVIEW
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Portal Needing Auth */}
-                            {gapData.portal_needing_auth?.length > 0 && (
-                                <div className="bg-card shadow-sm rounded-xl p-4 border border-border col-span-full">
-                                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-3 ml-1">Orphaned Profiles (Portal-Only)</h4>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                                        {gapData.portal_needing_auth.map((u: any) => (
-                                            <div key={u.id} className="flex items-center justify-between p-3 bg-card shadow-sm rounded-xl border border-border hover:border-amber-500/30 transition-all group">
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-bold text-foreground truncate">{u.name || u.email}</p>
-                                                    <p className="text-[9px] text-muted-foreground uppercase font-black">{u.role}</p>
-                                                </div>
-                                                <button
-                                                    onClick={() => handleDelete(u)}
-                                                    className="p-1 px-3 text-[10px] font-black bg-rose-600/20 text-rose-600 dark:text-rose-400 rounded-xl hover:bg-rose-600 hover:text-foreground transition-all opacity-0 group-hover:opacity-100"
-                                                >
-                                                    ARCHIVE FOR REVIEW
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="mt-6 pt-4 border-t border-amber-500/20 flex items-center justify-between">
-                            <p className="text-[10px] text-amber-600/60 dark:text-amber-400/60 font-bold uppercase tracking-widest">Archive questionable portal profiles; use auto-repair for safe structural gaps.</p>
-                            <button onClick={handleSync} className="text-[11px] font-black text-amber-600 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-400 underline underline-offset-4 decoration-2">RUN AUTO-REPAIR →</button>
-                        </div>
-                    </div>
-                )}
-
-                {/* Filters */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div className="md:col-span-2 relative">
-                        <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <input aria-label="Search users"
-                            value={search}
-                            onChange={e => setSearch(e.target.value)}
-                            placeholder="Search by name or email..."
-                            className="w-full pl-10 pr-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
-                        />
-                    </div>
-                    <div className="md:col-span-2 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-                        {roleFilters.map(r => (
-                            <button
-                                key={r.id}
-                                onClick={() => setRoleFilter(r.id)}
-                                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all
-                                    ${roleFilter === r.id
-                                        ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/20'
-                                        : 'bg-card shadow-sm text-muted-foreground border-border hover:border-border hover:text-foreground'}`}
-                            >
-                                <r.icon className="w-4 h-4" />
-                                {r.label}
-                            </button>
                         ))}
                     </div>
-                </div>
-
-                {/* List */}
-                <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-                    {loading ? (
-                        <div className="p-12 flex flex-col items-center justify-center gap-3">
-                            <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-                            <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">Loading Users...</p>
-                        </div>
-                    ) : filtered.length === 0 ? (
-                        <div className="p-12 text-center">
-                            <UserGroupIcon className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
-                            <p className="text-muted-foreground">No users found matching your filters.</p>
-                        </div>
-                    ) : (
-                        <div className="divide-y divide-white/5">
-                            {filtered.map(u => (
-                                <div key={u.id} className="p-5 hover:bg-white/[0.02] transition-colors group">
-                                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                                        <div className="flex items-center gap-4 flex-1 min-w-0">
-                                            <div className={`w-12 h-12 rounded-xl bg-gradient-to-br flex items-center justify-center text-sm font-black text-foreground flex-shrink-0 shadow-lg ${avatarGrad(u.role)}`}>
-                                                {(u.full_name ?? '?')[0].toUpperCase()}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                                    <p className="font-bold text-foreground truncate">{u.full_name}</p>
-                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border ${roleBadge(u.role)}`}>
-                                                        {u.role}
-                                                    </span>
-                                                    {!u.is_active && (
-                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-gray-500/10 text-muted-foreground/70 border border-gray-500/20">
-                                                            Inactive
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                                    <span className="flex items-center gap-1 truncate max-w-[200px] sm:max-w-none"><EnvelopeIcon className="w-3.5 h-3.5 flex-shrink-0" />{u.email}</span>
-                                                    {u.phone && <span className="flex items-center gap-1"><PhoneIcon className="w-3.5 h-3.5" />{u.phone}</span>}
-                                                    <span className="hidden sm:inline">Joined {new Date(u.created_at).toLocaleDateString()}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Always-visible, labeled action buttons (mobile & desktop) */}
-                                        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border">
-                                            {u.role === 'teacher' && (
-                                                <Link
-                                                    href="/dashboard/teachers"
-                                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-xl border border-primary/20 transition-colors min-h-[38px]"
-                                                >
-                                                    <BuildingOfficeIcon className="w-3.5 h-3.5" />
-                                                    Manage Teacher
-                                                </Link>
-                                            )}
-                                            <button
-                                                type="button"
-                                                onClick={() => openEdit(u)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-background hover:bg-muted text-foreground text-xs font-bold border border-border transition-colors min-h-[38px]"
-                                            >
-                                                <PencilIcon className="w-3.5 h-3.5 text-primary" />
-                                                Edit
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => { setResetTarget({ id: u.id, name: u.full_name, email: u.email }); setResetPw(generateTempPassword()); setResetDonePw(null); setResetCopied(false); setResetMsg(null); }}
-                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-500/25 transition-colors min-h-[38px]"
-                                            >
-                                                <KeyIcon className="w-3.5 h-3.5" />
-                                                Password
-                                            </button>
-                                            {u.id !== profile?.id && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDelete(u)}
-                                                    disabled={deleting === u.id}
-                                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold border border-rose-500/25 transition-colors disabled:opacity-40 min-h-[38px]"
-                                                    title="Archive account and preserve its records"
-                                                >
-                                                    {deleting === u.id
-                                                        ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                                                        : <TrashIcon className="w-3.5 h-3.5" />}
-                                                    Archive
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                </details>
             </div>
 
             {/* ── Sync Result Modal ── */}
