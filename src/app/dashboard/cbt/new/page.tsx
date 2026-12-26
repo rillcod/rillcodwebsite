@@ -122,6 +122,7 @@ export default function NewExamPage() {
     end_date: '',
     access_window_minutes: initialSuggestion.accessWindowMinutes.toString(),
     is_active: preSit === 'print' ? false : true,
+    mix_order: true,
     exam_type: initialExamType,
     school_id: preSchoolId || '',
   });
@@ -871,6 +872,7 @@ export default function NewExamPage() {
             source: preSource ? 'taught' : (preCurrId ? 'curriculum' : (classId ? 'class' : 'standalone')),
             ...(preSource ? { generated_from: 'taught_weeks' } : {}),
             ...(deliveryMode ? { sit: deliveryMode } : {}),
+            ...(deliveryMode === 'cbt' ? { mix_order: form.mix_order !== false } : {}),
             ...((preHostAssessment || hostAssessmentKindFromExam({ title: form.title }))
               ? (() => {
                   const kind = preHostAssessment || hostAssessmentKindFromExam({ title: form.title });
@@ -1503,6 +1505,18 @@ export default function NewExamPage() {
                     </div>
                   )}
                 </div>
+
+                {deliveryMode === 'cbt' && (
+                  <label className="flex items-start gap-3 rounded-xl border border-border bg-muted/20 p-3.5 cursor-pointer">
+                    <input type="checkbox" checked={form.mix_order !== false}
+                      onChange={e => setForm(f => ({ ...f, mix_order: e.target.checked }))}
+                      className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700" />
+                    <span>
+                      <span className="block text-sm font-bold text-foreground">Mix the question order</span>
+                      <span className="block text-xs text-muted-foreground mt-0.5">Each learner sees the questions and options in a different order. Marking stays the same.</span>
+                    </span>
+                  </label>
+                )}
 
                 {/* Anti-Cheat Study Material Lock (only relevant for Online CBT) */}
                 {deliveryMode === 'cbt' && form.course_id && courseLessons.length > 0 && (

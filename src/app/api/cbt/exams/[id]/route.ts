@@ -7,6 +7,7 @@ import {
   resolveStudentCbtScope,
 } from '@/lib/cbt/visibility';
 import { hasCbtAttemptEvidence } from '@/lib/academic/record-retention';
+import { hasMixedOrder, mixForLearner } from '@/lib/cbt/mixed-order';
 import { logAudit } from '@/lib/audit/log';
 import { questionProblem } from '@/lib/cbt/question-check';
 import {
@@ -197,6 +198,9 @@ export async function GET(
       ...question,
       metadata: sanitizeQuestionMetadataForStudent(question.metadata),
     }));
+    if (caller.role === 'student' && hasMixedOrder(examMeta.metadata)) {
+      data.cbt_questions = mixForLearner(data.cbt_questions as any[], id, caller.id) as any;
+    }
   }
   return NextResponse.json({ data });
 }

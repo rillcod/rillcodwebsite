@@ -40,7 +40,7 @@ export default function ClassesPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   /** Learners still in the class being put away, and the classes they could go to. */
-  const [away, setAway] = useState<{ learners: string[]; to: string; likely: string | null } | null>(null);
+  const [away, setAway] = useState<{ learners: string[]; notBack: number; to: string; likely: string | null } | null>(null);
   const [awayError, setAwayError] = useState('');
   const [tidying, setTidying] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -86,7 +86,7 @@ export default function ClassesPage() {
     if (!res?.ok || !json) { setAwayError(json?.error || 'The learners in this class could not be checked. Close this and try again.'); return; }
     const open = new Set(classes.filter((c) => c.id !== cls.id && !isPutAway(c)).map((c) => c.id));
     const likely = (json.moved_on ?? []).find((m: { class_id: string }) => open.has(m.class_id))?.class_id ?? null;
-    setAway({ learners: json.learners ?? [], to: likely ?? '', likely });
+    setAway({ learners: json.learners ?? [], notBack: Number(json.not_back ?? 0), to: likely ?? '', likely });
   };
 
   /** Only changes the list of the person who taps it. */
@@ -679,6 +679,11 @@ export default function ClassesPage() {
                   </select>
                 </label>
               )}
+              {away && away.learners.length === 0 && (
+                <p className="text-sm text-foreground">
+                  Nobody is in it now.{away.notBack > 0 ? ` ${away.notBack} ${away.notBack === 1 ? 'learner who is' : 'learners who are'} not back stay on its old list, so you can add them again later.` : ''}
+                </p>
+              )}
               <div className="flex flex-col gap-2 pt-1">
                 <button
                   type="button"
@@ -705,7 +710,7 @@ export default function ClassesPage() {
                   >
                     Cancel
                   </button>
-                  {away?.learners.length === 0 && <button
+                  {away?.learners.length === 0 && away.notBack === 0 && <button
                     type="button"
                     onClick={handleDelete}
                     className="flex-1 min-h-10 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition-colors"

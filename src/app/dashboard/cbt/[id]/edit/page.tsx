@@ -666,6 +666,19 @@ export default function EditExamPage() {
                             </div>
                         </div>
 
+                        {examMetadata.sit !== 'print' && (
+                            <label className="flex items-start gap-3 rounded-xl border border-border bg-muted/20 p-3.5 cursor-pointer">
+                              <input type="checkbox" checked={examMetadata.mix_order === true}
+                                onChange={e => setExamMetadata(m => ({ ...m, mix_order: e.target.checked }))}
+                                disabled={definitionLocked}
+                                className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700 disabled:opacity-60" />
+                              <span>
+                                <span className="block text-sm font-bold text-foreground">Mix the question order</span>
+                                <span className="block text-xs text-muted-foreground mt-0.5">Each learner sees the questions and options in a different order. Marking stays the same.</span>
+                              </span>
+                            </label>
+                        )}
+
                         {showMoreSettings && (
                             <div className="pt-3 border-t border-border/70 space-y-4">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

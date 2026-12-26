@@ -7,6 +7,7 @@ import { requireClassStaff } from '@/lib/server/class-staff';
 import { isSpecializedProgramRecord } from '@/lib/students/reinstate-to-class';
 import { leftBeforeTermEnd, takenOffRegister } from '@/lib/reports/term-students';
 import { logAudit } from '@/lib/audit/log';
+import { stillInside } from '@/lib/classes/still-inside';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,9 +157,11 @@ export async function GET(
       const { data: inNow, error: inNowError } = await allRows(admin.from('portal_users').select('id, full_name')
         .eq('role', 'student').eq('class_id', classId).eq('is_active', true).neq('is_deleted', true));
       if (inNowError) return NextResponse.json({ error: 'The learners could not be checked. Please try again.' }, { status: 500 });
+      const { inside, notBack } = stillInside(classId, ((inNow ?? []) as any[]).map((p) => p.id), termRows);
       return NextResponse.json({
         moved_on: [...counts].map(([class_id, n]) => ({ class_id, count: n })).sort((a, b) => b.count - a.count),
-        learners: ((inNow ?? []) as any[]).map((p) => p.id),
+        learners: inside,
+        not_back: notBack.length,
       }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
