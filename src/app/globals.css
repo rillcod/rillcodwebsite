@@ -370,6 +370,16 @@
   }
 
   /* In-call LiveKit overlay is portaled above chrome; hide docks so controls stay reachable. */
+  /* A page with its own controls bar on a phone: one bar under the thumb, not two. */
+  @media (max-width: 767px) {
+    html[data-own-bar="1"] {
+      --app-bottom-nav-bar-height: 0rem;
+    }
+    html[data-own-bar="1"] .app-mobile-bottom-nav {
+      display: none !important;
+    }
+  }
+
   html[data-live-meeting="1"] .app-mobile-bottom-nav,
   html[data-live-meeting="1"] .app-mobile-header {
     visibility: hidden !important;

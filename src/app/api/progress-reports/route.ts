@@ -24,7 +24,7 @@ import {
 } from '@/lib/reports/score';
 import { findCanonicalProgressReport } from '@/lib/reports/canonical-report';
 import { loadEffectiveScoreWeights } from '@/lib/grading-scheme';
-import { mergeHostSchoolMetrics } from '@/lib/academic/host-marks';
+import { mergeHostSchoolMetrics, withoutHostPapers } from '@/lib/academic/host-marks';
 
 
 /**
@@ -443,7 +443,8 @@ export async function POST(request: NextRequest) {
         ? existingReport.engagement_metrics as Record<string, unknown>
         : {};
       updatePayload.engagement_metrics = mergeHostSchoolMetrics(
-        storedMetrics,
+        // A save without marks keeps the stored ones, unless the teacher cleared them.
+        body.clear_papers === true ? withoutHostPapers(storedMetrics) : storedMetrics,
         updatePayload.engagement_metrics,
       ) as any;
       const mergedHostResult = deriveHostSchoolReportResult(updatePayload.engagement_metrics);

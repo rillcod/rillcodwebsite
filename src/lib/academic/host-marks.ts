@@ -462,6 +462,14 @@ export function mergeHostPaperMarks(stored: HostPaperMarks, incoming: HostPaperM
   };
 }
 
+/** Everything on the report except the test and exam marks. Only for a teacher who cleared them on purpose. */
+export function withoutHostPapers(stored: unknown): Record<string, unknown> {
+  const rest = { ...metricsRecord(stored) };
+  for (const key of HOST_PAPER_METRIC_KEYS) delete rest[key];
+  delete rest.active_papers;
+  return rest;
+}
+
 /**
  * Classwork, assignments and projects may change. First Test, Second Test and
  * Examination stay unless this save actually carries a mark for that paper.

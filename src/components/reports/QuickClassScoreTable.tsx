@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { getWAECGrade, type ScoreWeights } from '@/lib/grading';
@@ -23,8 +23,10 @@ import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks, remarkBand } from '@/lib/reports/smart-remarks';
 import { convertPapers, DEFAULT_SPLIT, recallSplit, rememberSplit, sameSplit, splitFromPreset, splitOfClass, type MarkSplit } from '@/lib/reports/mark-split';
+import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 import { keepUnsavedMarks, restoreUnsavedMarks } from '@/lib/reports/unsaved-marks';
 import { habitWordsFromScores } from '@/lib/reports/learning-habits';
+import { GREEN, LINK, QUIET, SOFT, StateTag } from '@/components/reports/builder/ResultScreens';
 import type { ParsedMarkSheetEntry } from '@/lib/reports/office-printables';
 import { TermReadinessStrip } from '@/components/reports/TermReadinessStrip';
 
@@ -82,6 +84,8 @@ interface QuickClassScoreTableProps {
   importedEntries?: ParsedMarkSheetEntry[] | null;
   onClearImported?: () => void;
   onOpenStudent: (student: QuickClassStudent) => void;
+  /** Lets the page save typed marks before it shows the learners another way. */
+  saveRef?: Ref<{ save: () => Promise<boolean> }>;
   onBatchSaved: (result: { publishedIds: string[]; draftedIds: string[]; message: string }) => void;
 }
 
@@ -93,6 +97,7 @@ export function QuickClassScoreTable({
   importedEntries,
   onClearImported,
   onOpenStudent,
+  saveRef,
   onBatchSaved,
 }: QuickClassScoreTableProps) {
   const [paperMode, setPaperMode] = useState<'three_papers' | 'one_test_exam' | 'exam_only'>('three_papers');
@@ -120,9 +125,6 @@ export function QuickClassScoreTable({
   const [batchBusy, setBatchBusy] = useState<'save' | 'publish' | null>(null);
   const [progressText, setProgressText] = useState('');
   const [tableError, setTableError] = useState('');
-  /** Finger-bump protection: saved draft rows start locked until tapped to unlock. */
-  const [lockSavedRows, setLockSavedRows] = useState(true);
-  const [unlockedIds, setUnlockedIds] = useState<Set<string>>(new Set());
   const [rowFilter, setRowFilter] = useState<BatchFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showActivities, setShowActivities] = useState(false);
@@ -416,16 +418,18 @@ export function QuickClassScoreTable({
     }
   };
 
-  const runBatchSave = async (publish: boolean) => {
-    const targets = publish ? publishableStudents : actionableStudents;
-    if (targets.length === 0 || batchBusy) return;
+  /** True when everything asked for was saved. */
+  const runBatchSave = async (publish: boolean, only?: QuickClassStudent[]): Promise<boolean> => {
+    const targets = only ?? (publish ? publishableStudents : actionableStudents);
+    if (batchBusy) return false;
+    if (targets.length === 0) return true;
     if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) {
-      setTableError('Select a class with an assigned course before saving reports.');
-      return;
+      setTableError('Choose the course of this class first.');
+      return false;
     }
     if (!sessionConfig.instructor_name.trim()) {
-      setTableError('Instructor name is required in class setup before saving.');
-      return;
+      setTableError('Add the teacher name first, under Topics, payment notice and teacher.');
+      return false;
     }
 
     if (publish) {
@@ -434,7 +438,7 @@ export function QuickClassScoreTable({
       if (partly.length > 0) {
         const names = partly.slice(0, 5).map((s) => s.full_name || 'Unnamed').join(', ');
         const more = partly.length > 5 ? ` and ${partly.length - 5} more` : '';
-        if (!window.confirm(`A test or exam mark is empty for ${names}${more}.\n\nPublish anyway? Parents will see the result without it.`)) return;
+        if (!window.confirm(`A test or exam mark is empty for ${names}${more}.\n\nPublish anyway? Parents will see the result without it.`)) return false;
       }
     }
 
@@ -637,14 +641,15 @@ export function QuickClassScoreTable({
       ? `Published ${publishedIds.length} report${publishedIds.length === 1 ? '' : 's'}${draftedIds.length > 0 ? ` (${draftedIds.length} saved as draft)` : ''}!`
       : `Saved ${draftedIds.length} draft report${draftedIds.length === 1 ? '' : 's'}!`;
     if (publishedIds.length > 0 || draftedIds.length > 0) {
-      // Re-lock newly saved rows so accidental finger-scrolls can't alter them
-      setUnlockedIds((prev) => {
-        const next = new Set(prev);
-        for (const sid of [...publishedIds, ...draftedIds]) next.delete(sid);
-        return next;
-      });
       onBatchSaved({ publishedIds, draftedIds, message: summary });
     }
+    return failCount === 0;
+  };
+  // Marks typed here must already be there when a learner is opened, or the list is shown one by one.
+  const typedNotSaved = actionableStudents.filter((s) => rowsById[s.id]?.dirty);
+  useImperativeHandle(saveRef, () => ({ save: () => runBatchSave(false, typedNotSaved) }));
+  const openLearner = async (stu: QuickClassStudent) => {
+    if (await runBatchSave(false, typedNotSaved.filter((s) => s.id === stu.id))) onOpenStudent(stu);
   };
 
   const classStats = useMemo(() => {
@@ -664,10 +669,7 @@ export function QuickClassScoreTable({
     return { scored: totals.length, avg, highest, passRate };
   }, [students, rowsById, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const savedDraftCount = useMemo(
-    () => students.filter((s) => rowsById[s.id]?.existingReport?.id && !rowsById[s.id]?.existingReport?.is_published).length,
-    [students, rowsById],
-  );
+
 
   const filterCounts = useMemo(() => {
     let missing = 0;
@@ -686,7 +688,7 @@ export function QuickClassScoreTable({
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return students.filter((stu) => {
-      if (q && !(stu.full_name || '').toLowerCase().includes(q)) return false;
+      if (q && !matchesStudentQuery(stu, q)) return false;
       const d = rowsById[stu.id];
       if (rowFilter === 'missing') {
         const p = computeRowPreview(d);
@@ -738,14 +740,12 @@ export function QuickClassScoreTable({
   };
 
   /** `onOpen` is the sheet filling itself: only new learners, only empty boxes, and no fuss when there is nothing. */
-  const runAutoFillRecorded = async (overwrite = false, onOpen = false) => {
+  const runAutoFillRecorded = async (onOpen = false) => {
     if (autoFilling || batchBusy || students.length === 0) return;
     setAutoFilling(true);
     setTableError('');
     setProgressText(
-      overwrite
-        ? 'Bringing in the newest marks…'
-        : 'Looking for marks already recorded…',
+      'Looking for marks already recorded…',
     );
     try {
       const studentIds = students
@@ -782,8 +782,6 @@ export function QuickClassScoreTable({
           const cur = next[stu.id];
           if (!cur || cur.existingReport?.is_published) continue;
           const isSavedDraft = Boolean(cur.existingReport?.id);
-          const rowLocked = lockSavedRows && isSavedDraft && !cur.dirty && !unlockedIds.has(stu.id);
-          if (overwrite && rowLocked) continue;
           if (onOpen && isSavedDraft) continue;
 
           const ev = pulledMap[stu.id];
@@ -792,35 +790,35 @@ export function QuickClassScoreTable({
           let changed = false;
           const updated: RowDraft = { ...cur };
 
-          if (paperMode !== 'exam_only' && ev.first_test && (overwrite || !updated.t1)) {
+          if (paperMode !== 'exam_only' && ev.first_test && (!updated.t1)) {
             const val = String(Math.min(t1Max, ev.first_test.earned));
             if (updated.t1 !== val) {
               updated.t1 = val;
               changed = true;
             }
           }
-          if (paperMode === 'three_papers' && ev.second_test && (overwrite || !updated.t2)) {
+          if (paperMode === 'three_papers' && ev.second_test && (!updated.t2)) {
             const val = String(Math.min(t2Max, ev.second_test.earned));
             if (updated.t2 !== val) {
               updated.t2 = val;
               changed = true;
             }
           }
-          if (ev.examination && (overwrite || !updated.exam)) {
+          if (ev.examination && (!updated.exam)) {
             const val = String(Math.min(exMax, ev.examination.earned));
             if (updated.exam !== val) {
               updated.exam = val;
               changed = true;
             }
           }
-          if (ev.assignments != null && (overwrite || !updated.assignments)) {
+          if (ev.assignments != null && (!updated.assignments)) {
             const val = String(ev.assignments);
             if (updated.assignments !== val) {
               updated.assignments = val;
               changed = true;
             }
           }
-          if (ev.attendance != null && (overwrite || !updated.attendance)) {
+          if (ev.attendance != null && (!updated.attendance)) {
             const val = String(ev.attendance);
             if (updated.attendance !== val) {
               updated.attendance = val;
@@ -860,7 +858,7 @@ export function QuickClassScoreTable({
     const key = `${keepKey}|${studentIdsKey}`;
     if (filledFor.current === key) return;
     filledFor.current = key;
-    void runAutoFillRecorded(false, true);
+    void runAutoFillRecorded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingExisting, keepKey, studentIdsKey]);
 
@@ -908,93 +906,28 @@ export function QuickClassScoreTable({
     });
   };
 
-  const toggleRowUnlock = (studentId: string) => {
-    setUnlockedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(studentId)) next.delete(studentId);
-      else next.add(studentId);
-      return next;
-    });
-  };
-
   return (
-    <div className="mb-4 max-w-full overflow-hidden rounded-2xl border border-primary/30 bg-card shadow-sm">
-      {/* Row 1: Compact Header + Primary Actions only (no cluttered max inputs) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2.5">
-        <div className="min-w-0">
-          <p className="text-sm font-black text-foreground truncate">
-            {students.length} learners
-          </p>
-          <p className="text-xs text-muted-foreground">
-            <strong>
-              {paperMode === 'exam_only'
-                ? `Exam /${exMax}`
-                : paperMode === 'one_test_exam'
-                  ? `Test /${t1Max} + Exam /${exMax}`
-                  : `1st /${t1Max} + 2nd /${t2Max} + Exam /${exMax}`}
-            </strong>
-            {' '}
-            <button type="button" onClick={() => setShowCustomMax((v) => !v)} aria-expanded={showCustomMax} className="min-h-8 px-1 font-bold text-primary underline">
-              {showCustomMax ? 'Close' : 'Change'}
-            </button>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <button
-            type="button"
-            disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
-            onClick={() => void runAutoFillRecorded(false)}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 touch-manipulation"
-            title="Pull recorded CBT exams, written tests, assignments & attendance into blank cells without touching manual entries"
-          >
-            <span>{autoFilling ? 'Filling…' : 'Fill from marked work'}</span>
-          </button>
-          {savedDraftCount > 0 && <button
-            type="button"
-            disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
-            onClick={() => void runAutoFillRecorded(true)}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 font-black text-sky-800 dark:text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 touch-manipulation"
-            title="Overwrite unlocked draft marks with the latest live CBT exam and classwork scores"
-          >
-            <span>Fill again</span>
-          </button>}
-          <button
-            type="button"
-            onClick={() => setShowActivities((v) => !v)}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${showActivities
-              ? 'border-primary/40 bg-primary/15 text-primary'
-              : 'border-border bg-card text-muted-foreground hover:text-foreground'
-              }`}
-          >
-            <span>{showActivities ? 'Hide classwork' : 'Add classwork'}</span>
-          </button>
-          {savedDraftCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setLockSavedRows((v) => !v);
-                setUnlockedIds(new Set());
-              }}
-              className={`inline-flex min-h-10 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${lockSavedRows
-                ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
-                }`}
-            >
-              <span>{lockSavedRows ? 'Edit saved marks' : 'Lock saved marks'}</span>
-            </button>
-          )}
+    <div className="max-w-full overflow-clip rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-primary/5 px-4 py-2.5">
+        <p className="text-sm font-semibold">
+          {paperMode === 'exam_only' ? `Exam ${exMax}` : paperMode === 'one_test_exam' ? `Test ${t1Max}, exam ${exMax}` : `Tests ${t1Max} and ${t2Max}, exam ${exMax}`}{' '}
+          <button type="button" onClick={() => setShowCustomMax((v) => !v)} aria-expanded={showCustomMax} className={`${LINK} ml-2`}>{showCustomMax ? 'Close' : 'Change'}</button>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={autoFilling || Boolean(batchBusy) || loadingExisting} onClick={() => void runAutoFillRecorded()} className={`${SOFT} max-sm:px-3`}>{autoFilling ? 'Filling…' : 'Fill from marked work'}</button>
+          <button type="button" aria-expanded={showActivities} onClick={() => setShowActivities((v) => !v)} className={`${QUIET} max-sm:px-2.5`}>{showActivities ? 'Hide class work' : 'Add class work'}</button>
         </div>
       </div>
 
       {waitingExams.length > 0 && (
-        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-amber-500/10 px-3 py-2 text-sm">
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-2 text-sm">
           <span className="min-w-0 break-words">{waitingExams.map((exam) => `${exam.title}: ${exam.count} to mark`).join('. ')}. Their exam boxes stay empty until then.</span>
           <Link href={`/dashboard/grades${sessionConfig.class_id ? `?class_id=${sessionConfig.class_id}` : ''}`} className="inline-flex min-h-11 items-center font-bold text-primary underline">Mark them</Link>
         </p>
       )}
 
       {/* How the marks are shared out, only when someone wants to change it */}
-      {showCustomMax && <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-[11px]">
+      {showCustomMax && <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-sm">
         <div className="flex flex-wrap items-center gap-1.5">
           {HOST_PAPER_SCALE_PRESETS.map((preset) => {
             const isSelected =
@@ -1006,7 +939,7 @@ export function QuickClassScoreTable({
                 key={preset.id}
                 type="button"
                 onClick={() => chooseSplit(splitFromPreset(preset))}
-                className={`min-h-10 rounded-lg px-3 text-xs font-black transition-colors touch-manipulation ${
+                className={`min-h-10 rounded-lg px-3 text-xs font-bold transition-colors touch-manipulation ${
                   isSelected
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'border border-border bg-background text-foreground hover:border-primary/50 hover:text-primary'
@@ -1020,7 +953,7 @@ export function QuickClassScoreTable({
         {showCustomMax && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 w-full sm:w-auto sm:pt-0">
             {paperMode !== 'exam_only' && (
-              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3 text-sm">
                 {paperMode === 'one_test_exam' ? 'Test:' : '1st:'}
                 <input
                   type="text"
@@ -1028,12 +961,12 @@ export function QuickClassScoreTable({
                   aria-label="First Test maximum score"
                   value={String(t1Max)}
                   onChange={(e) => setT1Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-                  className="w-8 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+                  className="min-h-11 w-14 bg-card text-center text-base font-bold text-foreground"
                 />
               </label>
             )}
             {paperMode === 'three_papers' && (
-              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3 text-sm">
                 2nd:
                 <input
                   type="text"
@@ -1041,11 +974,11 @@ export function QuickClassScoreTable({
                   aria-label="Second Test maximum score"
                   value={String(t2Max)}
                   onChange={(e) => setT2Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-                  className="w-8 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+                  className="min-h-11 w-14 bg-card text-center text-base font-bold text-foreground"
                 />
               </label>
             )}
-            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3 text-sm">
               Exam:
               <input
                 type="text"
@@ -1053,18 +986,17 @@ export function QuickClassScoreTable({
                 aria-label="Examination maximum score"
                 value={String(exMax)}
                 onChange={(e) => setExMax(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 60))}
-                className="w-9 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+                className="min-h-11 w-14 bg-card text-center text-base font-bold text-foreground"
               />
             </label>
           </div>
         )}
       </div>}
 
-      {/* 1-Glance End-of-Term Readiness Strip + Filter Pills + Search */}
+      {/* Find a learner, or only those still to do */}
       <TermReadinessStrip
         totalStudents={students.length}
         scoredCount={classStats.scored}
-        publishedCount={students.filter((s) => Boolean(rowsById[s.id]?.existingReport?.is_published)).length}
         missingCount={filterCounts.missing}
         unsavedCount={filterCounts.unsaved}
         savedCount={filterCounts.saved}
@@ -1075,7 +1007,6 @@ export function QuickClassScoreTable({
         onChangeFilter={setRowFilter}
         searchQuery={searchQuery}
         onChangeSearch={setSearchQuery}
-        showSearch={students.length > 6}
       />
 
       {putBack > 0 && (
@@ -1092,18 +1023,18 @@ export function QuickClassScoreTable({
 
       {loadingExisting ? (
         <div className="py-8 text-center text-xs font-semibold text-muted-foreground">
-          Loading class scores…
+          Loading marks…
         </div>
       ) : filteredStudents.length === 0 ? (
         <div className="py-8 text-center text-xs font-semibold text-muted-foreground">
-          No students match this filter.{' '}
+          No learner matches.{' '}
           <button
             type="button"
             onClick={() => {
               setRowFilter('all');
               setSearchQuery('');
             }}
-            className="font-black text-primary underline"
+            className="font-bold text-primary underline"
           >
             Show all {students.length}
           </button>
@@ -1116,38 +1047,35 @@ export function QuickClassScoreTable({
               const draft = rowsById[stu.id];
               const isPublished = Boolean(draft?.existingReport?.is_published);
               const isSavedDraft = Boolean(draft?.existingReport?.id && !isPublished);
-              const rowLocked = isPublished || (lockSavedRows && isSavedDraft && !draft?.dirty && !unlockedIds.has(stu.id));
+              const rowLocked = isPublished;
               const preview = computeRowPreview(draft);
               return (
                 <div
                   key={stu.id}
-                  className={`p-3 space-y-2 ${isPublished ? 'bg-emerald-500/[0.04]' : rowLocked ? 'bg-muted/25' : draft?.dirty ? 'bg-primary/[0.04]' : ''}`}
+                  className={`p-3 space-y-2 ${isPublished ? 'bg-emerald-500/5' : draft?.dirty ? 'bg-primary/5' : ''}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <button
                         type="button"
-                        onClick={() => onOpenStudent(stu)}
-                        className="block min-h-9 max-w-full truncate text-left text-sm font-black text-foreground hover:text-primary"
+                        onClick={() => void openLearner(stu)}
+                        className="block min-h-9 max-w-full truncate text-left text-sm font-bold text-foreground hover:text-primary"
                       >
                         {rowIdx + 1}. {stu.full_name || 'Unnamed'}
                       </button>
                       {pulledEvidenceById[stu.id]?.sourcesSummary && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                          <span className="font-bold text-sky-700 dark:text-sky-300 truncate">
-                            CBT: {pulledEvidenceById[stu.id].sourcesSummary}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm">
+                          <span className="text-muted-foreground">
+                            Marked: {pulledEvidenceById[stu.id].sourcesSummary}
                           </span>
                           {isRowOverridingPulled(stu.id, draft) && !rowLocked && (
                             <>
-                              <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
-                                Manual
-                              </span>
                               <button
                                 type="button"
                                 onClick={() => resetRowToPulled(stu.id)}
-                                className="font-black text-sky-700 dark:text-sky-300 underline"
+                                className="font-bold text-sky-700 dark:text-sky-300 underline"
                               >
-                                ↺ Reset CBT
+                                Use the marked paper
                               </button>
                             </>
                           )}
@@ -1156,22 +1084,16 @@ export function QuickClassScoreTable({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {preview.overall !== null && (
-                        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary tabular-nums">
+                        <span className="text-sm font-bold tabular-nums">
                           {preview.displayTotal} · {preview.grade}
                         </span>
                       )}
                       {isPublished ? (
-                        <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                          Published
-                        </span>
-                      ) : isSavedDraft && !draft?.dirty ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleRowUnlock(stu.id)}
-                          className="min-h-9 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 text-xs font-black text-amber-800 dark:text-amber-300"
-                        >
-                          {rowLocked ? 'Edit' : 'Lock'}
-                        </button>
+                        <StateTag state="out" />
+                      ) : draft?.dirty ? (
+                        <span className="text-sm font-semibold text-primary">Not saved</span>
+                      ) : isSavedDraft ? (
+                        <StateTag state="draft" />
                       ) : null}
                     </div>
                   </div>
@@ -1196,7 +1118,7 @@ export function QuickClassScoreTable({
                             onWheel={(e) => e.currentTarget.blur()}
                             onFocus={(e) => e.currentTarget.select()}
                             value={draft ? draft[col] : ''}
-                            placeholder="—"
+                            
                             onChange={(e) => updateCell(stu.id, col, e.target.value, max)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
@@ -1211,7 +1133,7 @@ export function QuickClassScoreTable({
                                 }
                               }
                             }}
-                            className="h-12 w-full min-w-0 rounded-lg border border-border bg-background text-center text-lg font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums touch-manipulation"
+                            className="h-12 w-full min-w-0 rounded-lg border border-border bg-background text-center text-lg font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums touch-manipulation"
                           />
                         </label>
                       );
@@ -1220,20 +1142,20 @@ export function QuickClassScoreTable({
                   {showActivities && (
                     <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
                       {([
-                        { col: 'classwork' as const, label: 'Classwork /100' },
-                        { col: 'practical' as const, label: 'Practical /100' },
-                        { col: 'assignments' as const, label: 'Assignments /100' },
+                        { col: 'classwork' as const, label: 'Exercises %' },
+                        { col: 'practical' as const, label: 'Practical %' },
+                        { col: 'assignments' as const, label: 'Homework %' },
                         { col: 'attendance' as const, label: 'Attendance %' },
                       ]).map((f) => (
                         <label key={f.col} className="block">
-                          <span className="mb-0.5 block text-[10px] font-semibold text-muted-foreground">{f.label}</span>
+                          <span className="mb-1 block text-xs font-semibold text-muted-foreground">{f.label}</span>
                           <input
                             type="text"
                             inputMode="numeric"
                             disabled={rowLocked || Boolean(batchBusy)}
                             onWheel={(e) => e.currentTarget.blur()}
                             value={draft ? draft[f.col] : ''}
-                            placeholder="—"
+                            
                             onChange={(e) => updateCell(stu.id, f.col, e.target.value, 100)}
                             className="h-11 w-full rounded-lg border border-border bg-background text-center text-base font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
                           />
@@ -1247,31 +1169,31 @@ export function QuickClassScoreTable({
           </div>
 
           {/* Desktop / tablet fast spreadsheet table */}
-          <div className="hidden sm:block max-h-[440px] overflow-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-border bg-muted/90 backdrop-blur">
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="w-8 px-2.5 py-2 text-center font-black text-muted-foreground">#</th>
-                  <th className="px-2.5 py-2 font-black text-foreground">Student</th>
+                  <th className="w-8 px-2.5 py-2 text-center font-bold text-muted-foreground">#</th>
+                  <th className="px-2.5 py-2 font-bold text-foreground">Learner</th>
                   {paperMode !== 'exam_only' && (
-                    <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">
+                    <th className="w-24 px-2 py-2 text-center font-bold text-foreground">
                       {paperMode === 'one_test_exam' ? `Test (/${t1Max})` : `1st Test (/${t1Max})`}
                     </th>
                   )}
                   {paperMode === 'three_papers' && (
-                    <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">2nd Test (/{t2Max})</th>
+                    <th className="w-24 px-2 py-2 text-center font-bold text-foreground">2nd Test (/{t2Max})</th>
                   )}
-                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">Term Exam (/{exMax})</th>
+                  <th className="w-24 px-2 py-2 text-center font-bold text-foreground">Exam (/{exMax})</th>
                   {showActivities && (
                     <>
-                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Classwork</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Exercises</th>
                       <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Practical</th>
-                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Assign.</th>
-                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Attend.</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Homework</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Attendance</th>
                     </>
                   )}
-                  <th className="w-32 px-2.5 py-2 text-center font-black text-foreground">Total &amp; Grade</th>
-                  <th className="w-28 px-2.5 py-2 text-right font-black text-foreground">Status</th>
+                  <th className="w-32 px-2.5 py-2 text-center font-bold text-foreground">Total &amp; Grade</th>
+                  <th className="w-28 px-2.5 py-2 text-right font-bold text-foreground">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -1279,35 +1201,32 @@ export function QuickClassScoreTable({
                   const draft = rowsById[stu.id];
                   const isPublished = Boolean(draft?.existingReport?.is_published);
                   const isSavedDraft = Boolean(draft?.existingReport?.id && !isPublished);
-                  const rowLocked = isPublished || (lockSavedRows && isSavedDraft && !draft?.dirty && !unlockedIds.has(stu.id));
+                  const rowLocked = isPublished;
                   const preview = computeRowPreview(draft);
                   return (
-                    <tr key={stu.id} className={isPublished ? 'bg-emerald-500/[0.04]' : rowLocked ? 'bg-muted/25' : draft?.dirty ? 'bg-primary/[0.04]' : 'hover:bg-muted/30'}>
+                    <tr key={stu.id} className={isPublished ? 'bg-emerald-500/5' : draft?.dirty ? 'bg-primary/5' : 'hover:bg-muted/30'}>
                       <td className="px-2.5 py-1.5 text-center font-mono text-[11px] text-muted-foreground">{rowIdx + 1}</td>
                       <td className="px-2.5 py-1.5">
                         <button
                           type="button"
-                          onClick={() => onOpenStudent(stu)}
+                          onClick={() => void openLearner(stu)}
                           className="text-left font-bold text-foreground hover:text-primary hover:underline block"
                         >
                           {stu.full_name || 'Unnamed'}
                         </button>
                         {pulledEvidenceById[stu.id]?.sourcesSummary && (
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span className="font-bold text-sky-700 dark:text-sky-300">
-                              CBT: {pulledEvidenceById[stu.id].sourcesSummary}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm">
+                            <span className="text-muted-foreground">
+                              Marked: {pulledEvidenceById[stu.id].sourcesSummary}
                             </span>
                             {isRowOverridingPulled(stu.id, draft) && !rowLocked && (
                               <>
-                                <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
-                                  Manual
-                                </span>
                                 <button
                                   type="button"
                                   onClick={() => resetRowToPulled(stu.id)}
-                                  className="font-black text-sky-700 dark:text-sky-300 hover:underline"
+                                  className="min-h-11 text-sm font-semibold text-primary underline"
                                 >
-                                  ↺ Reset CBT
+                                  Use the marked paper
                                 </button>
                               </>
                             )}
@@ -1318,7 +1237,7 @@ export function QuickClassScoreTable({
                         const maxForCol = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
                         const colLabel = col === 't1' ? (paperMode === 'one_test_exam' ? 'Test' : '1st Test') : col === 't2' ? '2nd Test' : 'Exam';
                         return (
-                          <td key={col} className="bg-primary/[0.02] px-2 py-1.5 text-center">
+                          <td key={col} className="px-2 py-1.5 text-center">
                             <input
                               type="text"
                               inputMode="numeric"
@@ -1328,10 +1247,9 @@ export function QuickClassScoreTable({
                               onWheel={(e) => e.currentTarget.blur()}
                               aria-label={`${stu.full_name || 'Student'} ${colLabel} out of ${maxForCol}`}
                               value={draft ? draft[col] : ''}
-                              placeholder="—"
                               onChange={(e) => updateCell(stu.id, col, e.target.value, maxForCol)}
                               onKeyDown={(e) => handleCellKeyDown(e, rowIdx, col)}
-                              className="h-8 w-16 rounded-lg border border-border bg-background text-center text-xs font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                              className="h-11 w-16 rounded-lg border border-border bg-background text-center text-base font-bold text-foreground disabled:opacity-55 tabular-nums"
                             />
                           </td>
                         );
@@ -1348,14 +1266,13 @@ export function QuickClassScoreTable({
                               onWheel={(e) => e.currentTarget.blur()}
                               aria-label={`${stu.full_name || 'Student'} ${col} out of 100`}
                               value={draft ? draft[col] : ''}
-                              placeholder="—"
                               onChange={(e) => updateCell(stu.id, col, e.target.value, 100)}
                               onKeyDown={(e) => handleCellKeyDown(e, rowIdx, col)}
-                              className="h-8 w-14 rounded-lg border border-border/80 bg-background text-center text-[11px] font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                              className="h-11 w-14 rounded-lg border border-border/80 bg-background text-center text-base font-bold text-foreground disabled:opacity-55 tabular-nums"
                             />
                           </td>
                         ))}
-                      <td className="px-2.5 py-1.5 text-center font-black tabular-nums">
+                      <td className="px-2.5 py-1.5 text-center font-bold tabular-nums">
                         {isPublished ? (
                           <span className="text-emerald-700 dark:text-emerald-300">
                             {draft?.existingReport?.overall_score ?? preview.overall ?? '—'}/100 · {draft?.existingReport?.overall_grade ?? preview.grade ?? '—'}
@@ -1370,24 +1287,15 @@ export function QuickClassScoreTable({
                       </td>
                       <td className="px-2.5 py-1.5 text-right">
                         {isPublished ? (
-                          <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">
-                            Published
-                          </span>
+                          <StateTag state="out" />
                         ) : draft?.dirty ? (
-                          <span className="inline-block rounded border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-black uppercase text-primary">
-                            Edited
+                          <span className="font-semibold text-primary">
+                            Not saved
                           </span>
                         ) : isSavedDraft ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleRowUnlock(stu.id)}
-                            title={rowLocked ? 'Tap to unlock and edit this saved draft' : 'Tap to lock this row'}
-                            className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
-                          >
-                            <span>{rowLocked ? 'Draft · edit' : 'Lock'}</span>
-                          </button>
+                          <StateTag state="draft" />
                         ) : (
-                          <span className="text-[10px] font-semibold text-muted-foreground">Pending</span>
+                          <StateTag state="none" />
                         )}
                       </td>
                     </tr>
@@ -1399,16 +1307,16 @@ export function QuickClassScoreTable({
         </>
       )}
 
-      <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card/95 backdrop-blur px-3 py-2.5">
-        <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground min-w-0 truncate">
-          {progressText || actionableStudents.length > 0 ? `${actionableStudents.length} not saved yet` : publishableStudents.length > 0 ? 'Saved. Publish when the marks are right.' : ''}
+      <div className="sticky bottom-[var(--app-bottom-nav-height)] z-20 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-2.5 md:bottom-0">
+        <span role="status" className="min-w-0 break-words text-sm text-muted-foreground">
+          {progressText || (actionableStudents.length > 0 ? `${actionableStudents.length} not saved yet` : publishableStudents.length > 0 ? 'Saved. Publish when the marks are right.' : '')}
         </span>
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={Boolean(batchBusy) || actionableStudents.length === 0}
             onClick={() => void runBatchSave(false)}
-            className="inline-flex min-h-11 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-black text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
+            className={`${QUIET} flex-1 sm:flex-none`}
           >
             {batchBusy === 'save' ? 'Saving…' : `Save (${actionableStudents.length})`}
           </button>
@@ -1416,7 +1324,7 @@ export function QuickClassScoreTable({
             type="button"
             disabled={Boolean(batchBusy) || publishableStudents.length === 0}
             onClick={() => void runBatchSave(true)}
-            className="inline-flex min-h-11 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-black text-white shadow-sm disabled:opacity-50 touch-manipulation"
+            className={`${GREEN} flex-1 sm:flex-none`}
           >
             {batchBusy === 'publish' ? 'Publishing…' : `Publish (${publishableStudents.length})`}
           </button>

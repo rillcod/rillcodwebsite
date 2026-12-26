@@ -5,25 +5,27 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const builder = readFileSync(join(ROOT, 'app/dashboard/reports/builder/page.tsx'), 'utf8');
+const learner = readFileSync(join(ROOT, 'components/reports/builder/LearnerScreen.tsx'), 'utf8');
+const screens = readFileSync(join(ROOT, 'components/reports/builder/ResultScreens.tsx'), 'utf8');
 const results = readFileSync(join(ROOT, 'app/dashboard/results/page.tsx'), 'utf8');
 const flow = readFileSync(join(ROOT, 'components/reports/LearnerReportFlowStrip.tsx'), 'utf8');
 
 describe('result builder operational workflow', () => {
   it('advertises and implements grade-aware student search', () => {
-    expect(builder).toContain('Search student by name, email or grade…');
-    expect(builder).toContain("String((s as any).grade_level || (s as any).grade || '')");
-    expect(builder).toContain("String(s.grade_level || s.grade || '')");
-    expect(builder).toContain('Grade not assigned');
+    // One row is built for every list, and both searches read its name, grade and email.
+    expect(builder).toContain("s.grade_level || s.grade || 'No grade yet'");
+    expect(builder).toContain("email: s.email || ''");
+    for (const screen of [learner, screens]) expect(screen).toContain('searchPeople(others, words)');
   });
 
   it('shows the selected learner grade in the compact mobile selector', () => {
-    expect(builder).toContain('selectedGrade ? ` · ${selectedGrade}`');
-    expect(builder).toContain("'Search name or grade…'");
+    expect(builder).toContain("profileGrade || (selectedStudent as any).grade_level].filter(Boolean).join(' · ')");
+    expect(learner).toContain("placeholder={open ? 'Type a name or grade' : name}");
   });
 
   it('saves dirty work before returning to the owning workflow', () => {
     expect(builder).toContain('const returnToRoster = async () =>');
-    expect(builder).toContain('const saved = await handleSave(false)');
+    expect(builder).toContain('if (await saveBeforeLeaving()) leaveLearner();');
     expect(builder).toContain('router.push(returnToPrepareHref)');
     expect(builder).toContain('router.push(returnToResultsHref)');
   });
@@ -48,6 +50,11 @@ describe('result builder operational workflow', () => {
     expect(results).toContain('Open another report for this student');
   });
 
+  it('asks for the course instead of taking the first one in the programme', () => {
+    expect(builder).not.toContain('return scoped[0];\n            }\n        }\n        return null;');
+    expect(builder).toContain('Which course is this class doing?');
+  });
+
   it('presents one focused 3-step Grading-to-Results workflow without extra shortcuts', () => {
     expect(flow).toContain("label: 'Mark & Grade'");
     expect(flow).toContain("label: 'Write Reports'");
@@ -56,12 +63,12 @@ describe('result builder operational workflow', () => {
   });
 
   it('keeps optional details out of the teacher primary path', () => {
-    expect(builder).toContain('<details className="group overflow-hidden rounded-xl border border-border bg-card">');
-    expect(builder).toContain('Payment notice');
-    expect(builder).toContain('Optional · shown on every card');
-    expect(builder).toContain('1st Test, 2nd Test & Exam (all three needed)');
-    expect(builder).toContain('1st Test, 2nd Test & Exam, with class work beside them');
-    expect(builder).toContain('<span className="font-black text-foreground">Next: </span>');
+    expect(builder).toContain('<Fold title="Topics, payment notice and teacher for this class"');
+    // What is set must be readable without opening the box.
+    expect(builder).toContain('<Fold title="Topics and payment notice" note={printedNote(');
+    expect(builder).toContain('Print bank details on this report');
+    expect(builder).toContain('<Fold title="Name, photo and what is printed" open={detailsMissing}>');
+    expect(learner).toContain('Before you publish: ');
     expect(builder).toContain('{selectedStudent ? <div id="pdf-print-target" aria-hidden="true"');
   });
 });

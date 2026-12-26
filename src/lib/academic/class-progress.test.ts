@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { factsLine, nextStep, totals, type ClassFacts, type ClassProgressRow } from './class-progress';
-import { planProgress, schemePosition, schemeWeeks } from './term-scheme';
+import { planProgress, reportTopics, schemePosition, schemeWeeks } from './term-scheme';
 
 const plan = { weeks: Array.from({ length: 8 }, (_, i) => ({ week: i + 1, topic: `Topic ${i + 1}` })), carried_weeks: [8] };
 const at = (taught: number[], now: string) => {
@@ -35,5 +35,15 @@ describe('class progress', () => {
     expect(factsLine(facts)).toBe('20 learners · 3 registers · 5 pieces of work marked · 0 of 20 results out');
     expect(totals([row({}), row({ progress: undefined })])).toEqual({ taught: 7, total: 7, percent: 100 });
     expect(totals([])).toEqual({ taught: 0, total: 0, percent: 0 });
+  });
+});
+
+describe('topics printed on a report', () => {
+  const week = (topic: string, taught: boolean, kind: 'lesson' | 'test' | 'exam' = 'lesson') => ({ topic, taught, kind });
+  it('takes the last topic taught and the next one to come, passing over tests', () => {
+    expect(reportTopics([week('Variables', true), week('Loops', true), week('First Test', true, 'test'), week('Functions', false)])).toEqual({ finished: 'Loops', next: 'Functions' });
+  });
+  it('says nothing when no week was marked as taught', () => {
+    expect(reportTopics([week('Variables', false)])).toBeNull();
   });
 });

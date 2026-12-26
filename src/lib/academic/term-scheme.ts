@@ -396,6 +396,13 @@ export function planProgress(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' | 
   };
 }
 
+/** What a report says was finished and what comes next: only weeks really taught, and never a test or exam week. */
+export function reportTopics(weeks: ReadonlyArray<Pick<SchemeWeek, 'kind' | 'topic' | 'taught'>>): { finished: string; next: string } | null {
+  const topics = weeks.filter((week) => week.topic && (week.kind === 'lesson' || week.kind === 'project'));
+  const finished = topics.filter((week) => week.taught).at(-1)?.topic;
+  return finished ? { finished, next: topics.find((week) => !week.taught)?.topic ?? '' } : null;
+}
+
 /** One class in the office's list of who needs attention. */
 export interface CoverageRow {
   /** The class plan. Null when the class has none. */

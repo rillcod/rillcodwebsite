@@ -6,9 +6,11 @@
  * - Also checks email, grade, and current class name.
  */
 
+/** "Ọlá" and "ola" are the same name to someone typing in a hurry. */
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 function normalizeTokens(text: string): string[] {
-  return text
-    .toLowerCase()
+  return plain(text)
     .replace(/[^a-z0-9\s@._-]/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
@@ -68,10 +70,10 @@ export function matchesStudentQuery(
   },
   rawQuery: string,
 ): boolean {
-  const q = rawQuery.trim().toLowerCase();
+  const q = plain(rawQuery.trim());
   if (!q) return true;
 
-  const haystackRaw = [
+  const haystackRaw = plain([
     student.full_name,
     student.email,
     student.grade,
@@ -80,8 +82,7 @@ export function matchesStudentQuery(
     student.sister_school_name,
   ]
     .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
+    .join(' '));
 
   if (haystackRaw.includes(q)) return true;
 
@@ -89,10 +90,14 @@ export function matchesStudentQuery(
   if (queryTokens.length === 0) return true;
   const targetTokens = normalizeTokens(haystackRaw);
   if (targetTokens.length === 0) return false;
+  // "JSS 1" is also written "JSS1".
+  targetTokens.push(...targetTokens.slice(1).flatMap((tt, i) => (/^\d+$/.test(tt) && /^[a-z]+$/.test(targetTokens[i]) ? [targetTokens[i] + tt] : [])));
 
   return queryTokens.every((qt) =>
     targetTokens.some((tt) => {
-      if (tt.includes(qt) || qt.includes(tt)) return true;
+      // A grade must be that grade: "jss1" is not JSS 2, and "ss1" is not JSS 1.
+      if (/^[a-z]{1,8}\d{1,2}$/.test(qt)) return tt.startsWith(qt);
+      if (tt.includes(qt) || (tt.length >= 3 && qt.includes(tt))) return true;
       if (qt.length >= 4 && tt.length >= 4) {
         // Check prefix fuzzy match (e.g. typing "chinedo" against "chinedu")
         if (withinOneEdit(qt, tt)) return true;
@@ -101,4 +106,20 @@ export function matchesStudentQuery(
       return false;
     }),
   );
+}
+
+/** The people a teacher most likely means come first: names that start with what was typed, then the rest. */
+export function searchPeople<T extends { name: string; note?: string; email?: string }>(rows: T[], query: string): T[] {
+  const q = plain(query.trim());
+  if (!q) return rows;
+  const first = q.split(/\s+/)[0];
+  const rank = (row: T) => {
+    const name = plain(row.name);
+    return name.startsWith(q) ? 0 : name.split(/\s+/).some((word) => word.startsWith(first)) ? 1 : name.includes(first) ? 2 : 3;
+  };
+  return rows
+    .filter((row) => matchesStudentQuery({ full_name: row.name, email: row.email, current_class_name: row.note }, query))
+    .map((row, at) => ({ row, at, rank: rank(row) }))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map(({ row }) => row);
 }

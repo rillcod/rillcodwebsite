@@ -12,6 +12,7 @@ import {
   mergeHostPaperExamIds,
   mergeHostPaperMarks,
   mergeHostSchoolMetrics,
+  withoutHostPapers,
   parseHallMarkInput,
   pickHostPaperExamIds,
 } from "./host-marks";
@@ -272,5 +273,15 @@ describe("host school marks", () => {
       host_total_max: 100,
     });
     expect(board?.total).toEqual({ earned: 70, max: 100, percent: 70 });
+  });
+});
+
+describe('a result cleared on purpose', () => {
+  const stored = { classwork_score: 70, ...hostAssessmentMetricFields({ first_test: { earned: 15, max: 20, percent: 75 }, second_test: null, examination: null }) };
+  it('keeps marks when a save carries none, and lets them go only when they were cleared', () => {
+    const save = { score_authority: 'host_school', classwork_score: null };
+    expect(mergeHostSchoolMetrics(stored, save).first_test_earned).toBe(15);
+    expect(mergeHostSchoolMetrics(withoutHostPapers(stored), save).first_test_earned).toBeNull();
+    expect(withoutHostPapers(stored)).toEqual({ classwork_score: 70 });
   });
 });

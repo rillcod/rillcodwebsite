@@ -1,8 +1,7 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback, Suspense, useDeferredValue } from 'react';
-import { toast } from 'sonner';
+import { useState, useEffect, useRef, useMemo, useCallback, Suspense, useDeferredValue, useSyncExternalStore } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -19,12 +18,10 @@ import {
     isStaleAcademicSession,
     liveAcademicSession,
     ACADEMIC_TERM_OPTIONS,
-    academicSessionDrift,
     academicYearStart,
     isFutureAcademicSession,
     getCurrentTermLabel,
     getCurrentAcademicYear,
-    academicYearOptions,
     recentSelectableSessions,
 } from '@/lib/reports/academic-period';
 import { fetchAcademicTerms } from '@/lib/reports/academic-terms';
@@ -48,15 +45,10 @@ import {
 import { SINGLE_GRADES } from '@/lib/classes/naming';
 import {
     ArrowLeftIcon, CheckIcon, ArrowPathIcon, ExclamationTriangleIcon,
-    UserGroupIcon, DocumentTextIcon, EyeIcon, XMarkIcon,
-    Cog6ToothIcon, ArrowUpTrayIcon, ArrowDownTrayIcon, ChevronDownIcon, ChevronUpIcon,
-    PhotoIcon, RocketLaunchIcon, CloudArrowUpIcon, ChevronRightIcon,
-    CheckCircleIcon, PrinterIcon, SparklesIcon, PlusIcon, MagnifyingGlassIcon, TrashIcon,
-    ClockIcon, DocumentDuplicateIcon,
+    EyeIcon, XMarkIcon,
+    ArrowUpTrayIcon, PhotoIcon, PrinterIcon,
+    DocumentDuplicateIcon,
 } from '@/lib/icons';
-import { permanentWipePortalUserClient, wipeFailureMessage } from '@/lib/students/permanent-wipe-client';
-import MobilePageHero from '@/components/mobile/MobilePageHero';
-import { MOBILE_PAGE_BOTTOM, MOBILE_TOUCH_BTN } from '@/components/mobile/mobile-styles';
 import { apiFetch } from '@/lib/api-fetch';
 
 function WhatsAppIcon({ className }: { className?: string }) {
@@ -69,17 +61,18 @@ function WhatsAppIcon({ className }: { className?: string }) {
 }
 
 
-import { cn } from '@/lib/utils';
-import { computeWeightedScore, getWAECGrade } from '@/lib/grading';
-import { resolveEffectiveScoreWeights, scoreWeightPercent, type PublishedGradingScheme } from '@/lib/grading-scheme';
+import { getWAECGrade } from '@/lib/grading';
+import { resolveEffectiveScoreWeights, type PublishedGradingScheme } from '@/lib/grading-scheme';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
+import { reportTopics, type TermScheme } from '@/lib/academic/term-scheme';
+import { createShelf, gatherMarkedWork, pickTermReport, readLearnerReports, type WorkScope } from '@/lib/reports/marked-work';
 import { SavedReportFinder } from '@/components/reports/SavedReportFinder';
 import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
-import { BuilderField as Field, BuilderSection as Section, EvidenceEditorPanel, NarrativeEditorPanel, PublishControls, ScorePanelSkeleton, BuilderContextStrip } from '@/components/reports/builder/workflow-panels';
+import { BOX, ClassBoard, ClassPicker, Field, Fold, LINK, MAIN, Notice, QUIET, SOFT, type LearnerRow } from '@/components/reports/builder/ResultScreens';
+import { LearnerBar, SwipeArea, LearnerComments, LearnerMarks, LearnerTop, type CommentBox, type HabitRow, type PaperRow } from '@/components/reports/builder/LearnerScreen';
 import { AutoFillEditConfirmDialog } from '@/components/reports/ResultStatusBadges';
-import { formatClassRowOptionLabel, ReportSessionContextBanner } from '@/components/reports/ReportSessionContextBanner';
-import { resolveSmartWorkingSession, classSessionFromTerms, sessionFromReport, liveSessionLike } from '@/lib/reports/session-scope';
+import { resolveSmartWorkingSession, classSessionFromTerms, liveSessionLike } from '@/lib/reports/session-scope';
 import { fetchTermStudents, reportFlags, sameClassName, type TermStudent } from '@/lib/reports/term-students';
 import { PastTermClassPicker, type PastTermClass } from '@/components/reports/PastTermClassPicker';
 import { resolveWriteHydrateSession } from '@/lib/reports/session-workflows';
@@ -90,8 +83,8 @@ import {
     serializeWriterSession,
     writerSessionStorageKey,
 } from '@/lib/reports/writer-start';
-import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
-import { automaticResultHasNoEvidence, deriveProgressReportResult, isUnsetScore, parseOptionalScore, parseScoreForDisplay, scoreFieldToFormValue } from '@/lib/reports/score';
+import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
+import { automaticResultHasNoEvidence, deriveProgressReportResult, isUnsetScore, parseOptionalScore, scoreFieldToFormValue } from '@/lib/reports/score';
 import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
 import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, formatHostTotalWithPercent, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
@@ -111,6 +104,13 @@ import {
     type ParsedMarkSheetEntry,
 } from '@/lib/reports/office-printables';
 import { extractPdfText } from '@/lib/pdf/extract-text';
+
+const WIDE_SCREEN = '(min-width: 1280px)';
+const watchWideScreen = (changed: () => void) => {
+    const screen = window.matchMedia(WIDE_SCREEN);
+    screen.addEventListener('change', changed);
+    return () => screen.removeEventListener('change', changed);
+};
 
 type StudentReport = Database['public']['Tables']['student_progress_reports']['Row'];
 type PortalUser = Database['public']['Tables']['portal_users']['Row'];
@@ -153,7 +153,7 @@ interface SessionConfig {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const GRADE_OPTIONS = ['Excellent', 'Very Good', 'Good', 'Fair', 'Poor', 'Not Specified'];
+
 
 // ── WAEC 6-component weights ──────────────────────────────────────────────────
 
@@ -175,13 +175,6 @@ const HOMEWORK_PICKS = [
 ];
 
 // ── Module & milestone suggestions live in @/lib/reports/builder-suggestions ──
-const CLASS_PRESETS = [
-    'Kindergarten',
-    'Basic 1', 'Basic 2', 'Basic 3', 'Basic 4', 'Basic 5', 'Basic 6',
-    'JSS 1', 'JSS 2', 'JSS 3',
-    'SS 1', 'SS 2', 'SS 3',
-    'Cohort A', 'Cohort B', 'Cohort C',
-];
 // Term dropdown — calendar-ordered (First → Second → Third …), shared with the
 // results switcher so ordering is consistent everywhere. (See @/lib/reports/academic-period.)
 const TERM_OPTIONS = ACADEMIC_TERM_OPTIONS;
@@ -191,14 +184,11 @@ const TERM_OPTIONS = ACADEMIC_TERM_OPTIONS;
 const SCHOOL_SECTIONS = ['basic', 'secondary', 'unified', 'school'];
 const isSchoolSection = (s: string | null | undefined) => SCHOOL_SECTIONS.includes(s ?? '');
 
-const PROFICIENCY_OPTIONS = ['beginner', 'intermediate', 'advanced'];
+
 // Duration is for cohort-based reports (online / bootcamp); school terms live in the
 // Term selector instead, so they're no longer mixed in here. An existing out-of-list
 // value is preserved by the selects below.
 const DURATION_OPTIONS = ['4 weeks', '6 weeks', '8 weeks', '10 weeks', '12 weeks', '3 months', '6 months', 'Full Year'];
-// Academic-year choices for the Reporting Period selector — generated from today so
-// they never go stale (replaces a hardcoded preset list).
-const ACADEMIC_YEAR_OPTIONS = academicYearOptions();
 
 const examMeta = (row: any) => row?.cbt_exams?.metadata && typeof row.cbt_exams.metadata === 'object' ? row.cbt_exams.metadata : {};
 const examTypeOf = (row: any) => String(examMeta(row).exam_type ?? 'examination').toLowerCase();
@@ -230,155 +220,28 @@ const assignmentPctOf = (row: any) => {
     return Math.max(0, Math.min(100, Math.round((grade / max) * 100)));
 };
 
-const INPUT = 'w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors';
+/** What the report will say about topics and payment, seen without opening anything. */
+const printedNote = (now: string, next: string, bank: boolean) => `Finished: ${now || 'not set'} · Next: ${next || 'not set'} · Bank details: ${bank ? 'printed' : 'not printed'}`;
+const INPUT = BOX;
+
+/** Computers scroll inside the page, phones scroll the window. */
+function toTop() {
+    window.scrollTo({ top: 0 });
+    document.querySelector('.app-shell-scroll')?.scrollTo({ top: 0 });
+}
 
 // ── Shared reporting-period selectors ──────────────────────────────────────────
 // Term + Academic Year for school sections; Duration for cohort (online/bootcamp).
 // Extracted so the (previously 2×) term/year and (4×) duration selects live in ONE
 // place — every selector stays calendar-ordered and preserves an out-of-list value.
-const PROMINENT_INPUT = INPUT + ' !text-base !font-bold !py-3';
-
-function TermYearFields({ term, period, set, prominent = false }: {
-    term: string;
-    period: string;
-    set: React.Dispatch<React.SetStateAction<SessionConfig>>;
-    prominent?: boolean;
-}) {
-    const cls = prominent ? PROMINENT_INPUT : INPUT;
-    const star = prominent ? ' *' : '';
-    // Recomputed per render, not at module load, so a tab left open across a
-    // session boundary does not keep offering yesterday's "current".
-    const live = liveAcademicSession();
-    const drift = academicSessionDrift(term, period, live.termLabel, live.periodLabel);
-    return (
-        <>
-            <Field label={`Term${star}`}>
-                <select value={term} onChange={e => set(s => ({ ...s, report_term: e.target.value }))} className={cls}>
-                    {TERM_OPTIONS.map(t => (
-                        <option key={t} value={t}>{t}{t === live.termLabel ? ' — current' : ''}</option>
-                    ))}
-                </select>
-            </Field>
-            <Field label={`Academic Year${star}`}>
-                {/* Five near-identical years sat here unlabelled, and the row below
-                    the right one yields the SAME term in the next session — so the
-                    screen still read correctly. 76 reports were filed a year out
-                    before anyone noticed. Naming the live one makes the right
-                    choice visible instead of merely recoverable. */}
-                <select value={period} onChange={e => set(s => ({ ...s, report_period: e.target.value }))} className={cls}>
-                    {period && !ACADEMIC_YEAR_OPTIONS.includes(period) && <option value={period}>{period}</option>}
-                    {ACADEMIC_YEAR_OPTIONS.map(y => (
-                        <option key={y} value={y}>{y}{y === live.periodLabel ? ' — current' : ''}</option>
-                    ))}
-                </select>
-            </Field>
-            {drift === 'ahead' && (
-                <p className="col-span-full text-xs font-bold text-amber-600 dark:text-amber-400">
-                    ⚠️ {term} {period} has not started yet. The live session is {live.termLabel} {live.periodLabel} —
-                    this report will be saved there instead.
-                </p>
-            )}
-            {drift === 'behind' && (
-                <p className="col-span-full text-xs text-muted-foreground">
-                    Recording an earlier session ({term} {period}). The live session is {live.termLabel} {live.periodLabel}.
-                </p>
-            )}
-        </>
-    );
-}
-
-// Single source of truth for the "locked reporting period" UI — used both in step 1
-// (editable via unlock) and read-only in the Session Settings bar. Keeps the lock
-// visuals + wording in ONE place (DRY) instead of repeating the chip markup.
-function ReportingPeriodLock({ term, period, set, unlocked, setUnlocked, readOnly = false }: {
-    term: string;
-    period: string;
-    set: React.Dispatch<React.SetStateAction<SessionConfig>>;
-    unlocked: boolean;
-    setUnlocked: (v: boolean) => void;
-    readOnly?: boolean;
-}) {
-    const quick = recentSelectableSessions(new Date(), 2);
-    const liveItem = quick[0];
-    const prevItem = quick[1];
-    if (readOnly || !unlocked) {
-        return (
-            <div className="space-y-2.5 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-emerald-600 dark:text-emerald-400">🔒</span>
-                    <p className="text-[11px] text-emerald-800 dark:text-emerald-200 font-bold">
-                        Reports you save here belong to{' '}
-                        <span className="underline">{term || '—'}</span>
-                        {' · '}
-                        <span className="underline">{period || '— set year —'}</span>.
-                    </p>
-                </div>
-                {!readOnly && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {liveItem && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setUnlocked(false);
-                                    set(s => ({ ...s, report_term: liveItem.termLabel, report_period: liveItem.periodLabel, term_id: '' }));
-                                }}
-                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all ${term === liveItem.termLabel && period === liveItem.periodLabel
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'border border-border bg-card text-foreground hover:bg-muted'
-                                    }`}
-                            >
-                                Current: {liveItem.label}
-                            </button>
-                        )}
-                        {prevItem && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setUnlocked(true);
-                                    set(s => ({ ...s, report_term: prevItem.termLabel, report_period: prevItem.periodLabel, term_id: '' }));
-                                }}
-                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all ${term === prevItem.termLabel && period === prevItem.periodLabel
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
-                                    }`}
-                            >
-                                ← Previous: {prevItem.label}
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            onClick={() => setUnlocked(true)}
-                            className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
-                        >
-                            Other term / year…
-                        </button>
-                    </div>
-                )}
-            </div>
-        );
-    }
-    return (
-        <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <TermYearFields term={term} period={period} set={set} prominent />
-            </div>
-            <button type="button" onClick={() => setUnlocked(false)}
-                className="text-[10px] font-black uppercase tracking-wider text-primary hover:opacity-80 underline underline-offset-2">
-                🔒 Lock to this period
-            </button>
-        </>
-    );
-}
-
-function DurationField({ value, set, prominent = false, placeholder = false, alsoSetTerm = false }: {
+function DurationField({ value, set, placeholder = false, alsoSetTerm = false }: {
     value: string;
     set: React.Dispatch<React.SetStateAction<SessionConfig>>;
-    prominent?: boolean;
     placeholder?: boolean;
     alsoSetTerm?: boolean;
 }) {
     return (
-        <Field label={`Duration${prominent ? ' *' : ''}`}>
+        <Field label="How long">
             <select
                 value={value}
                 onChange={e => {
@@ -392,8 +255,8 @@ function DurationField({ value, set, prominent = false, placeholder = false, als
                         ...(syncTerm ? { report_term: next } : {}),
                     }));
                 }}
-                className={prominent ? PROMINENT_INPUT : INPUT}>
-                {placeholder && <option value="">— Select cohort duration —</option>}
+                className={INPUT}>
+                {placeholder && <option value="">Choose</option>}
                 {value && !DURATION_OPTIONS.includes(value) && <option value={value}>{value}</option>}
                 {DURATION_OPTIONS.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
@@ -434,56 +297,38 @@ function SessionModuleFields({ config, set, idPrefix, suggestions }: {
 
     return (
         <>
-            <Field label="Current Module">
+            <Field label="Topic just finished">
                 <input list={`${idPrefix}-cur`} value={config.current_module}
                     onChange={e => applyModule(e.target.value)}
-                    className={INPUT} placeholder={sugg.modules[0] || 'Select or enter the module taught'} />
+                    className={INPUT} placeholder={sugg.modules[0] || 'Type the topic'} />
                 <datalist id={`${idPrefix}-cur`}>
                     {sugg.modules.map(m => <option key={m} value={m} />)}
                 </datalist>
             </Field>
-            <Field label="Next Module">
+            <Field label="Next topic">
                 <input list={`${idPrefix}-nxt`} value={config.next_module}
                     onChange={e => set(s => ({ ...s, next_module: e.target.value }))}
-                    className={INPUT} placeholder="Automatically follows the current module" />
+                    className={INPUT} placeholder="Follows by itself" />
                 <datalist id={`${idPrefix}-nxt`}>
                     {sugg.next.map(m => <option key={m} value={m} />)}
                 </datalist>
             </Field>
-            <div className="sm:col-span-2 rounded-xl border border-primary/20 bg-primary/5 p-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-primary">Smart module assistant</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            Uses the selected course sequence to set Current Module, Next Module, and three matching milestones together.
-                        </p>
-                    </div>
-                    <button type="button" onClick={smartFill} disabled={sugg.modules.length === 0}
-                        className="flex-shrink-0 rounded-xl bg-primary px-4 py-2 text-[10px] font-black uppercase tracking-wider text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40">
-                        {config.current_module ? 'Refresh all 3 fields' : 'Smart fill all 3 fields'}
-                    </button>
-                </div>
-                {sugg.modules.length === 0 && (
-                    <p className="mt-2 text-[10px] font-semibold text-amber-600 dark:text-amber-400">No curriculum modules were found for this course. Add course curriculum or enter the fields manually.</p>
-                )}
-            </div>
+            {sugg.modules.length > 0 && <button type="button" onClick={smartFill} className={`${LINK} justify-self-start sm:col-span-2`}>Fill the topics from the course plan</button>}
         </>
     );
 }
 // Programme + Course selects (course resets when its programme changes). Was
 // duplicated in the session bar and the session step form.
-function ProgramCourseFields({ programs, courses, programId, setProgramId, courseId, set, prominent = false, programLocked = false, courseLocked = false }: {
+function ProgramCourseFields({ programs, courses, programId, setProgramId, courseId, set, programLocked = false, courseLocked = false }: {
     programs: { id: string; name: string }[];
     courses: Course[];
     programId: string;
     setProgramId: (v: string) => void;
     courseId: string;
     set: React.Dispatch<React.SetStateAction<SessionConfig>>;
-    prominent?: boolean;
     programLocked?: boolean;
     courseLocked?: boolean;
 }) {
-    const star = prominent ? ' *' : '';
     const programmeCourses = coursesForProgramme(courses, programId);
     const selectedCourse = courseId ? courses.find(c => c.id === courseId) : undefined;
     // Always keep the class's resolved course selectable/visible even if its program_id
@@ -501,7 +346,7 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
     const lockCourse = courseLocked && !!courseId;
     return (
         <>
-            <Field label={`Programme${star}`}>
+            <Field label="Programme">
                 <select
                     value={programId}
                     disabled={lockProgramme}
@@ -517,7 +362,7 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
                     {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
             </Field>
-            <Field label={`Course${star}`}>
+            <Field label="Course">
                 <select
                     value={courseId}
                     disabled={lockCourse || visibleCourses.length === 0}
@@ -545,13 +390,6 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
                         </option>
                     ))}
                 </select>
-                {lockProgramme && (
-                    <p className="mt-1.5 text-[10px] text-muted-foreground">
-                        {lockCourse
-                            ? 'Programme and course are locked to the selected class.'
-                            : 'Programme comes from the selected class. Choose the course being graded here.'}
-                    </p>
-                )}
             </Field>
         </>
     );
@@ -590,7 +428,6 @@ function ReportBuilderInner() {
     // ── Permissions ──────────────────────────────────────────────────────────
     const isStaff = profile?.role === 'admin' || profile?.role === 'teacher';
     const isAdmin = profile?.role === 'admin';
-    const canWipeStudents = isStaff;
 
     // ── Data ──────────────────────────────────────────────────────────────────
     const [loadedStudents, setStudents] = useState<PortalUser[]>([]);
@@ -605,23 +442,13 @@ function ReportBuilderInner() {
     const [gradingSchemes, setGradingSchemes] = useState<PublishedGradingScheme[]>([]);
     const [sessionProgramId, setSessionProgramId] = useState('');
     const [teacherClasses, setTeacherClasses] = useState<Array<{ id: string; name: string; school_id: string | null; term_id: string | null; program_id: string | null; current_course_id: string | null; qa_grade_key?: string | null; academic_terms?: { id: string; academic_year: string; term_label: string } | null; programs?: { id: string; name: string } | null }>>([]);
-    const [search, setSearch] = useState('');
-    const [editSearch, setEditSearch] = useState('');
     const [classFilter, setClassFilter] = useState('');
-    const [gradeFilter, setGradeFilter] = useState('');
-    const [overrideFilters, setOverrideFilters] = useState(false);
-    // Report-coverage filter for the picker: who already has a report for THIS period vs who doesn't.
-    const [pickReportFilter, setPickReportFilter] = useState<'all' | 'has' | 'draft' | 'none'>('all');
     const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
     const [draftedIds, setDraftedIds] = useState<Set<string>>(new Set());
     const [enrolledClassStudentIds, setEnrolledClassStudentIds] = useState<Set<string>>(new Set());
-    const [resumedSession, setResumedSession] = useState(false);
     const [hydratedProfileId, setHydratedProfileId] = useState<string | null>(null);
     const [storageWarning, setStorageWarning] = useState<string | null>(null);
-    const [showHiddenStudents, setShowHiddenStudents] = useState(false);
-    const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
     const sessionBoundary = useMemo(() => getSessionBoundary(), []);
-    const [wipingStudentId, setWipingStudentId] = useState<string | null>(null);
 
     // ── Flow: session setup → continuous grade workspace (no wizard steps) ──
     const [step, setStep] = useState<'session' | 'pick' | 'edit'>('session');
@@ -651,15 +478,10 @@ function ReportBuilderInner() {
             show_payment_notice: false,
         };
     });
-    const [sessionExpanded, setSessionExpanded] = useState(true); // collapsed after "Start Grading"
     // Term & Academic Year default (locked) to the current period — matching the Results page lock.
     // Teachers only unlock this when deliberately building for a past/other term.
     const [periodUnlocked, setPeriodUnlocked] = useState(false);
     const [courseConfirmationKey, setCourseConfirmationKey] = useState('');
-    const currentCourseConfirmationKey = sessionConfig.course_id
-        ? [sessionConfig.school_id || '', sessionConfig.class_id || 'cohort', sessionProgramId, sessionConfig.course_id].join(':')
-        : '';
-    const courseConfirmed = !!currentCourseConfirmationKey && courseConfirmationKey === currentCourseConfirmationKey;
     // ── Per-student state ─────────────────────────────────────────────────────
     const [selectedStudent, setSelectedStudent] = useState<PortalUser | null>(null);
     const [existingReport, setExistingReport] = useState<StudentReport | null>(null);
@@ -739,36 +561,6 @@ function ReportBuilderInner() {
         successTimerRef.current = setTimeout(() => setSuccess(''), 4000);
     };
 
-    const removeStudentLocally = (userId: string) => {
-        setStudents(prev => prev.filter(s => s.id !== userId));
-        sessionStudents.current = sessionStudents.current.filter(s => s.id !== userId);
-        if (selectedStudent?.id === userId) {
-            setSelectedStudent(null);
-            setExistingReport(null);
-            skipAutoPickRef.current = true;
-            setStep('pick');
-            setCurrentStudentIdx(-1);
-        }
-    };
-
-    const wipeStudentFromBuilder = async (student: PortalUser, confirmDestroy = false) => {
-        if (!canWipeStudents || !student?.id) return;
-        const name = student.full_name ?? student.email ?? 'Student';
-        setWipingStudentId(student.id);
-        try {
-            const result = await permanentWipePortalUserClient(student.id, name, confirmDestroy);
-            const failure = wipeFailureMessage(result);
-            if (failure) {
-                setError(failure);
-                return;
-            }
-            if (!result.ok) return;
-            removeStudentLocally(student.id);
-            setSuccessMsg(`${name} permanently wiped — auth login and all records removed`);
-        } finally {
-            setWipingStudentId(null);
-        }
-    };
     // Keep the grade editor in sync with whichever student is loaded.
     useEffect(() => { setProfileGrade(((selectedStudent as any)?.grade as string) ?? ''); }, [selectedStudent?.id]);
 
@@ -815,15 +607,10 @@ function ReportBuilderInner() {
     };
 
     const [showPreview, setShowPreview] = useState(false);
-    const [hasPreviewedCurrentReport, setHasPreviewedCurrentReport] = useState(false);
-    const [livePreviewOpen, setLivePreviewOpen] = useState(false);
-    const livePreviewRef = useRef<HTMLDivElement>(null);
-    const classProgressRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const [isSharingPdf, setIsSharingPdf] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const [milestoneInput, setMilestoneInput] = useState('');
-    const [showMilestoneSuggestions, setShowMilestoneSuggestions] = useState(false);
     const [forceCertificate, setForceCertificate] = useState(false);
     const cardFormats = useReportCardFormats();
     const [reportStyle, setReportStyle] = useState<'standard' | 'modern' | 'printable'>('modern');
@@ -845,21 +632,24 @@ function ReportBuilderInner() {
     const attendanceFilledFor = useRef<string | null>(null);
     /** The form as it is now, for work that finishes after a wait. */
     const latestForm = useRef<any>(null);
+    const latestPapers = useRef<HostPaperMarks | null>(null);
+    /** The test and exam marks as last loaded or saved. */
+    const savedPapers = useRef<HostPaperMarks | null>(null);
+    /** The next learner's records, read while the teacher is still on this one. */
+    const [shelf] = useState(() => createShelf());
+    /** How the last saved learner's marks were shared out, so the next one starts the same way. */
+    const lastSaved = useRef<{ place: string; engagement_metrics: unknown } | null>(null);
+    const [cleared, setCleared] = useState<{ studentId: string; form: any; stats: any } | null>(null);
     const [commentUndo, setCommentUndo] = useState<{ studentId: string; what: string; key_strengths: string; areas_for_growth: string } | null>(null);
     const [autoFillEditPromptOpen, setAutoFillEditPromptOpen] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
-    // Ref mirror of filteredStudents — avoids forward-reference TDZ in keyboard useEffect
-    const filteredStudentsRef = useRef<PortalUser[]>([]);
 
-    // ── Per-student module suggestion (derived from student's previous report) ──
-    const [suggestedModule, setSuggestedModule] = useState<{ current: string; next: string } | null>(null);
 
     // ── Student Historical Reports (for seamless UX across terms & sessions) ──
     const [studentHistoryReports, setStudentHistoryReports] = useState<StudentReport[]>([]);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [historyFailed, setHistoryFailed] = useState(false);
     const [viewingHistoryReport, setViewingHistoryReport] = useState<StudentReport | null>(null);
-    const [showHistoryPanel, setShowHistoryPanel] = useState(false);
     const [recentReports, setRecentReports] = useState<StudentReport[]>([]);
 
     // ── Refs for restoring session after data load ────────────────────────────
@@ -870,6 +660,8 @@ function ReportBuilderInner() {
     const latest = useRef<{
         openReport: (report: Partial<StudentReport>) => Promise<void>;
         select: typeof selectStudent;
+        goTo: (at: number) => Promise<void>;
+        saveNext: () => Promise<void>;
     } | null>(null);
     // Frozen nav list — captured when teacher first picks a student in a session;
     // prevents filteredStudents recomputation from breaking Prev/Next navigation.
@@ -903,7 +695,6 @@ function ReportBuilderInner() {
             // If a specific student, class, or report was requested via URL, do not restore stale session state
             if (!prefStudentId && !prefClassId && !prefReportId) {
                 if (_step && _step !== 'session') {
-                    setResumedSession(true);
                     setStep(_step as any);
                     if (_sessionDone) setSessionDone(true);
                 }
@@ -962,6 +753,22 @@ function ReportBuilderInner() {
         if (dynamicSuggestions) return dynamicSuggestions;
         return getModuleSuggestions(sessionConfig.course_name);
     };
+
+    // The class plan knows what was taught last and what comes next, so nobody types it again.
+    useEffect(() => {
+        const { class_id: classId, term_id: termId, current_module: typed, next_module: typedNext } = sessionConfig;
+        if (!sessionDone || !classId || !termId || typed || typedNext) return;
+        let stop = false;
+        void fetchJsonWithTimeout<{ data?: { term?: string | null; schemes?: TermScheme[] } }>(`/api/curricula/term-scheme?class_id=${encodeURIComponent(classId)}&term=${encodeURIComponent(termId)}`, {}, 'class plan topics').then(({ data }) => {
+            const plans = data?.term === termId ? (data.schemes ?? []).filter((plan) => plan.classId === classId) : [];
+            // A class on two courses has two plans, so the course on the report decides.
+            const plan = plans.find((row) => row.courseTitle === sessionConfig.course_name) ?? (plans.length === 1 ? plans[0] : null);
+            const topics = plan && reportTopics(plan.weeks);
+            if (stop || !topics) return;
+            setSessionConfig((s) => s.class_id !== classId || s.term_id !== termId || s.current_module || s.next_module ? s : { ...s, current_module: topics.finished, next_module: topics.next });
+        });
+        return () => { stop = true; };
+    }, [sessionDone, sessionConfig.class_id, sessionConfig.term_id, sessionConfig.course_name]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Dynamically fetch and sequence course modules from curricula/lessons
     useEffect(() => {
@@ -1061,9 +868,9 @@ function ReportBuilderInner() {
     // ── Dirty: compare current form to snapshot captured at student load ────────
     useEffect(() => {
         if (isHydrating.current || !snapForm.current) return;
-        const dirty = JSON.stringify(form) !== JSON.stringify(snapForm.current);
+        const dirty = JSON.stringify(form) !== JSON.stringify(snapForm.current)
+            || Boolean(savedPapers.current && savedPapers.current !== latestPapers.current);
         setIsDirty(dirty);
-        if (dirty) setHasPreviewedCurrentReport(false);
     }, [form]);
 
     // ── Auto-save after 8 s of inactivity when changes are pending ───────────
@@ -1103,30 +910,19 @@ function ReportBuilderInner() {
     useEffect(() => {
         if (step !== 'edit' || !selectedStudent) return;
         const handler = (e: KeyboardEvent) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat && !showPreview && !showSettings && !saving && !publishing) {
+                e.preventDefault();
+                void latest.current?.saveNext();
+                return;
+            }
             const tag = (e.target as HTMLElement).tagName;
             if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(tag) || (e.target as HTMLElement).isContentEditable) return;
             if (showPreview || showSettings || saving || publishing || keyboardNavigationBusy.current || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-            const navList = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudentsRef.current;
-            if (e.key === 'ArrowRight' && currentStudentIdx < navList.length - 1) {
-                e.preventDefault();
-                keyboardNavigationBusy.current = true;
-                (async () => {
-                    try {
-                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                        await selectStudent(navList[currentStudentIdx + 1] as PortalUser, currentStudentIdx + 1);
-                    } finally { keyboardNavigationBusy.current = false; }
-                })();
-            }
-            if (e.key === 'ArrowLeft' && currentStudentIdx > 0) {
-                e.preventDefault();
-                keyboardNavigationBusy.current = true;
-                (async () => {
-                    try {
-                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                        await selectStudent(navList[currentStudentIdx - 1] as PortalUser, currentStudentIdx - 1);
-                    } finally { keyboardNavigationBusy.current = false; }
-                })();
-            }
+            const to = e.key === 'ArrowRight' ? currentStudentIdx + 1 : e.key === 'ArrowLeft' ? currentStudentIdx - 1 : -1;
+            if (to < 0) return;
+            e.preventDefault();
+            keyboardNavigationBusy.current = true;
+            void latest.current?.goTo(to).finally(() => { keyboardNavigationBusy.current = false; });
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
@@ -1250,7 +1046,7 @@ function ReportBuilderInner() {
                     fetchJsonWithTimeout('/api/schools', { data: [] }, 'schools'),
                     // No limit — API pages past PostgREST’s 1000-row cap so full school rosters load.
                     fetchJsonWithTimeout(
-                        `/api/portal-users?role=student&scoped=true${showHiddenStudents ? '&include_deleted=true' : ''}`,
+                        `/api/portal-users?role=student&scoped=true`,
                         { data: [] },
                         'portal students',
                     ),
@@ -1460,7 +1256,6 @@ function ReportBuilderInner() {
                             });
                             setStep('edit');
                             setSessionDone(true);
-                            setSessionExpanded(false);
                         }, 0);
                     } else if (prefStudentId || prefReportId) {
                         setError('That report could not be opened. The learner may have been removed or is outside your access.');
@@ -1502,7 +1297,7 @@ function ReportBuilderInner() {
         }
 
         loadData();
-    }, [profile?.id, authLoading, showHiddenStudents]); // eslint-disable-line
+    }, [profile?.id, authLoading]); // eslint-disable-line
 
     // Published reports for THIS term only — matches roster "✓ Report" (drafts stay "needs").
     useEffect(() => {
@@ -1607,24 +1402,10 @@ function ReportBuilderInner() {
     };
 
     const filteredStudents = students.filter(s => {
-        const matchesReport = pickReportFilter === 'all' ? true
-            : pickReportFilter === 'has' ? reportedIds.has(s.id)
-                : pickReportFilter === 'draft' ? hasDraft(s)
-                    : !reportedIds.has(s.id) && !hasDraft(s);
-        if (!matchesReport) return false;
-        const matchesSearch = !search
-            || s.full_name?.toLowerCase().includes(search.toLowerCase())
-            || s.email?.toLowerCase().includes(search.toLowerCase())
-            || String((s as any).grade_level || (s as any).grade || '').toLowerCase().includes(search.toLowerCase());
-
-        // Override mode or active search: show all loaded students and match
-        // the same name, email or grade fields advertised by the search box.
-        if (overrideFilters || search.length >= 2) return matchesSearch;
-
         // Current Session Only guard (default ON for the live session): hide unconfirmed
         // prior-session students unless they belong to the current session, already have a
         // report for this term, OR the teacher is deliberately retrieving/grading a past term.
-        if (currentSessionOnly && !isPastBuilderSession) {
+        if (!isPastBuilderSession) {
             const studentClass = teacherClasses.find(c => c.id === (s as any).class_id);
             const classEnrollmentType = (studentClass as any)?.academic_offerings?.enrollment_type ?? null;
             const inCurrentSession =
@@ -1646,29 +1427,12 @@ function ReportBuilderInner() {
             || isInActiveClass
             || sameClassName((s as any).section_class, classFilter);
 
-        // Grade filter: match by canonical grade / grade_level when explicitly chosen
-        const studentCanonicalGrade = String((s as any).grade ?? (s as any).grade_level ?? '');
-        const matchesGrade = !gradeFilter || studentCanonicalGrade === gradeFilter;
-
-        return matchesSearch && (isInActiveClass || matchesSchool) && matchesClass && matchesGrade;
+        return (isInActiveClass || matchesSchool) && matchesClass;
     });
-    filteredStudentsRef.current = filteredStudents;
 
-    const selectedSchoolStanding = schools.find((school) =>
-        school.id === (sessionConfig.school_id || (selectedStudent as any)?.school_id),
-    )?.programme_standing;
-    const reportPathwayLabel = selectedSchoolStanding === 'compulsory'
-        ? '1st Test, 2nd Test & Exam (all three needed)'
-        : '1st Test, 2nd Test & Exam, with class work beside them';
     const allClassRoster = hasChosenClass ? students.filter(inChosenClass) : [];
     const activeClassEnrollmentType = (activeSessionClass as any)?.academic_offerings?.enrollment_type ?? null;
-    const classCarryoverRoster = allClassRoster.filter(
-        (student: any) =>
-            !isStudentInCurrentSession(student, sessionBoundary, { classEnrollmentType: activeClassEnrollmentType }) &&
-            !reportedIds.has(student.id) &&
-            !draftedIds.has(student.id),
-    );
-    const classRoster = currentSessionOnly && !isPastBuilderSession
+    const classRoster = !isPastBuilderSession
         ? allClassRoster.filter(
             (student: any) =>
                 isStudentInCurrentSession(student, sessionBoundary, { classEnrollmentType: activeClassEnrollmentType }) ||
@@ -1676,9 +1440,6 @@ function ReportBuilderInner() {
                 draftedIds.has(student.id),
         )
         : allClassRoster;
-    const classPublishedCount = classRoster.filter(student => reportedIds.has(student.id)).length;
-    const classDraftCount = classRoster.filter(student => draftedIds.has(student.id)).length;
-    const classRemainingCount = Math.max(0, classRoster.length - classPublishedCount - classDraftCount);
 
     const pastTermClassPicker = (
         <PastTermClassPicker
@@ -1696,8 +1457,8 @@ function ReportBuilderInner() {
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
     const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
     const [paperMaxOverrides, setPaperMaxOverrides] = useState<Partial<Record<HostAssessmentKind, number>>>({});
-    const [quickTableOpen, setQuickTableOpen] = useState(false);
-    const [scoresLocked, setScoresLocked] = useState(false);
+    const [quickTableOpen, setQuickTableOpen] = useState(true);
+    const sheet = useRef<{ save: () => Promise<boolean> } | null>(null);
     const [importedClassEntries, setImportedClassEntries] = useState<ParsedMarkSheetEntry[] | null>(null);
     const [finderOpen, setFinderOpen] = useState(false);
     const closeFinder = useCallback(() => setFinderOpen(false), []);
@@ -1705,7 +1466,7 @@ function ReportBuilderInner() {
     const handledUrlTargetRef = useRef<string>(
         [prefReportId || '', prefStudentId || '', prefReportTerm || '', prefReportPeriod || ''].join('|'),
     );
-    const builderQuickSessions = useMemo(() => recentSelectableSessions(new Date(), 4), []);
+    const builderQuickSessions = useMemo(() => recentSelectableSessions(new Date(), 9), []);
 
     // Open any saved report (from Recent, Search, History, or URL) directly in Write without page-reload traps.
     const openSavedReportDirectly = async (reportInput: Partial<StudentReport> & { id?: string | null; student_id?: string | null }) => {
@@ -1805,7 +1566,6 @@ function ReportBuilderInner() {
         router.replace(`/dashboard/reports/builder?${nextParams.toString()}`, { scroll: false });
 
         setSessionDone(true);
-        setSessionExpanded(false);
         setStep('edit');
         setFinderOpen(false);
         const rosterIdx = students.findIndex((s) => s.id === targetStudent.id);
@@ -1822,13 +1582,13 @@ function ReportBuilderInner() {
         });
     };
 
-    latest.current = { openReport: openSavedReportDirectly, select: selectStudent };
     latestForm.current = form;
+    latestPapers.current = studentStats.hostPapers;
 
     // Open any student directly from search (auto-filling their school, class, and course).
     const openStudentDirectly = async (student: PortalUser) => {
         if (saving || publishing || openingReport.current) return;
-        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+        if (!(await saveBeforeLeaving())) return;
         const sAny = student as any;
         const matchedClass =
             teacherClasses.find((c) => c.id === sAny.class_id) ||
@@ -1866,10 +1626,8 @@ function ReportBuilderInner() {
             report_date: prev.report_date || new Date().toISOString().split('T')[0],
         }));
         setSessionDone(true);
-        setSessionExpanded(false);
         setStep('edit');
         setFinderOpen(false);
-        setEditSearch('');
         const idx = filteredStudents.findIndex((x) => x.id === student.id);
         await selectStudent(student, idx >= 0 ? idx : 0, { forceHydrate: true });
     };
@@ -1923,7 +1681,7 @@ function ReportBuilderInner() {
                 });
                 setDraftedIds((prev) => new Set(prev).add(selectedStudent.id));
             }
-            setSuccessMsg('Report unlocked to Draft — you can now edit scores or comments and re-publish.');
+            setSuccessMsg('It is a draft again. Change it, then publish.');
         } catch (err: any) {
             setError(err?.message || 'Could not unlock report.');
         } finally {
@@ -2049,8 +1807,7 @@ function ReportBuilderInner() {
                     const nameMatch = scoped.find((c) => c.title && classNameLower.includes(c.title.toLowerCase()));
                     if (nameMatch) return nameMatch;
                 }
-                // Always inherit the programme's primary course so Write Report never opens with a Programme but blank Course
-                return scoped[0];
+                // Several courses and nothing says which: the teacher is asked, or a wrong course prints on the result.
             }
         }
         return null;
@@ -2071,7 +1828,6 @@ function ReportBuilderInner() {
         const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
         // Clear gradeFilter when selecting a class so multi-grade band classes (e.g. Basic 4–6, JSS 1–3)
         // and promoted students show the exact same full roster as My Classes!
-        setGradeFilter('');
         setClassFilter(matchingClass.name);
         // Reporting period is independent of the class's stored term_id. Selecting a
         // section must NOT snap the teacher back to an old class term — that blocked
@@ -2146,9 +1902,6 @@ function ReportBuilderInner() {
             || (today ? resolveClassCourseInherited(today, courses) : null);
         if (course?.program_id) setSessionProgramId(course.program_id);
         setPeriodUnlocked(true);
-        setGradeFilter('');
-        setSearch('');
-        setOverrideFilters(false);
         setClassFilter(cls.name);
         setSessionConfig((current) => ({
             ...current,
@@ -2169,12 +1922,12 @@ function ReportBuilderInner() {
         setIsDirty(false);
         setCourseSyncNotice(null);
         setSessionDone(true);
-        setSessionExpanded(false);
         setStep('pick');
     }
 
-    async function switchClassSmart(nextClassId: string) {
-        if (!nextClassId || nextClassId === sessionConfig.class_id) return;
+    /** One tap opens a class with its course, term and learners. */
+    async function openClass(nextClassId: string) {
+        if (!nextClassId) return;
         if (openingReport.current || saving || publishing) return;
         if (isDirty) {
             const saved = await handleSave(false);
@@ -2194,12 +1947,12 @@ function ReportBuilderInner() {
         setPaperMaxOverrides({});
         setHostPaperScope('auto');
         setImportedClassEntries(null);
-        setEditSearch('');
-        setSearch('');
         setDuplicateWarning(null);
         setCourseSyncNotice(null);
+        setSessionConfig((s) => ({ ...s, instructor_name: s.instructor_name || profile?.full_name || '' }));
         setSessionDone(true);
         setStep('pick');
+        toTop();
         if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('class_id', nextClassId);
@@ -2208,6 +1961,15 @@ function ReportBuilderInner() {
             url.searchParams.delete('course_id');
             window.history.replaceState(null, '', `${url.pathname}${url.search}`);
         }
+    }
+    function startShortCourse() {
+        sessionStudents.current = [];
+        skipAutoPickRef.current = true;
+        setClassFilter('');
+        setSessionConfig((s) => ({ ...s, school_section: 'bootcamp', class_id: '', section_class: '', instructor_name: s.instructor_name || profile?.full_name || '' }));
+        setSessionDone(true);
+        setStep('pick');
+        toTop();
     }
     const appliedUrlScope = useRef(false);
     useEffect(() => {
@@ -2261,11 +2023,8 @@ function ReportBuilderInner() {
                     pendingRestoreStudentId.current = null;
                     sessionStudents.current = [];
                     setSelectedStudent(null);
-                    setOverrideFilters(false);
-                    setSearch('');
                     skipAutoPickRef.current = true;
                     setSessionDone(true);
-                    setSessionExpanded(false);
                     setStep('pick');
                 }
             }
@@ -2367,10 +2126,6 @@ function ReportBuilderInner() {
         return () => { cancelled = true; };
     }, [sessionConfig.report_term, sessionConfig.report_period]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const distinctGrades = [...new Set(
-        students.filter(schoolScoped).map(s => (s as any).grade_level).filter(Boolean)
-    )].sort() as string[];
-
     function reconcileBuilderCourseFields(
         report: { course_id?: string | null; course_name?: string | null; section_class?: string | null } | null,
         sectionClass: string,
@@ -2402,22 +2157,39 @@ function ReportBuilderInner() {
     }
 
     // ── Select student: load existing report, fill form ───────────────────────
-    async function selectStudent(s: PortalUser, idx: number, opts?: {
+    type OpenOptions = {
         forceHydrate?: boolean;
         reportId?: string | null;
-        session?: {
-            report_term?: string | null;
-            report_period?: string | null;
-            class_id?: string | null;
-            course_id?: string | null;
-            term_id?: string | null;
-        };
-    }) {
+        session?: { report_term?: string | null; report_period?: string | null; class_id?: string | null; course_id?: string | null; term_id?: string | null };
+    };
+    /** Which records count for this learner: the open report first, then the class being worked on. */
+    const workScope = (s: PortalUser, report: StudentReport | null, opts?: OpenOptions): WorkScope => ({
+        studentId: s.id,
+        classId: opts?.session?.class_id || report?.class_id || s.class_id || sessionConfig.class_id || null,
+        termId: opts?.session?.term_id || (report as any)?.term_id || sessionConfig.term_id || null,
+        courseId: opts?.session?.course_id || report?.course_id || sessionConfig.course_id || null,
+        schoolId: sessionConfig.school_id || s.school_id || null,
+        // Marks saved on the report always win, so a full report needs no papers read again.
+        needPapers: !Object.values(hostPapersFromMetrics((report as any)?.engagement_metrics ?? {})).every(Boolean),
+    });
+    const getReady = async (s?: PortalUser) => {
+        if (!s?.id || /^(manual|students)-/.test(s.id)) return;
+        const db = createClient();
+        try {
+            const rows = await shelf.keep(`reports:${s.id}`, () => readLearnerReports<StudentReport>(db, s));
+            const { report } = pickTermReport(rows, { term: sessionConfig.report_term, period: sessionConfig.report_period, courseId: sessionConfig.course_id, courseName: sessionConfig.course_name });
+            const scope = workScope(s, report);
+            if (scope.classId && scope.termId) await shelf.keep(JSON.stringify(scope), () => gatherMarkedWork(db, scope));
+        } catch { /* Opening the learner reads it again and says what is wrong. */ }
+    };
+    async function selectStudent(s: PortalUser, idx: number, opts?: OpenOptions) {
         if (openingReport.current || saving || publishing) return;
         openingReport.current = true;
         const selection = ++selectionVersion.current;
         isHydrating.current = true;
-        setOpeningStudentName(s.full_name || 'student');
+        savedPapers.current = null;
+        setGenerating(null);
+        setOpeningStudentName(s.full_name || 'the learner');
         setStudentHistoryReports([]);
         setViewingHistoryReport(null);
         setStudentStats({
@@ -2433,12 +2205,10 @@ function ReportBuilderInner() {
             setSelectedStudent(s);
             setCurrentStudentIdx(idx);
             setError(''); setSuccess('');
-            setSuggestedModule(null);
             setDuplicateWarning(null);
             setDuplicateDetail('');
             setCourseSyncNotice(null);
-            setHasPreviewedCurrentReport(false);
-            if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+            toTop();
 
             // Manual entry: skip DB lookup, go straight to empty form
             const isManual = s.id?.startsWith('manual-');
@@ -2452,7 +2222,6 @@ function ReportBuilderInner() {
                 setIsDirty(false);
                 setTimeout(() => { isHydrating.current = false; }, 100);
                 setStep('edit');
-                setSessionExpanded(false);
                 return;
             }
 
@@ -2463,20 +2232,10 @@ function ReportBuilderInner() {
             // Look up by student — do NOT filter by teacher_id. Server dedup is teacher-
             // independent; hiding another teacher's report made class handoffs look stuck
             // and blocked new-term grading with a silent/empty form + 409 on save.
-            const baseSelect = () => {
-                const q = isPrePortal
-                    ? db.from('student_progress_reports').select('*').eq('student_name', s.full_name ?? '')
-                    : db.from('student_progress_reports').select('*').eq('student_id', s.id);
-                return q;
-            };
-
-            // Most-recent report of ANY term — drives Edit-link hydration, the
-            // module-advance suggestion, and the cross-session hint.
-            const { data: latestReport } = await withTimeout(
-                baseSelect().order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-                { data: null, error: null },
-                'latest report lookup',
-            );
+            const readReports = () => readLearnerReports<StudentReport>(db, s);
+            // Someone asking for one exact report gets it as it is now, never as it was a minute ago.
+            const allReports = await (opts?.forceHydrate ? readReports() : shelf.take(`reports:${s.id}`, readReports));
+            const latestReport = allReports[0] ?? null;
 
             // The report THIS grading session edits/creates — scoped to term + academic year only.
             // Do NOT filter by course_id: stored course_name/course_id may be stale while section_class is correct.
@@ -2485,42 +2244,13 @@ function ReportBuilderInner() {
             const lookupPeriod = opts?.session?.report_period
                 || ((opts?.forceHydrate && (prefReportPeriod || prefReportId)) ? (prefReportPeriod || sessionConfig.report_period) : sessionConfig.report_period);
             const lookupCourseId = opts?.session?.course_id || sessionConfig.course_id;
-            const sessionQuery = () => {
-                let query = baseSelect();
-                if (lookupTerm) query = query.eq('report_term', lookupTerm) as typeof query;
-                if (lookupPeriod) query = query.eq('report_period', lookupPeriod) as typeof query;
-                return query;
-            };
-            // Course is part of the canonical report identity. A term may contain
-            // several course reports for one learner; never hydrate the newest
-            // course merely because it was saved last.
-            let scopedReport: StudentReport | null = null;
-            if (lookupCourseId) {
-                const { data: byCourseId } = await requiredReportRead(
-                    sessionQuery().eq('course_id', lookupCourseId).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-                );
-                scopedReport = (byCourseId as StudentReport | null) ?? null;
-            }
-            if (!scopedReport && sessionConfig.course_name.trim()) {
-                const { data: byCourseName } = await requiredReportRead(
-                    sessionQuery().ilike('course_name', sessionConfig.course_name.trim()).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-                );
-                scopedReport = (byCourseName as StudentReport | null) ?? null;
-            }
-            if (!scopedReport && !lookupCourseId && !sessionConfig.course_name.trim()) {
-                const { data: onlySessionReport } = await requiredReportRead(
-                    sessionQuery().order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-                );
-                scopedReport = (onlySessionReport as StudentReport | null) ?? null;
-            }
+            const { report: termReport, inTerm } = pickTermReport(allReports, { term: lookupTerm, period: lookupPeriod, courseId: lookupCourseId, courseName: sessionConfig.course_name });
+            let scopedReport: StudentReport | null = termReport;
 
             // In a finished term the saved result is what the teacher came for. If it was
             // filed under another course, open it instead of showing a blank form.
             if (!scopedReport && isStaleAcademicSession(lookupTerm, lookupPeriod)) {
-                const { data: saved } = await requiredReportRead(
-                    sessionQuery().order('updated_at', { ascending: false }).limit(5),
-                );
-                const rows = (saved ?? []) as StudentReport[];
+                const rows = inTerm;
                 scopedReport = rows.find((r) => !r.is_published) ?? rows[0] ?? null;
                 if (scopedReport) {
                     setCourseSyncNotice(`Opened the saved ${scopedReport.course_name || ''} report for ${lookupTerm} ${lookupPeriod}.`.replace(/\s+/g, ' '));
@@ -2528,8 +2258,8 @@ function ReportBuilderInner() {
             }
 
             const explicitReportId = opts?.reportId || (opts?.forceHydrate ? prefReportId : null);
-            let explicitReport: StudentReport | null = null;
-            if (explicitReportId) {
+            let explicitReport: StudentReport | null = explicitReportId ? allReports.find((row) => row.id === explicitReportId) ?? null : null;
+            if (explicitReportId && !explicitReport) {
                 let explicitQuery = db.from('student_progress_reports').select('*').eq('id', explicitReportId);
                 if (!isPrePortal) explicitQuery = explicitQuery.eq('student_id', s.id) as typeof explicitQuery;
                 const { data: byId } = await requiredReportRead(
@@ -2608,59 +2338,10 @@ function ReportBuilderInner() {
                 }
             }
 
-            if (hydratedReport?.is_published) setHasPreviewedCurrentReport(true);
 
-            // ── Smart module suggestion: look for a PREVIOUS report to advance from ──
-            // If the student has a previous report and its next_module != the current session
-            // module, show an "advance to next module?" hint for this individual student.
-            if (!isPrePortal && s.id) {
-                const { data: prevReport } = await withTimeout(
-                    db
-                        .from('student_progress_reports')
-                        .select('current_module, next_module')
-                        .eq('student_id', s.id)
-                        .order('updated_at', { ascending: false })
-                        .range(1, 1)          // second-most-recent report
-                        .maybeSingle(),
-                    { data: null, error: null },
-                    'previous report lookup',
-                );
-                if (!prevReport && latestReport?.next_module) {
-                    // Only one report found — suggest advancing from its next_module
-                    const sugg = getModuleSuggestions(latestReport.course_name ?? '');
-                    const nextIdx = sugg.modules.indexOf(latestReport.next_module);
-                    const autoNext = nextIdx >= 0 && nextIdx + 1 < sugg.next.length
-                        ? sugg.next[nextIdx + 1]
-                        : sugg.next[sugg.modules.indexOf(latestReport.next_module)] ?? '';
-                    if (latestReport.next_module && latestReport.next_module !== latestReport.current_module) {
-                        setSuggestedModule({ current: latestReport.next_module, next: autoNext });
-                    }
-                } else if (prevReport?.next_module) {
-                    const sugg = getModuleSuggestions(latestReport?.course_name ?? '');
-                    const nextIdx = sugg.modules.indexOf(prevReport.next_module);
-                    const autoNext = nextIdx >= 0 ? sugg.next[nextIdx] ?? '' : '';
-                    setSuggestedModule({ current: prevReport.next_module, next: autoNext });
-                }
-            }
-
-            // ── Load Learner History across terms & sessions for immediate view & reuse ──
-            setLoadingHistory(true);
-            setHistoryFailed(false);
-            void requiredReportRead(
-                baseSelect()
-                    .order('report_period', { ascending: false })
-                    .order('report_term', { ascending: false })
-                    .order('created_at', { ascending: false })
-                    .limit(60),
-            ).then(({ data }) => {
-                if (selection !== selectionVersion.current) return;
-                setStudentHistoryReports((data as StudentReport[]) ?? []);
-                setLoadingHistory(false);
-            }).catch(() => {
-                if (selection !== selectionVersion.current) return;
-                setHistoryFailed(true);
-                setLoadingHistory(false);
-            });
+            // Earlier reports, the newest school year and term first.
+            const later = (key: 'report_period' | 'report_term' | 'created_at') => (a: StudentReport, b: StudentReport) => String(b[key] ?? '').localeCompare(String(a[key] ?? ''));
+            setStudentHistoryReports([...allReports].sort((a, b) => later('report_period')(a, b) || later('report_term')(a, b) || later('created_at')(a, b)));
 
             // Hydrate session from the loaded report. Course/section always sync so returning
             // to a published report does not drift from what is stored. Full term/school hydrate
@@ -2761,7 +2442,6 @@ function ReportBuilderInner() {
             pendingScoreEditRef.current = null;
             setTimeout(() => { isHydrating.current = false; }, 100);
             setStep('edit');
-            setSessionExpanded(false);
 
             // ── Fetch transparent stats for all 4 score categories ───────────────
             setFetchingStats(true);
@@ -2769,10 +2449,10 @@ function ReportBuilderInner() {
                 // 1. Resolve class ID for attendance lookup
                 const studentSchoolId = s.school_id;
                 const studentClassName = (s as any).section_class;
-                let targetClassId = opts?.session?.class_id || hydratedReport?.class_id || (s as any).class_id || sessionConfig.class_id || null;
-                // Prefer the opened report's term, then the session reporting term.
-                let targetTermId: string | null = opts?.session?.term_id || (hydratedReport as any)?.term_id || sessionConfig.term_id || null;
-                const evidenceCourseId = opts?.session?.course_id || hydratedReport?.course_id || sessionConfig.course_id || null;
+                const scope = workScope(s, hydratedReport, opts);
+                let targetClassId = scope.classId;
+                let targetTermId = scope.termId;
+                const evidenceCourseId = scope.courseId;
                 if (!targetClassId && studentClassName) {
                     const { data: clsData } = await withTimeout(
                         db.from('classes')
@@ -2780,7 +2460,7 @@ function ReportBuilderInner() {
                         { data: null, error: null },
                         'class lookup for stats',
                     );
-                    targetClassId = clsData?.id;
+                    targetClassId = clsData?.id ?? null;
                     if (!targetTermId) targetTermId = (clsData as any)?.term_id ?? null;
                 } else if (targetClassId && !targetTermId && !keepRequestedSession) {
                     const { data: clsData } = await withTimeout(
@@ -2791,79 +2471,25 @@ function ReportBuilderInner() {
                     targetTermId = (clsData as any)?.term_id ?? null;
                 }
 
-                let sessionQuery = targetClassId
-                    ? db.from('class_sessions').select('id').eq('class_id', targetClassId).eq('is_active', true)
-                    : null;
-                if (sessionQuery && targetTermId) sessionQuery = sessionQuery.eq('term_id', targetTermId);
-                const { data: sessions } = sessionQuery
-                    ? await withTimeout(sessionQuery, { data: [], error: null }, 'class sessions for stats')
-                    : { data: [] };
-                const sessionIds = sessions?.map((x: any) => x.id) || [];
                 const selectedCourse = evidenceCourseId ? courses.find((c: any) => c.id === evidenceCourseId) : null;
                 const statsProgramId = (selectedCourse as any)?.program_id || sessionProgramId || null;
-                const submissionsQuery = evidenceCourseId
-                    ? db.from('assignment_submissions')
-                        .select('id, grade, status, assignments!inner(course_id, max_points, term_id)')
-                        .eq('portal_user_id', s.id)
-                        .in('status', ['submitted', 'late', 'graded'])
-                        .eq('assignments.course_id', evidenceCourseId)
-                    : db.from('assignment_submissions')
-                        .select('id, grade, status, assignments(max_points, term_id)')
-                        .eq('portal_user_id', s.id)
-                        .in('status', ['submitted', 'late', 'graded']);
-
-                // 2. Fetch all data sources in parallel (including graded Written Exams!)
-                const [attRes, subResRaw, allAssignmentsRaw, cbtAllRes, labRes, portfolioRes, examRes, writtenExamRes] = await withTimeout(Promise.all([
-                    // Attendance (for reference)
-                    targetTermId || sessionIds.length > 0
-                        ? (() => {
-                            // Count only lessons where this learner was really marked. Most planned
-                            // lessons never had a register, and counting those as absences made
-                            // regular learners look absent. The term, not today's class, decides,
-                            // so a learner who changed class keeps the whole term.
-                            const q = db.from('attendance').select('status').eq('user_id', s.id);
-                            return targetTermId ? q.eq('term_id', targetTermId) : q.in('session_id', sessionIds.slice(0, 150));
-                        })()
-                        : { data: [] },
-                    // Assignment submissions — graded (feeds Assignment + Evaluation)
-                    submissionsQuery,
-                    // Total active assignments for this course (Assignment denominator)
-                    evidenceCourseId
-                        ? (() => {
-                            let q = db.from('assignments').select('id, term_id, class_id').eq('course_id', evidenceCourseId).eq('is_active', true);
-                            if (targetTermId) q = q.or(`term_id.eq.${targetTermId},term_id.is.null`) as any;
-                            return q;
-                        })()
-                        : { data: [] },
-                    // All CBT sessions with exam metadata for type splitting
-                    db.from('cbt_sessions').select('id, score, status, needs_grading, end_time, cbt_exams(id, title, class_id, course_id, program_id, metadata, term_id)').eq('user_id', s.id).order('score', { ascending: false }),
-                    // Lab projects (feeds Project Engagement)
-                    db.from('lab_projects').select('id').eq('user_id', s.id),
-                    // Portfolio projects (feeds Project Engagement)
-                    db.from('portfolio_projects').select('id').eq('user_id', s.id),
-                    targetClassId || evidenceCourseId
-                        ? (() => {
-                            let q = db.from('cbt_exams').select('id, title, metadata, class_id, course_id, program_id, term_id, created_at');
-                            if (targetClassId && evidenceCourseId) {
-                                q = q.or(`class_id.eq.${targetClassId},course_id.eq.${evidenceCourseId}`) as any;
-                            } else if (targetClassId) {
-                                q = q.eq('class_id', targetClassId) as any;
-                            } else if (evidenceCourseId) {
-                                q = q.eq('course_id', evidenceCourseId) as any;
-                            }
-                            return q;
-                        })()
-                        : { data: [] },
-                    // Graded Written Exams (synergy with /dashboard/exams)
-                    db.from('exam_attempts')
-                        .select('percentage, score, total_points, status, created_at, exams(id, title, course_id, class_id)')
-                        .eq('portal_user_id', s.id)
-                        .eq('status', 'graded'),
-                ]), [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }], 'student stats sources');
-
                 const { filterByAssignmentSession } = await import('@/lib/assignments/session');
-                const { loadAcademicTermBounds, filterCbtByAcademicTerm, filterCbtExamsByAcademicTerm } = await import('@/lib/cbt/session');
-                const termBounds = await loadAcademicTermBounds(db as any, targetTermId);
+                const { filterCbtByAcademicTerm, filterCbtExamsByAcademicTerm } = await import('@/lib/cbt/session');
+                // A learner with nothing marked yet starts in the split this class already uses.
+                const savedHostPapers = hostPapersFromMetrics(existingMetrics);
+                const place = [targetClassId, sessionConfig.report_term, sessionConfig.report_period].join('|');
+                const classMarkedRead: PromiseLike<{ data: any }> = Object.values(savedHostPapers).some(Boolean) || !targetClassId ? Promise.resolve({ data: null })
+                    : lastSaved.current?.place === place && splitOfClass([lastSaved.current]) ? Promise.resolve({ data: [lastSaved.current] })
+                        : db.from('student_progress_reports').select('engagement_metrics, updated_at')
+                            .eq('class_id', targetClassId).eq('report_term', sessionConfig.report_term).eq('report_period', sessionConfig.report_period)
+                            .order('updated_at', { ascending: false }).limit(20);
+
+                const work: WorkScope = { ...scope, classId: targetClassId, termId: targetTermId };
+                const [gathered, { data: classMarked }] = await Promise.all([
+                    shelf.take(JSON.stringify(work), () => gatherMarkedWork(db, work)),
+                    classMarkedRead,
+                ]);
+                const { attendance: attRes, submissions: subResRaw, assignments: allAssignmentsRaw, cbt: cbtAllRes, labs: labRes, portfolio: portfolioRes, exams: examRes, written: writtenExamRes, termBounds, evidence: ev } = gathered;
                 const subRes = {
                     data: filterByAssignmentSession((subResRaw.data ?? []) as any[], targetTermId, {
                         includeUntagged: true,
@@ -2898,54 +2524,20 @@ function ReportBuilderInner() {
                     evaluationFallback,
                     mapIntoSixBox: statsAuthority !== 'host_school',
                 });
-                const savedHostPapers = hostPapersFromMetrics(existingMetrics);
-                // Server-side CBT & exam evidence fallback (bypasses browser RLS gaps on cbt_sessions/cbt_exams)
-                let serverPulledPapers = hostApplied.papers;
-                if (
-                    (!hostApplied.papers.first_test || !hostApplied.papers.second_test || !hostApplied.papers.examination) &&
-                    s.id &&
-                    !s.id.startsWith('manual-') &&
-                    !s.id.startsWith('students-')
-                ) {
-                    try {
-                        const syncRes = await fetch('/api/reports/sync-evidence', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                studentIds: [s.id],
-                                classId: targetClassId || undefined,
-                                courseId: evidenceCourseId || undefined,
-                                schoolId: sessionConfig.school_id || s.school_id || undefined,
-                                termId: targetTermId || undefined,
-                            }),
-                        });
-                        if (syncRes.ok) {
-                            const syncJson = await syncRes.json().catch(() => ({}));
-                            const ev = syncJson?.data?.[s.id];
-                            if (ev) {
-                                serverPulledPapers = mergeHostPaperMarks(
-                                    {
-                                        first_test: ev.first_test ? { earned: ev.first_test.earned, max: ev.first_test.max, percent: ev.first_test.percent } : null,
-                                        second_test: ev.second_test ? { earned: ev.second_test.earned, max: ev.second_test.max, percent: ev.second_test.percent } : null,
-                                        examination: ev.examination ? { earned: ev.examination.earned, max: ev.examination.max, percent: ev.examination.percent } : null,
-                                    },
-                                    hostApplied.papers,
-                                );
-                            }
-                        }
-                    } catch { /* best-effort fallback */ }
-                }
+                const serverPulledPapers = ev ? mergeHostPaperMarks(
+                    {
+                        first_test: ev.first_test ? { earned: ev.first_test.earned, max: ev.first_test.max, percent: ev.first_test.percent } : null,
+                        second_test: ev.second_test ? { earned: ev.second_test.earned, max: ev.second_test.max, percent: ev.second_test.percent } : null,
+                        examination: ev.examination ? { earned: ev.examination.earned, max: ev.examination.max, percent: ev.examination.percent } : null,
+                    },
+                    hostApplied.papers,
+                ) : hostApplied.papers;
                 // Saved progress report marks are always the single source of truth;
                 // CBT sessions only fill papers that haven't been saved on this report yet.
                 const hostPapers = mergeHostPaperMarks(serverPulledPapers, savedHostPapers);
                 const savedActiveList = Array.isArray((existingMetrics as any)?.active_papers)
                     ? parseActiveHostPapers(existingMetrics)
                     : null;
-                // A learner with nothing marked yet starts in the split this class already uses.
-                const { data: classMarked } = Object.values(savedHostPapers).some(Boolean) || !targetClassId ? { data: null } : await db
-                    .from('student_progress_reports').select('engagement_metrics, updated_at')
-                    .eq('class_id', targetClassId).eq('report_term', sessionConfig.report_term).eq('report_period', sessionConfig.report_period)
-                    .order('updated_at', { ascending: false }).limit(20);
                 const classSplit = Object.values(savedHostPapers).some(Boolean) ? null
                     : splitOfClass(classMarked ?? []) ?? recallSplit({ classId: targetClassId, schoolId: sessionConfig.school_id || s.school_id });
                 setPaperMaxOverrides({
@@ -3032,6 +2624,7 @@ function ReportBuilderInner() {
 
                 // Another student may have been opened while these records were loading.
                 if (selection !== selectionVersion.current) return;
+                savedPapers.current = hostPapers;
                 setStudentStats({
                     attendance: register.attended,
                     totalSessions: register.counted,
@@ -3083,7 +2676,6 @@ function ReportBuilderInner() {
         courseId: sessionConfig.course_id || null,
         termId: sessionConfig.term_id || null,
     });
-    const weightPct = (key: keyof typeof effectiveWeighting.weights) => scoreWeightPercent(effectiveWeighting.weights, key);
     const reportScoreAuthority = scoreAuthorityFromStanding(
         schools.find((school) => school.id === (sessionConfig.school_id || (selectedStudent as any)?.school_id))?.programme_standing,
     );
@@ -3185,13 +2777,6 @@ function ReportBuilderInner() {
         ? effectiveActiveHostPapers.filter((k) => studentStats.hostPapers[k] != null).length
         : standardScoreKeys.filter((k) => !isUnsetScore(form[k])).length;
 
-    const totalScoresCount = useActualPaperBoard
-        ? effectiveActiveHostPapers.length
-        : Math.max(1, filledScoresCount || 6);
-    const isAllScoresFilled = useActualPaperBoard
-        ? hostPapersComplete(studentStats.hostPapers, effectiveActiveHostPapers)
-        : filledScoresCount > 0;
-    const isPartiallyFilled = filledScoresCount > 0 && !isAllScoresFilled;
     const hostPaperRows = visibleHostPaperKinds.map((kind) => {
         const examId = studentStats.hostPaperExamIds[kind];
         return {
@@ -3321,36 +2906,6 @@ function ReportBuilderInner() {
         setIsDirty(true);
     };
 
-    /** Attendance, homework and class work from this term's records, then the words that match them. */
-    const fillHabitsFromRecords = () => {
-        guardAutomaticScoreEdit(() => {
-            const next = { ...form };
-            const filled: string[] = [];
-            if (isUnsetScore(next.participation_score) && registerPercent !== null) { next.participation_score = String(registerPercent); filled.push('attendance'); }
-            if (isUnsetScore(next.attendance_score) && studentStats.totalAssignments > 0) { next.attendance_score = String(studentStats.assignmentPct); filled.push('homework'); }
-            if (isUnsetScore(next.classwork_score) && studentStats.assignmentAvg > 0) { next.classwork_score = String(studentStats.assignmentAvg); filled.push('class exercises'); }
-            const words = habitWordsFromScores({
-                classwork: parseOptionalScore(next.classwork_score),
-                practical: parseOptionalScore(next.practical_score),
-                homework: parseOptionalScore(next.attendance_score),
-            });
-            setForm((f) => ({
-                ...f,
-                participation_score: next.participation_score,
-                attendance_score: next.attendance_score,
-                classwork_score: next.classwork_score,
-                ...words,
-            }));
-            setIsDirty(true);
-            const wordCount = Object.keys(words).length;
-            setSuccessMsg(filled.length
-                ? `Filled ${filled.join(', ')} from this term's records.`
-                : wordCount
-                    ? 'The words now match the scores.'
-                    : 'No attendance or homework has been recorded for this student this term.');
-        });
-    };
-
     // Reports saved in the older style hold one tests figure and one exam figure, with no papers.
     const olderStyleReport = Boolean(existingReport?.id)
         && !existingReport?.is_published
@@ -3424,7 +2979,8 @@ function ReportBuilderInner() {
         if (!hasScores) return;
 
         const triggerPreemptiveAI = async () => {
-            const currentStudentId = selectedStudent.id;
+            // Set by every move to another learner, so a late answer is dropped.
+            const startedFor = selectionVersion.current;
             try {
                 setGenerating(needsStrengths ? 'key_strengths' : 'areas_for_growth');
                 const res = await apiFetch('/api/ai/generate', {
@@ -3450,12 +3006,12 @@ function ReportBuilderInner() {
 
                 if (res.ok) {
                     const result = await res.json();
+                    if (startedFor !== selectionVersion.current) return;
                     const aiData = result.data || {};
                     const rawStrengths = aiData.key_strengths || '';
                     const rawGrowth = aiData.areas_for_growth || '';
 
                     setForm(f => {
-                        if (selectedStudent.id !== currentStudentId) return f;
                         const updates: Partial<typeof f> = {};
                         if (needsStrengths && !f.key_strengths.trim() && rawStrengths) {
                             updates.key_strengths = compactStrengthText(limitStudentNameMentions(rawStrengths, f.student_name));
@@ -3468,14 +3024,14 @@ function ReportBuilderInner() {
                 }
             } catch (err) {
                 console.error('Preemptive AI comment generation failed', err);
-                if (needsGrowth) {
+                if (needsGrowth && startedFor === selectionVersion.current) {
                     setForm(f => f.areas_for_growth.trim() ? f : {
                         ...f,
                         areas_for_growth: compactGrowthText(composeGrowthRecommendations(growthRecommendations.slice(0, 2))),
                     });
                 }
             } finally {
-                setGenerating(null);
+                if (startedFor === selectionVersion.current) setGenerating(null);
             }
         };
 
@@ -3514,49 +3070,48 @@ function ReportBuilderInner() {
         const issues: string[] = [];
         if (reportScoreAuthority === 'host_school' && !hostPapersComplete(studentStats.hostPapers, effectiveActiveHostPapers)) {
             const labelList = effectiveActiveHostPapers.map((k) => hostPaperLabel(k)).join(' and ');
-            issues.push(`Enter ${labelList} mark${effectiveActiveHostPapers.length === 1 ? '' : 's'} before publishing.`);
+            issues.push(`add the ${labelList} mark${effectiveActiveHostPapers.length === 1 ? '' : 's'}.`);
         }
         const isManual = selectedStudent?.id?.startsWith('manual-') || selectedStudent?.id?.startsWith('students-');
         const hasSchoolPeriod = isSchoolSection(sessionConfig.school_section)
             ? !!(sessionConfig.report_term && sessionConfig.report_period && hasChosenClass && sessionConfig.course_id)
             : !!sessionConfig.course_duration;
 
-        if (!selectedStudent) issues.push('Select a portal student.');
-        if (isManual) issues.push('Use a portal-linked student, not a manual/pre-portal entry.');
-        if (!form.student_name.trim()) issues.push('Student name is required.');
-        if (!(form.section_class || sessionConfig.section_class || selectedStudent?.section_class)) issues.push('Class/section is required.');
-        if (!sessionConfig.school_section) issues.push('Choose a report context.');
+        if (!selectedStudent) issues.push('choose a learner.');
+        if (isManual) issues.push('this learner needs an account first.');
+        if (!form.student_name.trim()) issues.push('add the full name.');
+        if (!(form.section_class || sessionConfig.section_class || selectedStudent?.section_class)) issues.push('choose the class on the report.');
+        if (!sessionConfig.school_section) issues.push('choose the class again.');
         if (!hasSchoolPeriod && isSchoolSection(sessionConfig.school_section)) {
-            if (!sessionConfig.report_term || !sessionConfig.report_period) issues.push('Term and academic year are required.');
-            if (!hasChosenClass) issues.push('Section/class is required.');
-            if (!sessionConfig.course_id) issues.push('Course is required.');
+            if (!sessionConfig.report_term || !sessionConfig.report_period) issues.push('choose the term.');
+            if (!hasChosenClass) issues.push('choose the class.');
+            if (!sessionConfig.course_id) issues.push('choose the course.');
         }
-        if (!hasSchoolPeriod && !isSchoolSection(sessionConfig.school_section)) issues.push('Cohort duration is required.');
-        if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) issues.push('Course is required.');
-        if (!sessionConfig.instructor_name.trim()) issues.push('Instructor name is required.');
-        if (!sessionConfig.report_date) issues.push('Report date is required.');
-        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.theory_score)) issues.push('Examination score must be 0-100.');
-        if (optionalScoreBad(form.classwork_score)) issues.push('Classwork score must be 0-100.');
-        if (optionalScoreBad(form.practical_score)) issues.push('Practical score must be 0-100.');
-        if (optionalScoreBad(form.attendance_score)) issues.push('Assignment score must be 0-100.');
-        if (optionalScoreBad(form.participation_score)) issues.push('Attendance score must be 0-100.');
-        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.assessment_score)) issues.push('Test / CA score must be 0-100.');
+        if (!hasSchoolPeriod && !isSchoolSection(sessionConfig.school_section)) issues.push('say how long the course is.');
+        if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) issues.push('choose the course.');
+        if (!sessionConfig.instructor_name.trim()) issues.push('add the teacher name.');
+        if (!sessionConfig.report_date) issues.push('add the report date.');
+        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.theory_score)) issues.push('the exam must be 0 to 100.');
+        if (optionalScoreBad(form.classwork_score)) issues.push('exercises in class must be 0 to 100.');
+        if (optionalScoreBad(form.practical_score)) issues.push('practical must be 0 to 100.');
+        if (optionalScoreBad(form.attendance_score)) issues.push('homework must be 0 to 100.');
+        if (optionalScoreBad(form.participation_score)) issues.push('attendance must be 0 to 100.');
+        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.assessment_score)) issues.push('the tests must be 0 to 100.');
         if (reportScoreAuthority !== 'host_school' && filledScoresCount === 0) {
-            issues.push('Enter at least one Test, Examination, or Coursework score before publishing.');
+            issues.push('add at least one mark.');
         }
-        if (!form.key_strengths.trim()) issues.push('Key strengths comment is required.');
-        if (!form.areas_for_growth.trim()) issues.push('Areas for growth comment is required.');
+        if (!form.key_strengths.trim()) issues.push('write what went well.');
+        if (!form.areas_for_growth.trim()) issues.push('write what to work on next.');
         return issues;
     })();
     const reportIsPublished = Boolean(existingReport?.is_published);
-    const canPublishReport = !reportIsPublished && publishQualityIssues.length === 0;
 
     // ── Save report ───────────────────────────────────────────────────────────
     const handleSave = async (publish = false) => {
         if (openingReport.current) return false;
         if (!selectedStudent) return false;
         if (existingReport?.is_published) {
-            setError('This report is published and locked. Open Publish & Share, unpublish it, then return to Write to make corrections.');
+            setError('This result is published. Take it back before changing it.');
             return false;
         }
         if (publish) setPublishing(true); else setSaving(true);
@@ -3570,7 +3125,7 @@ function ReportBuilderInner() {
             return false;
         }
         if (publish && publishQualityIssues.length > 0) {
-            setError(`Cannot publish yet: ${publishQualityIssues[0]}`);
+            setError(`Before you publish: ${publishQualityIssues[0]}`);
             setSaving(false);
             setPublishing(false);
             return false;
@@ -3607,8 +3162,9 @@ function ReportBuilderInner() {
                 participation_grade: form.participation_grade,
                 projects_grade: form.projects_grade,
                 homework_grade: form.homework_grade,
-                overall_grade: waecCode,
-                overall_score: overallScore,
+                // No marks is not zero marks.
+                overall_grade: filledScoresCount > 0 ? waecCode : null,
+                overall_score: filledScoresCount > 0 ? overallScore : null,
                 key_strengths: tidyTypedComment(form.key_strengths) || null,
                 areas_for_growth: tidyTypedComment(form.areas_for_growth) || null,
                 has_certificate: forceCertificate || overallScore >= 45,
@@ -3646,6 +3202,7 @@ function ReportBuilderInner() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     ...payload,
+                    clear_papers: !hasEnteredHostPapers && inferRecordedHostPapers(hostPapersFromMetrics((existingReport as any)?.engagement_metrics ?? {})).length > 0,
                     existing_id: existingReport?.id ?? null,
                     expected_updated_at: existingReport?.updated_at ?? null,
                     // Keep a deliberately chosen prior session instead of rolling it to
@@ -3708,12 +3265,14 @@ function ReportBuilderInner() {
                         : deliveryStatus === 'recovery_required' || deliveryStatus === 'partial'
                             ? 'Report published. One or more family alerts are safely queued for recovery.'
                             : 'Report published — visible to the student and family alerts queued.'
-                    : 'Draft saved!',
+                    : 'Saved',
             );
             if (publish) setForm(f => ({ ...f, is_published: true }));
             snapForm.current = { ...form, is_published: publish ? true : form.is_published };
-            setIsDirty(false);
-            if (publish) setHasPreviewedCurrentReport(true);
+            // Marks typed while this save was on its way still need saving.
+            savedPapers.current = studentStats.hostPapers;
+            lastSaved.current = { place: [sessionConfig.class_id, payload.report_term, payload.report_period].join('|'), engagement_metrics: payload.engagement_metrics };
+            setIsDirty(!publish && (latestForm.current !== form || latestPapers.current !== studentStats.hostPapers));
             return true;
         } catch (err: any) {
             setError(err.message ?? 'Failed to save');
@@ -3725,12 +3284,10 @@ function ReportBuilderInner() {
 
     const returnToRoster = async () => {
         if (openingReport.current || saving || publishing) return;
+        if (await saveBeforeLeaving()) leaveLearner();
+    };
+    function leaveLearner() {
         ++selectionVersion.current;
-        if (isDirty) {
-            const saved = await handleSave(false);
-            if (!saved) return;
-            setSuccessMsg(fromPrepare ? 'Draft saved — back to Auto-fill' : fromResults ? 'Draft saved — back to Publish' : 'Draft saved — back to roster');
-        }
         if (fromPrepare) {
             router.push(returnToPrepareHref);
             return;
@@ -3745,14 +3302,35 @@ function ReportBuilderInner() {
         setStudentHistoryReports([]);
         setViewingHistoryReport(null);
         setCurrentStudentIdx(-1);
+        setIsDirty(false);
         setStep('pick');
-        setEditSearch('');
-        if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('student');
-            url.searchParams.delete('report');
-            window.history.replaceState(null, '', `${url.pathname}${url.search}`);
-        }
+        toTop();
+        const url = new URL(window.location.href);
+        url.searchParams.delete('student');
+        url.searchParams.delete('report');
+        window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    }
+
+    /** Empties the marks and words of this draft. Nothing else changes, and one tap brings it all back. */
+    const startAgain = () => guardAutomaticScoreEdit(() => {
+        if (!selectedStudent) return;
+        setCleared({ studentId: selectedStudent.id, form, stats: studentStats });
+        setForm((f) => ({
+            ...f,
+            theory_score: '', classwork_score: '', practical_score: '', attendance_score: '', participation_score: '', assessment_score: '',
+            participation_grade: '', projects_grade: '', homework_grade: '', key_strengths: '', areas_for_growth: '',
+        }));
+        setStudentStats((prev) => ({ ...prev, hostPapers: emptyHostPaperMarks(), firstTest: null, secondTest: null, examination: null, hostTotal: null, hostTotalMark: null }));
+        setCommentUndo(null);
+        setIsDirty(true);
+        toTop();
+    });
+    const bringBack = () => {
+        if (!cleared) return;
+        setForm(cleared.form);
+        setStudentStats(cleared.stats);
+        setCleared(null);
+        setIsDirty(true);
     };
 
     const reusePastReportRemarks = (past: StudentReport) => {
@@ -3769,7 +3347,6 @@ function ReportBuilderInner() {
         }));
         setIsDirty(true);
         setSuccessMsg(`Remarks from ${past.report_term || 'previous term'}${past.report_period ? ` (${past.report_period})` : ''} copied into current draft.`);
-        setShowHistoryPanel(false);
         if (viewingHistoryReport) setViewingHistoryReport(null);
     };
 
@@ -3777,7 +3354,6 @@ function ReportBuilderInner() {
         if (openingReport.current) return;
         if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
         ++selectionVersion.current;
-        const finishedClassName = sessionConfig.section_class;
         sessionStudents.current = [];
         setSelectedStudent(null);
         setExistingReport(null);
@@ -3785,20 +3361,13 @@ function ReportBuilderInner() {
         setViewingHistoryReport(null);
         setCurrentStudentIdx(-1);
         setIsDirty(false);
-        setQuickTableOpen(false);
         setPaperMaxOverrides({});
         setHostPaperScope('auto');
         setImportedClassEntries(null);
         setClassFilter('');
-        setGradeFilter('');
-        setSearch('');
-        setEditSearch('');
-        setOverrideFilters(false);
         setSessionProgramId('');
         setCourseConfirmationKey('');
         setSessionDone(false);
-        setResumedSession(false);
-        setSessionExpanded(true);
         skipAutoPickRef.current = false;
         setSessionConfig(current => ({
             ...current,
@@ -3814,82 +3383,51 @@ function ReportBuilderInner() {
             window.history.replaceState(null, '', '/dashboard/reports/builder');
         }
         setStep('session');
-        setSuccessMsg(finishedClassName
-            ? `${finishedClassName} closed. Select your next class.`
-            : 'Select a class to continue.');
+        toTop();
     }
 
-    /** Completely clears cached browser seat and resets to the current term/session so a teacher can start afresh cleanly. */
-    function startFreshSession() {
+    // ── Moving between learners: every way saves first, so typed marks are never dropped ──
+    const saveBeforeLeaving = async () => {
         if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-        ++selectionVersion.current;
-        if (typeof window !== 'undefined' && profile?.id) {
-            try {
-                localStorage.removeItem(writerSessionStorageKey(profile.id));
-            } catch {
-                /* ignore storage restrictions */
-            }
-        }
-        sessionStudents.current = [];
-        setSelectedStudent(null);
-        setExistingReport(null);
-        setCurrentStudentIdx(-1);
-        setIsDirty(false);
-        setQuickTableOpen(false);
-        setClassFilter('');
-        setGradeFilter('');
-        setSearch('');
-        setEditSearch('');
-        setOverrideFilters(false);
-        setSessionProgramId('');
-        setCourseConfirmationKey('');
-        setPeriodUnlocked(false);
-        setSessionDone(false);
-        setResumedSession(false);
-        setSessionExpanded(false);
-        setError('');
-        setStorageWarning(null);
-        skipAutoPickRef.current = false;
-        setSessionConfig({
-            school_id: '',
-            school_name: '',
-            class_id: '',
-            term_id: '',
-            section_class: '',
-            course_id: '',
-            course_name: '',
-            instructor_name: profile?.full_name || '',
-            report_term: getCurrentTermLabel(),
-            report_period: getCurrentAcademicYear(),
-            report_date: new Date().toISOString().split('T')[0],
-            current_module: '',
-            next_module: '',
-            learning_milestones: [],
-            school_section: 'school',
-            course_duration: '',
-            show_payment_notice: false,
-            fee_label: 'Term Fee',
-            fee_amount: '',
-        });
-        setStep('session');
-        router.replace('/dashboard/reports/builder', { scroll: false });
-        setSuccessMsg('Started fresh for the current term. Tap any class below to begin.');
+        return !isDirty || Boolean(existingReport?.is_published) || await handleSave(false);
+    };
+    const goToLearner = async (at: number) => {
+        if (openingReport.current || saving || publishing) return;
+        const learner = (sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents)[at];
+        if (!learner || !(await saveBeforeLeaving())) return;
+        await selectStudent(learner, at);
+    };
+    function nextLearner(looking: boolean) {
+        const list = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
+        const at = list.findIndex((s) => s.id === selectedStudent?.id);
+        if (at < 0) return -1;
+        const after = list.findIndex((s, i) => i > at && (looking || !reportedIds.has(s.id)));
+        // At the end of the list, anyone skipped earlier comes next.
+        return after >= 0 || looking ? after : list.findIndex((s, i) => i < at && !reportedIds.has(s.id) && !hasDraft(s));
     }
-    // ── Save & move to next student ───────────────────────────────────────────
     async function saveAndNext(publish = false) {
-        if (isDirty || publish) {
-            const saved = await handleSave(publish);
-            if (!saved) return;
-        }
-        const navList = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
-        const nextIdx = currentStudentIdx + 1;
-        if (nextIdx < navList.length) {
-            await selectStudent(navList[nextIdx] as PortalUser, nextIdx);
-            if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
-        } else {
-            prepareNextClass();
-        }
+        const looking = Boolean(existingReport?.is_published);
+        if (publish ? !(await handleSave(true)) : !(await saveBeforeLeaving())) return;
+        const list = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
+        const at = nextLearner(looking);
+        if (at >= 0) await selectStudent(list[at], at);
+        else leaveLearner();
     }
+    latest.current = { openReport: openSavedReportDirectly, select: selectStudent, goTo: goToLearner, saveNext: saveAndNext };
+
+    // Read the next learner early, so moving on does not wait.
+    useEffect(() => {
+        if (step !== 'edit' || !selectedStudent || fetchingStats || openingStudentName) return;
+        const timer = setTimeout(() => {
+            const list = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
+            const at = list.findIndex((s) => s.id === selectedStudent.id);
+            const todo = nextLearner(Boolean(existingReport?.is_published));
+            if (at >= 0) for (const i of new Set([todo, at + 1])) void getReady(list[i]);
+        }, 500);
+        return () => clearTimeout(timer);
+        // A long stay makes the early copy old. Saving or finishing the comments reads it again if so.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [step, selectedStudent?.id, fetchingStats, openingStudentName, saving, generating]);
 
     // ── AI generate ───────────────────────────────────────────────────────────
     const handleAIGenerate = async (field: 'key_strengths' | 'areas_for_growth', both = false) => {
@@ -3919,10 +3457,6 @@ function ReportBuilderInner() {
             };
 
             try {
-                // Resolve program name from loaded courses
-                const currentCourse = courses.find((c: any) => c.id === sessionConfig.course_id);
-                const programName = (currentCourse as any)?.programs?.name ?? '';
-
                 const res = await apiFetch('/api/ai/generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -4110,6 +3644,13 @@ function ReportBuilderInner() {
     };
     // Defer heavy card re-renders so typing/sliders don't freeze the UI
     const deferredPreviewData = useDeferredValue(previewData);
+    // One drawing shared by the side card, the full view and the print copy, so typing stays quick.
+    const learnerCard = useMemo(
+        () => <ReportCardByFormat report={deferredPreviewData} orgSettings={branding as any} template={reportStyle} style={modernTemplateId} locks={cardFormats.rows} />,
+        [deferredPreviewData, branding, reportStyle, modernTemplateId, cardFormats.rows],
+    );
+    // The side card is only drawn where there is room to see it.
+    const roomForCard = useSyncExternalStore(watchWideScreen, () => window.matchMedia(WIDE_SCREEN).matches, () => false);
 
     // ── Guards ────────────────────────────────────────────────────────────────
     if (authLoading || profileLoading || loading) return (
@@ -4133,180 +3674,417 @@ function ReportBuilderInner() {
         </div>
     );
 
-    // ── Session summary bar (shown in pick/edit steps) ────────────────────────
-    const SessionSummaryBar = () => (
-        <div className="bg-card border border-border rounded-xl overflow-hidden">
-            <button
-                onClick={() => setSessionExpanded(e => !e)}
-                className="flex w-full items-center gap-2 px-3 py-2 transition-colors hover:bg-muted"
-            >
-                <Cog6ToothIcon className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
-                <div className="min-w-0 flex-1 text-left">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-primary">Session · tap to change</p>
-                    <p className="mt-0 truncate text-[11px] text-muted-foreground">
-                        <span className="font-bold text-foreground">{sessionConfig.report_term}</span>
-                        {isSchoolSection(sessionConfig.school_section) && sessionConfig.report_period && <span className="font-bold text-foreground"> · {sessionConfig.report_period}</span>}
-                        {sessionConfig.school_name && ` · ${sessionConfig.school_name}`}
-                        {sessionConfig.section_class && ` · ${sessionConfig.section_class}`}
-                        {sessionConfig.course_name && ` · ${sessionConfig.course_name}`}
-                        {sessionConfig.current_module && ` · Module: ${sessionConfig.current_module}`}
-                        {` · ${sessionConfig.instructor_name}`}
-                    </p>
+    /** Words printed on every report of the class. Changing one while a learner is open saves with that learner. */
+    const setDetails: React.Dispatch<React.SetStateAction<SessionConfig>> = (next) => {
+        setSessionConfig(next);
+        if (selectedStudent && !existingReport?.is_published) setIsDirty(true);
+    };
+    const addMilestone = () => {
+        const words = milestoneInput.trim();
+        if (!words) return;
+        setDetails(s => s.learning_milestones.includes(words) ? s : { ...s, learning_milestones: [...s.learning_milestones, words] });
+        setMilestoneInput('');
+    };
+    const reportDetails = (
+        <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Teacher">
+                    <input aria-label="Teacher name" value={sessionConfig.instructor_name} onChange={e => setDetails(s => ({ ...s, instructor_name: e.target.value }))} className={BOX} />
+                </Field>
+                <Field label="Report date">
+                    <input type="date" aria-label="Report date" value={sessionConfig.report_date} onChange={e => setDetails(s => ({ ...s, report_date: e.target.value }))} className={BOX} />
+                </Field>
+                <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setDetails} programLocked={!!sessionConfig.class_id} courseLocked={!!sessionConfig.class_id && profile?.role !== 'admin'} />
+                {!isSchoolSection(sessionConfig.school_section) && <DurationField value={sessionConfig.course_duration} set={setDetails} alsoSetTerm />}
+                <SessionModuleFields config={sessionConfig} set={setDetails} idPrefix="class-module" suggestions={getSuggestionsForCourse()} />
+            </div>
+            <div className="space-y-2">
+                <Field label="What the class can now do">
+                    <div className="flex gap-2">
+                        <input aria-label="Add something the class can now do" value={milestoneInput} onChange={e => setMilestoneInput(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMilestone(); } }}
+                            placeholder="Can build a small website" className={BOX} />
+                        <button type="button" disabled={!milestoneInput.trim()} onClick={addMilestone} className={QUIET}>Add</button>
+                    </div>
+                </Field>
+                {sessionConfig.learning_milestones.length > 0 && (
+                    <ul className="divide-y divide-border rounded-xl border border-border">
+                        {sessionConfig.learning_milestones.map((m, i) => (
+                            <li key={`${m}-${i}`} className="flex items-center justify-between gap-3 px-3 text-sm">
+                                <span className="min-w-0 break-words py-2">{m}</span>
+                                <button type="button" aria-label={`Remove ${m}`} onClick={() => setDetails(s => ({ ...s, learning_milestones: s.learning_milestones.filter((_, idx) => idx !== i) }))} className={LINK}>Remove</button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+            <fieldset className="space-y-3">
+                <legend className="font-semibold">Payment notice</legend>
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" className="h-5 w-5 accent-primary" checked={sessionConfig.show_payment_notice} onChange={e => setDetails(s => ({ ...s, show_payment_notice: e.target.checked }))} />
+                    Print bank details for next term
+                </label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="Fee name"><input aria-label="Fee name" value={sessionConfig.fee_label} onChange={e => setDetails(s => ({ ...s, fee_label: e.target.value }))} className={BOX} placeholder="Coding club fee" /></Field>
+                    <Field label="Amount in naira"><input aria-label="Fee amount" inputMode="numeric" value={sessionConfig.fee_amount} onChange={e => setDetails(s => ({ ...s, fee_amount: e.target.value.replace(/[^\d.]/g, '') }))} className={BOX} placeholder="15000" /></Field>
                 </div>
-                {sessionExpanded
-                    ? <ChevronUpIcon className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
-                    : <ChevronDownIcon className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
-            </button>
-
-            {sessionExpanded && (
-                <div className="border-t border-border p-5 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field label="Instructor Name">
-                            <input value={sessionConfig.instructor_name}
-                                onChange={e => setSessionConfig(s => ({ ...s, instructor_name: e.target.value }))}
-                                className={INPUT} placeholder="Your full name" />
-                        </Field>
-                        <Field label="Report Date">
-                            <input type="date" value={sessionConfig.report_date}
-                                onChange={e => setSessionConfig(s => ({ ...s, report_date: e.target.value }))}
-                                className={INPUT} />
-                        </Field>
-                        {isSchoolSection(sessionConfig.school_section) ? (
-                            // Term & Academic Year live in the step-1 lock — read-only here to avoid a duplicate editor.
-                            <Field label="Term & Academic Year">
-                                <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
-                                    set={setSessionConfig} unlocked={false} setUnlocked={() => { }} readOnly />
-                            </Field>
-                        ) : (
-                            <DurationField value={sessionConfig.course_duration} set={setSessionConfig} alsoSetTerm />
-                        )}
-                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} programLocked={!!sessionConfig.class_id} courseLocked={!!sessionConfig.class_id && profile?.role !== 'admin'} />
-                        <Field label="School">
-                            <p className="py-2 text-sm font-medium text-foreground">{sessionConfig.school_name || 'Not selected'}</p>
-                        </Field>
-                        <Field label="Section">
-                            <p className="py-2 text-sm font-medium text-foreground">{sessionConfig.section_class || 'Not selected'}</p>
-                            <button type="button" onClick={() => {
-                                if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                                setIsDirty(false);
-                                prepareNextClass();
-                                setSuccessMsg('Choose the school and class for your next reports.');
-                            }} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium text-foreground">Change school or class</button>
-                        </Field>
-                        <SessionModuleFields config={sessionConfig} set={setSessionConfig} idPrefix="mod-bar" suggestions={getSuggestionsForCourse()} />
-
-                    </div>
-
-                    {/* Learning Milestones editor */}
-                    <div className="relative">
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                Learning Milestones
-                                <span className="ml-1.5 text-[11px] text-primary/60 font-normal normal-case">({sessionConfig.learning_milestones.length} added)</span>
-                            </label>
-                            <button type="button" onClick={() => setShowMilestoneSuggestions(v => !v)}
-                                className="flex items-center gap-1.5 px-3 py-1 bg-primary/10 border border-primary/20 text-primary text-[10px] font-black uppercase tracking-widest hover:bg-primary/20 transition-all">
-                                <SparklesIcon className="w-3 h-3" /> Suggest from Course
-                            </button>
-                        </div>
-
-                        {/* AI-based milestone suggestions dropdown */}
-                        {showMilestoneSuggestions && (
-                            <div className="mb-3 bg-card border border-primary/20 p-3">
-                                <p className="text-[11px] font-black text-primary/60 uppercase tracking-widest mb-2">
-                                    Suggested milestones for <strong className="text-primary">{sessionConfig.course_name || 'your course'}</strong>
-                                    <span className="text-muted-foreground/40 ml-1">· click to add</span>
-                                </p>
-                                <div className="space-y-1">
-                                    {getMilestoneSuggestions(sessionConfig.course_name).map((sug, i) => {
-                                        const alreadyAdded = sessionConfig.learning_milestones.includes(sug);
-                                        return (
-                                            <button key={i} type="button" disabled={alreadyAdded}
-                                                onClick={() => {
-                                                    if (!alreadyAdded) setSessionConfig(s => ({ ...s, learning_milestones: [...s.learning_milestones, sug] }));
-                                                }}
-                                                className={`w-full flex items-center gap-2 px-3 py-2 text-left text-[11px] border transition-all ${alreadyAdded ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-600/50 dark:text-emerald-400/50 cursor-default' : 'bg-muted/20 border-border text-muted-foreground hover:border-primary/30 hover:bg-primary/5 hover:text-foreground'}`}>
-                                                {alreadyAdded
-                                                    ? <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                                                    : <PlusIcon className="w-3.5 h-3.5 flex-shrink-0 text-primary/50" />
-                                                }
-                                                {sug}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-
-                        <div className="flex gap-2 mb-2">
-                            <input
-                                value={milestoneInput}
-                                onChange={e => setMilestoneInput(e.target.value)}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' && milestoneInput.trim()) {
-                                        e.preventDefault();
-                                        setSessionConfig(s => ({ ...s, learning_milestones: [...s.learning_milestones, milestoneInput.trim()] }));
-                                        setMilestoneInput('');
-                                    }
-                                }}
-                                placeholder="Type a custom milestone and press Enter…"
-                                className={INPUT}
-                            />
-                            <button type="button" disabled={!milestoneInput.trim()}
-                                onClick={() => {
-                                    if (!milestoneInput.trim()) return;
-                                    setSessionConfig(s => ({ ...s, learning_milestones: [...s.learning_milestones, milestoneInput.trim()] }));
-                                    setMilestoneInput('');
-                                }}
-                                className="px-4 py-2 bg-primary hover:bg-primary disabled:opacity-30 text-foreground text-xs font-bold rounded-xl transition-colors flex-shrink-0">
-                                Add
-                            </button>
-                        </div>
-                        {sessionConfig.learning_milestones.length > 0 ? (
-                            <div className="space-y-1">
-                                {sessionConfig.learning_milestones.map((m, i) => (
-                                    <div key={i} className="flex items-start gap-2 bg-primary/10 border border-primary/20 px-3 py-2 text-[11px] text-primary font-semibold">
-                                        <span className="flex-1 leading-snug">{m}</span>
-                                        <button type="button"
-                                            onClick={() => setSessionConfig(s => ({ ...s, learning_milestones: s.learning_milestones.filter((_, idx) => idx !== i) }))}
-                                            className="text-primary/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors flex-shrink-0 mt-0.5" aria-label="Remove milestone">
-                                            <XMarkIcon className="w-3 h-3" />
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className="text-[10px] text-muted-foreground italic">No milestones added yet — use "Suggest from Course" or type above.</p>
-                        )}
-                    </div>
-
-                    {/* Award Certificate override toggle */}
-                    <div className="flex items-center gap-4 px-1 pt-1">
-                        <button type="button" onClick={() => setForceCertificate(v => !v)}
-                            className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${forceCertificate ? 'bg-amber-500' : 'bg-muted'}`}>
-                            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-card rounded-full shadow transition-transform ${forceCertificate ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </button>
-                        <div>
-                            <p className="text-sm text-muted-foreground font-semibold">Award Certificate of Achievement</p>
-                            <p className="text-[10px] text-muted-foreground">Force-show the Certificate of Completion on this report (auto-shown when score ≥ 45%)</p>
-                        </div>
-                    </div>
-
-                    <div className="flex justify-end">
-                        <button onClick={() => setSessionExpanded(false)}
-                            className="px-4 py-2 bg-primary hover:bg-primary text-white text-xs font-bold rounded-xl transition-colors">
-                            <CheckIcon className="w-3.5 h-3.5 inline mr-1" /> Done — Collapse
-                        </button>
-                    </div>
-                </div>
-            )}
-        </div>
+            </fieldset>
+            <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input type="checkbox" className="h-5 w-5 accent-primary" checked={forceCertificate} onChange={e => { setForceCertificate(e.target.checked); if (selectedStudent && !existingReport?.is_published) setIsDirty(true); }} />
+                Show the certificate even when the total is below 45
+            </label>
+        </>
     );
 
     const activeNavList = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
+    const learnerAt = activeNavList.findIndex((s) => s.id === selectedStudent?.id);
+    const termChoices = [
+        ...(builderQuickSessions.some((q) => q.termLabel === sessionConfig.report_term && q.periodLabel === sessionConfig.report_period) ? []
+            : [{ value: `${sessionConfig.report_term}|${sessionConfig.report_period}`, label: `${sessionConfig.report_term} ${sessionConfig.report_period}` }]),
+        ...builderQuickSessions.map((q) => ({ value: `${q.termLabel}|${q.periodLabel}`, label: `${q.termLabel} ${q.periodLabel}${q.isLive ? ' (this term)' : ''}` })),
+    ];
+    const termValue = `${sessionConfig.report_term}|${sessionConfig.report_period}`;
+    const changeTerm = (value: string) => {
+        const [term, period] = value.split('|');
+        if (term && period) void switchWorkingSessionInline(term, period);
+    };
+    const manySchools = new Set(teacherClasses.map((c) => c.school_id)).size > 1;
+    const toRow = (s: any, away = false): LearnerRow => ({
+        id: s.id,
+        name: s.full_name || 'Unnamed',
+        email: s.email || '',
+        note: [
+            s.grade_level || s.grade || 'No grade yet',
+            away && (s.section_class || s.school_name),
+            s._moved_to && `was in ${s.section_class}, now ${s._moved_to}`,
+            reportedIds.has(s.id) && Number(s._term_drafts ?? 0) > 0 && 'also has a draft',
+        ].filter(Boolean).join(' · '),
+        state: reportedIds.has(s.id) ? 'out' : hasDraft(s) ? 'draft' : 'none',
+    });
+    const boardLearners: any[] = hasChosenClass ? classRoster : filteredStudents;
+    const boardIds = new Set(boardLearners.map((s) => s.id));
+    const openFromBoard = (id: string) => {
+        const at = filteredStudents.findIndex((s) => s.id === id);
+        const learner = filteredStudents[at] ?? students.find((s) => s.id === id);
+        if (learner) void selectStudent(learner, Math.max(0, at));
+    };
+    const classMeta = (id: string) => {
+        const c: any = teacherClasses.find((row) => row.id === id);
+        return Number(c?.confirmed_students ?? 0) || Number(c?.unconfirmed_students ?? 0);
+    };
+    const publishedIn = new Map<string, number>();
+    for (const s of students) if (s.class_id && reportedIds.has(s.id)) publishedIn.set(s.class_id, (publishedIn.get(s.class_id) ?? 0) + 1);
+    const showWhole = async (on: boolean) => {
+        if (!on && sheet.current && !(await sheet.current.save())) return;
+        setQuickTableOpen(on);
+    };
+    const chooseCourse = (c: Course) => {
+        const programId = c.program_id || sessionProgramId || '';
+        if (programId) setSessionProgramId(programId);
+        setSessionConfig((s) => ({
+            ...s,
+            instructor_name: s.instructor_name || profile?.full_name || '',
+            school_section: s.school_section || 'school',
+            course_id: c.id,
+            course_name: c.title || '',
+            learning_milestones: getMilestoneSuggestions(c.title || '').slice(0, 2),
+        }));
+    };
+    const programmeCourses = coursesForProgramme(courses, sessionProgramId);
+    const courseQuestion = sessionConfig.course_id || !courses.length ? null : (
+        <div className="space-y-3">
+            <p className="font-semibold">Which course is this class doing?</p>
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                {(programmeCourses.length > 0 ? programmeCourses : courses).map((c) => (
+                    <li key={c.id}><button type="button" onClick={() => chooseCourse(c)} className="min-h-12 w-full px-4 py-2.5 text-left text-sm font-semibold hover:bg-muted">{c.title}</button></li>
+                ))}
+            </ul>
+        </div>
+    );
+
+    const scoringMode = reportScoreAuthority === 'host_school' ? 'host_papers' as const : 'rillcod_weighted' as const;
+    const printBroadsheet = async () => {
+        const ids = classRoster.map((s: any) => s.id).filter(Boolean);
+        const reportById: Record<string, any> = {};
+        if (ids.length > 0) {
+            let q = createClient()
+                .from('student_progress_reports')
+                .select('student_id, course_name, report_term, theory_score, practical_score, attendance_score, participation_score, overall_score, overall_grade, engagement_metrics, is_published, instructor_name, updated_at')
+                .in('student_id', ids)
+                .order('is_published', { ascending: false })
+                .order('updated_at', { ascending: false });
+            if (sessionConfig.report_term) q = q.eq('report_term', sessionConfig.report_term);
+            if (sessionConfig.report_period) q = q.eq('report_period', sessionConfig.report_period);
+            const { data: rows, error: readError } = await q;
+            // A sheet with every mark missing looks like a class with no results.
+            if (readError) { setError('The saved marks could not be read, so the sheet was not printed. Please try again.'); return; }
+            (rows ?? []).forEach((r: any) => { if (!reportById[r.student_id]) reportById[r.student_id] = r; });
+        }
+        printClassMasterBroadsheet({
+            students: classRoster.map((s: any) => ({
+                id: s.id,
+                full_name: s.full_name || 'Student',
+                student_grade: s.grade || s.grade_level || reportById[s.id]?.student_grade || null,
+                class_label: s.section_class || sessionConfig.section_class || null,
+                school_name: sessionConfig.school_name || null,
+                report: reportById[s.id] ?? null,
+            })),
+            term: sessionConfig.report_term,
+            academicYear: sessionConfig.report_period,
+            className: sessionConfig.section_class,
+            courseName: sessionConfig.course_name,
+            schoolName: sessionConfig.school_name,
+            instructorName: sessionConfig.instructor_name,
+            scoringMode,
+        });
+    };
+    const printEmptySheet = () => printBlankClassMarkSheet({
+        students: classRoster.map((s: any) => ({ id: s.id, full_name: s.full_name || 'Student', grade: s.grade, section_class: s.section_class })),
+        className: sessionConfig.section_class,
+        courseName: sessionConfig.course_name,
+        schoolName: sessionConfig.school_name,
+        term: sessionConfig.report_term,
+        academicYear: sessionConfig.report_period,
+        instructorName: sessionConfig.instructor_name,
+        scoringMode,
+        paperScheme: {
+            scope: hostPaperScope,
+            firstTestMax: studentStats.hostPapers.first_test?.max ?? paperMaxOverrides.first_test ?? (hostPaperScope === 'one_test_exam' ? 30 : 20),
+            secondTestMax: studentStats.hostPapers.second_test?.max ?? paperMaxOverrides.second_test ?? 20,
+            examMax: studentStats.hostPapers.examination?.max ?? paperMaxOverrides.examination ?? (hostPaperScope === 'exam_only' ? 100 : hostPaperScope === 'one_test_exam' ? 70 : 60),
+        },
+    });
+    const readMarksFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const text = file.name.toLowerCase().endsWith('.pdf') ? await extractPdfText(file) : await file.text();
+            const matched = parseMarkSheetTextForRoster(text, classRoster.map((s: any) => ({ id: s.id, full_name: s.full_name || '' })));
+            if (!matched.length) { setError('No learner of this class was found in that file.'); return; }
+            setImportedClassEntries(matched);
+            setQuickTableOpen(true);
+            setSuccessMsg(`Marks for ${matched.length} ${matched.length === 1 ? 'learner' : 'learners'} are on the sheet. Check them, then save.`);
+        } catch (err: any) {
+            setError(err?.message || 'That file could not be read.');
+        }
+    };
+
+    /** Fills only what is empty, from papers, exercise books and registers already recorded. */
+    const fillFromMarkedWork = () => guardAutomaticScoreEdit(() => {
+        const papers: HostPaperMarks = { ...studentStats.hostPapers };
+        const rounded = (percent: number, max: number) => markFromEarned(Math.round((percent * max) / 100), max);
+        const asked = (kind: HostAssessmentKind) => visibleHostPaperKinds.includes(kind);
+        if (asked('first_test') && !papers.first_test && studentStats.evalScore > 0) papers.first_test = rounded(studentStats.evalScore, paperMaxOverrides.first_test ?? SUGGESTED_HOST_PAPER_MAX.first_test);
+        if (asked('examination') && !papers.examination && studentStats.cbtScore > 0) papers.examination = rounded(studentStats.cbtScore, paperMaxOverrides.examination ?? SUGGESTED_HOST_PAPER_MAX.examination);
+        const paperAdded = papers.first_test !== studentStats.hostPapers.first_test || papers.examination !== studentStats.hostPapers.examination;
+        if (paperAdded) {
+            const total = hostSchoolTotal(papers);
+            setStudentStats((prev) => ({
+                ...prev,
+                hostPapers: papers,
+                firstTest: papers.first_test?.percent ?? null,
+                secondTest: papers.second_test?.percent ?? null,
+                examination: papers.examination?.percent ?? null,
+                hostTotal: total?.percent ?? null,
+                hostTotalMark: total,
+            }));
+        }
+        const next = { ...form };
+        const fill = (key: 'theory_score' | 'assessment_score' | 'classwork_score' | 'attendance_score' | 'participation_score', value: number | null) => {
+            if (value !== null && isUnsetScore(next[key])) next[key] = String(value);
+        };
+        if (reportScoreAuthority !== 'host_school') {
+            fill('theory_score', smartExamScore);
+            fill('assessment_score', combinedTestAvg);
+        }
+        fill('classwork_score', studentStats.assignmentAvg > 0 ? studentStats.assignmentAvg : null);
+        fill('attendance_score', studentStats.totalAssignments > 0 ? studentStats.assignmentPct : null);
+        fill('participation_score', registerPercent);
+        const words = habitWordsFromScores({
+            classwork: parseOptionalScore(next.classwork_score),
+            practical: parseOptionalScore(next.practical_score),
+            homework: parseOptionalScore(next.attendance_score),
+        }) as Partial<typeof form>;
+        // Words the teacher chose are never replaced.
+        for (const key of ['participation_grade', 'projects_grade', 'homework_grade'] as const) if (!next[key] && words[key]) next[key] = words[key]!;
+        const added = paperAdded || JSON.stringify(next) !== JSON.stringify(form);
+        if (added) { setForm(next); setIsDirty(true); }
+        setSuccessMsg(added ? 'Filled the empty boxes. Your own marks were not changed.' : 'Nothing new to fill. No other marked work was found for this term.');
+    });
+
+    const setHabit = (key: 'classwork_score' | 'practical_score' | 'attendance_score' | 'participation_score', typed: string, word?: 'participation_grade' | 'projects_grade' | 'homework_grade') => {
+        const value = typed === '' ? '' : String(Math.min(100, Number(typed)));
+        guardAutomaticScoreEdit(() => {
+            setForm((f) => ({ ...f, [key]: value, ...(word ? { [word]: value === '' ? '' : habitWordChoices(word, Number(value))[0] ?? f[word] } : {}) }));
+            setIsDirty(true);
+        }, key);
+    };
+    const habitRow = (
+        key: 'classwork_score' | 'practical_score' | 'attendance_score' | 'participation_score',
+        label: string,
+        record: string | null,
+        word?: 'participation_grade' | 'projects_grade' | 'homework_grade',
+        picks: string[] = [],
+        marked: number | null = null,
+    ): HabitRow => {
+        const value = isUnsetScore(form[key]) ? '' : String(Math.round(Number(form[key])));
+        return {
+            key, label, record, value,
+            onValue: (typed) => setHabit(key, typed, word),
+            marked: marked !== null && String(marked) !== value ? String(marked) : null,
+            ...(word ? {
+                word: String(form[word] ?? ''),
+                words: [...new Set([...(value === '' ? [] : habitWordChoices(word, Number(value))), ...picks])],
+                onWord: (text: string) => { setForm((f) => ({ ...f, [word]: text })); setIsDirty(true); },
+            } : {}),
+        };
+    };
+    const habitRows = [
+        habitRow('classwork_score', 'Exercises in class', studentStats.assignmentAvg > 0 ? `Marked work: ${studentStats.assignmentAvg}%` : null, 'participation_grade', CLASSWORK_PICKS, studentStats.assignmentAvg > 0 ? studentStats.assignmentAvg : null),
+        habitRow('practical_score', 'Practical and projects', null, 'projects_grade', PROJECTS_PICKS),
+        habitRow('attendance_score', 'Homework', studentStats.totalAssignments > 0 ? `${studentStats.assignments} of ${studentStats.totalAssignments} handed in` : 'No homework set this term', 'homework_grade', HOMEWORK_PICKS, studentStats.totalAssignments > 0 ? studentStats.assignmentPct : null),
+        habitRow('participation_score', 'Attendance', registerPercent !== null ? `Present for ${studentStats.attendance} of ${studentStats.totalSessions} lessons` : 'No register taken this term', undefined, [], registerPercent),
+    ];
+    const paperRows: PaperRow[] = hostPaperRows.map((row) => {
+        const max = row.mark?.max ?? paperMaxOverrides[row.kind] ?? row.suggestedMax;
+        return {
+            key: row.kind,
+            label: hostPaperRows.length === 2 && row.kind !== 'examination' ? 'Test' : row.label,
+            earned: row.mark ? String(row.mark.earned) : '',
+            max,
+            onEarned: (typed) => updateInlineHostPaper(row.kind, typed, max),
+            onMax: (next) => {
+                setPaperMaxOverrides((prev) => ({ ...prev, [row.kind]: next }));
+                if (row.mark) updateInlineHostPaper(row.kind, String(row.mark.earned), next);
+            },
+        };
+    });
+    const splitChoices = HOST_PAPER_SCALE_PRESETS.map((preset) => {
+        const scope = preset.papers.length === 3 ? 'three_papers' as const : preset.papers.length === 2 ? 'one_test_exam' as const : 'exam_only' as const;
+        const maxOf = (kind: HostAssessmentKind) => paperRows.find((row) => row.key === kind)?.max;
+        return {
+            id: preset.id,
+            label: preset.label.replace(' CA', ' tests').replace(' Exam', ' exam').replace(/^Exam 100$/, 'Exam only'),
+            on: preset.papers.length === paperRows.length && preset.papers.every((kind) => maxOf(kind) === preset.maxByKind[kind]),
+            onPick: () => {
+                const split = splitFromPreset(preset);
+                setHostPaperScope(scope);
+                setPaperMaxOverrides(preset.maxByKind);
+                rememberSplit({ classId: sessionConfig.class_id, schoolId: sessionConfig.school_id }, split);
+                setStudentStats((prev) => {
+                    const papers = convertPapers(prev.hostPapers, split);
+                    const total = hostSchoolTotal(papers, preset.papers);
+                    return {
+                        ...prev,
+                        hostPapers: papers,
+                        firstTest: papers.first_test?.percent ?? null,
+                        secondTest: papers.second_test?.percent ?? null,
+                        examination: papers.examination?.percent ?? null,
+                        hostTotal: total?.percent ?? null,
+                        hostTotalMark: total,
+                    };
+                });
+                setIsDirty(true);
+            },
+        };
+    });
+    const totalWords = filledScoresCount === 0 || !previewShowsScores ? null
+        : useActualPaperBoard && effectiveHostTotalMark ? formatHostTotalWithPercent(effectiveHostTotalMark) : `${overallScore}%`;
+
+    // Ready sentences that suit this result. A learner who struggled is not
+    // offered praise that the marks do not support.
+    const readySentences = overallScore >= 60 ? {
+        key_strengths: ['Thinks problems through and picks up new ideas quickly.', 'Does careful practical work and pays attention to detail.', 'Takes an active part in class and helps others.', 'Works steadily and can be relied on every week.'],
+        areas_for_growth: ['Is ready to try harder tasks without help.', 'Should check work carefully before handing it in.', 'Should share answers and ideas in class more often.', 'Would enjoy building a small project at home.'],
+    } : {
+        key_strengths: ['Is willing to learn and accepts help well.', 'Keeps trying even when the work is hard.', 'Is polite and works well with others.', 'Enjoys the practical lessons and joins in.'],
+        areas_for_growth: ['Needs short, regular practice at home.', 'Should ask for help as soon as something is not clear.', 'Needs to go back over the basics with the teacher.', 'Should finish and hand in class work and homework on time.'],
+    };
+    const shortNames = overallScore >= 60 ? {
+        key_strengths: ['Thinks clearly', 'Good practical work', 'Active in class', 'Steady effort'],
+        areas_for_growth: ['Harder tasks', 'Check work', 'Speak up', 'Own project'],
+    } : {
+        key_strengths: ['Willing to learn', 'Keeps trying', 'Polite in class', 'Enjoys practicals'],
+        areas_for_growth: ['Practise at home', 'Ask for help', 'Go over basics', 'Hand in work'],
+    };
+    const commentBoxes: CommentBox[] = !selectedStudent ? [] : (['key_strengths', 'areas_for_growth'] as const).map((field) => {
+        const facts = {
+            studentName: form.student_name,
+            gender: form.gender,
+            topic: sessionConfig.current_module || sessionConfig.course_name,
+            courseName: sessionConfig.course_name,
+            overallScore,
+            ...recordedScores,
+            qualifiers: { classwork: form.participation_grade, projects: form.projects_grade, homework: form.homework_grade },
+            recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
+        };
+        const value = String(form[field] || '');
+        const written = filledScoresCount === 0 ? [] : (field === 'key_strengths' ? getStrengthBankSuggestions(facts) : getGrowthBankSuggestions(facts));
+        return {
+            key: field,
+            label: field === 'key_strengths' ? 'Key Strengths' : 'Areas for Growth',
+            about: field === 'key_strengths' ? 'What went well this term' : 'What to work on next, and how',
+            hint: field === 'key_strengths' ? 'One real example is best.' : 'What should this learner practise, and how?',
+            value,
+            onValue: (text: string) => { setForm(f => ({ ...f, [field]: text })); setIsDirty(true); },
+            onWrite: () => void handleAIGenerate(field),
+            quick: readySentences[field].map((text, i) => ({ label: shortNames[field][i], text })),
+            ideas: written,
+            // A full suggestion takes the place of the words, and Undo brings them back.
+            onIdea: (text: string) => replaceComments({ [field]: text }, 'a suggestion'),
+            onClear: () => replaceComments({ [field]: '' }, 'an empty box'),
+            // A tap adds the sentence, a second tap takes that same sentence out. Typed words are never dropped.
+            onQuick: (text: string) => {
+                setForm(f => {
+                    const now = String(f[field] || '');
+                    const next = now.includes(text) ? now.replace(text, ' ').replace(/ {2,}/g, ' ').trim() : addCommentSentence(now, text).slice(0, REPORT_COMMENT_MAX);
+                    return { ...f, [field]: next };
+                });
+                setIsDirty(true);
+            },
+        };
+    });
+    // Ready-made words that fit the marks, at once and with no internet writer.
+    const writeQuickComments = () => {
+        const names: Record<string, string> = { theory: 'Term Examination', assessment: 'Continuous Assessment (Tests)', practical: 'Hands-On Practical & Projects', classwork: 'In-Class Exercises', assignments: 'Homework & Assignments' };
+        const written = buildSmartStudentRemarks({
+            studentName: form.student_name,
+            courseName: sessionConfig.course_name,
+            currentModule: form.student_current_module || sessionConfig.current_module,
+            nextModule: form.student_next_module || sessionConfig.next_module,
+            overallScore,
+            recordedLabels: reportScoreAuthority === 'host_school'
+                ? effectiveActiveHostPapers.filter((kind) => studentStats.hostPapers[kind] != null).map((kind) => hostPaperLabel(kind))
+                : derivedStandardResult.activeComponents.map((part) => names[part] ?? 'Class Attendance'),
+        });
+        replaceComments({ key_strengths: written.keyStrengths, areas_for_growth: written.areasForGrowth }, 'the quick comments');
+    };
+    const backLabel = fromPrepare ? 'Prepare results' : fromResults ? 'Results' : sessionConfig.section_class || 'Class list';
+    const detailsMissing = !sessionConfig.instructor_name.trim() || !sessionConfig.report_date || !sessionConfig.course_id
+        || !form.student_name.trim() || !(form.section_class || sessionConfig.section_class);
+    // The next learner still to do. Someone already published is only passed when looking through results.
+    const nextLearnerAt = nextLearner(reportIsPublished);
+    // Learners the class list leaves out because nobody has said they are back this session.
+    const notConfirmed = allClassRoster.length - classRoster.length;
+
+    const notices = (
+        <>
+            {sessionDone && notConfirmed > 0 && sessionConfig.class_id && (
+                <p className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 text-sm">
+                    <span className="py-2.5">{notConfirmed === 1 ? 'One learner from last session is' : `${notConfirmed} learners from last session are`} not in this list yet.</span>
+                    <Link href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`} className={LINK}>Say who is back</Link>
+                </p>
+            )}
+            {storageWarning && <Notice onClose={() => setStorageWarning(null)} closeLabel="Dismiss browser storage warning">{storageWarning}</Notice>}
+            {error && !selectedStudent && <Notice bad onClose={() => setError('')} closeLabel="Dismiss report writer error">{error}</Notice>}
+            {success && !selectedStudent && <p role="status" className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">{success}</p>}
+        </>
+    );
+    const findOld = <button type="button" onClick={() => setFinderOpen(true)} className={SOFT}>Find old report</button>;
 
     return (
-        <div className={`min-h-screen bg-background text-foreground ${MOBILE_PAGE_BOTTOM}`}>
+        <div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">
             {finderOpen && (
                 <SavedReportFinder
                     onClose={closeFinder}
@@ -4315,2894 +4093,387 @@ function ReportBuilderInner() {
                     onOpenLearner={(learnerId) => { const s = students.find((x) => x.id === learnerId); if (s) void openStudentDirectly(s); }}
                 />
             )}
-            <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
+            <div className="mx-auto max-w-7xl space-y-4 px-2 py-3 sm:px-4 sm:py-5">
 
-                {/* Mobile hero — shown on Step 0/1 (picking class/student) to avoid duplicate headers in editor */}
-                {!selectedStudent && (
-                    <div className="md:hidden">
-                        <MobilePageHero
-                            badge="Write"
-                            title={
-                                sessionDone
-                                    ? 'Pick a student'
-                                    : 'Write'
-                            }
-                            description={
-                                !sessionDone
-                                    ? 'Choose school and class.'
-                                    : 'Tap a student to start.'
-                            }
-                            icon={DocumentTextIcon}
-                            actions={
-                                <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                                    {sessionConfig.class_id && (
-                                        <Link
-                                            href={`/dashboard/classes/${sessionConfig.class_id}`}
-                                            className={`${MOBILE_TOUCH_BTN} border border-border bg-card text-foreground font-bold`}
-                                        >
-                                            <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                            <span>Back to Class</span>
-                                        </Link>
-                                    )}
-                                    <Link
-                                        href={fromPrepare ? returnToPrepareHref : returnToResultsHref}
-                                        className={`${MOBILE_TOUCH_BTN} border border-primary/40 bg-primary/10 text-primary font-bold`}
-                                    >
-                                        <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                        <span>{fromPrepare ? "Auto-fill" : "Results Roster"}</span>
-                                    </Link>
-                                    {(sessionDone || sessionConfig.class_id) && (
-                                        <button
-                                            type="button"
-                                            onClick={startFreshSession}
-                                            className={`${MOBILE_TOUCH_BTN} border border-border bg-card text-muted-foreground hover:text-foreground font-bold`}
-                                        >
-                                            <ArrowPathIcon className="h-3.5 w-3.5" />
-                                            <span>Start Fresh</span>
-                                        </button>
-                                    )}
-                                    <button type="button" onClick={() => setFinderOpen(true)}
-                                className={`${MOBILE_TOUCH_BTN} border border-primary/40 bg-primary/10 text-primary font-bold`}>
-                                <MagnifyingGlassIcon className="h-3.5 w-3.5" /> Find old report
-                            </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowSettings(true)}
-                                        className={`${MOBILE_TOUCH_BTN} border border-border bg-card text-muted-foreground`}
-                                    >
-                                        <Cog6ToothIcon className="h-3.5 w-3.5" /> Branding
-                                    </button>
-                                </div>
-                            }
-                        />
-                    </div>
-                )}
-
-                {/* ── Page header (desktop) — compact, no duplicate back link when 3-step strip is visible ── */}
-                {!selectedStudent && (
-                    <div className="hidden md:flex items-center justify-between gap-2">
-                        <h1 className="truncate text-base font-extrabold sm:text-lg">
-                            {sessionDone ? `${sessionConfig.section_class || 'Class'} · Write Reports` : 'Write Reports'}
-                        </h1>
-                        <div className="flex items-center gap-2 shrink-0">
-                            {sessionConfig.class_id && (
-                                <Link
-                                    href={`/dashboard/classes/${sessionConfig.class_id}`}
-                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted"
-                                >
-                                    <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                    <span>Back to Class</span>
-                                </Link>
-                            )}
-                            {(sessionDone || sessionConfig.class_id) && (
-                                <button
-                                    type="button"
-                                    onClick={startFreshSession}
-                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                                    title="Clear saved class/term selection and start afresh"
-                                >
-                                    <ArrowPathIcon className="h-3.5 w-3.5" />
-                                    <span>Start Fresh</span>
-                                </button>
-                            )}
-                            <button type="button" onClick={() => setFinderOpen(true)}
-                                className={"inline-flex h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-[11px] font-bold text-primary"}>
-                                <MagnifyingGlassIcon className="h-3.5 w-3.5" /> Find old report
-                            </button>
-                            <button type="button" onClick={() => setShowSettings(true)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted">
-                                <Cog6ToothIcon className="h-3.5 w-3.5" />
-                                <span>Branding</span>
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {!selectedStudent && (
-                    <LearnerReportFlowStrip
-                        current="write"
-                        compact={sessionDone}
-                        studentId={prefStudentId}
-                        classId={sessionConfig.class_id}
-                        courseId={sessionConfig.course_id}
-                        schoolId={sessionConfig.school_id}
-                        term={sessionConfig.report_term}
-                        period={sessionConfig.report_period}
-                        reportId={existingReport?.id}
-                        from={fromPrepare ? 'prepare' : fromResults ? 'results' : undefined}
-                    />
-                )}
-                {storageWarning && (
-                    <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-xs text-muted-foreground">
-                        <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                        <p className="min-w-0 flex-1">{storageWarning}</p>
-                        <button type="button" onClick={() => setStorageWarning(null)} className="flex-shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label="Dismiss browser storage warning">
-                            <XMarkIcon className="h-4 w-4" />
-                        </button>
-                    </div>
-                )}
-                {error && !selectedStudent && (
-                    <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300">
-                        <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                        <p className="min-w-0 flex-1">{error}</p>
-                        <button type="button" onClick={() => setError('')} className="flex-shrink-0 opacity-60 hover:opacity-100" aria-label="Dismiss report writer error">
-                            <XMarkIcon className="h-4 w-4" />
-                        </button>
-                    </div>
-                )}
-                {existingReport?.is_published ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                        <p className="min-w-0 flex-1 text-foreground">
-                            <strong>Published report.</strong> Unlock to edit scores or comments right here, or open Publish &amp; Share.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                disabled={unlockingPublished}
-                                onClick={() => void unlockPublishedReportInline()}
-                                className="inline-flex min-h-9 items-center justify-center rounded-lg bg-primary px-3 font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                            >
-                                {unlockingPublished ? 'Unlocking…' : 'Unlock to Edit'}
-                            </button>
-                            <Link href={returnToResultsHref} className="inline-flex min-h-9 items-center justify-center rounded-lg bg-amber-600 px-3 font-black text-black">
-                                Open Publish &amp; Share
-                            </Link>
-                        </div>
-                    </div>
-                ) : null}
-                {!sessionDone && isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period) ? (
-                    <ReportSessionContextBanner
-                        context="write"
-                        workingSession={{
-                            term: sessionConfig.report_term,
-                            period: sessionConfig.report_period,
-                        }}
-                        classSession={classSessionFromTerms(activeSessionClass?.academic_terms)}
-                        reportSession={sessionFromReport(existingReport)}
-                    />
-                ) : null}
-
-                {/* Session setup — focused 1-step class picker first; secondary tools stay folded */}
+                {/* 1. Whose results? */}
                 {!sessionDone && (
-                    <div className="space-y-3 pb-[calc(var(--app-sticky-actions-height)+0.75rem)] md:pb-0">
-
-                        {/* 1. Pick Your Class — primary, uncluttered */}
-                        <div className="bg-card shadow-sm border-2 border-primary/25 rounded-2xl p-4 sm:p-5 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                                <div>
-                                    <h2 className="text-sm font-black text-foreground">Choose Your Class</h2>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                        Tap a class below to load its students and start writing reports.
-                                    </p>
-                                </div>
-                                {sessionConfig.school_id ? (
-                                    <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black text-primary">{reportPathwayLabel}</span>
-                                ) : null}
-                                {sessionConfig.class_id ? (
-                                    sessionConfig.course_name ? (
-                                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                                            Course: {sessionConfig.course_name}
-                                        </span>
-                                    ) : (
-                                        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
-                                            Choose course below
-                                        </span>
-                                    )
-                                ) : null}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                                <label htmlFor="setup-term" className="text-xs font-bold text-muted-foreground">Results for</label>
-                                <select
-                                    id="setup-term"
-                                    value={`${sessionConfig.report_term}|${sessionConfig.report_period}`}
-                                    onChange={(e) => {
-                                        const [term, period] = e.target.value.split('|');
-                                        if (term && period) void switchWorkingSessionInline(term, period);
-                                    }}
-                                    className="min-h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
-                                >
-                                    {!builderQuickSessions.some((q) => q.termLabel === sessionConfig.report_term && q.periodLabel === sessionConfig.report_period) && (
-                                        <option value={`${sessionConfig.report_term}|${sessionConfig.report_period}`}>{sessionConfig.report_term} {sessionConfig.report_period}</option>
-                                    )}
-                                    {builderQuickSessions.map((q) => (
-                                        <option key={q.label} value={`${q.termLabel}|${q.periodLabel}`}>
-                                            {q.termLabel} {q.periodLabel}{q.isLive ? ' (this term)' : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            {isPastBuilderSession && pastTermClassPicker}
-
-                            {teacherClasses.length > 0 && !isPastBuilderSession && (
-                                <div className="flex flex-wrap gap-2">
-                                    {teacherClasses.slice(0, 14).map((c: any) => {
-                                        const active = sessionConfig.class_id === c.id;
-                                        const confirmedCnt = Number(c.confirmed_students ?? 0);
-                                        const unconfirmedCnt = Number(c.unconfirmed_students ?? 0);
-                                        const chipCourse = resolveClassCourseInherited(c, courses);
-                                        return (
-                                            <button
-                                                key={c.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    selectReportSection(c.id);
-                                                    const linked = resolveClassCourseInherited(c, courses);
-                                                    if (linked?.id && (sessionConfig.instructor_name || profile?.full_name)) {
-                                                        sessionStudents.current = [];
-                                                        setOverrideFilters(false);
-                                                        setSearch('');
-                                                        skipAutoPickRef.current = true;
-                                                        setSessionDone(true);
-                                                        setSessionExpanded(false);
-                                                        setClassFilter(c.name);
-                                                        setStep('pick');
-                                                    }
-                                                }}
-                                                className={`px-3.5 py-2 rounded-xl text-left text-xs font-bold border transition-all touch-manipulation ${active
-                                                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                                                    : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-primary/5'
-                                                    }`}
-                                            >
-                                                <span className="inline-flex items-center gap-1.5">
-                                                    <span>{c.name}</span>
-                                                    <span className="opacity-80">
-                                                        ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
-                                                    </span>
-                                                </span>
-                                                {chipCourse?.title && (
-                                                    <span className={`block text-[10px] font-semibold mt-0.5 truncate max-w-[180px] ${active ? 'text-primary-foreground/85' : 'text-muted-foreground'}`}>
-                                                        {chipCourse.title}
-                                                    </span>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-
-                                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
-                            {sessionConfig.class_id && !sessionConfig.course_id && courses.length > 0 && (() => {
-                                const progCourses = coursesForProgramme(courses, sessionProgramId);
-                                const quickCourses = progCourses.length > 0 ? progCourses : courses;
-                                const activeProgramName = programs.find((p) => p.id === sessionProgramId)?.name;
-                                return (
-                                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.06] p-3.5 space-y-2.5">
-                                        <div>
-                                            <p className="text-xs font-black text-foreground">
-                                                Pick the course for {sessionConfig.section_class || 'this class'} to open its students
-                                            </p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {activeProgramName
-                                                    ? `Programme: ${activeProgramName} — tap a course below to start grading right away.`
-                                                    : 'Tap the course you are grading below to open the class roster right away.'}
-                                            </p>
-                                        </div>
-                                        <div className="flex flex-wrap gap-2">
-                                            {quickCourses.slice(0, 12).map((c) => (
-                                                <button
-                                                    key={c.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        const nextPid = c.program_id || sessionProgramId || '';
-                                                        if (nextPid) setSessionProgramId(nextPid);
-                                                        const suggestedMilestones = getMilestoneSuggestions(c.title || '').slice(0, 2);
-                                                        setSessionConfig((s) => ({
-                                                            ...s,
-                                                            instructor_name: s.instructor_name || profile?.full_name || 'Instructor',
-                                                            school_section: s.school_section || 'school',
-                                                            course_id: c.id,
-                                                            course_name: c.title || '',
-                                                            learning_milestones: suggestedMilestones,
-                                                        }));
-                                                        setCourseConfirmationKey([
-                                                            sessionConfig.school_id || '',
-                                                            sessionConfig.class_id || '',
-                                                            nextPid || '',
-                                                            c.id,
-                                                        ].join(':'));
-                                                        sessionStudents.current = [];
-                                                        setOverrideFilters(false);
-                                                        setSearch('');
-                                                        skipAutoPickRef.current = true;
-                                                        setSessionDone(true);
-                                                        setSessionExpanded(false);
-                                                        setClassFilter(sessionConfig.section_class || '');
-                                                        setStep('pick');
-                                                    }}
-                                                    className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-card px-3.5 py-2 text-xs font-black text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground transition-colors touch-manipulation"
-                                                >
-                                                    {c.title}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                );
-                            })()}
-
-                            {/* Manual School / Class / Subject selectors fold away once a class + course are selected */}
-                            <details
-                                className="group rounded-xl border border-border bg-muted/15"
-                                open={!sessionConfig.class_id || !sessionConfig.course_id}
-                            >
-                                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-xs font-bold text-muted-foreground hover:text-foreground marker:content-none">
-                                    <span className="truncate">
-                                        {sessionConfig.class_id && sessionConfig.course_id
-                                            ? `${sessionConfig.school_name || 'School'} · ${sessionConfig.section_class || 'Class'} · ${sessionConfig.course_name || 'Subject'}`
-                                            : 'Select school, class & subject'}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary shrink-0">
-                                        Change <ChevronDownIcon className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                                    </span>
-                                </summary>
-                                <div className="space-y-3 border-t border-border p-3.5">
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <Field label="School">
-                                            <ReportSchoolPicker schools={schools} value={sessionConfig.school_id} selectedName={sessionConfig.school_name}
-                                                onChange={school => {
-                                                    if (school.id === sessionConfig.school_id) return;
-                                                    setClassFilter('');
-                                                    setGradeFilter('');
-                                                    setSessionProgramId('');
-                                                    setCourseConfirmationKey('');
-                                                    setSessionConfig(s => ({ ...s, school_name: school.name, school_id: school.id, class_id: '', term_id: '', section_class: '', course_id: '', course_name: '', current_module: '', next_module: '', learning_milestones: [] }));
-                                                }}
-                                            />
-                                        </Field>
-                                        <Field label="Class / section">
-                                            <select
-                                                aria-label="Select class or section"
-                                                value={sessionConfig.class_id || ''}
-                                                onChange={e => selectReportSection(e.target.value)}
-                                                disabled={!sessionConfig.school_name && teacherClasses.filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id).length === 0}
-                                                className={`${INPUT} min-h-11 text-sm`}>
-                                                <option value="">— Select class / section —</option>
-                                                {teacherClasses
-                                                    .filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id)
-                                                    .map(c => (
-                                                        <option key={c.id} value={c.id}>
-                                                            {formatClassRowOptionLabel(c)}
-                                                        </option>
-                                                    ))}
-                                            </select>
-                                        </Field>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-                                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} courseLocked={!!sessionConfig.class_id && profile?.role !== 'admin'} />
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        {/* Term & Instructor — compact 1-line summary (auto-filled; expand only if changing) */}
-                        <details
-                            className="group overflow-hidden rounded-xl border border-border bg-card shadow-sm"
-                            open={!sessionConfig.instructor_name.trim() || (!sessionConfig.report_term && isSchoolSection(sessionConfig.school_section))}
-                        >
-                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 marker:content-none">
-                                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                                    <span className="font-black text-foreground">Term &amp; Teacher:</span>
-                                    <span className="text-muted-foreground font-semibold">
-                                        {[
-                                            sessionConfig.report_term || sessionConfig.course_duration || 'Current Term',
-                                            sessionConfig.report_period,
-                                            sessionConfig.instructor_name || 'Enter teacher name',
-                                        ].filter(Boolean).join(' · ')}
-                                    </span>
-                                </div>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary shrink-0">
-                                    Edit <ChevronDownIcon className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                                </span>
-                            </summary>
-                            <div className="border-t border-border p-4 sm:p-5 space-y-4">
-                                <div className="grid grid-cols-2 gap-2">
-                                    {([
-                                        { value: 'school', label: 'School term' },
-                                        { value: 'bootcamp', label: 'Course / cohort' },
-                                    ] as const).map(option => (
-                                        <button key={option.value} type="button"
-                                            onClick={() => setSessionConfig(s => ({
-                                                ...s,
-                                                school_section: option.value,
-                                                ...(isSchoolSection(option.value)
-                                                    ? { report_term: s.report_term || getCurrentTermLabel(), report_period: s.report_period || getCurrentAcademicYear() }
-                                                    : {}),
-                                            }))}
-                                            className={`min-h-10 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${sessionConfig.school_section === option.value || (option.value === 'school' && isSchoolSection(sessionConfig.school_section)) ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-muted-foreground hover:bg-muted'}`}>
-                                            {option.label}
-                                        </button>
-                                    ))}
-                                </div>
-
-                                {!sessionConfig.school_section ? null : isSchoolSection(sessionConfig.school_section) ? (
-                                    <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
-                                        set={setSessionConfig} unlocked={periodUnlocked} setUnlocked={setPeriodUnlocked} />
-                                ) : (
-                                    <DurationField value={sessionConfig.course_duration} set={setSessionConfig} prominent placeholder alsoSetTerm />
-                                )}
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-                                    <Field label="Instructor Name *">
-                                        <input
-                                            aria-label="Instructor name"
-                                            value={sessionConfig.instructor_name}
-                                            onChange={e => setSessionConfig(s => ({ ...s, instructor_name: e.target.value }))}
-                                            className={`${INPUT} min-h-11`} placeholder="Your full name" />
-                                    </Field>
-                                    <Field label="Report Date *">
-                                        <input
-                                            type="date"
-                                            aria-label="Report date"
-                                            value={sessionConfig.report_date}
-                                            onChange={e => setSessionConfig(s => ({ ...s, report_date: e.target.value }))}
-                                            className={`${INPUT} min-h-11`} />
-                                    </Field>
-                                </div>
-                            </div>
-                        </details>
-
-                        <section aria-label="Saved reports" className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h3 className="text-sm font-bold text-foreground">Saved reports</h3>
-                                <button type="button" onClick={() => setFinderOpen(true)}
-                                    className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 text-sm font-bold text-primary">
-                                    <MagnifyingGlassIcon className="h-4 w-4" /> Find old report
-                                </button>
-                            </div>
-                            {recentReports.length > 0 && !prefStudentId && !prefReportId && (
-                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <ClassPicker
+                        classes={teacherClasses.map((c) => ({
+                            id: c.id,
+                            name: c.name,
+                            course: [resolveClassCourseInherited(c, courses)?.title, manySchools && schools.find((school) => school.id === c.school_id)?.name].filter(Boolean).join(' · '),
+                            learners: classMeta(c.id),
+                            published: publishedIn.get(c.id) ?? 0,
+                        }))}
+                        people={students.map((s) => toRow(s, true))}
+                        onPerson={(id) => { const s = students.find((x) => x.id === id); if (s) void openStudentDirectly(s); }}
+                        terms={termChoices}
+                        term={termValue}
+                        onTerm={changeTerm}
+                        onPick={(id) => void openClass(id)}
+                        past={isPastBuilderSession ? pastTermClassPicker : undefined}
+                    >
+                        {notices}
+                        <div className="flex flex-wrap gap-2">{findOld}</div>
+                        {recentReports.length > 0 && !prefStudentId && !prefReportId && (
+                            <Fold title="Reports you worked on last">
+                                <ul className="divide-y divide-border">
                                     {recentReports.map((report) => (
-                                        <button key={report.id} type="button" onClick={() => void openSavedReportDirectly(report)}
-                                            className="min-h-16 rounded-lg border border-border bg-background p-3 text-left hover:border-primary/40">
-                                            <span className="block truncate text-sm font-bold text-foreground">{report.student_name || 'Student report'}</span>
-                                            <span className="block truncate text-xs text-muted-foreground">{[report.section_class, report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
-                                            <span className={`text-xs font-bold ${report.is_published ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>{report.is_published ? 'Published' : 'Open draft'}</span>
-                                        </button>
+                                        <li key={report.id}>
+                                            <button type="button" onClick={() => void openSavedReportDirectly(report)} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-muted">
+                                                <span className="min-w-0">
+                                                    <span className="block break-words font-semibold">{report.student_name || 'Learner'}</span>
+                                                    <span className="block break-words text-sm text-muted-foreground">{[report.section_class, report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
+                                                </span>
+                                                <span className="shrink-0 text-sm font-semibold text-primary">{report.is_published ? 'Published' : 'Open draft'}</span>
+                                            </button>
+                                        </li>
                                     ))}
-                                </div>
-                            )}
-                        </section>
-
-                        {/* Single consolidated optional drawer — Modules, Learning Milestones & Payment notice */}
-                        <details className="group overflow-hidden rounded-xl border border-border bg-card">
-                            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 bg-muted/15 px-4 py-2.5 marker:content-none">
-                                <h3 className="text-xs font-bold text-muted-foreground">Class options · Modules, Milestones &amp; Payment notice</h3>
-                                <span className="ml-auto text-[10px] text-muted-foreground">Optional · shown on every card</span>
-                                <ChevronDownIcon className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-                            </summary>
-                            <div className="space-y-4 border-t border-border p-4">
-                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                    <SessionModuleFields config={sessionConfig} set={setSessionConfig} idPrefix="mod-step" suggestions={getSuggestionsForCourse()} />
-                                </div>
-                                <div className="space-y-2 border-t border-border pt-3">
-                                    <p className="text-xs font-bold text-foreground">Learning milestones</p>
-                                    <div className="flex gap-2">
-                                        <input
-                                            aria-label="Add a class learning milestone"
-                                            value={milestoneInput}
-                                            onChange={e => setMilestoneInput(e.target.value)}
-                                            onKeyDown={e => {
-                                                if (e.key === 'Enter' && milestoneInput.trim()) {
-                                                    e.preventDefault();
-                                                    setSessionConfig(s => ({ ...s, learning_milestones: [...s.learning_milestones, milestoneInput.trim()] }));
-                                                    setMilestoneInput('');
-                                                }
-                                            }}
-                                            placeholder="e.g. Completed Python Basics module"
-                                            className={INPUT}
-                                        />
-                                        <button
-                                            type="button"
-                                            disabled={!milestoneInput.trim()}
-                                            onClick={() => {
-                                                if (!milestoneInput.trim()) return;
-                                                setSessionConfig(s => ({ ...s, learning_milestones: [...s.learning_milestones, milestoneInput.trim()] }));
-                                                setMilestoneInput('');
-                                            }}
-                                            className="px-4 py-2 bg-primary hover:opacity-90 disabled:opacity-30 text-primary-foreground text-xs font-bold rounded-xl transition-opacity flex-shrink-0"
-                                        >
-                                            + Add
-                                        </button>
-                                    </div>
-                                    {sessionConfig.learning_milestones.length > 0 ? (
-                                        <div className="flex flex-wrap gap-2 pt-1">
-                                            {sessionConfig.learning_milestones.map((m, i) => (
-                                                <div key={i} className="flex items-center gap-1.5 rounded-lg bg-primary/10 border border-primary/20 px-3 py-1.5 text-[11px] text-primary font-semibold">
-                                                    <span>{m}</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setSessionConfig(s => ({ ...s, learning_milestones: s.learning_milestones.filter((_, idx) => idx !== i) }))}
-                                                        className="text-primary/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
-                                                        aria-label="Remove"
-                                                    >
-                                                        <XMarkIcon className="w-3 h-3" />
-                                                    </button>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : null}
-                                </div>
-                                <div className="space-y-3 border-t border-border pt-3">
-                                    <p className="text-xs font-bold text-foreground">Payment notice</p>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        <Field label="Fee Label">
-                                            <input
-                                                aria-label="Class fee label"
-                                                value={sessionConfig.fee_label}
-                                                onChange={e => setSessionConfig(s => ({ ...s, fee_label: e.target.value }))}
-                                                className={`${INPUT} min-h-11`}
-                                                placeholder="e.g. Coding Club Fee" />
-                                        </Field>
-                                        <Field label="Fee Amount (₦)">
-                                            <input
-                                                aria-label="Class fee amount"
-                                                type="number"
-                                                value={sessionConfig.fee_amount}
-                                                onChange={e => setSessionConfig(s => ({ ...s, fee_amount: e.target.value }))}
-                                                className={`${INPUT} min-h-11`}
-                                                placeholder="e.g. 15000" />
-                                        </Field>
-                                    </div>
-                                    <div className="flex items-center gap-4 pt-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => setSessionConfig(s => ({ ...s, show_payment_notice: !s.show_payment_notice }))}
-                                            className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${sessionConfig.show_payment_notice ? 'bg-primary' : 'bg-muted'}`}
-                                        >
-                                            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-card rounded-full shadow transition-transform ${sessionConfig.show_payment_notice ? 'translate-x-4' : 'translate-x-0'}`} />
-                                        </button>
-                                        <div>
-                                            <p className="text-sm text-muted-foreground font-semibold">Show Next Term Payment Notice</p>
-                                            <p className="text-[10px] text-muted-foreground">Prints Rillcod payment details on each report</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </details>
-
-                        {(() => {
-                            const ctx = sessionConfig.school_section;
-                            const periodReady = !!ctx && (isSchoolSection(ctx)
-                                ? !!(sessionConfig.report_term && sessionConfig.report_period && hasChosenClass && sessionProgramId && sessionConfig.course_id)
-                                : !!(sessionConfig.course_duration && sessionProgramId && sessionConfig.course_id));
-                            const missing = !ctx
-                                ? 'Choose report timing above'
-                                : !sessionConfig.school_name && !hasChosenClass
-                                    ? 'Select school and class / section above'
-                                    : !hasChosenClass
-                                        ? 'Select a class / section from the dropdown'
-                                        : !sessionProgramId
-                                            ? 'Pick a programme first, then the course'
-                                            : !sessionConfig.course_id
-                                                ? 'Select or wait for the course to load for this class'
-                                                : !isSchoolSection(ctx) && !sessionConfig.course_duration
-                                                    ? 'Set the cohort duration above'
-                                                    : !sessionConfig.report_term || !sessionConfig.report_period
-                                                        ? 'Set the term and academic year above'
-                                                        : '';
-                            return (
-                                <>
-                                    {!periodReady && (
-                                        <div className="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-2">
-                                            <ExclamationTriangleIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                                            <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80 font-semibold">{missing} before continuing.</p>
-                                        </div>
-                                    )}
-                                    <button
-                                        disabled={!periodReady}
-                                        onClick={() => {
-                                            sessionStudents.current = [];
-                                            setOverrideFilters(false);
-                                            setSearch('');
-                                            skipAutoPickRef.current = true;
-                                            if (sessionConfig.course_id) {
-                                                setCourseConfirmationKey([
-                                                    sessionConfig.school_id || '',
-                                                    sessionConfig.class_id || 'cohort',
-                                                    sessionProgramId,
-                                                    sessionConfig.course_id,
-                                                ].join(':'));
-                                            }
-                                            setSessionDone(true);
-                                            setSessionExpanded(false);
-                                            setClassFilter(sessionConfig.section_class);
-                                            setStep('pick');
-                                        }}
-                                        className="w-full py-4 bg-primary hover:bg-primary text-white font-black text-base rounded-xl transition-all shadow-lg shadow-primary/30 flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none">
-                                        <UserGroupIcon className="w-5 h-5" /> Choose student
-                                    </button>
-                                </>
-                            );
-                        })()}
-                    </div>
-                )}
-
-                {/* ══════════════════════════════════════════════════════════════
-                    STEP 1: Pick a student
-                ══════════════════════════════════════════════════════════════ */}
-                {sessionDone && !selectedStudent && (
-                    <div className="space-y-4 pb-[calc(var(--app-sticky-actions-height)+0.75rem)] md:pb-0">
-                        <div ref={classProgressRef} className="scroll-mt-24 rounded-xl border border-border bg-card p-3 sm:p-5">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="min-w-0">
-                                    <h2 className="truncate text-base font-black text-foreground">{sessionConfig.section_class || 'Selected class'}</h2>
-                                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{sessionConfig.course_name} · {sessionConfig.report_term} · {sessionConfig.report_period}</p>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    {classRoster.length > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const firstNeed =
-                                                    classRoster.find((s: any) => !reportedIds.has(s.id) && !draftedIds.has(s.id)) ??
-                                                    classRoster.find((s: any) => !reportedIds.has(s.id)) ??
-                                                    classRoster[0];
-                                                if (firstNeed) {
-                                                    const idx = filteredStudents.findIndex((s) => s.id === firstNeed.id);
-                                                    void selectStudent(firstNeed as PortalUser, idx >= 0 ? idx : 0);
-                                                }
-                                            }}
-                                            className="min-h-10 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
-                                        >
-                                            Grade Next Student →
-                                        </button>
-                                    )}
-                                    {teacherClasses.length > 1 && (
-                                        <select
-                                            aria-label="Switch class in Result Builder"
-                                            value={sessionConfig.class_id || ''}
-                                            onChange={(e) => {
-                                                if (!e.target.value) return;
-                                                void switchClassSmart(e.target.value);
-                                            }}
-                                            className="min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground"
-                                        >
-                                            <option value="" disabled>Switch class…</option>
-                                            {teacherClasses.map((c: any) => (
-                                                <option key={c.id} value={c.id}>{c.name}</option>
-                                            ))}
-                                        </select>
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setSessionExpanded(true);
-                                            setSessionDone(false);
-                                        }}
-                                        className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                                    >
-                                        Class Settings
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Compact Smart Term Bar — one clean selector + 1-tap toggle to previous/current term */}
-                            {isSchoolSection(sessionConfig.school_section) && (() => {
-                                const liveSession = builderQuickSessions[0];
-                                const prevSession = builderQuickSessions[1];
-                                const onLive = Boolean(
-                                    liveSession &&
-                                    liveSession.termLabel === sessionConfig.report_term &&
-                                    liveSession.periodLabel === sessionConfig.report_period,
-                                );
-                                return (
-                                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2">
-                                        <span className="inline-flex items-center gap-1 text-[11px] font-black text-muted-foreground">
-                                            <ClockIcon className="h-3.5 w-3.5 text-primary" />
-                                            Term:
-                                        </span>
-                                        <select
-                                            aria-label="Switch reporting term in Result Builder"
-                                            value={sessionConfig.report_term}
-                                            onChange={(e) => void switchWorkingSessionInline(e.target.value, sessionConfig.report_period)}
-                                            className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
-                                        >
-                                            {TERM_OPTIONS.map((t) => (
-                                                <option key={t} value={t}>{t}</option>
-                                            ))}
-                                        </select>
-                                        <select
-                                            aria-label="Switch academic year in Result Builder"
-                                            value={sessionConfig.report_period}
-                                            onChange={(e) => void switchWorkingSessionInline(sessionConfig.report_term, e.target.value)}
-                                            className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
-                                        >
-                                            {sessionConfig.report_period && !ACADEMIC_YEAR_OPTIONS.includes(sessionConfig.report_period) ? (
-                                                <option value={sessionConfig.report_period}>{sessionConfig.report_period}</option>
-                                            ) : null}
-                                            {ACADEMIC_YEAR_OPTIONS.map((y) => (
-                                                <option key={y} value={y}>{y}</option>
-                                            ))}
-                                        </select>
-                                        {onLive && prevSession ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => void switchWorkingSessionInline(prevSession.termLabel, prevSession.periodLabel)}
-                                                className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                                            >
-                                                ← {prevSession.termLabel}
-                                            </button>
-                                        ) : !onLive && liveSession ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => void switchWorkingSessionInline(liveSession.termLabel, liveSession.periodLabel)}
-                                                className="min-h-8 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-black text-primary-foreground hover:opacity-90"
-                                            >
-                                                Current ({liveSession.termLabel})
-                                            </button>
-                                        ) : null}
-                                        {onLive && (
-                                            <span className="ml-auto hidden sm:inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                                Mid-term joiners scored on completed papers only
-                                            </span>
-                                        )}
-                                    </div>
-                                );
-                            })()}
-
-                            {isPastBuilderSession && <div className="mt-3">{pastTermClassPicker}</div>}
-
-                            {/* Keep student term confirmation strictly in My Classes — only show a quiet roster link if this class currently has 0 students */}
-                            {classRoster.length === 0 && sessionConfig.class_id && !isPastBuilderSession && (
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
-                                    <span className="font-semibold text-muted-foreground">
-                                        No active students in this class for {sessionBoundary.periodLabel} yet.
-                                    </span>
-                                    <Link
-                                        href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`}
-                                        className="rounded-lg bg-primary px-3 py-1.5 font-black text-primary-foreground hover:opacity-90"
-                                    >
-                                        Manage Roster in My Classes
-                                    </Link>
-                                </div>
-                            )}
-                            {classRoster.length > 0 && (
-                                <details className="mt-3 pt-3 border-t border-border group">
-                                    <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-muted-foreground hover:text-foreground py-1">
-                                        <span className="inline-flex items-center gap-1.5">
-                                            <PrinterIcon className="h-3.5 w-3.5 text-primary" />
-                                            Sheets &amp; Score Import (Broadsheet, Blank Sheet, Upload)
-                                        </span>
-                                        <span className="text-[10px] transition-transform group-open:rotate-180">▼</span>
-                                    </summary>
-                                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={async () => {
-                                                const db2 = createClient();
-                                                const ids = classRoster.map((s: any) => s.id).filter(Boolean);
-                                                const reportById: Record<string, any> = {};
-                                                if (ids.length > 0) {
-                                                    let q = db2
-                                                        .from('student_progress_reports')
-                                                        .select('student_id, course_name, report_term, theory_score, practical_score, attendance_score, participation_score, overall_score, overall_grade, engagement_metrics, is_published, instructor_name, updated_at')
-                                                        .in('student_id', ids)
-                                                        .order('is_published', { ascending: false })
-                                                        .order('updated_at', { ascending: false });
-                                                    if (sessionConfig.report_term) q = q.eq('report_term', sessionConfig.report_term);
-                                                    if (sessionConfig.report_period) q = q.eq('report_period', sessionConfig.report_period);
-                                                    const { data: rows } = await q;
-                                                    (rows ?? []).forEach((r: any) => { if (!reportById[r.student_id]) reportById[r.student_id] = r; });
-                                                }
-                                                printClassMasterBroadsheet({
-                                                    students: classRoster.map((s: any) => ({
-                                                        id: s.id,
-                                                        full_name: s.full_name || 'Student',
-                                                        student_grade: (s as any).grade || (s as any).grade_level || reportById[s.id]?.student_grade || null,
-                                                        class_label: s.section_class || sessionConfig.section_class || null,
-                                                        school_name: sessionConfig.school_name || null,
-                                                        report: reportById[s.id] ?? null,
-                                                    })),
-                                                    term: sessionConfig.report_term,
-                                                    academicYear: sessionConfig.report_period,
-                                                    className: sessionConfig.section_class,
-                                                    courseName: sessionConfig.course_name,
-                                                    schoolName: sessionConfig.school_name,
-                                                    instructorName: sessionConfig.instructor_name,
-                                                    scoringMode: reportScoreAuthority === 'host_school' ? 'host_papers' : 'rillcod_weighted',
-                                                });
-                                            }}
-                                            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-black text-primary hover:bg-primary/20 transition-colors"
-                                        >
-                                            <PrinterIcon className="h-4 w-4" /> Class Broadsheet (PDF)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => printBlankClassMarkSheet({
-                                                students: classRoster.map((s: any) => ({
-                                                    id: s.id,
-                                                    full_name: s.full_name || 'Student',
-                                                    grade: (s as any).grade,
-                                                    section_class: s.section_class,
-                                                })),
-                                                className: sessionConfig.section_class,
-                                                courseName: sessionConfig.course_name,
-                                                schoolName: sessionConfig.school_name,
-                                                term: sessionConfig.report_term,
-                                                academicYear: sessionConfig.report_period,
-                                                instructorName: sessionConfig.instructor_name,
-                                                scoringMode: reportScoreAuthority === 'host_school' ? 'host_papers' : 'rillcod_weighted',
-                                                paperScheme: {
-                                                    scope: hostPaperScope,
-                                                    firstTestMax: studentStats.hostPapers.first_test?.max ?? paperMaxOverrides.first_test ?? (hostPaperScope === 'one_test_exam' ? 30 : 20),
-                                                    secondTestMax: studentStats.hostPapers.second_test?.max ?? paperMaxOverrides.second_test ?? 20,
-                                                    examMax: studentStats.hostPapers.examination?.max ?? paperMaxOverrides.examination ?? (hostPaperScope === 'exam_only' ? 100 : hostPaperScope === 'one_test_exam' ? 70 : 60),
-                                                },
-                                            })}
-                                            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
-                                        >
-                                            <DocumentTextIcon className="h-4 w-4 text-indigo-500" /> Blank Mark Sheet (PDF)
-                                        </button>
-                                        <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors">
-                                            <ArrowUpTrayIcon className="h-4 w-4" /> Import Scores (.PDF / .TXT)
-                                            <input
-                                                type="file"
-                                                accept=".pdf,.txt,application/pdf,text/plain"
-                                                className="sr-only"
-                                                onChange={async (e) => {
-                                                    const file = e.target.files?.[0];
-                                                    e.target.value = '';
-                                                    if (!file) return;
-                                                    try {
-                                                        const rawText = file.name.toLowerCase().endsWith('.pdf')
-                                                            ? await extractPdfText(file)
-                                                            : await file.text();
-                                                        const matched = parseMarkSheetTextForRoster(
-                                                            rawText,
-                                                            classRoster.map((s: any) => ({ id: s.id, full_name: s.full_name || '' })),
-                                                        );
-                                                        if (matched.length === 0) {
-                                                            setError('No student names and 0–100 scores matched this class roster in the uploaded file.');
-                                                            return;
-                                                        }
-                                                        if (sessionConfig.class_id && classRoster.length > 0) {
-                                                            setImportedClassEntries(matched);
-                                                            setQuickTableOpen(true);
-                                                            setSuccessMsg(`Imported scores for ${matched.length} student${matched.length === 1 ? '' : 's'} into the Quick Class Score Sheet! Review and click Save or Publish All.`);
-                                                            return;
-                                                        }
-                                                        const firstMatch = matched[0];
-                                                        const targetStudent = classRoster.find((s: any) => s.id === firstMatch.studentId);
-                                                        if (targetStudent) {
-                                                            await selectStudent(targetStudent as PortalUser, 0);
-                                                            setForm(f => ({
-                                                                ...f,
-                                                                ...(firstMatch.theory_score != null ? { theory_score: String(firstMatch.theory_score) } : {}),
-                                                                ...(firstMatch.classwork_score != null ? { classwork_score: String(firstMatch.classwork_score) } : {}),
-                                                                ...(firstMatch.practical_score != null ? { practical_score: String(firstMatch.practical_score) } : {}),
-                                                                ...(firstMatch.participation_score != null ? { participation_score: String(firstMatch.participation_score) } : {}),
-                                                                ...(firstMatch.attendance_score != null ? { attendance_score: String(firstMatch.attendance_score) } : {}),
-                                                                ...(firstMatch.assessment_score != null ? { assessment_score: String(firstMatch.assessment_score) } : {}),
-                                                                ...(firstMatch.key_strengths ? { key_strengths: firstMatch.key_strengths } : {}),
-                                                            }));
-                                                            setSuccessMsg(`Imported scores for ${firstMatch.studentName} (${matched.length} student row${matched.length !== 1 ? 's' : ''} detected in file). Review and click Save!`);
-                                                        }
-                                                    } catch (err: any) {
-                                                        setError(err?.message || 'Could not read the uploaded score file.');
-                                                    }
-                                                }}
-                                            />
-                                        </label>
-                                    </div>
-                                </details>
-                            )}
-                        </div>
-
-                        {/* Student grid — clean, focused, no duplicate bars */}
-                        <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
-                            {hasChosenClass && !overrideFilters && classRoster.length > 0 && (
-                                <div className="mb-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <p className="text-xs font-black text-foreground">
-                                                Class Progress: {classPublishedCount} of {classRoster.length} Published
-                                                {classDraftCount > 0 ? ` · ${classDraftCount} Draft${classDraftCount === 1 ? '' : 's'}` : ''}
-                                                {classRemainingCount > 0 ? ` · ${classRemainingCount} Remaining` : ' · All Done!'}
-                                            </p>
-                                            <div className="mt-1.5 h-1.5 w-48 sm:w-64 overflow-hidden rounded-full bg-muted">
-                                                <div
-                                                    className="h-full rounded-full bg-primary transition-all"
-                                                    style={{ width: `${Math.round((classPublishedCount / Math.max(1, classRoster.length)) * 100)}%` }}
-                                                />
-                                            </div>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <div className="inline-flex rounded-xl border border-border bg-muted/40 p-0.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setQuickTableOpen(true)}
-                                                    className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all touch-manipulation ${quickTableOpen
-                                                        ? 'bg-emerald-700 text-white shadow-sm'
-                                                        : 'text-muted-foreground hover:text-foreground'
-                                                        }`}
-                                                >
-                                                    Whole class
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setQuickTableOpen(false)}
-                                                    className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all touch-manipulation ${!quickTableOpen
-                                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                                        : 'text-muted-foreground hover:text-foreground'
-                                                        }`}
-                                                >
-                                                    One by one
-                                                </button>
-                                            </div>
-                                            {classPublishedCount > 0 && sessionConfig.class_id && sessionConfig.report_term && sessionConfig.report_period && (
-                                                <Link
-                                                    href={classParentsHref(sessionConfig.class_id)}
-                                                    className="inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-800"
-                                                >
-                                                    Send to parents ({classPublishedCount})
-                                                </Link>
-                                            )}
-                                            {(() => {
-                                                const nextPending = classRoster.find((stu) => !reportedIds.has(stu.id));
-                                                if (!nextPending) return null;
-                                                const nextIdx = filteredStudents.findIndex((stu) => stu.id === nextPending.id);
-                                                return (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => void selectStudent(nextPending as PortalUser, nextIdx >= 0 ? nextIdx : 0)}
-                                                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity touch-manipulation"
-                                                    >
-                                                        <span>{`Next learner (${classRoster.length - classPublishedCount} left)`} →</span>
-                                                    </button>
-                                                );
-                                            })()}
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {hasChosenClass && !overrideFilters && quickTableOpen && classRoster.length > 0 && (
-                                <QuickClassScoreTable
-                                    students={classRoster as any}
-                                    scoreAuthority={reportScoreAuthority}
-                                    weights={effectiveWeighting.weights}
-                                    sessionConfig={{
-                                        school_id: sessionConfig.school_id || '',
-                                        school_name: sessionConfig.school_name || '',
-                                        class_id: sessionConfig.class_id || '',
-                                        section_class: sessionConfig.section_class || '',
-                                        course_id: sessionConfig.course_id || '',
-                                        course_name: sessionConfig.course_name || '',
-                                        report_term: sessionConfig.report_term || '',
-                                        report_period: sessionConfig.report_period || '',
-                                        term_id: sessionConfig.term_id || '',
-                                        report_date: sessionConfig.report_date || '',
-                                        instructor_name: sessionConfig.instructor_name || '',
-                                        school_section: sessionConfig.school_section || 'school',
-                                        course_duration: sessionConfig.course_duration || '',
-                                        current_module: sessionConfig.current_module || '',
-                                        next_module: sessionConfig.next_module || '',
-                                        learning_milestones: sessionConfig.learning_milestones || [],
-                                        show_payment_notice: Boolean(sessionConfig.show_payment_notice),
-                                    }}
-                                    importedEntries={importedClassEntries}
-                                    onClearImported={() => setImportedClassEntries(null)}
-                                    onOpenStudent={(stu) => {
-                                        const idx = filteredStudents.findIndex((x) => x.id === stu.id);
-                                        void selectStudent(stu as PortalUser, idx >= 0 ? idx : 0);
-                                    }}
-                                    onBatchSaved={({ publishedIds, draftedIds: newDraftIds, message }) => {
-                                        if (publishedIds.length > 0) {
-                                            setReportedIds((prev) => {
-                                                const next = new Set(prev);
-                                                publishedIds.forEach((id) => next.add(id));
-                                                return next;
-                                            });
-                                            setDraftedIds((prev) => {
-                                                const next = new Set(prev);
-                                                publishedIds.forEach((id) => next.delete(id));
-                                                return next;
-                                            });
-                                        }
-                                        if (newDraftIds.length > 0) {
-                                            setDraftedIds((prev) => {
-                                                const next = new Set(prev);
-                                                newDraftIds.forEach((id) => next.add(id));
-                                                return next;
-                                            });
-                                        }
-                                        setSuccessMsg(message);
+                                </ul>
+                            </Fold>
+                        )}
+                        <Fold title="A short course with no class">
+                            <Field label="School">
+                                <ReportSchoolPicker schools={schools} value={sessionConfig.school_id} selectedName={sessionConfig.school_name}
+                                    onChange={school => {
+                                        if (school.id === sessionConfig.school_id) return;
+                                        setClassFilter('');
+                                        setSessionProgramId('');
+                                        setSessionConfig(s => ({ ...s, school_name: school.name, school_id: school.id, class_id: '', term_id: '', section_class: '', course_id: '', course_name: '', current_module: '', next_module: '', learning_milestones: [] }));
                                     }}
                                 />
-                            )}
-                            {!(hasChosenClass && !overrideFilters && quickTableOpen && classRoster.length > 0) && (
-                            <>
-                            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                    <h2 className="flex items-center gap-2 font-bold text-foreground">
-                                        <UserGroupIcon className="h-5 w-5 text-primary" /> Students ({filteredStudents.length})
-                                    </h2>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
-                                        {([
-                                            { id: 'all', label: 'All' },
-                                            { id: 'none', label: 'Not started' },
-                                            { id: 'draft', label: 'Drafts' },
-                                            { id: 'has', label: 'Published' },
-                                        ] as const).map(tab => (
-                                            <button
-                                                key={tab.id}
-                                                type="button"
-                                                onClick={() => setPickReportFilter(tab.id)}
-                                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${pickReportFilter === tab.id
-                                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                                    : 'text-muted-foreground hover:text-foreground'
-                                                    }`}
-                                            >
-                                                {tab.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => { setOverrideFilters(v => !v); if (!overrideFilters) setClassFilter(''); else setClassFilter(sessionConfig.section_class); setSearch(''); }}
-                                        className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${overrideFilters
-                                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                            : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-                                            }`}
-                                    >
-                                        {overrideFilters ? '✓ Showing All School Students' : 'Search All School'}
-                                    </button>
-                                </div>
+                            </Field>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} />
+                                <DurationField value={sessionConfig.course_duration} set={setSessionConfig} placeholder alsoSetTerm />
                             </div>
-
-                            {/* Single clean search bar */}
-                            <div className="mb-4">
-                                <input aria-label="Search students"
-                                    type="search" placeholder="Search student by name, email or grade…"
-                                    value={search} onChange={e => setSearch(e.target.value)}
-                                    className="min-h-11 w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none" />
-                            </div>
-
-                            {/* Clean Student Grid (single alphabetical grid when a class is selected; grouped only in school-wide view) */}
-                            {(() => {
-                                const schoolScopedFiltered = filteredStudents;
-                                if (schoolScopedFiltered.length === 0) {
-                                    return (
-                                        <div className="space-y-3 py-8 text-center">
-                                            <p className="text-sm font-bold text-foreground">No students shown for this filter.</p>
-                                            <p className="mx-auto max-w-md text-xs text-muted-foreground">
-                                                Click <strong>Search All School</strong> above to find students outside this class, or check <strong>Classes</strong> to confirm your class roster.
-                                            </p>
-                                        </div>
-                                    );
-                                }
-                                let globalIdx = 0;
-                                const withIdx = schoolScopedFiltered.map(s => ({ s, idx: globalIdx++ }));
-                                const hasSelectedClass = hasChosenClass && !overrideFilters;
-                                const sortedGroups: Array<[string, Array<{ s: any; idx: number }>]> = hasSelectedClass
-                                    ? [[sessionConfig.section_class || 'Class Roster', withIdx as any]]
-                                    : (() => {
-                                        const groups: Record<string, Array<{ s: any; idx: number }>> = {};
-                                        withIdx.forEach(({ s, idx }) => {
-                                            const key = (s as any).section_class || 'Unassigned';
-                                            if (!groups[key]) groups[key] = [];
-                                            groups[key].push({ s, idx });
-                                        });
-                                        return Object.entries(groups).sort(([a], [b]) => {
-                                            if (a === 'Unassigned') return 1;
-                                            if (b === 'Unassigned') return -1;
-                                            return a.localeCompare(b);
-                                        });
-                                    })();
-                                return (
-                                    <div className="space-y-5">
-                                        {sortedGroups.map(([groupName, items]) => (
-                                            <div key={groupName}>
-                                                {!hasSelectedClass && (
-                                                    <div className="mb-2 flex items-center gap-2">
-                                                        <span className="text-[10px] font-black uppercase tracking-widest text-primary/80">{groupName}</span>
-                                                        <span className="rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground shadow-sm">{items.length}</span>
-                                                        <div className="h-px flex-1 bg-border" />
-                                                    </div>
-                                                )}
-                                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                                                    {items.map(({ s, idx }) => (
-                                                        <div key={s.id} className="group relative">
-                                                            <button onClick={() => selectStudent(s as PortalUser, idx)}
-                                                                className="w-full rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-all hover:border-primary/50 hover:bg-primary/5 sm:p-3.5">
-                                                                <div className="flex items-center gap-3">
-                                                                    <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-black text-primary">
-                                                                        {s.full_name ? s.full_name[0] : '?'}
-                                                                    </div>
-                                                                    <div className="min-w-0 flex-1">
-                                                                        <div className="flex flex-wrap items-center gap-1.5">
-                                                                            <p className="truncate text-sm font-bold text-foreground">{s.full_name ?? 'Unnamed'}</p>
-                                                                            {((s as any).grade || (s as any).grade_level) && (
-                                                                                <span className="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">
-                                                                                    {(s as any).grade || (s as any).grade_level}
-                                                                                </span>
-                                                                            )}
-                                                                            {reportedIds.has(s.id) ? (
-                                                                                <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-400">Published</span>
-                                                                            ) : draftedIds.has(s.id) ? (
-                                                                                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">Draft</span>
-                                                                            ) : (
-                                                                                <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Not started</span>
-                                                                            )}
-                                                                            {reportedIds.has(s.id) && Number((s as any)._term_drafts ?? 0) > 0 && (
-                                                                                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">+ {(s as any)._term_drafts} draft</span>
-                                                                            )}
-                                                                        </div>
-                                                                        <p className="truncate text-xs text-muted-foreground">{s.email || s.school_name}</p>
-                                                                        {(s as any)._moved_to && (
-                                                                            <p className="truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                                                                                Was in {(s as any).section_class} · now {(s as any)._moved_to}
-                                                                            </p>
-                                                                        )}
-                                                                    </div>
-                                                                    <span className="ml-auto flex-shrink-0 font-mono text-[10px] text-muted-foreground">#{idx + 1}</span>
-                                                                </div>
-                                                            </button>
-                                                            {canWipeStudents && (
-                                                                <button
-                                                                    type="button"
-                                                                    title="Permanently wipe — removes auth login and all records"
-                                                                    disabled={wipingStudentId === s.id}
-                                                                    onClick={(e) => { e.stopPropagation(); void wipeStudentFromBuilder(s as PortalUser); }}
-                                                                    className="absolute right-2 top-2 flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-rose-600/40 bg-rose-600/10 p-2.5 text-rose-600 dark:text-rose-400 opacity-100 transition-all hover:bg-rose-600/20 disabled:opacity-50 sm:opacity-0 sm:group-hover:opacity-100"
-                                                                >
-                                                                    {wipingStudentId === s.id
-                                                                        ? <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent" />
-                                                                        : <TrashIcon className="h-3.5 w-3.5" />}
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                );
-                            })()}
-                            </>
-                            )}
-                        </div>
-                    </div>
+                            <button type="button" disabled={!sessionConfig.course_duration || !sessionConfig.course_id} onClick={startShortCourse} className={MAIN}>Choose learners</button>
+                        </Fold>
+                    </ClassPicker>
                 )}
 
-                {/* ══════════════════════════════════════════════════════════════
-                    STEP 2: Edit per-student report
-                ══════════════════════════════════════════════════════════════ */}
+                {/* 2. The class */}
+                {sessionDone && !selectedStudent && !openingStudentName && (
+                    <ClassBoard
+                        name={sessionConfig.section_class || 'Short course'}
+                        course={[sessionConfig.course_name, manySchools && sessionConfig.school_name].filter(Boolean).join(' · ')}
+                        terms={termChoices}
+                        term={termValue}
+                        onTerm={changeTerm}
+                        onBack={prepareNextClass}
+                        classes={isPastBuilderSession ? [] : teacherClasses.map((c) => ({ id: c.id, name: c.name }))}
+                        classId={sessionConfig.class_id || ''}
+                        onClass={(id) => void openClass(id)}
+                        rows={boardLearners.map((s) => toRow(s))}
+                        others={students.filter((s) => !boardIds.has(s.id)).map((s) => toRow(s, true))}
+                        onOpen={openFromBoard}
+                        onOpenOther={(id) => { const s = students.find((x) => x.id === id); if (s) void openStudentDirectly(s); }}
+                        ask={courseQuestion}
+                        notices={notices}
+                        whole={quickTableOpen && hasChosenClass}
+                        onWhole={hasChosenClass ? (on) => void showWhole(on) : null}
+                        parentsHref={sessionConfig.class_id && sessionConfig.report_term && sessionConfig.report_period ? classParentsHref(sessionConfig.class_id) : null}
+                        empty={isPastBuilderSession ? pastTermClassPicker : sessionConfig.class_id
+                            ? <Link href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`} className={LINK}>Add learners</Link> : null}
+                        sheet={quickTableOpen && hasChosenClass && classRoster.length > 0 ? (
+                            <QuickClassScoreTable
+                                saveRef={sheet}
+                                students={classRoster as any}
+                                scoreAuthority={reportScoreAuthority}
+                                weights={effectiveWeighting.weights}
+                                sessionConfig={{
+                                    school_id: sessionConfig.school_id || '',
+                                    school_name: sessionConfig.school_name || '',
+                                    class_id: sessionConfig.class_id || '',
+                                    section_class: sessionConfig.section_class || '',
+                                    course_id: sessionConfig.course_id || '',
+                                    course_name: sessionConfig.course_name || '',
+                                    report_term: sessionConfig.report_term || '',
+                                    report_period: sessionConfig.report_period || '',
+                                    term_id: sessionConfig.term_id || '',
+                                    report_date: sessionConfig.report_date || '',
+                                    instructor_name: sessionConfig.instructor_name || '',
+                                    school_section: sessionConfig.school_section || 'school',
+                                    course_duration: sessionConfig.course_duration || '',
+                                    current_module: sessionConfig.current_module || '',
+                                    next_module: sessionConfig.next_module || '',
+                                    learning_milestones: sessionConfig.learning_milestones || [],
+                                    show_payment_notice: Boolean(sessionConfig.show_payment_notice),
+                                }}
+                                importedEntries={importedClassEntries}
+                                onClearImported={() => setImportedClassEntries(null)}
+                                onOpenStudent={(stu) => openFromBoard(stu.id)}
+                                onBatchSaved={({ publishedIds, draftedIds: newDraftIds, message }) => {
+                                    setReportedIds((prev) => new Set([...prev, ...publishedIds]));
+                                    setDraftedIds((prev) => new Set([...[...prev].filter((id) => !publishedIds.includes(id)), ...newDraftIds]));
+                                    shelf.clear();
+                                    setSuccessMsg(message);
+                                }}
+                            />
+                        ) : null}
+                    >
+                        <Fold title="Topics, payment notice and teacher for this class" note={printedNote(sessionConfig.current_module, sessionConfig.next_module, sessionConfig.show_payment_notice)}>{reportDetails}</Fold>
+                        <Fold title="Sheets, old reports and heading">
+                            <div className="flex flex-wrap gap-2">
+                                {classRoster.length > 0 && <>
+                                    <button type="button" onClick={() => void printBroadsheet()} className={QUIET}>Print all marks</button>
+                                    <button type="button" onClick={printEmptySheet} className={QUIET}>Print an empty mark sheet</button>
+                                    <label className={`${QUIET} cursor-pointer focus-within:ring-2 focus-within:ring-primary`}>
+                                        Read marks from a file
+                                        <input type="file" aria-label="Read marks from a PDF or text file" accept=".pdf,.txt,application/pdf,text/plain" className="sr-only" onChange={(e) => void readMarksFile(e)} />
+                                    </label>
+                                </>}
+                                {findOld}
+                                <button type="button" onClick={() => setShowSettings(true)} className={QUIET}>Report heading and logo</button>
+                            </div>
+                        </Fold>
+                    </ClassBoard>
+                )}
+
+                {/* 3. The learner */}
                 {openingStudentName && (
-                    <div role="status" aria-live="polite" className="rounded-xl border border-indigo-200 bg-indigo-50 p-5 text-indigo-900">
+                    <div role="status" aria-live="polite" className="rounded-2xl border border-border bg-card p-6 text-center font-semibold">
                         Opening {openingStudentName}’s report…
                     </div>
                 )}
                 {sessionDone && selectedStudent && !openingStudentName && (
-                    <div className="space-y-3 pb-[calc(var(--app-sticky-actions-height)+0.25rem)] md:pb-0">
-                        {/* Sticky Active Student & Score Context Strip — docks to top on mobile & desktop so you never lose sight of whom & what you are scoring */}
-                        <BuilderContextStrip
-                            studentName={form.student_name || selectedStudent?.full_name || 'Student'}
-                            grade={(selectedStudent as any)?.grade_level || (selectedStudent as any)?.grade || profileGrade}
-                            courseName={sessionConfig.course_name}
-                            moduleName={form.student_current_module || sessionConfig.current_module}
-                            overallScore={overallScore}
-                            overallGrade={waecCode}
-                            isDirty={isDirty}
-                            isPublished={Boolean(existingReport?.is_published)}
-                            filledScoresCount={filledScoresCount}
-                            totalScoresCount={totalScoresCount}
-                            studentIndex={currentStudentIdx}
-                            totalStudents={activeNavList.length}
+                    <SwipeArea className="space-y-4 pb-36 md:pb-0" onPrevious={learnerAt > 0 ? () => void goToLearner(learnerAt - 1) : null} onNext={learnerAt >= 0 && learnerAt < activeNavList.length - 1 ? () => void goToLearner(learnerAt + 1) : null}>
+                        <LearnerTop
+                            name={form.student_name || selectedStudent.full_name || 'Learner'}
+                            grade={profileGrade || (selectedStudent as any).grade_level || ''}
+                            score={totalWords ? `${overallScore}% ${waecCode}` : null}
                             saving={saving || publishing}
-                            onReturn={() => void returnToRoster()}
-                            returnLabel={fromPrepare ? 'Auto-fill' : fromResults ? 'Back to Results' : 'Class List'}
-                            onPrev={currentStudentIdx > 0 ? async () => {
-                                if (saving || publishing || currentStudentIdx <= 0) return;
-                                if (isDirty) {
-                                    const saved = await handleSave(false);
-                                    if (!saved) return;
-                                }
-                                await selectStudent(activeNavList[currentStudentIdx - 1] as PortalUser, currentStudentIdx - 1);
-                                if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
-                                setEditSearch('');
-                            } : undefined}
-                            onNext={currentStudentIdx < activeNavList.length - 1 ? async () => {
-                                await saveAndNext(false);
-                                setEditSearch('');
-                            } : undefined}
+                            dirty={isDirty}
+                            published={reportIsPublished}
+                            started={Boolean(existingReport?.id)}
+                            onPreview={() => setShowPreview(true)}
                         />
-                        {courseSyncNotice && (
-                            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                                <p className="min-w-0 flex-1">{courseSyncNotice}</p>
-                                <button type="button" onClick={() => setCourseSyncNotice(null)} className="flex-shrink-0 text-muted-foreground/50 hover:text-foreground">
-                                    <XMarkIcon className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        )}
-                        {duplicateWarning === 'published' && !existingReport?.is_published && (
-                            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-950 dark:text-amber-200">
-                                <p className="min-w-0 flex-1 font-semibold">
-                                    This report is already published. Unlock it here to make changes, or open Publish &amp; Share.
-                                </p>
-                                <button
-                                    type="button"
-                                    disabled={unlockingPublished}
-                                    onClick={() => void unlockPublishedReportInline()}
-                                    className="flex-shrink-0 rounded-lg bg-primary px-2.5 py-1.5 font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                                >
-                                    {unlockingPublished ? 'Unlocking…' : 'Unlock to Edit'}
-                                </button>
-                                <Link href={returnToResultsHref} className="flex-shrink-0 rounded-lg bg-amber-600 px-2.5 py-1.5 font-black text-black">Open Publish</Link>
-                            </div>
-                        )}
-                        {duplicateWarning === 'new-term' && (
-                            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                                <p className="min-w-0 flex-1">
-                                    Starting a fresh {sessionConfig.report_term} report. The previous one ({duplicateDetail}) stays in Publish.
-                                </p>
-                                <button type="button" onClick={() => setDuplicateWarning(null)} className="flex-shrink-0 text-muted-foreground/50 hover:text-foreground">
-                                    <XMarkIcon className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        )}
-                        {duplicateWarning === 'cross-session' && (
-                            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-muted-foreground">
-                                <p className="min-w-0 flex-1">
-                                    Pre-filled scores are from a different course ({duplicateDetail}). Review before saving.
-                                </p>
-                                <button type="button" onClick={() => setDuplicateWarning(null)} className="flex-shrink-0 text-muted-foreground/50 hover:text-foreground">
-                                    <XMarkIcon className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        )}
-
-                        {/* ── Smart Switcher & Learner Utility Strip ── */}
-                        <div className="rounded-xl border border-border bg-card p-2.5 sm:p-3 shadow-sm space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        disabled={saving || publishing}
-                                        onClick={() => {
-                                            skipAutoPickRef.current = true;
-                                            setSelectedStudent(null);
-                                            setStep('pick');
-                                        }}
-                                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors disabled:opacity-50"
-                                        title="View all members of this class"
-                                    >
-                                        <UserGroupIcon className="h-3.5 w-3.5 text-primary" />
-                                        <span>Class List ({classRoster.length || activeNavList.length})</span>
-                                    </button>
-                                    {activeNavList.length > 1 && (
-                                        <select
-                                            aria-label="Jump to student in this class"
-                                            disabled={saving || publishing}
-                                            value={selectedStudent?.id || ''}
-                                            onChange={(e) => {
-                                                const targetId = e.target.value;
-                                                const idx = activeNavList.findIndex((stu) => stu.id === targetId);
-                                                if (idx < 0) return;
-                                                void (async () => {
-                                                    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                                                    await selectStudent(activeNavList[idx] as PortalUser, idx);
-                                                    setEditSearch('');
-                                                })();
-                                            }}
-                                            className="min-h-10 sm:min-h-9 max-w-[210px] rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground cursor-pointer disabled:opacity-50"
-                                        >
-                                            {activeNavList.map((stu) => {
-                                                const mark = reportedIds.has(stu.id) ? '✓' : draftedIds.has(stu.id) ? '✎' : '○';
-                                                return (
-                                                    <option key={stu.id} value={stu.id}>
-                                                        {mark} {stu.full_name}
-                                                    </option>
-                                                );
-                                            })}
-                                        </select>
-                                    )}
-                                    {(() => {
-                                        const nextUngradedIdx = activeNavList.findIndex(
-                                            (stu, idx) => idx !== currentStudentIdx && !reportedIds.has(stu.id),
-                                        );
-                                        if (nextUngradedIdx < 0) return null;
-                                        return (
-                                            <button
-                                                type="button"
-                                                disabled={saving || publishing}
-                                                onClick={() => {
-                                                    void (async () => {
-                                                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                                                        await selectStudent(activeNavList[nextUngradedIdx] as PortalUser, nextUngradedIdx);
-                                                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                        setEditSearch('');
-                                                    })();
-                                                }}
-                                                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl bg-primary/10 border border-primary/30 text-xs font-black text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
-                                                title={`Jump to next ungraded student: ${activeNavList[nextUngradedIdx]?.full_name || ''}`}
-                                            >
-                                                <span>Next Ungraded →</span>
-                                            </button>
-                                        );
-                                    })()}
-                                    {teacherClasses.length > 1 && (
-                                        <select
-                                            aria-label="Switch class while editing"
-                                            disabled={saving || publishing}
-                                            value={sessionConfig.class_id || ''}
-                                            onChange={(e) => {
-                                                if (!e.target.value) return;
-                                                void switchClassSmart(e.target.value);
-                                            }}
-                                            className="min-h-10 sm:min-h-9 max-w-[180px] rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground cursor-pointer disabled:opacity-50"
-                                        >
-                                            <option value="" disabled>Switch class…</option>
-                                            {teacherClasses.map((c: any) => (
-                                                <option key={c.id} value={c.id}>{c.name}</option>
-                                            ))}
-                                        </select>
-                                    )}
-                                    <Link
-                                        href={learnerReportHref('publish', {
-                                            studentId: selectedStudent?.id,
-                                            classId: sessionConfig.section_class || sessionConfig.class_id,
-                                            schoolId: sessionConfig.school_id,
-                                            term: sessionConfig.report_term,
-                                            period: sessionConfig.report_period,
-                                        })}
-                                        className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-                                        title="Open Published Report View"
-                                    >
-                                        <span>Report View</span>
-                                    </Link>
-                                    {existingReport?.id && (
-                                        <button
-                                            type="button"
-                                            disabled={saving || publishing}
-                                            onClick={() => setShowMoveTermModal(true)}
-                                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-black text-amber-900 dark:text-amber-200 transition-colors disabled:opacity-50"
-                                            title="Filed under the wrong term? Move this saved result to another term or academic year"
-                                        >
-                                            <span>Move term…</span>
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    {isSchoolSection(sessionConfig.school_section) && (
-                                        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted/20 px-2 py-1">
-                                            <select
-                                                aria-label="Active report term"
-                                                disabled={saving || publishing}
-                                                value={sessionConfig.report_term}
-                                                onChange={(e) => void switchWorkingSessionInline(e.target.value, sessionConfig.report_period)}
-                                                className="bg-transparent text-xs font-black text-foreground outline-none cursor-pointer"
-                                            >
-                                                {TERM_OPTIONS.map((t) => (
-                                                    <option key={t} value={t} className="bg-card">{t}</option>
-                                                ))}
-                                            </select>
-                                            <span className="text-muted-foreground">·</span>
-                                            <select
-                                                aria-label="Active report academic year"
-                                                disabled={saving || publishing}
-                                                value={sessionConfig.report_period}
-                                                onChange={(e) => void switchWorkingSessionInline(sessionConfig.report_term, e.target.value)}
-                                                className="bg-transparent text-xs font-black text-foreground outline-none cursor-pointer"
-                                            >
-                                                {sessionConfig.report_period && !ACADEMIC_YEAR_OPTIONS.includes(sessionConfig.report_period) ? (
-                                                    <option value={sessionConfig.report_period} className="bg-card">{sessionConfig.report_period}</option>
-                                                ) : null}
-                                                {ACADEMIC_YEAR_OPTIONS.map((y) => (
-                                                    <option key={y} value={y} className="bg-card">{y}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowHistoryPanel(prev => !prev)}
-                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border text-xs font-bold transition-colors ${showHistoryPanel
-                                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                                            : studentHistoryReports.length > 0
-                                                ? "bg-primary/10 border-primary/30 text-primary hover:bg-primary/20"
-                                                : "bg-muted/30 border-border text-muted-foreground hover:bg-muted"
-                                            }`}
-                                        title="View learner's past term reports and reuse remarks"
-                                    >
-                                        <ClockIcon className="h-3.5 w-3.5" />
-                                        <span>Report history</span>
-                                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${showHistoryPanel ? "bg-white/20 text-white" : "bg-primary/20 text-primary"
-                                            }`}>
-                                            {studentHistoryReports.length}
-                                        </span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowSettings(true)}
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-                                        title="Configure report branding & logo"
-                                    >
-                                        <Cog6ToothIcon className="h-3.5 w-3.5" />
-                                        <span className="hidden sm:inline">Branding</span>
-                                    </button>
+                        {reportIsPublished && (
+                            <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-sm font-semibold">Families can see this result. Take it back first if something must change.</p>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" disabled={unlockingPublished} onClick={() => void unlockPublishedReportInline()} className={QUIET}>{unlockingPublished ? 'Taking it back…' : 'Take back and change'}</button>
+                                    <button type="button" onClick={() => setShowPreview(true)} className={QUIET}>Print or share</button>
                                 </div>
                             </div>
-                            <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-1.5 text-[11px]" aria-live="polite">
-                                <span className="font-black text-foreground">Next: </span>
-                                <span className="text-muted-foreground">
-                                    {reportIsPublished
-                                        ? 'Review or share this published record.'
-                                        : publishQualityIssues[0] || 'Ready to publish this report.'}
-                                </span>
-                            </div>
-
-                            {/* Expanded Learner History Panel */}
-                            {showHistoryPanel && (
-                                <div className="pt-3 border-t border-border space-y-3">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                                        <div className="flex items-center gap-2">
-                                            <ClockIcon className="h-4 w-4 text-primary shrink-0" />
-                                            <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                                                Previous reports
-                                            </h3>
-                                        </div>
-                                        <span className="text-[11px] text-muted-foreground">
-                                            Switch directly to any past term, preview it, or reuse its written feedback
-                                        </span>
-                                    </div>
-
-                                    {loadingHistory ? (
-                                        <div className="py-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-                                            <ArrowPathIcon className="h-4 w-4 animate-spin text-primary" />
-                                            Loading past records...
-                                        </div>
-                                    ) : studentHistoryReports.length === 0 ? (
-                                        <div className="py-4 text-center rounded-xl border border-dashed border-border bg-muted/10 text-xs text-muted-foreground">
-                                            {historyFailed
-                                                ? 'The earlier reports could not be loaded. Close this student and open them again.'
-                                                : 'No earlier reports for this student yet.'}
-                                        </div>
-                                    ) : (
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
-                                            {studentHistoryReports.map((report) => {
-                                                const isCurrentReport = report.id === existingReport?.id;
-                                                const score = report.overall_score != null ? Math.round(Number(report.overall_score)) : null;
-                                                const grade = report.overall_grade || (score != null ? reportGrade(score).g : null);
-                                                return (
-                                                    <div
-                                                        key={report.id}
-                                                        className={`p-3 rounded-xl border transition-all ${isCurrentReport
-                                                            ? "border-primary/40 bg-primary/5 ring-1 ring-primary/20"
-                                                            : "border-border bg-card hover:border-primary/30"
-                                                            }`}
-                                                    >
-                                                        <div className="flex items-start justify-between gap-2 mb-1.5">
-                                                            <div className="min-w-0 flex-1">
-                                                                <span className="text-xs font-black text-foreground block truncate">
-                                                                    {report.report_term || 'Term'} {report.report_period ? `· ${report.report_period}` : ''}
-                                                                </span>
-                                                                <p className="text-[11px] text-muted-foreground truncate">
-                                                                    {report.course_name || report.section_class || 'Course'}
-                                                                </p>
-                                                            </div>
-                                                            <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                                {score != null && (
-                                                                    <span className="px-2 py-0.5 rounded-md bg-muted text-[11px] font-black text-foreground whitespace-nowrap">
-                                                                        {score}% {grade ? `· ${grade}` : ''}
-                                                                    </span>
-                                                                )}
-                                                                {report.is_published ? (
-                                                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                                                                        Published
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                                                                        Draft
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </div>
-
-                                                        {report.key_strengths || report.areas_for_growth ? (
-                                                            <div className="space-y-1 bg-muted/20 p-2 rounded-lg mb-2 text-[11px]">
-                                                                {report.key_strengths && (
-                                                                    <p className="text-muted-foreground line-clamp-2 italic">
-                                                                        <strong className="not-italic text-foreground">Strengths:</strong> "{report.key_strengths}"
-                                                                    </p>
-                                                                )}
-                                                                {report.areas_for_growth && (
-                                                                    <p className="text-muted-foreground line-clamp-1 italic">
-                                                                        <strong className="not-italic text-foreground">Growth:</strong> "{report.areas_for_growth}"
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                        ) : (
-                                                            <p className="text-[10px] text-muted-foreground/60 italic mb-2">
-                                                                No remarks recorded on this report.
-                                                            </p>
-                                                        )}
-
-                                                        <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-border/50">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setViewingHistoryReport(report)}
-                                                                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-9 rounded-xl border border-border bg-muted/40 hover:bg-muted active:bg-muted/80 text-xs font-bold text-foreground transition-colors touch-manipulation"
-                                                            >
-                                                                <EyeIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                                                                <span>Preview</span>
-                                                            </button>
-                                                            {!isCurrentReport && !report.is_published && report.report_term && report.report_period ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setShowHistoryPanel(false);
-                                                                        void switchWorkingSessionInline(
-                                                                            report.report_term!,
-                                                                            report.report_period!,
-                                                                            report.id,
-                                                                        );
-                                                                    }}
-                                                                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90"
-                                                                >
-                                                                    Switch &amp; Edit
-                                                                </button>
-                                                            ) : null}
-                                                            {!isCurrentReport && report.student_id ? (
-                                                                <Link
-                                                                    href={learnerReportHref(report.is_published ? 'publish' : 'write', {
-                                                                        studentId: report.student_id,
-                                                                        reportId: report.id,
-                                                                        classId: report.class_id,
-                                                                        courseId: report.course_id,
-                                                                        schoolId: report.school_id,
-                                                                        term: report.report_term,
-                                                                        period: report.report_period,
-                                                                        from: 'results',
-                                                                    })}
-                                                                    onClick={(e) => {
-                                                                        e.preventDefault();
-                                                                        setShowHistoryPanel(false);
-                                                                        void openSavedReportDirectly(report);
-                                                                    }}
-                                                                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
-                                                                >
-                                                                    {report.is_published ? 'Open record' : 'Open draft'}
-                                                                </Link>
-                                                            ) : null}
-                                                            {(report.key_strengths || report.areas_for_growth) && !isCurrentReport && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => reusePastReportRemarks(report)}
-                                                                    className="inline-flex items-center gap-1 px-3 py-1.5 min-h-9 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 active:bg-primary/30 text-xs font-bold text-primary transition-colors touch-manipulation"
-                                                                    title="Copy feedback &amp; recommendations into current editor form"
-                                                                >
-                                                                    <DocumentDuplicateIcon className="h-3.5 w-3.5" />
-                                                                    <span>Reuse Remarks</span>
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Setup — collapsed so teachers land on scores immediately */}
-                        <Section
-                            title="Student Profile &amp; Template (Optional)"
-                            description={
-                                suggestedModule
-                                    ? 'Module tip ready — expand to apply · class, design, identity'
-                                    : 'Template style, photo, class section & modules (defaults active)'
-                            }
-                            priority="secondary"
-                            collapsible
-                            defaultOpen={false}
-                        >
-                            <div className="space-y-3">
-                                <ReportAppearanceControls template={reportStyle} style={modernTemplateId} onTemplateChange={setReportStyle} onStyleChange={setModernTemplateId}
-                                    everyone={{ ...cardFormats, period: sessionConfig.report_period, term: sessionConfig.report_term, isAdmin }} />
-                            </div>
-                            <div className="space-y-3 border-t border-border/50 pt-4">
-                                <p className="text-xs font-bold text-foreground">Student Identity</p>
-                                <div className="flex flex-col sm:flex-row items-start gap-4">
-                                    <div className="relative">
-                                        <div className="w-24 h-24 rounded-xl bg-card border-2 border-dashed border-border flex items-center justify-center overflow-hidden">
-                                            {form.photo_url ? <img src={form.photo_url} className="w-full h-full object-cover" alt="Student" /> : <UserGroupIcon className="w-8 h-8 text-muted-foreground" />}
-                                            {uploading && <div className="absolute inset-0 bg-black/60 flex items-center justify-center"><ArrowPathIcon className="w-6 h-6 animate-spin text-foreground" /></div>}
-                                        </div>
-                                        <label className="absolute -bottom-2 -right-2 bg-primary p-2.5 rounded-xl border border-border cursor-pointer">
-                                            <ArrowUpTrayIcon className="w-4 h-4 text-foreground" />
-                                            <input type="file" className="hidden" accept="image/*" onChange={handlePhotoUpload} />
-                                        </label>
-                                    </div>
-                                    <div className="flex-1 space-y-3 w-full">
-                                        <Field label="Full Name">
-                                            <div className="flex flex-col sm:flex-row gap-2">
-                                                <input value={form.student_name} onChange={e => setForm(f => ({ ...f, student_name: e.target.value }))} className={`${INPUT} min-h-11`} />
-                                                <button type="button" onClick={saveStudentProfile} disabled={savingProfile}
-                                                    className="min-h-11 rounded-xl border border-primary/30 bg-primary/10 px-3 text-xs font-black text-primary disabled:opacity-50">
-                                                    {savingProfile ? 'Saving…' : 'Save to profile'}
-                                                </button>
-                                            </div>
-                                        </Field>
-                                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                            <div className="p-3 bg-muted/20 border border-border rounded-xl">
-                                                <p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">School</p>
-                                                <p className="text-sm font-semibold text-muted-foreground truncate">{sessionConfig.school_name || '—'}</p>
-                                            </div>
-                                            <div className="p-3 bg-muted/20 border border-border rounded-xl">
-                                                <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Class</label>
-                                                <select value={profileGrade} onChange={e => setProfileGrade(e.target.value)} className="w-full min-h-10 bg-transparent text-sm">
-                                                    <option value="" className="bg-background">Select —</option>
-                                                    {Array.from(new Set([...(profileGrade && !(SINGLE_GRADES as readonly string[]).includes(profileGrade) ? [profileGrade] : []), ...SINGLE_GRADES])).map(g => <option key={g} value={g} className="bg-background">{g}</option>)}
-                                                </select>
-                                            </div>
-                                            <div className="p-3 bg-muted/20 border border-border rounded-xl">
-                                                <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Class / Section</label>
-                                                <select aria-label="Report class or section" value={form.section_class} onChange={e => setForm(f => ({ ...f, section_class: e.target.value }))} className="w-full min-h-10 bg-transparent text-sm">
-                                                    <option value="" className="bg-background">Select —</option>
-                                                    {teacherClasses
-                                                        .filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id)
-                                                        .map(c => <option key={`cls-${c.id}`} value={c.name} className="bg-background">{c.name}</option>)}
-                                                    {distinctClasses
-                                                        .filter(c => !teacherClasses.some(tc => tc.name === c))
-                                                        .map(c => <option key={`dist-${c}`} value={c} className="bg-background">{c}</option>)}
-                                                    {CLASS_PRESETS
-                                                        .filter(c => !teacherClasses.some(tc => tc.name === c) && !distinctClasses.includes(c))
-                                                        .map(c => <option key={`pre-${c}`} value={c} className="bg-background">{c}</option>)}
-                                                </select>
-                                            </div>
-                                            <div className="p-3 bg-muted/20 border border-border rounded-xl">
-                                                <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Gender</label>
-                                                <select value={form.gender} onChange={e => setForm(f => ({ ...f, gender: e.target.value as '' | 'male' | 'female' }))} className="w-full min-h-10 bg-transparent text-sm">
-                                                    <option value="" className="bg-background">—</option>
-                                                    <option value="male" className="bg-background">Male</option>
-                                                    <option value="female" className="bg-background">Female</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                        {(sessionConfig.fee_label || sessionConfig.fee_amount) && (
-                                            <Field label={`Payment Status${sessionConfig.fee_label ? ` — ${sessionConfig.fee_label}` : ''}`}>
-                                                <select value={form.fee_status} onChange={e => setForm(f => ({ ...f, fee_status: e.target.value as any }))} className={`${INPUT} min-h-11`}>
-                                                    <option value="">— Not specified —</option>
-                                                    <option value="paid">Paid</option>
-                                                    <option value="outstanding">Outstanding</option>
-                                                    <option value="partial">Partial</option>
-                                                    <option value="sponsored">Sponsored</option>
-                                                    <option value="waived">Waived</option>
-                                                </select>
-                                            </Field>
-                                        )}
-                                        <div className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/10 px-3 py-2.5">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    const next = !form.show_payment_notice;
-                                                    setForm(f => ({ ...f, show_payment_notice: next }));
-                                                    setSessionConfig(s => ({ ...s, show_payment_notice: next }));
-                                                }}
-                                                className={`relative h-6 w-10 flex-shrink-0 rounded-full transition-colors ${form.show_payment_notice ? 'bg-primary' : 'bg-muted'}`}
-                                                aria-pressed={form.show_payment_notice}
-                                            >
-                                                <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${form.show_payment_notice ? 'translate-x-4' : 'translate-x-0'}`} />
-                                            </button>
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-foreground">Next-term payment notice</p>
-                                                <p className="text-[10px] text-muted-foreground">Print bank details on this report</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="space-y-3 border-t border-border/50 pt-4">
-                                <p className="text-xs font-bold text-foreground">Module progress</p>
-                                {suggestedModule && (
-                                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-muted-foreground">
-                                        <p className="min-w-0 flex-1">
-                                            From last report: <strong className="text-foreground">{suggestedModule.current}</strong>
-                                            {suggestedModule.next && <> → <strong className="text-foreground">{suggestedModule.next}</strong></>}
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setSessionConfig(s => ({ ...s, current_module: suggestedModule.current, next_module: suggestedModule.next }));
-                                                setForm(f => ({
-                                                    ...f,
-                                                    student_current_module: suggestedModule.current,
-                                                    student_next_module: suggestedModule.next,
-                                                }));
-                                                setSuggestedModule(null);
-                                            }}
-                                            className="min-h-9 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300"
-                                        >
-                                            Apply
-                                        </button>
-                                        <button type="button" onClick={() => setSuggestedModule(null)} className="flex-shrink-0 text-muted-foreground/50 hover:text-foreground" aria-label="Dismiss">
-                                            <XMarkIcon className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-                                )}
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <Field label="Current Module">
-                                        <input list="stu-cur-mod-list" value={form.student_current_module || sessionConfig.current_module}
-                                            onChange={e => setForm(f => {
-                                                const val = e.target.value;
-                                                const sugg = getSuggestionsForCourse();
-                                                const idx = sugg.modules.indexOf(val);
-                                                const autoNext = idx >= 0 ? sugg.next[idx] : '';
-                                                return { ...f, student_current_module: val, ...(autoNext && !f.student_next_module ? { student_next_module: autoNext } : {}) };
-                                            })}
-                                            className={`${INPUT} min-h-11`} placeholder={sessionConfig.current_module || 'Current module'} />
-                                        <datalist id="stu-cur-mod-list">{getSuggestionsForCourse().modules.map(m => <option key={m} value={m} />)}</datalist>
-                                    </Field>
-                                    <Field label="Next Module">
-                                        <input list="stu-nxt-mod-list" value={form.student_next_module || sessionConfig.next_module}
-                                            onChange={e => setForm(f => ({ ...f, student_next_module: e.target.value }))}
-                                            className={`${INPUT} min-h-11`} placeholder={sessionConfig.next_module || 'Next module'} />
-                                        <datalist id="stu-nxt-mod-list">{getSuggestionsForCourse().next.map(m => <option key={m} value={m} />)}</datalist>
-                                    </Field>
-                                </div>
-                            </div>
-                            <div className="border-t border-border/50 pt-4">
-                                <SessionSummaryBar />
-                            </div>
-                        </Section>
-
-                        {/* Alerts */}
-                        {error && (
-                            <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
-                                <ExclamationTriangleIcon className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                                <p className="text-rose-600 dark:text-rose-400 text-xs font-semibold">{error}</p>
-                                <button onClick={() => setError('')} className="ml-auto text-rose-600/50 dark:text-rose-400/50 hover:text-rose-600 dark:hover:text-rose-400 transition-colors flex-shrink-0">
-                                    <XMarkIcon className="w-4 h-4" />
-                                </button>
-                            </div>
                         )}
-                        {success && (
-                            <div className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
-                                <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                                <p className="text-emerald-600 dark:text-emerald-400 text-xs font-semibold">{success}</p>
-                            </div>
+                        {cleared?.studentId === selectedStudent.id && !reportIsPublished && (
+                            <p role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 text-sm">
+                                <span className="py-2.5">This result is empty now. Start again, or bring the old marks and words back.</span>
+                                <button type="button" onClick={bringBack} className={LINK}>Undo</button>
+                            </p>
                         )}
+                        {courseSyncNotice && <Notice onClose={() => setCourseSyncNotice(null)} closeLabel="Close this note">{courseSyncNotice}</Notice>}
+                        {duplicateWarning === 'cross-session' && <Notice onClose={() => setDuplicateWarning(null)} closeLabel="Close this note">The last report of this learner is for another course: {duplicateDetail}.</Notice>}
 
-                        {/* Per-student form — spacious 7/5 desktop split, clean single-column mobile */}
-                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start">
-
-                            {/* Left column (7/12): Scores & Learning Habits */}
-                            <div className="space-y-3 xl:col-span-7">
-
-                                {/* Scores */}
-                                <EvidenceEditorPanel title="Scores & Performance">
-                                    {fetchingStats ? (
-                                        <ScorePanelSkeleton />
-                                    ) : (
-                                        <div className="space-y-3">
-                                            {/* Single clean top strip: Live Score + Pull Recorded + Finger-Safe Lock */}
-                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2.5">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="text-lg font-black tabular-nums text-foreground leading-none">
-                                                        {previewShowsScores ? (
-                                                            useActualPaperBoard && effectiveHostTotalMark
-                                                                ? formatHostTotalWithPercent(effectiveHostTotalMark)
-                                                                : `${overallScore}%`
-                                                        ) : '—'}
-                                                    </span>
-                                                    {previewShowsScores ? (
-                                                        isPartiallyFilled ? (
-                                                            <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
-                                                                Draft ({filledScoresCount}/{totalScoresCount})
-                                                            </span>
-                                                        ) : (
-                                                            <span className="rounded-md border border-primary/35 bg-primary/10 px-2 py-0.5 text-xs font-black text-primary">
-                                                                {waecCode} · {overallScore >= 45 ? 'Pass' : 'Below Pass'}
-                                                            </span>
-                                                        )
-                                                    ) : (
-                                                        <span className="text-[11px] font-semibold text-muted-foreground">Enter scores below</span>
-                                                    )}
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        disabled={scoresLocked}
-                                                        onClick={() => {
-                                                            guardAutomaticScoreEdit(() => {
-                                                                let filledAny = false;
-                                                                setStudentStats((prev) => {
-                                                                    const nextPapers: HostPaperMarks = { ...prev.hostPapers };
-                                                                    const t1Cap = paperMaxOverrides.first_test ?? SUGGESTED_HOST_PAPER_MAX.first_test;
-                                                                    const exCap = paperMaxOverrides.examination ?? SUGGESTED_HOST_PAPER_MAX.examination;
-                                                                    if (!nextPapers.first_test && prev.evalScore > 0) {
-                                                                        nextPapers.first_test = markFromEarned(Math.round((prev.evalScore * t1Cap) / 100), t1Cap);
-                                                                        filledAny = true;
-                                                                    }
-                                                                    if (!nextPapers.examination && prev.cbtScore > 0) {
-                                                                        nextPapers.examination = markFromEarned(Math.round((prev.cbtScore * exCap) / 100), exCap);
-                                                                        filledAny = true;
-                                                                    }
-                                                                    const nextTotal = hostSchoolTotal(nextPapers);
-                                                                    return {
-                                                                        ...prev,
-                                                                        hostPapers: nextPapers,
-                                                                        firstTest: nextPapers.first_test?.percent ?? null,
-                                                                        secondTest: nextPapers.second_test?.percent ?? null,
-                                                                        examination: nextPapers.examination?.percent ?? null,
-                                                                        hostTotal: nextTotal?.percent ?? null,
-                                                                        hostTotalMark: nextTotal,
-                                                                    };
-                                                                });
-                                                                const autoExam = smartExamScore != null ? String(smartExamScore) : '';
-                                                                const autoTest = combinedTestAvg != null ? String(combinedTestAvg) : '';
-                                                                const autoClasswork = studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : '';
-                                                                const autoAssign = studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : '';
-                                                                const autoAttend = studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : '';
-                                                                setForm((f) => {
-                                                                    const nextExam = isUnsetScore(f.theory_score) && autoExam ? autoExam : f.theory_score;
-                                                                    const nextTest = isUnsetScore(f.assessment_score) && autoTest ? autoTest : f.assessment_score;
-                                                                    const nextClasswork = isUnsetScore(f.classwork_score) && autoClasswork ? autoClasswork : f.classwork_score;
-                                                                    const nextAssign = isUnsetScore(f.attendance_score) && autoAssign ? autoAssign : f.attendance_score;
-                                                                    const nextAttend = isUnsetScore(f.participation_score) && autoAttend ? autoAttend : f.participation_score;
-                                                                    if (nextExam !== f.theory_score || nextTest !== f.assessment_score || nextClasswork !== f.classwork_score || nextAssign !== f.attendance_score || nextAttend !== f.participation_score) {
-                                                                        filledAny = true;
-                                                                    }
-                                                                    return {
-                                                                        ...f,
-                                                                        ...(reportScoreAuthority !== 'host_school' ? {
-                                                                            theory_score: nextExam,
-                                                                            assessment_score: nextTest,
-                                                                        } : {}),
-                                                                        classwork_score: nextClasswork,
-                                                                        attendance_score: nextAssign,
-                                                                        participation_score: nextAttend,
-                                                                    };
-                                                                });
-                                                                if (filledAny) {
-                                                                    setIsDirty(true);
-                                                                    setSuccessMsg('Pulled recorded exam, test, classwork & attendance marks!');
-                                                                } else {
-                                                                    setSuccessMsg('No new recorded CBT or assignment marks found for this term — enter scores directly below.');
-                                                                }
-                                                            });
-                                                        }}
-                                                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-45"
-                                                    >
-                                                        <SparklesIcon className="h-3.5 w-3.5" />
-                                                        Pull Recorded
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setScoresLocked((v) => !v)}
-                                                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors touch-manipulation ${
-                                                            scoresLocked
-                                                                ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                                                                : 'border-border bg-card text-foreground hover:bg-muted'
-                                                        }`}
-                                                    >
-                                                        <span>{scoresLocked ? '🔒 Locked' : '🔓 Lock'}</span>
-                                                    </button>
-                                                </div>
-                                            </div>
-
+                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] xl:items-start">
+                            <div className="min-w-0 space-y-4">
+                                {fetchingStats ? (
+                                    <p role="status" className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">Getting the marked work…</p>
+                                ) : (
+                                    <LearnerMarks
+                                        papers={paperRows}
+                                        habits={habitRows}
+                                        total={totalWords}
+                                        verdict={totalWords ? `${waecCode} · ${overallScore >= 75 ? 'Excellent result' : overallScore >= 60 ? 'Good result' : overallScore >= 50 ? 'Fair result' : 'Needs support'}` : null}
+                                        splits={splitChoices}
+                                        onFill={fillFromMarkedWork}
+                                        disabled={reportIsPublished || publishing}
+                                        notices={<>
                                             {studentStats.pendingCbt > 0 && (
-                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-                                                    <p className="font-bold text-amber-900 dark:text-amber-200">
-                                                        {studentStats.pendingCbt} CBT script{studentStats.pendingCbt === 1 ? '' : 's'} awaiting Theory grading
+                                                <p className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-muted px-3 text-sm">
+                                                    <span className="py-2">{studentStats.pendingCbt === 1 ? 'One exam paper is' : `${studentStats.pendingCbt} exam papers are`} not fully marked yet.</span>
+                                                    <Link href={studentStats.pendingCbtExamId && studentStats.pendingCbtSessionId ? `/dashboard/cbt/${studentStats.pendingCbtExamId}/sessions/${studentStats.pendingCbtSessionId}/grade` : '/dashboard/grades'} className={LINK}>Mark it</Link>
+                                                </p>
+                                            )}
+                                            {olderStyleAsPapers && (
+                                                <div className="space-y-1 rounded-xl bg-muted px-3 py-2 text-sm">
+                                                    <p>
+                                                        This draft has no test and exam marks. As marks it is {olderStyleAsPapers.kinds.map((kind) => `${kind === 'examination' ? 'exam' : 'tests'} ${formatHostMark(olderStyleAsPapers.papers[kind])}`).join(' and ')}.
+                                                        {olderStyleAsPapers.total && olderStyleAsPapers.total.percent !== overallScore ? ` The total changes from ${overallScore} to ${olderStyleAsPapers.total.percent}, because only tests and exam count.` : ''}
                                                     </p>
-                                                    <Link
-                                                        href={
-                                                            studentStats.pendingCbtExamId && studentStats.pendingCbtSessionId
-                                                                ? `/dashboard/cbt/${studentStats.pendingCbtExamId}/sessions/${studentStats.pendingCbtSessionId}/grade`
-                                                                : '/dashboard/cbt'
-                                                        }
-                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-amber-700 hover:bg-amber-800 px-2.5 py-1 text-[11px] font-black text-white transition-colors"
-                                                    >
-                                                        Grade Theory →
-                                                    </Link>
+                                                    <button type="button" onClick={moveToTestAndExam} className={LINK}>Use test and exam marks</button>
                                                 </div>
                                             )}
-
-                                            <fieldset disabled={scoresLocked} className={scoresLocked ? 'space-y-3 opacity-75' : 'space-y-3'}>
-                                                {olderStyleAsPapers && (
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5">
-                                                        <p className="min-w-0 flex-1 text-xs font-medium leading-5 text-amber-950 dark:text-amber-100">
-                                                            This report uses the older layout, with no Test and Exam marks.
-                                                            {' '}Moving it gives{' '}
-                                                            <strong>{olderStyleAsPapers.kinds.map((kind) => `${kind === 'examination' ? 'Exam' : 'Tests'} ${formatHostMark(olderStyleAsPapers.papers[kind])}`).join(' and ')}</strong>.
-                                                            {olderStyleAsPapers.total && olderStyleAsPapers.total.percent !== overallScore
-                                                                ? ` The total changes from ${overallScore} to ${olderStyleAsPapers.total.percent}, because only tests and exam count.`
-                                                                : ' The total stays the same.'}
-                                                        </p>
-                                                        <button
-                                                            type="button"
-                                                            disabled={scoresLocked}
-                                                            onClick={moveToTestAndExam}
-                                                            className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
-                                                        >
-                                                            Use Test and Exam marks
-                                                        </button>
-                                                    </div>
-                                                )}
-                                                {/* 1. CORE ACADEMIC PAPERS — Actual marks (e.g. 15/20, 18/20, 50/60) with touch sliders */}
-                                                <div className="overflow-hidden rounded-xl border border-primary/25 bg-card">
-                                                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-primary/[0.04] px-3 py-1.5">
-                                                        <span className="text-[10px] font-black uppercase tracking-wider text-foreground">
-                                                            Core Academic Papers (Actual Marks · /100)
-                                                        </span>
-                                                        <div className="flex flex-wrap items-center gap-1">
-                                                            {HOST_PAPER_SCALE_PRESETS.map((preset) => {
-                                                                const presetScope =
-                                                                    preset.papers.length === 3
-                                                                        ? 'three_papers'
-                                                                        : preset.papers.length === 2
-                                                                            ? 'one_test_exam'
-                                                                            : 'exam_only';
-                                                                const activeExMax = studentStats.hostPapers.examination?.max ?? paperMaxOverrides.examination ?? 60;
-                                                                const activeT1Max = studentStats.hostPapers.first_test?.max ?? paperMaxOverrides.first_test ?? 20;
-                                                                const isSelected =
-                                                                    (hostPaperScope === presetScope || (hostPaperScope === 'auto' && preset.id === '20_20_60' && Object.keys(paperMaxOverrides).length === 0)) &&
-                                                                    activeExMax === (preset.maxByKind.examination ?? 60) &&
-                                                                    (preset.papers.length === 1 || activeT1Max === (preset.maxByKind.first_test ?? 20));
-                                                                return (
-                                                                    <button
-                                                                        key={preset.id}
-                                                                        type="button"
-                                                                        onClick={() => {
-                                                                            setHostPaperScope(presetScope);
-                                                                            setPaperMaxOverrides(preset.maxByKind);
-                                                                            rememberSplit({ classId: sessionConfig.class_id, schoolId: sessionConfig.school_id }, splitFromPreset(preset));
-                                                                            setStudentStats((prev) => {
-                                                                                const nextHostPapers = convertPapers(prev.hostPapers, splitFromPreset(preset));
-                                                                                const nextTotal = hostSchoolTotal(nextHostPapers, preset.papers);
-                                                                                return {
-                                                                                    ...prev,
-                                                                                    hostPapers: nextHostPapers,
-                                                                                    firstTest: nextHostPapers.first_test?.percent ?? null,
-                                                                                    secondTest: nextHostPapers.second_test?.percent ?? null,
-                                                                                    examination: nextHostPapers.examination?.percent ?? null,
-                                                                                    hostTotal: nextTotal?.percent ?? null,
-                                                                                    hostTotalMark: nextTotal,
-                                                                                };
-                                                                            });
-                                                                            setIsDirty(true);
-                                                                        }}
-                                                                        className={`rounded-md px-2 py-0.5 text-[10px] font-black transition-colors ${isSelected
-                                                                            ? 'bg-primary text-primary-foreground shadow-sm'
-                                                                            : 'border border-border bg-card text-foreground hover:border-primary/50 hover:text-primary'
-                                                                            }`}
-                                                                    >
-                                                                        {preset.label}
-                                                                    </button>
-                                                                );
-                                                            })}
-                                                        </div>
-                                                    </div>
-                                                    <div className={`grid grid-cols-1 gap-2 p-2.5 ${hostPaperRows.length === 1 ? 'sm:grid-cols-1' : hostPaperRows.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
-                                                        {hostPaperRows.map((row) => {
-                                                            const pct = row.mark?.percent ?? null;
-                                                            const currentMax = row.mark?.max ?? paperMaxOverrides[row.kind] ?? row.suggestedMax;
-                                                            const currentEarned = row.mark ? String(row.mark.earned) : '';
-                                                            const sliderVal = row.mark ? row.mark.earned : 0;
-                                                            const paperColor = row.kind === 'examination' ? '#6366f1' : row.kind === 'first_test' ? '#f43f5e' : '#0ea5e9';
+                                        </>}
+                                    />
+                                )}
+                                <LearnerComments
+                                    boxes={commentBoxes}
+                                    limit={REPORT_COMMENT_LIMIT}
+                                    max={REPORT_COMMENT_MAX}
+                                    writing={generatingAll || !!generating}
+                                    canWrite={filledScoresCount > 0}
+                                    onWrite={() => void handleGenerateAll()}
+                                    onQuickComments={writeQuickComments}
+                                    undoWords={commentUndo ? `Your earlier words were replaced by ${commentUndo.what}.` : null}
+                                    undo={commentUndo && commentUndo.studentId === selectedStudent.id ? () => {
+                                        const { key_strengths, areas_for_growth } = commentUndo;
+                                        setForm((f) => ({ ...f, key_strengths, areas_for_growth }));
+                                        setCommentUndo(null);
+                                        setIsDirty(true);
+                                    } : null}
+                                    disabled={reportIsPublished || publishing}
+                                />
+                                <Fold title={`Earlier reports${studentHistoryReports.length ? ` (${studentHistoryReports.length})` : ''}`}>
+                                    {loadingHistory ? <p className="text-sm text-muted-foreground">Loading…</p>
+                                        : historyFailed ? <p className="text-sm">The earlier reports could not be loaded. Close this learner and open them again.</p>
+                                            : studentHistoryReports.length === 0 ? <p className="text-sm text-muted-foreground">No earlier reports for this learner yet.</p>
+                                                : (
+                                                    <ul className="divide-y divide-border">
+                                                        {studentHistoryReports.map((report) => {
+                                                            const open = report.id === existingReport?.id;
+                                                            const score = report.overall_score != null ? `${Math.round(Number(report.overall_score))}%` : null;
                                                             return (
-                                                                <div key={row.kind} className="rounded-xl border border-border bg-muted/15 p-2.5 space-y-2">
-                                                                    <div className="flex items-center justify-between gap-1">
-                                                                        <div className="flex items-center gap-1.5 min-w-0">
-                                                                            <span className="h-2 w-2 rounded-full shrink-0" style={{ background: paperColor }} />
-                                                                            <span className="truncate text-[11px] font-black uppercase tracking-wider text-foreground">
-                                                                                {hostPaperRows.length === 2 && row.kind === 'first_test' ? 'Test (CA)' : row.label}
-                                                                            </span>
-                                                                        </div>
-                                                                        <div className="flex items-center gap-1 shrink-0">
-                                                                            {pct != null && (
-                                                                                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary tabular-nums">{pct}%</span>
-                                                                            )}
-                                                                            {row.mark && (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => updateInlineHostPaper(row.kind, '', currentMax)}
-                                                                                    className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                                    aria-label={`Clear ${row.label}`}
-                                                                                    title={`Clear ${row.label} (skip paper)`}
-                                                                                >
-                                                                                    <XMarkIcon className="h-3 w-3" />
-                                                                                </button>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                    <input
-                                                                        type="range"
-                                                                        min="0"
-                                                                        max={currentMax}
-                                                                        value={sliderVal}
-                                                                        aria-label={`${row.label} slider out of ${currentMax}`}
-                                                                        onChange={(e) => updateInlineHostPaper(row.kind, e.target.value, currentMax)}
-                                                                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted/50 outline-none touch-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:shadow-sm"
-                                                                        style={{
-                                                                            touchAction: 'none',
-                                                                            background: row.mark
-                                                                                ? `linear-gradient(to right, ${paperColor} ${Math.round((sliderVal / Math.max(1, currentMax)) * 100)}%, rgba(148,163,184,0.25) ${Math.round((sliderVal / Math.max(1, currentMax)) * 100)}%)`
-                                                                                : 'rgba(148,163,184,0.25)',
-                                                                        }}
-                                                                    />
-                                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                                        <input
-                                                                            type="text"
-                                                                            inputMode="numeric"
-                                                                            enterKeyHint="next"
-                                                                            data-score-input="true"
-                                                                            aria-label={`${row.label} score earned`}
-                                                                            value={currentEarned}
-                                                                            placeholder="—"
-                                                                            onWheel={(e) => e.currentTarget.blur()}
-                                                                            onFocus={(e) => e.currentTarget.select()}
-                                                                            onChange={(e) => {
-                                                                                const raw = e.target.value.replace(/[^0-9]/g, '');
-                                                                                updateInlineHostPaper(row.kind, raw, currentMax);
-                                                                            }}
-                                                                            onKeyDown={(e) => {
-                                                                                if (e.key === 'Enter') {
-                                                                                    e.preventDefault();
-                                                                                    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-score-input="true"]:not(:disabled)'));
-                                                                                    const idx = inputs.indexOf(e.currentTarget);
-                                                                                    if (idx >= 0 && idx < inputs.length - 1) {
-                                                                                        inputs[idx + 1].focus();
-                                                                                        inputs[idx + 1].select();
-                                                                                    }
-                                                                                }
-                                                                            }}
-                                                                            className="h-10 min-w-0 w-full flex-1 rounded-lg border border-border bg-card text-center text-base sm:text-sm font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
-                                                                            style={{ color: row.mark ? paperColor : undefined }}
-                                                                        />
-                                                                        <span className="shrink-0 text-xs font-bold text-muted-foreground">/</span>
-                                                                        <input
-                                                                            type="text"
-                                                                            inputMode="numeric"
-                                                                            aria-label={`${row.label} maximum marks`}
-                                                                            value={String(currentMax)}
-                                                                            onWheel={(e) => e.currentTarget.blur()}
-                                                                            onFocus={(e) => e.currentTarget.select()}
-                                                                            onChange={(e) => {
-                                                                                const rawMax = Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || row.suggestedMax);
-                                                                                setPaperMaxOverrides((prev) => ({ ...prev, [row.kind]: rawMax }));
-                                                                                if (currentEarned !== '') {
-                                                                                    updateInlineHostPaper(row.kind, currentEarned, rawMax);
-                                                                                }
-                                                                            }}
-                                                                            className="h-10 w-12 shrink-0 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
-                                                                        />
-                                                                    </div>
-                                                                </div>
+                                                                <li key={report.id} className="space-y-1 py-3">
+                                                                    <p className="font-semibold">{[report.report_term, report.report_period].filter(Boolean).join(' ') || 'No term'}{open ? ' (open now)' : ''}</p>
+                                                                    <p className="text-sm text-muted-foreground">{[report.course_name || report.section_class, score, report.is_published ? 'Published' : 'Draft'].filter(Boolean).join(' · ')}</p>
+                                                                    <p className="flex flex-wrap gap-x-5">
+                                                                        <button type="button" onClick={() => setViewingHistoryReport(report)} className={LINK}>Look</button>
+                                                                        {!open && report.student_id && (
+                                                                            <Link
+                                                                                href={learnerReportHref(report.is_published ? 'publish' : 'write', {
+                                                                                    studentId: report.student_id,
+                                                                                    reportId: report.id,
+                                                                                    classId: report.class_id,
+                                                                                    courseId: report.course_id,
+                                                                                    schoolId: report.school_id,
+                                                                                    term: report.report_term,
+                                                                                    period: report.report_period,
+                                                                                    from: 'results',
+                                                                                })}
+                                                                                onClick={(e) => { e.preventDefault(); void openSavedReportDirectly(report); }}
+                                                                                className={LINK}
+                                                                            >
+                                                                                {report.is_published ? 'Open' : 'Open draft'}
+                                                                            </Link>
+                                                                        )}
+                                                                        {!open && !reportIsPublished && (report.key_strengths || report.areas_for_growth) && (
+                                                                            <button type="button" onClick={() => reusePastReportRemarks(report)} className={LINK}>Use its comments</button>
+                                                                        )}
+                                                                    </p>
+                                                                </li>
                                                             );
                                                         })}
-                                                    </div>
-                                                </div>
-
-                                                {/* 2. UNIFIED CLASS ACTIVITIES & LEARNING HABITS (Percentage % + Smart Qualifiers merged into one section) */}
-                                                {(() => {
-                                                    const qualifierFor = habitWordChoices;
-
-                                                    const activityFields: Array<{
-                                                        key: keyof typeof form;
-                                                        label: string;
-                                                        color: string;
-                                                        autoValue: string | null;
-                                                        qualifierKey?: 'participation_grade' | 'projects_grade' | 'homework_grade';
-                                                        picks?: string[];
-                                                        placeholder?: string;
-                                                        record?: string | null;
-                                                    }> = [
-                                                        {
-                                                            key: 'classwork_score',
-                                                            label: 'In-Class Exercises',
-                                                            color: '#06b6d4',
-                                                            autoValue: studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : null,
-                                                            qualifierKey: 'participation_grade',
-                                                            picks: CLASSWORK_PICKS,
-                                                            placeholder: 'e.g. Active Learner',
-                                                        },
-                                                        {
-                                                            key: 'practical_score',
-                                                            label: 'Practical & Projects',
-                                                            color: '#8b5cf6',
-                                                            autoValue: null,
-                                                            qualifierKey: 'projects_grade',
-                                                            picks: PROJECTS_PICKS,
-                                                            placeholder: 'e.g. Strong Deliverables',
-                                                        },
-                                                        {
-                                                            key: 'attendance_score',
-                                                            label: 'Homework & Assignments',
-                                                            color: '#10b981',
-                                                            autoValue: studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : null,
-                                                            qualifierKey: 'homework_grade',
-                                                            picks: HOMEWORK_PICKS,
-                                                            placeholder: 'e.g. Always Submitted',
-                                                            record: studentStats.totalAssignments > 0 ? `${studentStats.assignments} of ${studentStats.totalAssignments} handed in` : 'No homework set this term',
-                                                        },
-                                                        {
-                                                            key: 'participation_score',
-                                                            label: 'Class Attendance',
-                                                            color: '#f59e0b',
-                                                            autoValue: registerPercent !== null ? String(registerPercent) : null,
-                                                            record: registerPercent !== null ? `Register: ${studentStats.attendance} of ${studentStats.totalSessions} lessons` : 'No register taken this term',
-                                                        },
-                                                    ];
-                                                    const filledOptCount = activityFields.filter((f) => !isUnsetScore(form[f.key])).length;
-                                                    const applyActivityScore = (
-                                                        scoreKey: keyof typeof form,
-                                                        nextVal: string,
-                                                        qualifierKey?: 'participation_grade' | 'projects_grade' | 'homework_grade',
-                                                    ) => {
-                                                        guardAutomaticScoreEdit(() => {
-                                                            setForm((f) => {
-                                                                const updates: Partial<typeof f> = { [scoreKey]: nextVal };
-                                                                if (qualifierKey && nextVal !== '') {
-                                                                    const num = parseInt(nextVal, 10);
-                                                                    if (Number.isFinite(num)) {
-                                                                        updates[qualifierKey] = qualifierFor(qualifierKey, num)[0] ?? f[qualifierKey];
-                                                                    }
-                                                                }
-                                                                return { ...f, ...updates };
-                                                            });
-                                                            setIsDirty(true);
-                                                        }, scoreKey);
-                                                    };
-
-                                                    return (
-                                                        <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                                                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5">
-                                                                <div className="flex items-center gap-2 min-w-0">
-                                                                    <span className="text-[10px] font-black uppercase tracking-wider text-foreground">
-                                                                        Class Work, Habits &amp; Attendance
-                                                                    </span>
-                                                                    <span className="rounded-md bg-card border border-border px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                                                        {filledOptCount > 0 ? `${filledOptCount}/4 on card` : 'Optional'}
-                                                                    </span>
-                                                                </div>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={fillHabitsFromRecords}
-                                                                    title="Fill blank attendance, homework and class work from this term's records"
-                                                                    className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black text-primary hover:bg-primary/20"
-                                                                >
-                                                                    <SparklesIcon className="h-3 w-3" />
-                                                                    Fill from records
-                                                                </button>
-                                                            </div>
-                                                            <div className="grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-2">
-                                                                {activityFields.map(({ key, label, color, autoValue, qualifierKey, picks, placeholder, record }) => {
-                                                                    const isUnset = isUnsetScore(form[key]);
-                                                                    const val = Math.min(100, Math.max(0, parseInt(String(form[key]), 10) || 0));
-                                                                    const qVal = qualifierKey ? String(form[qualifierKey] ?? '') : '';
-                                                                    const refScore = !isUnset ? val : overallScore;
-                                                                    const chips = qualifierKey
-                                                                        ? Array.from(new Set([
-                                                                            ...(qVal && picks?.includes(qVal) ? [qVal] : []),
-                                                                            ...qualifierFor(qualifierKey, refScore),
-                                                                        ])).slice(0, 3)
-                                                                        : [];
-                                                                    return (
-                                                                        <div key={key} className={`rounded-xl border px-2.5 py-2 space-y-2 transition-colors ${isUnset ? 'border-border/50 bg-card/70' : 'border-border bg-card'}`}>
-                                                                            <div className="flex items-center justify-between gap-1.5">
-                                                                                <div className="flex min-w-0 items-center gap-1.5">
-                                                                                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-                                                                                    <span className="truncate text-xs font-bold text-foreground">{label}</span>
-                                                                                </div>
-                                                                                {autoValue && (isUnset || String(form[key]) !== String(autoValue)) && (
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() => applyActivityScore(key, autoValue, qualifierKey)}
-                                                                                        className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-black text-primary hover:bg-primary/20"
-                                                                                    >
-                                                                                        Use {autoValue}%
-                                                                                    </button>
-                                                                                )}
-                                                                            </div>
-                                                                            <div className="flex items-center gap-1.5 min-w-0">
-                                                                                <input
-                                                                                    type="range"
-                                                                                    min="0"
-                                                                                    max="100"
-                                                                                    value={isUnset ? '0' : String(val)}
-                                                                                    aria-label={`${label} percentage slider`}
-                                                                                    onChange={(e) => applyActivityScore(key, e.target.value, qualifierKey)}
-                                                                                    className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted/50 outline-none touch-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:shadow-sm"
-                                                                                    style={{
-                                                                                        touchAction: 'none',
-                                                                                        background: isUnset
-                                                                                            ? 'rgba(148,163,184,0.25)'
-                                                                                            : `linear-gradient(to right, ${color} ${val}%, rgba(148,163,184,0.25) ${val}%)`,
-                                                                                    }}
-                                                                                />
-                                                                                <input
-                                                                                    type="text"
-                                                                                    inputMode="numeric"
-                                                                                    enterKeyHint="next"
-                                                                                    pattern="[0-9]*"
-                                                                                    data-score-input="true"
-                                                                                    aria-label={`${label} percentage`}
-                                                                                    value={isUnset ? '' : String(form[key])}
-                                                                                    placeholder="—%"
-                                                                                    onWheel={(e) => e.currentTarget.blur()}
-                                                                                    onFocus={(e) => e.currentTarget.select()}
-                                                                                    onChange={(e) => {
-                                                                                        const raw = e.target.value.replace(/[^0-9]/g, '');
-                                                                                        applyActivityScore(key, raw === '' ? '' : String(Math.min(100, parseInt(raw, 10))), qualifierKey);
-                                                                                    }}
-                                                                                    className="h-9 w-12 shrink-0 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
-                                                                                    style={{ color: isUnset ? 'inherit' : color }}
-                                                                                />
-                                                                                {!isUnset && (
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() => applyActivityScore(key, '', undefined)}
-                                                                                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                                        aria-label={`Clear ${label}`}
-                                                                                        title={`Clear ${label} (omit from card)`}
-                                                                                    >
-                                                                                        <XMarkIcon className="h-3.5 w-3.5" />
-                                                                                    </button>
-                                                                                )}
-                                                                            </div>
-                                                                            {record && <p className="text-[11px] font-medium text-muted-foreground">{record}</p>}
-                                                                            {qualifierKey && (
-                                                                                <div className="space-y-1.5 border-t border-border/50 pt-1.5">
-                                                                                    <div className="flex items-center gap-1">
-                                                                                        <input
-                                                                                            list={`${qualifierKey}-merged-list`}
-                                                                                            value={qVal}
-                                                                                            aria-label={`${label} observation note`}
-                                                                                            onChange={(e) => {
-                                                                                                setForm((f) => ({ ...f, [qualifierKey]: e.target.value }));
-                                                                                                setIsDirty(true);
-                                                                                            }}
-                                                                                            className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-[11px] font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-                                                                                            placeholder={placeholder}
-                                                                                        />
-                                                                                        <datalist id={`${qualifierKey}-merged-list`}>
-                                                                                            {(picks ?? []).map((p) => <option key={p} value={p} />)}
-                                                                                        </datalist>
-                                                                                    </div>
-                                                                                    <div className="flex flex-wrap gap-1">
-                                                                                        {chips.map((p) => (
-                                                                                            <button
-                                                                                                key={p}
-                                                                                                type="button"
-                                                                                                onClick={() => {
-                                                                                                    setForm((f) => ({ ...f, [qualifierKey]: p }));
-                                                                                                    setIsDirty(true);
-                                                                                                }}
-                                                                                                className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition-all ${qVal === p
-                                                                                                    ? 'border-primary bg-primary/20 text-primary'
-                                                                                                    : 'border-border bg-muted/30 text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                                                                                                    }`}
-                                                                                            >
-                                                                                                {p}
-                                                                                            </button>
-                                                                                        ))}
-                                                                                    </div>
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })()}
-                                            </fieldset>
+                                                    </ul>
+                                                )}
+                                </Fold>
+                                {!reportIsPublished && !fetchingStats && (filledScoresCount > 0 || form.key_strengths || form.areas_for_growth) && (
+                                    <button type="button" disabled={saving || publishing} onClick={startAgain} className={`${QUIET} max-sm:w-full`}>Clear and start again</button>
+                                )}
+                                {!reportIsPublished && (
+                                    <Fold title="Topics and payment notice" note={printedNote(form.student_current_module || sessionConfig.current_module, form.student_next_module || sessionConfig.next_module, form.show_payment_notice)}>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <Field label="Topic just finished">
+                                                    <input aria-label="Topic just finished" list="learner-topic" value={form.student_current_module || sessionConfig.current_module} onChange={e => {
+                                                        const topic = e.target.value;
+                                                        const plan = getSuggestionsForCourse();
+                                                        const after = plan.next[plan.modules.indexOf(topic)] || '';
+                                                        setForm(f => ({ ...f, student_current_module: topic, ...(after && !f.student_next_module ? { student_next_module: after } : {}) }));
+                                                    }} className={BOX} />
+                                                    <datalist id="learner-topic">{getSuggestionsForCourse().modules.map(m => <option key={m} value={m} />)}</datalist>
+                                                </Field>
+                                                <Field label="Next topic">
+                                                    <input aria-label="Next topic" list="learner-next-topic" value={form.student_next_module || sessionConfig.next_module} onChange={e => setForm(f => ({ ...f, student_next_module: e.target.value }))} className={BOX} />
+                                                    <datalist id="learner-next-topic">{getSuggestionsForCourse().next.map(m => <option key={m} value={m} />)}</datalist>
+                                                </Field>
+                                                {(sessionConfig.fee_label || sessionConfig.fee_amount) && (
+                                                    <Field label={sessionConfig.fee_label || 'Fee'}>
+                                                        <select aria-label="Fee paid" value={form.fee_status} onChange={e => setForm(f => ({ ...f, fee_status: e.target.value as any }))} className={BOX}>
+                                                            <option value="">Not said</option><option value="paid">Paid</option><option value="outstanding">Not paid</option><option value="partial">Part paid</option><option value="sponsored">Sponsored</option><option value="waived">Free</option>
+                                                        </select>
+                                                    </Field>
+                                                )}
                                         </div>
-                                    )}
-                                </EvidenceEditorPanel>
-                            </div>
-
-                            {/* Right column (5/12): Remarks & Proficiency */}
-                            <div className="space-y-3 xl:col-span-5">
-                                {/* Proficiency level quick-set */}
-                                <Section title="Proficiency Level" priority="secondary" collapsible defaultOpen={false}>
-                                    <div className="grid grid-cols-3 gap-2">
-                                        {PROFICIENCY_OPTIONS.map(p => (
-                                            <button
-                                                key={p}
-                                                type="button"
-                                                onClick={() => setForm(f => ({ ...f, proficiency_level: p }))}
-                                                className={`min-h-11 py-2.5 text-[10px] font-black uppercase tracking-wider transition-all border rounded-xl ${form.proficiency_level === p
-                                                    ? p === 'advanced' ? 'bg-emerald-600 border-emerald-500 text-black'
-                                                        : p === 'intermediate' ? 'bg-primary border-primary text-white'
-                                                            : 'bg-slate-600 border-slate-500 text-white'
-                                                    : 'bg-card border-border text-muted-foreground hover:bg-muted'
-                                                    }`}
-                                            >
-                                                {p === 'beginner' ? 'Beginner' : p === 'intermediate' ? 'Mid-level' : 'Advanced'}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <p className="text-[10px] text-muted-foreground mt-1">Overall {overallScore}% — suggest: <span className="text-primary font-bold">{overallScore >= 80 ? 'Advanced' : overallScore >= 50 ? 'Intermediate' : 'Beginner'}</span></p>
-                                </Section>
-
-                                {/* Evaluation — Smart Side-by-Side Strengths & Growth Studio */}
-                                <NarrativeEditorPanel title="Comments & Remarks">
-                                    <div className="space-y-4">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold border ${form.key_strengths.trim() && form.areas_for_growth.trim()
-                                                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                                    : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                                                    }`}>
-                                                    {form.key_strengths.trim() && form.areas_for_growth.trim() ? '✓ Both written' : 'Two short comments needed'}
+                                        <label className="flex min-h-11 items-center gap-3 text-sm">
+                                            <input type="checkbox" className="h-5 w-5 accent-primary" checked={form.show_payment_notice} onChange={e => setForm(f => ({ ...f, show_payment_notice: e.target.checked }))} />
+                                            Print bank details on this report
+                                        </label>
+                                    </Fold>
+                                )}
+                                {!reportIsPublished && (
+                                    <Fold title="Name, photo and what is printed" open={detailsMissing}>
+                                        <div className="flex flex-col gap-4 sm:flex-row">
+                                            <label className="block w-28 shrink-0 cursor-pointer space-y-1 text-center text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary">
+                                                <span className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-xl border border-border bg-background text-muted-foreground">
+                                                    {uploading ? 'Sending…' : form.photo_url ? <img src={form.photo_url} className="h-full w-full object-cover" alt="" /> : 'No photo'}
                                                 </span>
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    disabled={filledScoresCount === 0}
-                                                    onClick={() => {
-                                                        const recordedLabels = reportScoreAuthority === 'host_school'
-                                                            ? effectiveActiveHostPapers
-                                                                .filter((k) => studentStats.hostPapers[k] != null)
-                                                                .map((k) => hostPaperLabel(k))
-                                                            : derivedStandardResult.activeComponents.map((k) =>
-                                                                k === 'theory' ? 'Term Examination'
-                                                                    : k === 'assessment' ? 'Continuous Assessment (Tests)'
-                                                                        : k === 'practical' ? 'Hands-On Practical & Projects'
-                                                                            : k === 'classwork' ? 'In-Class Exercises'
-                                                                                : k === 'assignments' ? 'Homework & Assignments'
-                                                                                    : 'Class Attendance',
-                                                            );
-                                                        const synced = buildSmartStudentRemarks({
-                                                            studentName: form.student_name,
-                                                            courseName: sessionConfig.course_name,
-                                                            currentModule: form.student_current_module || sessionConfig.current_module,
-                                                            nextModule: form.student_next_module || sessionConfig.next_module,
-                                                            overallScore,
-                                                            recordedLabels,
-                                                        });
-                                                        replaceComments({ key_strengths: synced.keyStrengths, areas_for_growth: synced.areasForGrowth }, 'the quick comments');
-                                                        setSuccessMsg('Quick comments written to match this result. Read them and add something personal.');
-                                                    }}
-                                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-black text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-45"
-                                                >
-                                                    Quick comments
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={generatingAll || !!generating}
-                                                    onClick={() => void handleGenerateAll()}
-                                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 disabled:opacity-50"
-                                                >
-                                                    {generatingAll ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <SparklesIcon className="h-3.5 w-3.5" />}
-                                                    {generatingAll ? 'Writing…' : 'Write both with AI'}
-                                                </button>
+                                                {form.photo_url ? 'Change photo' : 'Add photo'}
+                                                <input type="file" aria-label="Learner photo" className="sr-only" accept="image/*" onChange={handlePhotoUpload} />
+                                            </label>
+                                            <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <Field label="Full name"><input aria-label="Full name" value={form.student_name} onChange={e => setForm(f => ({ ...f, student_name: e.target.value }))} className={BOX} /></Field>
+                                                <Field label="Grade">
+                                                    <select aria-label="Grade" value={profileGrade} onChange={e => setProfileGrade(e.target.value)} className={BOX}>
+                                                        <option value="">Choose</option>
+                                                        {[...new Set([...(profileGrade ? [profileGrade] : []), ...SINGLE_GRADES])].map(g => <option key={g} value={g}>{g}</option>)}
+                                                    </select>
+                                                </Field>
+                                                <button type="button" onClick={saveStudentProfile} disabled={savingProfile} className={`${QUIET} sm:col-span-2 sm:justify-self-start`}>{savingProfile ? 'Saving…' : 'Save name and grade everywhere'}</button>
+                                                <Field label="Class on the report">
+                                                    <select aria-label="Class on the report" value={form.section_class} onChange={e => setForm(f => ({ ...f, section_class: e.target.value }))} className={BOX}>
+                                                        <option value="">Choose</option>
+                                                        {[...new Set([...(form.section_class ? [form.section_class] : []), ...distinctClasses])].map(c => <option key={c} value={c}>{c}</option>)}
+                                                    </select>
+                                                </Field>
+                                                <Field label="Boy or girl">
+                                                    <select aria-label="Boy or girl" value={form.gender} onChange={e => setForm(f => ({ ...f, gender: e.target.value as '' | 'male' | 'female' }))} className={BOX}>
+                                                        <option value="">Not said</option><option value="male">Boy</option><option value="female">Girl</option>
+                                                    </select>
+                                                </Field>
+                                                <Field label="Level">
+                                                    <select aria-label="Level" value={form.proficiency_level} onChange={e => setForm(f => ({ ...f, proficiency_level: e.target.value }))} className={BOX}>
+                                                        {([['beginner', 'Beginner'], ['intermediate', 'Middle'], ['advanced', 'Advanced']] as const).map(([value, label]) => (
+                                                            <option key={value} value={value}>{label}{filledScoresCount > 0 && value === (overallScore >= 80 ? 'advanced' : overallScore >= 50 ? 'intermediate' : 'beginner') ? ' (fits this total)' : ''}</option>
+                                                        ))}
+                                                    </select>
+                                                </Field>
                                             </div>
                                         </div>
-
-                                        {commentUndo && commentUndo.studentId === selectedStudent?.id && (
-                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
-                                                <span>Your earlier words were replaced by {commentUndo.what}.</span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        const { key_strengths, areas_for_growth } = commentUndo;
-                                                        setForm((f) => ({ ...f, key_strengths, areas_for_growth }));
-                                                        setCommentUndo(null);
-                                                        setIsDirty(true);
-                                                    }}
-                                                    className="min-h-9 rounded-lg border border-primary/40 bg-card px-3 py-1 text-sm font-bold text-primary hover:bg-primary/10"
-                                                >
-                                                    Undo
-                                                </button>
-                                            </div>
-                                        )}
-
-                                        {/* Live Performance Judgment & Remarks Readiness Strip (theme-aware light & dark) */}
-                                        {(() => {
-                                            const strengthsOk = form.key_strengths.trim().length > 0;
-                                            const growthOk = form.areas_for_growth.trim().length > 0;
-                                            const judgment = overallScore >= 75
-                                                ? { tone: 'border-emerald-600/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200', label: 'Excellent result' }
-                                                : overallScore >= 60
-                                                    ? { tone: 'border-sky-600/35 bg-sky-500/10 text-sky-900 dark:text-sky-200', label: 'Good result' }
-                                                    : overallScore >= 50
-                                                        ? { tone: 'border-amber-600/35 bg-amber-500/10 text-amber-900 dark:text-amber-200', label: 'Fair result' }
-                                                        : { tone: 'border-rose-600/35 bg-rose-500/10 text-rose-900 dark:text-rose-200', label: 'Needs support' };
-                                            return (
-                                                <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${judgment.tone}`}>
-                                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                                        <span className="rounded-md bg-card px-2 py-0.5 font-black text-foreground border border-border tabular-nums">
-                                                            {overallScore}% · {waecCode}
-                                                        </span>
-                                                        <span className="font-black">{judgment.label}</span>
-                                                    </div>
-                                                    <span className="text-[11px] font-black shrink-0">
-                                                        {strengthsOk && growthOk
-                                                            ? '✓ Both comments written'
-                                                            : !strengthsOk && !growthOk
-                                                                ? 'Write a strength and a next step'
-                                                                : !strengthsOk
-                                                                    ? 'Still needed: Key Strengths'
-                                                                    : 'Still needed: Areas for Growth'}
-                                                    </span>
-                                                </div>
-                                            );
-                                        })()}
-
-                                        <div className="grid grid-cols-1 gap-3.5">
-                                            {(['key_strengths', 'areas_for_growth'] as const).map(field => {
-                                                const isStrength = field === 'key_strengths';
-                                                const val = String((form as any)[field] || '');
-                                                const hasText = val.trim().length > 0;
-                                                // Ready sentences that suit this result. A learner who struggled is not
-                                                // offered praise that the marks do not support.
-                                                const chipsFor = overallScore >= 60
-                                                    ? {
-                                                        strengths: [
-                                                            { label: 'Thinks clearly', text: 'Thinks problems through and picks up new ideas quickly.' },
-                                                            { label: 'Good practical work', text: 'Does careful practical work and pays attention to detail.' },
-                                                            { label: 'Active in class', text: 'Takes an active part in class and helps others.' },
-                                                            { label: 'Steady effort', text: 'Works steadily and can be relied on every week.' },
-                                                        ],
-                                                        growth: [
-                                                            { label: 'Harder tasks', text: 'Is ready to try harder tasks without help.' },
-                                                            { label: 'Check work', text: 'Should check work carefully before handing it in.' },
-                                                            { label: 'Speak up', text: 'Should share answers and ideas in class more often.' },
-                                                            { label: 'Own project', text: 'Would enjoy building a small project at home.' },
-                                                        ],
-                                                    }
-                                                    : {
-                                                        strengths: [
-                                                            { label: 'Willing to learn', text: 'Is willing to learn and accepts help well.' },
-                                                            { label: 'Keeps trying', text: 'Keeps trying even when the work is hard.' },
-                                                            { label: 'Polite in class', text: 'Is polite and works well with others.' },
-                                                            { label: 'Enjoys practicals', text: 'Enjoys the practical lessons and joins in.' },
-                                                        ],
-                                                        growth: [
-                                                            { label: 'Practise at home', text: 'Needs short, regular practice at home.' },
-                                                            { label: 'Ask for help', text: 'Should ask for help as soon as something is not clear.' },
-                                                            { label: 'Go over basics', text: 'Needs to go back over the basics with the teacher.' },
-                                                            { label: 'Hand in work', text: 'Should finish and hand in class work and homework on time.' },
-                                                        ],
-                                                    };
-                                                const quickChips = isStrength ? chipsFor.strengths : chipsFor.growth;
-
-                                                const warehouseInput = {
-                                                    studentName: form.student_name,
-                                                    gender: form.gender,
-                                                    topic: sessionConfig.current_module || sessionConfig.course_name,
-                                                    courseName: sessionConfig.course_name,
-                                                    overallScore,
-                                                    ...recordedScores,
-                                                    qualifiers: {
-                                                        classwork: form.participation_grade,
-                                                        projects: form.projects_grade,
-                                                        homework: form.homework_grade,
-                                                    },
-                                                    recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                                                };
-                                                const suggestions = isStrength
-                                                    ? getStrengthBankSuggestions(warehouseInput)
-                                                    : getGrowthBankSuggestions(warehouseInput);
-                                                // Chips add to the comment and never drop what is there.
-                                                const addSentence = (sentence: string) => {
-                                                    setForm(f => ({ ...f, [field]: addCommentSentence(String((f as any)[field] || ''), sentence).slice(0, REPORT_COMMENT_MAX) }));
-                                                    setIsDirty(true);
-                                                };
-                                                const pickSuggestion = (text: string) => replaceComments({ [field]: compactStrengthText(text) }, 'a suggestion');
-
-                                                return (
-                                                    <div
-                                                        key={field}
-                                                        className={`rounded-2xl border border-l-4 p-3.5 sm:p-4 space-y-2.5 bg-card shadow-xs transition-colors ${isStrength
-                                                            ? 'border-border border-l-emerald-600 dark:border-emerald-500/30 dark:border-l-emerald-500'
-                                                            : 'border-border border-l-amber-600 dark:border-amber-500/30 dark:border-l-amber-500'
-                                                            }`}
-                                                    >
-                                                        {/* Card Header with clear Ready / Required status */}
-                                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                                            <div className="flex items-center gap-2 min-w-0">
-                                                                <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-black ${isStrength
-                                                                    ? 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
-                                                                    : 'bg-amber-600/15 text-amber-900 dark:text-amber-300'
-                                                                    }`}>
-                                                                    {isStrength ? '★' : '↗'}
-                                                                </span>
-                                                                <div className="min-w-0">
-                                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                                        <label className="block text-sm font-bold text-foreground">
-                                                                            {isStrength ? 'Key Strengths' : 'Areas for Growth'}
-                                                                        </label>
-                                                                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${hasText
-                                                                            ? 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
-                                                                            : 'bg-amber-600/15 text-amber-900 dark:text-amber-300'
-                                                                            }`}>
-                                                                            {hasText ? '✓ Written' : 'Needed'}
-                                                                        </span>
-                                                                    </div>
-                                                                    <span className="text-[11px] font-medium text-muted-foreground">
-                                                                        {isStrength ? 'What went well this term' : 'What to work on next'}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                            <div className="flex items-center gap-1.5 shrink-0">
-                                                                {hasText && (
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => replaceComments({ [field]: '' }, 'an empty box')}
-                                                                        title="Clear text"
-                                                                        className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground/80 hover:bg-muted hover:text-foreground"
-                                                                    >
-                                                                        Clear
-                                                                    </button>
-                                                                )}
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleAIGenerate(field)}
-                                                                    disabled={!!generating}
-                                                                    className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors disabled:opacity-50 touch-manipulation ${isStrength
-                                                                        ? 'border-emerald-600/40 bg-emerald-600/12 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-600/20'
-                                                                        : 'border-amber-600/40 bg-amber-600/12 text-amber-950 dark:text-amber-200 hover:bg-amber-600/20'
-                                                                        }`}
-                                                                >
-                                                                    {generating === field
-                                                                        ? <ArrowPathIcon className="w-3 h-3 animate-spin" />
-                                                                        : <SparklesIcon className="w-3 h-3" />}
-                                                                    {generating === field ? 'Writing…' : 'Write with AI'}
-                                                                </button>
-                                                            </div>
-                                                        </div>
-
-                                                        {/* 1-Tap Trait Chips — crisp light & dark contrast */}
-                                                        <div className="flex flex-wrap gap-1.5">
-                                                            {quickChips.map((chip) => (
-                                                                <button
-                                                                    key={chip.label}
-                                                                    type="button"
-                                                                    onClick={() => addSentence(chip.text)}
-                                                                    title={chip.text}
-                                                                    className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold transition-colors touch-manipulation ${isStrength
-                                                                        ? 'border-emerald-600/35 bg-emerald-500/[0.07] text-emerald-900 dark:text-emerald-200 hover:bg-emerald-500/15'
-                                                                        : 'border-amber-600/35 bg-amber-500/[0.07] text-amber-950 dark:text-amber-200 hover:bg-amber-500/15'
-                                                                        }`}
-                                                                >
-                                                                    + {chip.label}
-                                                                </button>
-                                                            ))}
-                                                        </div>
-
-                                                        {/* Main Textarea — high-contrast text & clear focus ring */}
-                                                        <textarea
-                                                            rows={4}
-                                                            value={val}
-                                                            maxLength={Math.max(REPORT_COMMENT_MAX, val.length)}
-                                                            onChange={e => { setForm(f => ({ ...f, [field]: e.target.value })); setIsDirty(true); }}
-                                                            aria-label={isStrength ? 'Key Strengths comment' : 'Areas for Growth comment'}
-                                                            spellCheck
-                                                            placeholder={isStrength ? 'What did this student do well? One real example is best.' : 'What should this student work on next, and how?'}
-                                                            className={`${INPUT} min-h-[120px] resize-y text-[15px] font-normal leading-relaxed bg-background text-foreground placeholder:text-muted-foreground/80 focus:ring-2 ${isStrength ? 'focus:border-emerald-600 focus:ring-emerald-500/20' : 'focus:border-amber-600 focus:ring-amber-500/20'}`}
-                                                        />
-
-                                                        {/* Score-Aware Smart Suggestions + Character Counter */}
-                                                        <div className="flex items-start justify-between gap-2">
-                                                            {suggestions && suggestions.length > 0 ? (
-                                                                <details open={!hasText} className="group flex-1 min-w-0">
-                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 min-h-9 text-sm font-bold text-primary hover:underline">
-                                                                        <SparklesIcon className="h-3.5 w-3.5" /> Suggestions ({suggestions.length})
-                                                                    </summary>
-                                                                    <div className="mt-2 grid gap-1.5">
-                                                                        {suggestions.map((suggestionText, sIdx) => (
-                                                                            <button
-                                                                                key={sIdx}
-                                                                                type="button"
-                                                                                onClick={() => pickSuggestion(suggestionText)}
-                                                                                className="text-left text-sm font-normal p-3 rounded-xl border border-border bg-background hover:bg-primary/5 hover:border-primary/50 text-foreground transition-colors leading-relaxed touch-manipulation"
-                                                                            >
-                                                                                {suggestionText}
-                                                                            </button>
-                                                                        ))}
-                                                                    </div>
-                                                                </details>
-                                                            ) : <span />}
-                                                            <span className={`shrink-0 text-xs font-medium tabular-nums ${val.length > REPORT_COMMENT_LIMIT ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
-                                                                }`}>
-                                                                {val.length > REPORT_COMMENT_LIMIT ? `${val.length} letters · a little long, the print will be smaller` : `${val.length} of about ${REPORT_COMMENT_LIMIT}`}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                        <div className="space-y-4 border-t border-border pt-4">
+                                            <h3 className="font-semibold">Printed on every report of this class</h3>
+                                            {reportDetails}
                                         </div>
-                                    </div>
-                                </NarrativeEditorPanel>
+                                    </Fold>
+                                )}
+                                {existingReport?.id && (
+                                    <button type="button" disabled={saving || publishing} onClick={() => setShowMoveTermModal(true)} className={LINK}>Saved under the wrong term? Move it</button>
+                                )}
                             </div>
 
+                            <aside aria-label="The report as it will print" className="hidden min-w-0 space-y-2 xl:sticky xl:top-32 xl:block">
+                                <div className="flex items-center justify-between gap-3">
+                                    <h2 className="font-semibold">The report</h2>
+                                    <button type="button" onClick={() => setShowPreview(true)} className={LINK}>Full size, print or PDF</button>
+                                </div>
+                                <div className="max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-2xl border border-border bg-muted p-2">
+                                    {roomForCard && <ScaledReportCard report={deferredPreviewData} responsive>{learnerCard}</ScaledReportCard>}
+                                </div>
+                            </aside>
                         </div>
-
-                        {/* ── Inline Live Preview ── */}
-                        <div className="bg-card border border-border rounded-xl overflow-hidden">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const next = !livePreviewOpen;
-                                    setLivePreviewOpen(next);
-                                    if (next) setHasPreviewedCurrentReport(true);
-                                }}
-                                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors"
-                            >
-                                <EyeIcon className="w-4 h-4 text-primary flex-shrink-0" />
-                                <div className="flex-1 text-left">
-                                    <p className="text-xs font-black text-primary uppercase tracking-widest">Live Preview</p>
-                                </div>
-                                <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-lg ${livePreviewOpen ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-primary/20 text-primary'
-                                    }`}>
-                                    {livePreviewOpen ? '✓ Live' : 'Show'}
-                                </span>
-                                {livePreviewOpen
-                                    ? <ChevronUpIcon className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                                    : <ChevronDownIcon className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
-                            </button>
-
-                            {livePreviewOpen && (
-                                <div className="border-t border-border">
-                                    {/* Style + template selector */}
-                                    <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-muted/20 border-b border-border">
-                                        <ReportAppearanceControls template={reportStyle} style={modernTemplateId} onTemplateChange={setReportStyle} onStyleChange={setModernTemplateId}
-                                    everyone={{ ...cardFormats, period: sessionConfig.report_period, term: sessionConfig.report_term, isAdmin }} />
-                                        <div className="ml-auto flex items-center gap-1.5">
-                                            <button type="button"
-                                                disabled={isGeneratingPdf}
-                                                onClick={() => void downloadPDF()}
-                                                className="flex items-center gap-1 px-2.5 py-1 bg-card border border-border hover:bg-muted text-foreground text-[10px] font-bold rounded-lg transition-colors disabled:opacity-50">
-                                                <ArrowDownTrayIcon className="w-3 h-3" /> {isGeneratingPdf ? 'PDF…' : 'PDF'}
-                                            </button>
-                                            <button type="button"
-                                                onClick={() => pdfRef.current && printElement(pdfRef.current)}
-                                                className="flex items-center gap-1 px-2 py-1 bg-card border border-border hover:bg-muted text-muted-foreground text-[10px] font-bold rounded-lg transition-colors">
-                                                <PrinterIcon className="w-3 h-3" /> Print
-                                            </button>
-                                            <button type="button"
-                                                onClick={() => { setHasPreviewedCurrentReport(true); setShowPreview(true); }}
-                                                className="flex items-center gap-1 px-2 py-1 bg-primary/20 border border-primary/30 hover:bg-primary/30 text-primary text-[10px] font-bold rounded-lg transition-colors">
-                                                <SparklesIcon className="w-3 h-3" /> Full Screen
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Scaled live report card */}
-                                    <div ref={livePreviewRef} className="p-3 sm:p-4 bg-black/20">
-                                        <ScaledReportCard report={deferredPreviewData} responsive>
-                                            <ReportCardByFormat report={deferredPreviewData} orgSettings={branding as any} template={reportStyle} style={modernTemplateId} locks={cardFormats.rows} />
-                                        </ScaledReportCard>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Sticky roster strip — search + publish live here (above mobile app nav) */}
-                        <PublishControls>
-                            {(success || error) && (
-                                <div className={`flex items-center gap-1.5 border-b px-2.5 py-1 text-[11px] font-bold ${success
-                                    ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                                    : 'border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                                    }`}>
-                                    {success
-                                        ? <CheckIcon className="h-3 w-3 flex-shrink-0" />
-                                        : <ExclamationTriangleIcon className="h-3 w-3 flex-shrink-0" />
-                                    }
-                                    <span className="min-w-0 truncate">{success || error}</span>
-                                </div>
-                            )}
-                            {(() => {
-                                const navList = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
-                                const qEdit = editSearch.trim().toLowerCase();
-                                const inClassIds = new Set(navList.map((s: any) => s.id));
-                                const classMatches = qEdit.length >= 1
-                                    ? navList.filter((s: any) =>
-                                        s.full_name?.toLowerCase().includes(qEdit)
-                                        || s.email?.toLowerCase().includes(qEdit)
-                                        || String(s.grade_level || s.grade || '').toLowerCase().includes(qEdit))
-                                    : [];
-                                const crossClassMatches = qEdit.length >= 2 && classMatches.length < 10
-                                    ? students
-                                        .filter((s: any) =>
-                                            !inClassIds.has(s.id) &&
-                                            (s.full_name?.toLowerCase().includes(qEdit)
-                                                || s.email?.toLowerCase().includes(qEdit)
-                                                || String(s.section_class || '').toLowerCase().includes(qEdit)
-                                                || String(s.grade_level || s.grade || '').toLowerCase().includes(qEdit)))
-                                        .slice(0, 10 - classMatches.length)
-                                    : [];
-                                const editMatches = [...classMatches, ...crossClassMatches];
-                                const selectedGrade = String(
-                                    (selectedStudent as any)?.grade_level || (selectedStudent as any)?.grade || '',
-                                ).trim();
-                                return (
-                                    <div className="mx-auto flex max-w-7xl items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 min-h-[48px]" aria-label="Student navigation">
-                                        <button
-                                            type="button"
-                                            disabled={saving || publishing}
-                                            onClick={() => void returnToRoster()}
-                                            aria-label={fromPrepare ? 'Save draft and return to Auto-fill' : fromResults ? 'Save draft and return to Results' : 'Save draft and return to Roster'}
-                                            className="flex h-9 w-9 sm:w-auto flex-shrink-0 items-center justify-center sm:gap-1.5 rounded-xl border border-border bg-card sm:px-3 text-xs font-bold text-foreground hover:bg-muted active:bg-muted/80 transition-colors disabled:opacity-50 shadow-sm touch-manipulation"
-                                            title={fromPrepare ? 'Save draft and return to Auto-fill' : fromResults ? 'Save draft and return to Results' : 'Save draft and return to student list'}
-                                        >
-                                            <ArrowLeftIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-primary" />
-                                            <span className="hidden sm:inline">
-                                                {fromPrepare ? 'Auto-fill' : fromResults ? 'Results' : 'Roster'}
-                                            </span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={currentStudentIdx <= 0 || saving || publishing}
-                                            aria-label="Previous student"
-                                            onClick={async () => {
-                                                if (saving || publishing || currentStudentIdx <= 0) return;
-                                                if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                                                await selectStudent(navList[currentStudentIdx - 1] as PortalUser, currentStudentIdx - 1);
-                                                if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
-                                                setEditSearch('');
-                                            }}
-                                            className="flex h-9 w-8 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground active:bg-muted transition-colors disabled:opacity-25 touch-manipulation"
-                                            title="Previous student"
-                                        >
-                                            <ChevronRightIcon className="h-3.5 w-3.5 rotate-180" />
-                                        </button>
-
-                                        <div className="relative min-w-0 flex-1">
-                                            <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                                            <input
-                                                type="search"
-                                                aria-label="Search or jump to student"
-                                                placeholder={
-                                                    selectedStudent?.full_name
-                                                        ? `${selectedStudent.full_name}${selectedGrade ? ` · ${selectedGrade}` : ''}`
-                                                        : form.student_name
-                                                            ? `${form.student_name}${profileGrade ? ` · ${profileGrade}` : ''}`
-                                                            : 'Search name or grade…'
-                                                }
-                                                value={editSearch}
-                                                disabled={saving || publishing}
-                                                onChange={(e) => setEditSearch(e.target.value)}
-                                                className="h-9 w-full rounded-xl border border-border bg-background py-0 pl-8 pr-12 text-xs font-bold text-foreground placeholder:font-bold placeholder:text-foreground/85 disabled:opacity-50 touch-manipulation"
-                                            />
-                                            <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 tabular-nums text-[10px] font-black text-muted-foreground">
-                                                {selectedStudent && reportedIds.has(selectedStudent.id) ? (
-                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Published" aria-label="Published" />
-                                                ) : selectedStudent && draftedIds.has(selectedStudent.id) ? (
-                                                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Draft" aria-label="Draft" />
-                                                ) : null}
-                                                {currentStudentIdx + 1}/{navList.length}
-                                            </span>
-                                            {editMatches.length > 0 && (
-                                                <div className="absolute bottom-full left-0 right-0 z-50 mb-1 min-w-[260px] max-h-60 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
-                                                    {editMatches.map((ms: any) => {
-                                                        const published = reportedIds.has(ms.id);
-                                                        const draft = !published && draftedIds.has(ms.id);
-                                                        const isInActiveClass = inClassIds.has(ms.id);
-                                                        return (
-                                                            <button
-                                                                key={ms.id}
-                                                                type="button"
-                                                                onClick={async () => {
-                                                                    if (saving || publishing) return;
-                                                                    if (isInActiveClass) {
-                                                                        const realIdx = navList.findIndex((x: any) => x.id === ms.id);
-                                                                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-                                                                        await selectStudent(ms as PortalUser, realIdx >= 0 ? realIdx : 0);
-                                                                        setEditSearch('');
-                                                                    } else {
-                                                                        await openStudentDirectly(ms as PortalUser);
-                                                                    }
-                                                                }}
-                                                                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-xs last:border-0 hover:bg-muted active:bg-muted/80 touch-manipulation min-h-[42px]"
-                                                            >
-                                                                <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-black text-primary">
-                                                                    {ms.full_name?.[0] ?? '?'}
-                                                                </span>
-                                                                <span className="min-w-0 flex-1">
-                                                                    <span className="block truncate font-bold text-foreground">{ms.full_name}</span>
-                                                                    <span className="block truncate text-[10px] font-semibold text-muted-foreground">
-                                                                        {[ms.grade_level || ms.grade || 'Grade not assigned', !isInActiveClass ? ms.section_class || ms.school_name : null].filter(Boolean).join(' · ')}
-                                                                    </span>
-                                                                </span>
-                                                                {!isInActiveClass ? (
-                                                                    <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-primary">Jump</span>
-                                                                ) : published ? (
-                                                                    <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-emerald-700 dark:text-emerald-400">Pub</span>
-                                                                ) : draft ? (
-                                                                    <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-amber-800 dark:text-amber-400">Draft</span>
-                                                                ) : (
-                                                                    <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-muted-foreground">New</span>
-                                                                )}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            aria-label="Publish report and move to next student"
-                                            onClick={() => {
-                                                if (!canPublishReport) {
-                                                    const msg = reportIsPublished
-                                                        ? 'Already published. Open Publish & Share to view, share, or unpublish it.'
-                                                        : publishQualityIssues[0] || 'Finish required items to publish';
-                                                    setError(msg);
-                                                    toast.error(msg);
-                                                    return;
-                                                }
-                                                void saveAndNext(true);
-                                            }}
-                                            disabled={saving || publishing || reportIsPublished}
-                                            title={reportIsPublished ? 'Already published — manage it in Publish & Share' : !canPublishReport ? (publishQualityIssues[0] || 'Finish required items to publish') : 'Publish and move to next'}
-                                            className={`inline-flex h-9 w-9 sm:w-auto sm:min-h-[40px] flex-shrink-0 items-center justify-center sm:gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 sm:px-3 text-xs font-black text-white disabled:opacity-50 touch-manipulation transition-colors shadow-sm ${!canPublishReport ? 'opacity-60' : ''}`}
-                                        >
-                                            {publishing ? <ArrowPathIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5 animate-spin" /> : <RocketLaunchIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
-                                            <span className="hidden sm:inline">{publishing ? 'Publishing…' : 'Publish'}</span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            aria-label={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class'}
-                                            disabled={saving || publishing}
-                                            onClick={async () => {
-                                                if (currentStudentIdx < navList.length - 1) {
-                                                    await saveAndNext(false);
-                                                    setEditSearch('');
-                                                    return;
-                                                }
-                                                if (isDirty) {
-                                                    const saved = await handleSave(false);
-                                                    if (!saved) return;
-                                                }
-                                                prepareNextClass();
-                                                setEditSearch('');
-                                            }}
-                                            title={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class and pick another'}
-                                            className="inline-flex h-9 sm:min-h-[40px] flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-2.5 sm:px-3.5 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
-                                        >
-                                            <span className="sm:hidden">
-                                                {currentStudentIdx < navList.length - 1 ? 'Next' : 'Done'}
-                                            </span>
-                                            <span className="hidden sm:inline">
-                                                {currentStudentIdx < navList.length - 1 ? 'Save & Next' : 'Done'}
-                                            </span>
-                                            {currentStudentIdx < navList.length - 1
-                                                ? <ChevronRightIcon className="h-3.5 w-3.5" />
-                                                : <CheckCircleIcon className="h-3.5 w-3.5" />}
-                                        </button>
-                                    </div>
-                                );
-                            })()}
-                        </PublishControls>
-                    </div>
-                )
-                }
-            </div >
+                        <LearnerBar
+                            name={[form.student_name || selectedStudent.full_name || 'Learner', profileGrade || (selectedStudent as any).grade_level].filter(Boolean).join(' · ')}
+                            at={learnerAt}
+                            list={activeNavList.map((s) => toRow(s))}
+                            others={students.filter((s) => !activeNavList.some((row) => row.id === s.id)).map((s) => toRow(s, true))}
+                            onOther={(id) => { const s = students.find((x) => x.id === id); if (s) void openStudentDirectly(s); }}
+                            back={backLabel}
+                            onBack={() => void returnToRoster()}
+                            onJump={(at) => void goToLearner(at)}
+                            issue={fetchingStats ? 'the marks are still loading.' : publishQualityIssues[0] ?? null}
+                            writing={generatingAll || !!generating}
+                            empty={paperRows.filter((row) => row.earned === '').map((row) => row.label)}
+                            message={error ? { words: error, bad: true } : success ? { words: success, bad: false } : null}
+                            last={nextLearnerAt < 0}
+                            busy={saving || publishing}
+                            publishing={publishing}
+                            published={reportIsPublished}
+                            onSave={() => void saveAndNext(false)}
+                            onPublish={() => void saveAndNext(true)}
+                        />
+                    </SwipeArea>
+                )}
+            </div>
 
             {/* ── Branding Settings Modal ── */}
             {
@@ -7394,7 +4665,7 @@ function ReportBuilderInner() {
                             <div style={{ width: Math.round(794 * previewScale), minHeight: Math.round(1122 * previewScale), margin: '0 auto' }}>
                                 <div className="overflow-hidden bg-white shadow-2xl"
                                     style={{ width: '210mm', minHeight: '297mm', transform: `scale(${previewScale})`, transformOrigin: 'top left' }}>
-                                    <ReportCardByFormat report={deferredPreviewData} orgSettings={branding as any} template={reportStyle} style={modernTemplateId} locks={cardFormats.rows} />
+                                    {learnerCard}
                                 </div>
                             </div>
                         </div>
@@ -7459,7 +4730,7 @@ function ReportBuilderInner() {
 
             {selectedStudent ? <div id="pdf-print-target" aria-hidden="true" style={{ position: 'fixed', left: -9999, top: 0, width: '210mm', pointerEvents: 'none', zIndex: -1 }}>
                 <div ref={pdfRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
-                    <ReportCardByFormat report={previewData} orgSettings={branding as any} template={reportStyle} style={modernTemplateId} locks={cardFormats.rows} />
+                    {learnerCard}
                 </div>
             </div> : null}
 
