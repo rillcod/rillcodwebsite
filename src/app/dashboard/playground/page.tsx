@@ -42,6 +42,7 @@ const STARTER_CODE: Record<string, string> = {
 };
 
 const HTML_SNIPPETS = [
+  { name: 'Film link',  cat: 'Film', code: '<a href="https://youtu.be/PUT-YOUR-FILM-HERE" style="display:inline-block;background:#111827;color:white;padding:1rem 1.5rem;border-radius:.75rem;font-weight:bold;text-decoration:none">▶ Watch our film</a>' },
   { name: 'Navbar',     cat: 'UI',  code: '<nav style="background:#1e293b;padding:1rem;color:white;display:flex;justify-content:space-between;align-items:center;border-radius:.5rem;margin-bottom:1rem"><div style="font-weight:bold">🚀 Rillcod</div><div style="display:flex;gap:1rem;font-size:.8rem"><a>Home</a><a>Lessons</a></div></nav>' },
   { name: 'Button',     cat: 'UI',  code: '<button style="background:linear-gradient(to right,#8b5cf6,#6366f1);color:white;padding:.75rem 1.5rem;border:none;border-radius:.75rem;font-weight:bold;cursor:pointer;transition:transform .2s" onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">✨ Get Started</button>' },
   { name: 'Glass Card', cat: 'UX',  code: '<div style="background:rgba(255,255,255,.05);backdrop-filter:blur(10px);padding:2rem;border-radius:1.5rem;border:1px solid rgba(255,255,255,.1);color:white"><h3 style="margin-top:0;color:#a78bfa">🎯 Title</h3><p style="opacity:.7">Master coding with Rillcod.</p></div>' },
@@ -452,6 +453,19 @@ import json; robot=Robot()`);
 
   const insertSnippet = useCallback((s: string) => { setCode(prev => prev + '\n' + s); toast.success('Component added! ✨'); }, []);
 
+  const addPicture = useCallback(async (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    try {
+      const res = await fetch('/api/lab/pictures', { method: 'POST', body });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      insertSnippet(`<img src="${window.location.origin}${json.data.url}" alt="Say what is in the picture" style="max-width:100%;border-radius:1rem">`);
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : 'The picture could not be added.');
+    }
+  }, [insertSnippet]);
+
   const copyCode = useCallback(() => {
     navigator.clipboard.writeText(code).then(() => { setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); toast.success('Code copied!'); });
   }, [code]);
@@ -553,6 +567,7 @@ import json; robot=Robot()`);
       deleteProject={deleteProject}
       submitToAssignment={submitToAssignment}
       insertSnippet={insertSnippet}
+      addPicture={addPicture}
       copyCode={copyCode}
       generateWithAI={generateWithAI}
       startResizing={startResizing}

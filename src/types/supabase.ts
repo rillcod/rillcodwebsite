@@ -15477,8 +15477,10 @@ export type Database = {
           id: string
           is_graded: boolean
           name: string
+          progress: Json
           school_id: string | null
           school_name: string | null
+          term_id: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -15494,8 +15496,10 @@ export type Database = {
           id?: string
           is_graded?: boolean
           name: string
+          progress?: Json
           school_id?: string | null
           school_name?: string | null
+          term_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -15510,8 +15514,10 @@ export type Database = {
           id?: string
           is_graded?: boolean
           name?: string
+          progress?: Json
           school_id?: string | null
           school_name?: string | null
+          term_id?: string | null
           updated_at?: string
         }
         Relationships: [

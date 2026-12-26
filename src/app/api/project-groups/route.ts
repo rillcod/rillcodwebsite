@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { teamLink } from '@/lib/practice/link';
 
 async function getCallerProfile(supabase: Awaited<ReturnType<typeof createClient>>) {
   const { data: { user } } = await supabase.auth.getUser();
@@ -36,13 +37,13 @@ async function canManageAssignmentGroups(admin: ReturnType<typeof createAdminCli
   return false;
 }
 
-async function groupAssignmentId(admin: ReturnType<typeof createAdminClient>, groupId: string) {
-  const { data } = await admin
-    .from('project_groups')
-    .select('assignment_id')
-    .eq('id', groupId)
-    .maybeSingle();
-  return data?.assignment_id ?? null;
+/** A group with no assignment belongs to whoever made it, or to the teacher of its class. */
+async function canManageGroup(admin: ReturnType<typeof createAdminClient>, profile: NonNullable<Awaited<ReturnType<typeof getCallerProfile>>>, groupId: string) {
+  const { data } = await admin.from('project_groups').select('assignment_id, created_by, classes!project_groups_class_id_fkey(teacher_id)').eq('id', groupId).maybeSingle();
+  const group = data as { assignment_id: string | null; created_by: string | null; classes: { teacher_id: string | null } | null } | null;
+  if (!group) return false;
+  if (group.assignment_id || profile.role === 'admin') return canManageAssignmentGroups(admin, profile, group.assignment_id);
+  return group.created_by === profile.id || group.classes?.teacher_id === profile.id;
 }
 
 // ── GET ──────────────────────────────────────────────────────────────────────
@@ -75,12 +76,18 @@ export async function GET(req: Request) {
         `)
         .order('created_at', { ascending: false });
 
+      // Term teams have their own list, one class at a time.
+      q = q.is('term_id', null);
       if (assignmentId) q = q.eq('assignment_id', assignmentId);
       if (profile.role === 'teacher' && assignmentId) {
         const allowed = await canManageAssignmentGroups(admin, profile, assignmentId);
         if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      } else if (profile.role === 'teacher' && profile.school_name) {
-        q = q.eq('school_name', profile.school_name);
+      } else if (profile.role === 'teacher') {
+        const schools = await getTeacherSchoolIds(profile.id, profile.school_id);
+        const mine = [`created_by.eq.${profile.id}`];
+        if (schools.length) mine.push(`school_id.in.(${schools.join(',')})`);
+        if (profile.school_name) mine.push(`school_name.eq."${profile.school_name.replace(/["\\]/g, '\\$&')}"`);
+        q = q.or(mine.join(','));
       }
 
       const { data, error } = await q;
@@ -117,7 +124,7 @@ export async function GET(req: Request) {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return NextResponse.json({ success: true, groups: data ?? [] });
+      return NextResponse.json({ success: true, groups: (data ?? []).map((group) => ({ ...group, path: `/my-team/${teamLink(group.id)}` })) });
     }
 
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -146,7 +153,8 @@ export async function POST(req: Request) {
     }
 
     const admin = createAdminClient();
-    const allowed = await canManageAssignmentGroups(admin, profile, assignment_id || null);
+    // With no assignment, the check on the learners below decides.
+    const allowed = !assignment_id || await canManageAssignmentGroups(admin, profile, assignment_id);
     if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     if (student_ids.length > 0) {
@@ -155,7 +163,7 @@ export async function POST(req: Request) {
         .select('id, school_id')
         .eq('role', 'student')
         .in('id', student_ids);
-      if (profile.role === 'teacher' && profile.school_id) studentQuery = studentQuery.eq('school_id', profile.school_id);
+      if (profile.role === 'teacher') studentQuery = studentQuery.in('school_id', await getTeacherSchoolIds(profile.id, profile.school_id));
       const { data: validStudents } = await studentQuery;
       const validIds = new Set((validStudents ?? []).map((student: any) => student.id));
       if ((student_ids as string[]).some((sid) => !validIds.has(sid))) {
@@ -209,8 +217,7 @@ export async function PATCH(req: Request) {
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
 
     const admin = createAdminClient();
-    const assignmentId = await groupAssignmentId(admin, id);
-    const allowed = await canManageAssignmentGroups(admin, profile, assignmentId);
+    const allowed = await canManageGroup(admin, profile, id);
     if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     // Build typed update object
@@ -288,8 +295,7 @@ export async function DELETE(req: Request) {
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
 
     const admin = createAdminClient();
-    const assignmentId = await groupAssignmentId(admin, id);
-    const allowed = await canManageAssignmentGroups(admin, profile, assignmentId);
+    const allowed = await canManageGroup(admin, profile, id);
     if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const { error } = await admin.from('project_groups').delete().eq('id', id);
     if (error) throw error;

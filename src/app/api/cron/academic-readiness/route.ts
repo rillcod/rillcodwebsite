@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { runAcademicReadinessAutomation } from '@/lib/academic/readiness-automation';
 import { remindOfficeToRelease } from '@/lib/server/curriculum-upkeep';
 import { materialiseTimetableSessions } from '@/lib/timetable/materialise-sessions';
+import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
+import { makeTermTeams } from '@/lib/teams/term-teams';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
@@ -46,6 +48,12 @@ async function handle(req: NextRequest) {
     return 0;
   });
 
+  // Classes have just entered their term, so their teams can be made.
+  const teams = await makeTermTeams(admin, schoolCalendarDate(new Date())).catch((error) => {
+    console.error('[academic-readiness] term teams failed:', error);
+    return { classes: 0, learners: 0, failed: 1 };
+  });
+
   // Chain content generation after plans are prepared (sequential, not parallel fanout).
   if (success) {
     after(async () => {
@@ -64,6 +72,7 @@ async function handle(req: NextRequest) {
     ...report,
     timetable,
     officeReminders,
+    teams,
     effects: [
       'invalid_or_missing_teacher_reassigned_by_workload',
       'single_course_programmes_inferred',
@@ -71,6 +80,7 @@ async function handle(req: NextRequest) {
       'office_reminded_before_a_term_with_nothing_released',
       'official_teaching_plans_prepared',
       'teachers_notified',
+      'term_teams_made_and_new_learners_placed',
       'timetable_slots_materialised_into_class_sessions',
       'ambiguous_or_unconfigured_classes_left_for_human_decision',
     ],

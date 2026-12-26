@@ -10,7 +10,7 @@ import type { Round } from '@/lib/practice/ask';
 import { ideaFor } from '@/lib/practice/code-questions';
 import { climbRounds } from '@/lib/practice/game';
 import { classLevel } from '@/lib/practice/steps';
-import { ACTIVITY_STYLES, activityFor, svg, type Activity } from './activities';
+import { ACTIVITY_STYLES, activityFor, filmTask, svg, type Activity } from './activities';
 import { esc, monoPage, ruledLines, STYLES } from './workbook-html';
 
 type Lesson = Pick<SchemeWeek, 'topic' | 'points'>;
@@ -19,18 +19,19 @@ export type Place = Partial<Pick<TermScheme, 'className' | 'courseTitle'>>;
 
 /** What this class makes for this lesson. */
 export const lessonActivity = (week: Lesson, place: Place = {}): Activity =>
-  activityFor(ideaFor({ ...week, course: place.courseTitle }, classLevel(place.className ?? '').level));
+  (/\bfilm\b/i.test(place.courseTitle ?? '') ? filmTask(week.topic) : null) ?? activityFor(ideaFor({ ...week, course: place.courseTitle }, classLevel(place.className ?? '').level));
 
 /**
  * The practice as a short message a parent can follow without help: two steps on a phone, or an
  * exercise book for a home with no smartphone or data. Complete without the picture.
  */
-export function practiceWords(week: Lesson, link?: string | null, place: Place = {}): string {
+export function practiceWords(week: Lesson, link?: string | null, place: Place = {}, team = ''): string {
   const book = `${lessonActivity(week, place).words} The teacher will look at the book in the next lesson.`;
   return [
     `Home practice: ${week.topic}`,
     link ? `1. Tap this link. No password is needed.\n${link}\n2. Type your child’s name and let them answer. It takes three minutes.` : '',
     link ? `No smartphone or data? Use an exercise book instead. ${book}` : `In an exercise book, with no printer or computer: ${book}`,
+    team ? `Team project this week: ${team}. Ask your child which part is theirs.` : '',
   ].filter(Boolean).join('\n\n');
 }
 

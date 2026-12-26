@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { classLink, learnerKey, readClassLink, readLearnerKey } from './link';
+import { classLink, learnerKey, readClassLink, readLearnerKey, readTeamLink, teamLink } from './link';
 import { findLearner } from './find-learner';
 
 const plan = '3f2b8c1e-9a4d-4c6b-8e21-0123456789ab', child = '11111111-2222-4333-8444-555555555555';
@@ -12,6 +12,8 @@ describe('practice links', () => {
     expect(readClassLink(`${link.slice(0, -1)}${link.endsWith('A') ? 'B' : 'A'}`.replace(/^./, 'Z'))).toBeNull();
     expect(readLearnerKey(learnerKey(child, plan))).toEqual({ studentId: child, classId: plan });
     expect(readClassLink(learnerKey(child, plan))).toBeNull();
+    expect(readTeamLink(teamLink(plan))).toBe(plan);
+    expect(readTeamLink(classLink(plan, 7))).toBeNull();
   });
 });
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SchemeWeek, TermScheme } from '@/lib/academic/term-scheme';
 import { printHtml } from '@/lib/print/print-document';
+import { teamWorkIn } from '@/lib/teams/teams';
 import { usePractice } from '@/components/practice/HomePractice';
 import { buildPracticeSheetHTML, practiceWords } from '@/lib/workbook/practice-sheet';
 import { sendSheet, sheetPicture, type SendResult } from '@/lib/workbook/sheet-picture';
@@ -29,7 +30,7 @@ export const SENT_NOTE: Partial<Record<SendResult, string>> = {
 
 /** See the sheet, then send it or print it. No printer is needed at home. */
 export function PracticeSheet({ scheme, week, words, planId, onClose }: {
-  scheme: Pick<TermScheme, 'courseTitle' | 'termLabel' | 'className'>; week: SchemeWeek;
+  scheme: Pick<TermScheme, 'courseTitle' | 'termLabel' | 'className'> & Partial<Pick<TermScheme, 'weeks'>>; week: SchemeWeek;
   /** The message to go with it. Left out, the sheet's own words are used. */
   words?: string;
   /** The class plan, for its teacher: the message then carries the game link. */
@@ -68,7 +69,7 @@ export function PracticeSheet({ scheme, week, words, planId, onClose }: {
         <div className="space-y-2 border-t border-border p-4">
           {note && <p role="status" className="text-sm">{note}</p>}
           <div className="flex gap-2">
-            <button type="button" disabled={drawing || loading} onClick={() => void sendSheet(words ?? practiceWords(week, link, scheme), picture).then((result) => setNote(SENT_NOTE[result] ?? ''))}
+            <button type="button" disabled={drawing || loading} onClick={() => void sendSheet(words ?? practiceWords(week, link, scheme, teamWorkIn(courseTitle, scheme.weeks ?? [], week)), picture).then((result) => setNote(SENT_NOTE[result] ?? ''))}
               className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send on WhatsApp</button>
             <button type="button" onClick={() => void printHtml(html)} className={`${BUTTON} border-border bg-card`}>Print</button>
           </div>

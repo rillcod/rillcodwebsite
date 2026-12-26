@@ -249,7 +249,7 @@ export function schemeNotes(input: {
   const adopted = input.adopted ? editionWeeks({ terms: input.adopted.terms }, input.termNumber) : [];
   if (input.adopted && input.adopted.id !== input.planReleaseId && adopted.length) {
     const n = topicsThatDiffer(input.planTopics, adopted);
-    if (n) notes.push(`This class is still on the edition it started the term with. The one your school uses now has ${adopted.length} weeks, and ${n} ${n === 1 ? 'topic is' : 'topics are'} different.`);
+    if (n) notes.push(`This class is still on the edition it started the term with. The one your school uses now has ${adopted.length} weeks, and ${n} ${n === 1 ? 'topic is' : 'topics are'} different. It moves to that one when its next term’s plan is made.`);
   }
   if (input.forOffice && input.adopted && input.termNumber) {
     const names = ['First Term', 'Second Term', 'Third Term'];

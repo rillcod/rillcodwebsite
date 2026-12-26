@@ -1,30 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-
-async function teacherCanManageProject(teacherId: string, projectId: string) {
-  const admin = createAdminClient();
-  const { data: project } = await admin.from('lab_projects').select('user_id').eq('id', projectId).maybeSingle();
-  if (!project?.user_id) return false;
-
-  const { data: classes } = await admin
-    .from('classes')
-    .select('id')
-    .eq('teacher_id', teacherId);
-  const classIds = (classes ?? []).map((row: any) => row.id).filter(Boolean);
-
-  let studentQuery = admin
-    .from('portal_users')
-    .select('id')
-    .eq('id', project.user_id)
-    .eq('role', 'student');
-  const scopeParts = [`primary_teacher_id.eq.${teacherId}`];
-  if (classIds.length > 0) scopeParts.push(`class_id.in.(${classIds.join(',')})`);
-  studentQuery = studentQuery.or(scopeParts.join(',')) as typeof studentQuery;
-
-  const { data: student } = await studentQuery.maybeSingle();
-  return !!student;
-}
+import { teacherCanManageProject } from '@/lib/lab/manage';
+import { siteKey } from '@/lib/lab/site';
 
 // PATCH /api/lab/projects/[id] — update project
 export async function PATCH(
@@ -107,8 +85,10 @@ export async function DELETE(
     query = query.eq('user_id', user.id);
   }
 
-  const { error } = await query;
+  const { data: gone, error } = await query.select('id');
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // A deleted page must not stay online.
+  if (gone?.length) await (createAdminClient() as any).from('showcase_items').update({ is_published: false }).eq('file_url', siteKey(id));
   return NextResponse.json({ success: true });
 }

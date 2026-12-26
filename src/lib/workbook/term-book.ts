@@ -12,6 +12,7 @@
  */
 import { brandContact } from '@/config/brand';
 import { WEEK_KIND_LABELS, type SchemeWeek, type TermScheme } from '@/lib/academic/term-scheme';
+import { stepsInWeeks, TEAM_KINDS, teamKindFor, type TeamStep } from '@/lib/teams/teams';
 import { PRINT_COST } from './plan';
 import type { SessionTerm } from './session-terms';
 import { freshActivity, type Activity } from './activities';
@@ -63,8 +64,8 @@ const twoPages = (scheme: TermScheme, week: BookWeek, pages: BookChoice['pages']
 export function termBookCost(scheme: TermScheme, choice: BookChoice = {}): { pages: number; perCopy: number } {
   const terms = bookTerms(scheme, choice);
   const weeks = terms.flatMap((term) => term.weeks);
-  // Each term opens with its topics and closes with what was made.
-  const inside = weeks.length + weeks.filter((week) => twoPages(scheme, week, choice.pages)).length + terms.length * 2
+  // Each term opens with its topics and its team project, and closes with what was made.
+  const inside = weeks.length + weeks.filter((week) => twoPages(scheme, week, choice.pages)).length + terms.length * 3
     + (withRoad(choice) ? 1 : 0) + (withRoad(choice) && isLast(terms) ? 1 : 0);
   return { pages: inside + 1, perCopy: PRINT_COST.colour + inside * PRINT_COST.mono };
 }
@@ -95,8 +96,8 @@ function lessonPages(scheme: TermScheme, week: BookWeek, index: number, eyebrow:
     <div class="ac-line"><b>I showed it to</b><i class="ac-fill"></i><b>They said</b><i class="ac-fill" style="flex:2"></i></div>${DONE}`, foot)}`;
 }
 
-function weekPage(scheme: TermScheme, week: BookWeek, index: number, foot: string, pages: BookChoice['pages'], used: Activity[]): string {
-  const eyebrow = [week.label, week.starts, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind]].filter(Boolean).join(' · ');
+function weekPage(scheme: TermScheme, week: BookWeek, steps: TeamStep[], index: number, foot: string, pages: BookChoice['pages'], used: Activity[]): string {
+  const eyebrow = [week.label, week.starts, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind], steps.length ? `Team: ${steps.map((step) => step.label).join(', ')}` : ''].filter(Boolean).join(' · ');
   if (week.kind === 'lesson') return lessonPages(scheme, week, index, eyebrow, foot, pages, used);
   const aims = week.goals.length ? week.goals : week.points;
   const page = (body: string) => monoPage(week.topic, eyebrow, body + doneBox(), foot);
@@ -110,6 +111,16 @@ function weekPage(scheme: TermScheme, week: BookWeek, index: number, foot: strin
   return page(`${week.task ? step(1, 'Make it', week.task) : aims.length ? `<div class="m-panel"><b>What to make</b>${bullets(aims, 4)}</div>` : ''}
     ${drawBox('My plan, or a drawing of what I made')}
     <div class="m-panel"><b>The hardest part, and how I solved it</b>${ruledLines(4)}</div>`);
+}
+
+/** The team's own page: who is in it, and which lesson each step goes with. */
+function teamPage(scheme: TermScheme, weeks: BookWeek[], steps: TeamStep[][], name: string, foot: string): string {
+  return monoPage('Our team project', name, `<p class="m-lede">Your teacher ticks each step when the whole team has finished it.</p>
+    <div class="ac-line"><b>Our team is called</b><i class="ac-fill"></i></div>
+    <div class="tm-who">${[1, 2, 3, 4, 5, 6].map((n) => `<div class="ac-line"><b>${n}</b><i class="ac-fill"></i></div>`).join('')}</div>
+    <p><b>We take turns to be:</b> ${esc(TEAM_KINDS[teamKindFor(scheme.courseTitle)].roles.join(', '))}.</p>
+    <table class="tb-plan tm-steps"><tbody>${weeks.flatMap((week, i) => steps[i].map((step) => `<tr><td>${esc(week.label)}</td><td><b>${esc(step.label)}</b><br>${esc(step.ready)}</td><td><span class="done-box"></span></td></tr>`)).join('')}</tbody></table>
+    <div class="m-panel tb-goal"><b>The part I did myself</b>${ruledLines(2)}</div>`, foot);
 }
 
 /** The whole course on one page: three terms, one certificate. This book's terms are marked. */
@@ -158,12 +169,13 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
       <p class="m-lede">Every lesson has its own page. Tick it when the work is done.</p>
       <table class="tb-plan"><tbody>${term.weeks.map((week) => `<tr><td>${esc(week.label)}</td><td>${esc(week.topic)}</td><td><span class="done-box"></span></td></tr>`).join('')}</tbody></table>
       <div class="m-panel tb-goal"><b>My goal for this term</b>${ruledLines(4)}</div>`, foot);
+    const steps = stepsInWeeks(teamKindFor(scheme.courseTitle), term.weeks);
     const end = monoPage('What I made this term', 'Show this page at home', `
       <table class="plog"><thead><tr><th>What I made</th><th>Date</th><th>Who I showed</th></tr></thead>
       <tbody>${'<tr><td></td><td></td><td></td></tr>'.repeat(6)}</tbody></table>
       <div class="m-panel tb-goal"><b>I am most proud of</b>${ruledLines(3)}</div>
       <div class="m-panel tb-goal"><b>A word from my parent</b>${ruledLines(3)}</div>`, foot);
-    return [plan, ...term.weeks.map((week) => weekPage(scheme, week, lesson++, foot, choice.pages, used)), end].join('\n');
+    return [plan, teamPage(scheme, term.weeks, steps, name, foot), ...term.weeks.map((week, i) => weekPage(scheme, week, steps[i], lesson++, foot, choice.pages, used)), end].join('\n');
   }).join('\n');
 
   return `<!DOCTYPE html>
@@ -180,6 +192,8 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
   .tb-plan td:first-child { width: 34mm; font-weight: 700; }
   .tb-plan td:last-child { width: 12mm; }
   .tb-plan .done-box { display: block; }
+  .tm-steps td { padding: 1mm 2mm; line-height: 1.3; }
+  .tm-who { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 8mm; }
   .tb-goal { flex: 1; display: flex; flex-direction: column; min-height: 30mm; }
   .m-panel .lines { min-height: 34mm; }
 </style></head><body>

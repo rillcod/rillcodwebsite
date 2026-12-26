@@ -1,5 +1,6 @@
 'use client';
 import { motion, AnimatePresence } from 'framer-motion';
+import { SiteSwitch } from '@/components/lab/SiteSwitch';
 import {
   CodeBracketIcon, PlayIcon, TrashIcon, PlusIcon,
   CloudArrowUpIcon, Squares2X2Icon, CommandLineIcon,
@@ -52,6 +53,7 @@ export interface StudioUIProps {
   deleteProject: (id: string, e: React.MouseEvent) => void;
   submitToAssignment: () => void;
   insertSnippet: (s: string) => void;
+  addPicture: (file: File) => Promise<void>;
   copyCode: () => void; generateWithAI: () => void;
   startResizing: () => void; initPyodide: () => void;
   onRobotFinish: () => void;
@@ -73,7 +75,7 @@ export default function StudioUI(p: StudioUIProps) {
     setDevice, setLiveUpdate, setShowLeaderboard, setShowAIModal,
     setAiPrompt, setConsoleLogs,
     handleLangChange, runCode, saveProject, saveToVault, createNew, loadProject,
-    deleteProject, submitToAssignment, insertSnippet, copyCode,
+    deleteProject, submitToAssignment, insertSnippet, addPicture, copyCode,
     generateWithAI, startResizing, initPyodide, onRobotFinish, RobotSimulator,
   } = p;
 
@@ -304,6 +306,11 @@ export default function StudioUI(p: StudioUIProps) {
                 {lang === 'html' && (
                   <div>
                     <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest px-1 mb-2">🎨 UI Components</p>
+                    <label className="mb-1.5 flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-primary focus-within:ring-2 focus-within:ring-primary">
+                      Add a picture
+                      <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void addPicture(file); }} />
+                    </label>
+                    {activeProject?.language === 'html' && <div className="mb-2 px-1"><SiteSwitch key={activeProject.id} projectId={activeProject.id} staff={isTeacher} /></div>}
                     <div className="space-y-1.5">
                       {HTML_SNIPPETS.map(s => (
                         <button key={s.name} onClick={() => insertSnippet(s.code)}

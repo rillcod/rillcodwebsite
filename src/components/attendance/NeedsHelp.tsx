@@ -1,5 +1,6 @@
 'use client';
 
+import { teamWorkIn } from '@/lib/teams/teams';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PracticeSheet, SENT_NOTE, useSheetPicture } from '@/components/curriculum/PracticeSheet';
 import { CheckPractice, usePractice } from '@/components/practice/HomePractice';
@@ -113,7 +114,7 @@ export function NeedsHelp({ sessions, learners, className, scheme, registerTaken
           <p className="font-semibold">Home practice for everyone</p>
           <p className="text-muted-foreground">Five quick questions on any phone, with no password. Homes without a phone use an exercise book.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={drawing || loading} onClick={() => send(practiceWords(topic, link, scheme))} className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send to the class</button>
+            <button type="button" disabled={drawing || loading} onClick={() => send(practiceWords(topic, link, scheme, teamWorkIn(scheme.courseTitle, scheme.weeks, topic)))} className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send to the class</button>
             <button type="button" onClick={() => setSeeing(true)} className={PLAIN}>See it first</button>
           </div>
           {seeing && <PracticeSheet scheme={scheme} week={topic} planId={scheme.id} onClose={() => setSeeing(false)} />}

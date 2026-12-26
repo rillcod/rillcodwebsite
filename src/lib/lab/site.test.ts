@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { filmIn, isSiteKey, pageToShow, PICTURE_NAME, siteKey, titleIn } from './site';
+
+const ID = '8b2e7811-4cb3-476f-9a2f-a705714ceb1c';
+describe('a learner’s website', () => {
+  it('finds the film however the link is written', () => {
+    for (const link of ['https://youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/watch?t=3&amp;v=dQw4w9WgXcQ', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'https://youtube.com/shorts/dQw4w9WgXcQ?x=1'])
+      expect(filmIn(`<h1>Film</h1><a href="${link}">Watch</a>`), link).toBe('dQw4w9WgXcQ');
+    expect(filmIn('<a href="https://example.com/watch?v=dQw4w9WgXcQ">x</a>')).toBeNull();
+    expect(filmIn('<a href="https://youtu.be/PUT-YOUR-FILM-HERE">x</a>')).toBeNull();
+  });
+  it('takes the name from the page itself', () => {
+    expect(titleIn('<html><head><title>\n The Night Market &amp; Me </title></head></html>')).toBe('The Night Market & Me');
+    expect(titleIn('<h1>No title</h1>')).toBe('');
+  });
+  it('opens only saved copies of learners’ pages', () => {
+    expect(isSiteKey(siteKey(ID))).toBe(true);
+    for (const key of ['reports/a.html', `sites/../${ID}.html`, `sites/pictures/${ID}.webp`, null]) expect(isSiteKey(key)).toBe(false);
+    expect(PICTURE_NAME.test(`${ID}.webp`)).toBe(true);
+    expect(PICTURE_NAME.test(`../${ID}.webp`)).toBe(false);
+  });
+  it('keeps the page as written and adds a helper that is valid code', () => {
+    const page = pageToShow('<h1>Hi</h1>');
+    expect(page.startsWith('<h1>Hi</h1>')).toBe(true);
+    const code = page.match(/<script>([\s\S]*)<\/script>/)![1];
+    expect(code).not.toContain('</script');
+    expect(() => new Function(code)).not.toThrow();
+  });
+});

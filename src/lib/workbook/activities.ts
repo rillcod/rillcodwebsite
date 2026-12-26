@@ -95,6 +95,66 @@ const video: Activity = {
   words: 'Plan a short video about your school or street. Draw three scenes. For each, write what happens, what the camera does and the sound. Then write the prompt for scene 1.',
   body: `<div class="ac-comic ac-film">${times(3, (i) => `<div><span>Scene ${i + 1}</span></div>`).join('')}</div><table class="ac-shots"><tbody>${['What happens', 'Camera, sound'].map((label) => `<tr><th>${label}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table><div class="ac-box ac-lines"><b>My prompt for scene 1</b>${ruledLines(1)}</div>`,
 };
+const story: Activity = {
+  kind: 'story', title: 'Find a story worth filming', ask: 'Fill in each part with your team. If nobody wants to know what happens next, change the problem.',
+  words: 'Plan a story: who it is about, where, what goes wrong and how it ends. Tell it in one minute and ask what the listener wants to know next.',
+  body: `${line('It is about')}${line('They want')}${line('But the problem is')}${line('In the end')}<div class="ac-side">${box('Our main character', 'ac-tall')}<div>${['Director', 'Writer', 'Prompt maker', 'Voice', 'Editor'].map(line).join('')}</div></div>`,
+};
+const script: Activity = {
+  kind: 'story', title: 'Write one minute of the script', ask: 'You own one minute of the film. Write who speaks, what they say and what we see. One minute is about 120 words.',
+  words: 'Write one minute of a script, about 120 words. For each line, write who speaks, what they say and what we see.',
+  body: `<table class="ac-shots ac-tests ac-script"><tbody><tr><th></th><th>Who</th><th>What they say</th><th>What we see</th></tr>${times(5, (i) => `<tr><th>${i + 1}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table>${line('I read it aloud. It took')}`,
+};
+const voice: Activity = {
+  kind: 'choice', title: 'Direct the voices', ask: 'Choose four lines from your script. Mark how each one should sound, then record it.',
+  words: 'Choose four lines from your script. Beside each one, write how it should sound: loud, slow, scared or happy. Read them aloud to someone.',
+  body: `<table class="ac-shots ac-tests"><tbody><tr><th></th><th>The line</th><th>How it sounds</th><th>How the picture moves</th></tr>${times(4, (i) => `<tr><th>${i + 1}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table>${line('A quiet place we can record')}${line('The line I am proudest of')}`,
+};
+const edit: Activity = {
+  kind: 'score', title: 'Cut it like an editor', ask: 'Watch the film with a pen in your hand. Write what to fix and the exact time.',
+  words: 'Watch a short video. Write four things you would change, the time of each one and why.',
+  body: `<table class="ac-shots ac-tests"><tbody><tr><th></th><th>Time</th><th>What is wrong</th><th>How we fix it</th></tr>${times(4, (i) => `<tr><th>${i + 1}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table>${line('Our film is now this long')}${line('Words we will show on the screen')}`,
+};
+const built: Activity = {
+  kind: 'story', title: 'Star in “How we built it”', ask: 'Use your real photos and videos from class. Plan 30 to 60 seconds that show people how you did it.',
+  words: 'Plan a short video about how you made something. Draw three pictures: the start, the hard part and the finished work. Write what you say in each.',
+  body: `<div class="ac-comic">${['We started', 'The hard part', 'We did it'].map((label) => `<div><span>${label}</span></div>`).join('')}</div>${line('What AI got wrong')}${line('How we fixed it')}${line('What I say to the camera, or what my hands show')}${line('Parents who agreed that we may show faces')}`,
+};
+const advert: Activity = {
+  kind: 'screen', title: 'Make two adverts and test them', ask: 'Same film, two different first lines. Show both to ten people and count who wants to watch.',
+  words: 'Write two adverts for the same thing, each with a different first line. Show both to ten people. Count how many choose each one.',
+  body: `<div class="ac-two"><div>${box('Advert A')}${line('First line')}${line('It says')}${line('Now do this')}${line('Chose it, out of 10')}</div><div>${box('Advert B')}${line('First line')}${line('It says')}${line('Now do this')}${line('Chose it, out of 10')}</div></div>${line('It is for people who')}${line('The better one is, because')}`,
+};
+const results: Activity = {
+  kind: 'chart', title: 'Which advert won?', ask: 'Ask your teacher for the numbers. Work out how many opened the film for every 100 people who saw the advert.',
+  words: 'Advert A: 200 people saw it and 10 opened it. Advert B: 100 saw it and 12 opened it. Which is better for every 100 people? Say why.',
+  body: `<table class="ac-shots ac-tests"><tbody><tr><th></th><th>Saw it</th><th>Opened it</th><th>For every 100</th></tr>${['A', 'B'].map((label) => `<tr><th>${label}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table><div class="ac-box ac-lines"><b>My working</b>${ruledLines(2)}</div>${line('The winner is')}${line('I think it won because')}${line('Next time we will change')}`,
+};
+const judge: Activity = {
+  kind: 'chart', title: 'Be a fair judge', ask: 'Score each film out of 10 for each part. Judge the work, not your friends.',
+  words: 'Watch two short videos. Score each one out of 10 for story, pictures, sound and editing. Add the scores and write one kind, useful note.',
+  body: `<table class="ac-shots ac-tests ac-score"><tbody><tr><th></th>${['Film', 'Story', 'Pictures', 'Sound', 'Editing', 'Total'].map((label) => `<th>${label}</th>`).join('')}</tr>${times(5, (i) => `<tr><th>${i + 1}</th>${'<td></td>'.repeat(6)}</tr>`).join('')}</tbody></table>${line('The best moment was')}${line('One kind, useful note')}${line('What we should bring into our big film')}`,
+};
+const acts: Activity = {
+  kind: 'story', title: 'Build the 15-minute film', ask: 'Three parts, five minutes each. End parts 1 and 2 with something that makes people stay.',
+  words: 'Plan a long story in three parts. For each, write what happens and the question it leaves in our minds.',
+  body: `<div class="ac-comic">${['Part 1', 'Part 2', 'Part 3'].map((label) => `<div><span>${label}</span></div>`).join('')}</div>${line('Part 1 ends with this question')}${line('Part 2 ends with this question')}${line('Part 3 answers them by')}${line('My team makes the scene where')}`,
+};
+const shots: Activity = {
+  kind: 'choice', title: 'Spend your clips well', ask: 'Your team has 10 AI clips. Use them for moments that must move. Use still pictures for the rest.',
+  words: 'You have 10 video clips for a whole film. List the moments that must move and the moments a picture can show.',
+  body: `<table class="ac-shots ac-tests"><tbody><tr><th></th><th>The moment</th><th>Clip or picture?</th><th>My prompt</th></tr>${times(5, (i) => `<tr><th>${i + 1}</th><td></td><td></td><td></td></tr>`).join('')}</tbody></table>${line('These words stay the same every time, so our character matches')}${line('Clips we have left')}`,
+};
+const invite: Activity = {
+  kind: 'screen', title: 'Invite other people’s stories', ask: 'Plan the part of your website that asks for stories. Make it safe and easy.',
+  words: 'Write a short invitation that asks people for a story. Then write three rules that keep people safe.',
+  body: `<div class="ac-side">${box('How it looks on the page', 'ac-tall')}<div>${line('We want stories about')}${line('The adult who gets them')}${line('We never ask for')}${line('We say no if')}</div></div>${line('Before we post one, we check')}${line('We thank the writer by')}`,
+};
+/** For lessons about the same stage of the film, so each one still has its own task. */
+const FILM_TASKS: ReadonlyArray<[RegExp, Activity]> = [
+  [/how we (built|made) it/i, built], [/\b(which|results?|won|works?)\b.*\badverts?|adverts?.*\b(which|results?|won|works?)\b/i, results], [/15.minute|epic/i, acts], [/\b(clips?|shots?)\b/i, shots], [/stories from other people/i, invite],
+];
+export const filmTask = (topic: string): Activity | null => FILM_TASKS.find(([words]) => words.test(topic))?.[1] ?? null;
 /** A real program, written by hand first. `must` is what it has to do. */
 const program = (title: string, ask: string, must: [string, string, string], kind: PuzzleKind = 'score'): Activity => ({
   kind, title, ask, words: `${ask} Write the code by hand, line by line, then write what it will print.`,
@@ -122,7 +182,7 @@ const ACTIVITIES: Record<Idea, Activity> = {
   web: screen('Build a page on paper', 'Plan a page for a real shop, church or school. Show the heading, a picture and a link. Then write its first lines of code.', ['The page is for', 'The heading and the first link say', 'My first two lines of code']),
   page: screen('Plan a real website', 'Plan a website for a real shop or your school. Show the title, a picture, the menu and one button.', ['It is for', 'The menu says', 'When you tap the button']),
   app: screen('Plan a real app', 'Think of a small problem at home or school. Draw the first screen of an app that solves it.', ['The problem it solves', 'What the user types or taps', 'What the app shows and saves']),
-  design: poster, prompt, picture, video,
+  design: poster, prompt, picture, video, story, script, voice, edit, advert, judge,
   python: program('Write a program about you', 'Write a program that introduces you and your school.', ['saves your name', 'saves your class', 'prints a full sentence']),
   operators: program('Work out the change', 'Write a program for a shop. It works out the total and the change.', ['price and quantity', 'the total', 'the change from ₦5,000']),
   io: program('Make a welcome desk', 'Write a program that welcomes a visitor to your school.', ['asks for a name', 'asks for an age', 'prints both in one sentence']),
@@ -158,7 +218,7 @@ export const ACTIVITY_STYLES = `
   .ac-trace, .ac-shots { width: 100%; border-collapse: collapse; font-size: 12pt; } .ac-trace { flex: 1; } .ac-trace th { text-align: left; font-size: 11pt; border-bottom: 2px solid #000000; padding: 1mm 2mm; } .ac-trace td { border-bottom: 1px solid #777777; padding: 1mm 2mm; height: 8.6mm; width: 27%; } .ac-trace td:nth-child(2) { font-weight: 800; width: 20%; }
   .ac-num { display: inline-block; width: 18mm; height: 6.6mm; border: 2px solid #000000; border-radius: 2mm; vertical-align: middle; }
   .ac-shots th { width: 24mm; text-align: left; font-size: 10.5pt; } .ac-shots td { border: 1.5px solid #000000; height: 8mm; }
-  .ac-tests { flex: 1; } .ac-tests tr:first-child { height: 7mm; } .ac-tests tr:first-child th { width: auto; padding-bottom: 1mm; vertical-align: bottom; } .ac-tests tr:not(:first-child) { height: 25%; } .ac-tests tr > th:first-child { width: 8mm; }
+  .ac-tests { flex: 1; } .ac-tests tr:first-child { height: 7mm; } .ac-tests tr:first-child th { width: auto; padding-bottom: 1mm; vertical-align: bottom; } .ac-tests tr:not(:first-child) { height: 25%; } .ac-tests tr > th:first-child { width: 8mm; } .ac-script td:nth-child(2) { width: 22mm; } .ac-score { table-layout: fixed; } .ac-score th:nth-child(2) { width: 38%; }
   .ac-two > div > .ac-box { min-height: 24mm; margin-bottom: 1mm; }
   .ac-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; font-size: 11.5pt; } .ac-groups { flex: 1; } .ac-groups > div { display: flex; flex-direction: column; gap: 2mm; }
   .ac-four { flex: 1; min-height: 30mm; display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm; } .ac-four i { border: 2px dashed #777777; border-radius: 3mm; }

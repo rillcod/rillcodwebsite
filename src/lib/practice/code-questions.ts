@@ -276,6 +276,48 @@ export const IDEAS = {
       ['The next clip must match. Tap the missing part.', 'Clip 1: a girl in a yellow dress\nClip 2: ❓', 'the same girl in the yellow dress', 'a new boy', 'a car'],
     ])],
   },
+  story: {
+    ...pairs([['Tobi loses the school trophy', 'the problem'], ['An old school in Benin City', 'the place'], ['Tobi, who is brave but careless', 'the main character'], ['The whole class finds it together', 'the ending']], 'Which part of the story is this?', (what) => `Tap ${what}.`),
+    write: [some([
+      ['Every story needs trouble. Tap the missing part.', 'Ada is ready for the race, but ❓', 'her shoes are gone', 'she is happy', 'it is a race'], ['Finish the story. Tap the best ending.', 'The lights go out. Musa builds a lamp.\n❓', 'Everyone can read again', 'The end is near', 'Musa is a boy'],
+      ['Start with a surprise. Tap the best first line.', '❓', 'The robot had never cried before.', 'This is a story.', 'My name is story.'],
+    ])],
+  },
+  script: {
+    ...pairs([['ADA: Who took the trophy?', 'what someone says'], ['Musa runs into the hall', 'what someone does'], ['SCHOOL HALL, NIGHT', 'where and when'], ['(Thunder)', 'the sound']], 'What does this line in a script tell us?', (what) => `Tap the line that shows ${what}.`),
+    write: [some([
+      ['Say who is talking. Tap the missing part.', '❓: Quick, follow me!', 'MUSA', 'Quick', 'Hall'], ['Show it, do not just say it. Tap the best line.', 'Ada is scared. In the script write: ❓', 'Ada hides behind the door', 'Ada is a girl', 'Scared, scared'],
+      ['Keep the time. Tap the missing number.', 'We read about 120 words in 1 minute.\nFor 5 minutes we write about ❓ words.', '600', '60', '5'],
+    ])],
+  },
+  voice: {
+    ...pairs([['A quiet room with the fan off', 'a clean recording'], ['Reading it aloud three times first', 'fewer mistakes'], ['Turning the music down when someone talks', 'words we can hear'], ['A slow zoom on a still picture', 'a picture that moves']], 'What does this give our film?', (what) => `Tap the one that gives ${what}.`),
+    write: [some([
+      ['Record it well. Tap the missing step.', '1. Read it aloud\n2. ❓\n3. Record one line', 'Find a quiet place', 'Turn on the TV', 'Shout'], ['The voice is hard to hear. Tap the fix.', 'Music: loud\nVoice: soft\n❓', 'Turn the music down', 'Add more music', 'Cut the voice'],
+      ['Use music fairly. Tap the missing part.', 'We may use music that ❓', 'is free to use', 'we like most', 'is very loud'],
+    ])],
+  },
+  edit: {
+    ...pairs([['Cut', 'removes a part we do not need'], ['Captions', 'shows the words on the screen'], ['Trim', 'makes a clip shorter'], ['Export', 'saves the finished film']], 'What does this do in the editor?', (what) => `Tap the one that ${what}.`),
+    write: [some([
+      ['Put the work in order. Tap the missing step.', '1. Place the clips\n2. Add voices\n3. ❓\n4. Export', 'Watch it and fix it', 'Delete it', 'Post it'], ['A part is boring. Tap what to do.', 'Scene 3 is 40 seconds and nothing happens.\n❓', 'Make it shorter', 'Play it twice', 'Make it louder'],
+      ['How long is it now? Tap the answer.', 'Scenes: 60 s + 90 s + 30 s = ❓', '3 minutes', '2 minutes', '5 minutes'],
+    ])],
+  },
+  advert: {
+    ...pairs([['Who broke the school robot?', 'makes people stop'], ['Watch the film on Friday', 'tells people what to do'], ['For families in Benin City', 'says who it is for'], ['A made-up promise', 'breaks trust']], 'What does this do in an advert?', (what) => `Tap the one that ${what}.`),
+    write: [some([
+      ['Tell them what to do. Tap the missing part.', 'A robot. A secret. One brave class. ❓', 'Watch it now', 'The end', 'We are good'], ['Which advert worked better? Tap it.', 'Advert A: 100 saw it, 5 opened it\nAdvert B: 100 saw it, 20 opened it', 'Advert B', 'Advert A', 'Both the same'],
+      ['Keep it true. Tap the honest line.', '❓', 'Made by our class with AI', 'The best film on earth', 'Everyone has seen it'],
+    ])],
+  },
+  judge: {
+    ...pairs([['The ending surprised me', 'the story'], ['I could hear every word', 'the sound'], ['The same girl looked the same in every scene', 'the pictures'], ['No scene felt too long', 'the editing']], 'What is this person praising?', (what) => `Tap the note about ${what}.`),
+    write: [some([
+      ['Be kind and useful. Tap the best note.', 'Your film: ❓', 'Great ending. Make scene 2 shorter.', 'It is bad.', 'Okay.'], ['Score it fairly. Tap the missing part.', 'Look at the work, not ❓', 'who your friend is', 'the story', 'the sound'],
+      ['Add the scores. Tap the total.', 'Story 8 + Sound 7 + Pictures 9 = ❓', '24', '23', '26'],
+    ])],
+  },
   design: {
     ...pairs([['Big, bold words at the top', 'the heading'], ['Dark words on a light page', 'easy reading'], ['Empty space around a picture', 'room to breathe'], ['The same two colours everywhere', 'a matching look']], 'What does this give a design?', (what) => `Tap the one that gives ${what}.`),
     write: [some([
@@ -291,6 +333,11 @@ const AI_AND_MEDIA: ReadonlyArray<[Idea, RegExp]> = [
   ['video', /\b(videos?|films?|movies?|clips?|animat\w+ with ai|storyboards?|veo|sora|capcut)\b/i],
   ['picture', /\b(images?|pictures? (with|using) ai|ai (art|pictures?|images?)|midjourney|photo ?edit\w*)\b/i],
   ['prompt', /\b(prompts?|chatgpt|gemini|ai (helper|assistant|tools?|basics)|chatbots?)\b/i],
+];
+/** A film course is about making the film, so each stage of the work has its own questions and task. */
+const FILM: ReadonlyArray<[Idea, RegExp]> = [
+  ['page', /\bweb ?(sites?|pages?)\b/i], ['web', /\bhtml\b/i], ['judge', /\b(scor(e|ing)|judg\w+|review\w*|rehears\w*)\b/i], ['advert', /\b(adverts?|ads|advertis\w+|trailers?|audience)\b/i],
+  ['voice', /\b(voices?|sounds?|narrat\w+|pictures move)\b/i], ['edit', /\b(edit\w*|captions?|how we (built|made) it)\b/i], ['script', /\bscripts?\b/i], ['video', /\b(storyboards?|scenes?|shots?)\b/i], ['story', /\b(stor(y|ies)|characters?|epic)\b/i],
 ];
 const MODEL: [Idea, RegExp] = ['model', /\b(ai|neural|machine learning|models?|train(ing)?|ethics|bias)\b/i];
 const WEB: ReadonlyArray<[Idea, RegExp]> = [
@@ -326,7 +373,7 @@ function orderFor(lesson: Lesson, level: PlayLevel): ReadonlyArray<[Idea, RegExp
     case 'python': return [...PYTHON, ...AI_AND_MEDIA, MODEL, WEB[0]];
     case 'web': return [...WEB.slice(0, 2), ...AI_AND_MEDIA, ...code, ...WEB.slice(2), MODEL];
     case 'robots': return SCRATCH;
-    case 'media': return [...AI_AND_MEDIA, ...WEB, MODEL];
+    case 'media': return [...(/\bfilm\b/i.test(lesson.course ?? '') ? FILM : []), ...AI_AND_MEDIA, ...WEB, MODEL];
     case 'ai': return [...AI_AND_MEDIA, MODEL, ...WEB, ...PYTHON];
     default: {
       if (level === 'older' || /\b(python|javascript)\b/i.test(lesson.topic)) return [...AI_AND_MEDIA, MODEL, ...WEB, ...PYTHON];

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { savePart, type Scheme } from '@/components/curriculum/TermSchemeView';
+import { TeamTicks } from '@/components/teams/TeamTicks';
 import { lessonToRecord, nextLesson, schemeCoverage } from '@/lib/academic/term-scheme';
 import { buildSchemeHref } from '@/lib/curriculum/href';
 
@@ -102,6 +103,7 @@ export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTo
           <p className="break-words leading-6"><strong>Taught in this lesson:</strong> week {recorded.week}, {topicOf(recorded.week)}{sessions > 1 ? ` (lesson ${recorded.session} of ${sessions})` : ''}.</p>
           {next && <p className="break-words leading-6">Next lesson: {next.topic}.</p>}
           <button type="button" disabled={busy} onClick={() => void save(scheme.id, recorded.week, recorded.session, false)} className="min-h-11 font-semibold text-primary disabled:opacity-50">That is not right</button>
+          <TeamTicks classId={classId} planId={scheme.id} week={recorded.week} />
         </>
       ) : choices.length > 0 && (
         <>

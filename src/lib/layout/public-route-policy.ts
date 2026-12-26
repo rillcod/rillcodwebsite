@@ -24,6 +24,10 @@ export const APP_UTILITY_ROUTE_PREFIXES = [
   '/p',
   // The home practice game, opened by a child from a WhatsApp link.
   '/practice',
+  // A learner's own website fills the screen.
+  '/site',
+  // A team's own page, opened from a link.
+  '/my-team',
   '/verify',
   '/forms',
   '/consent',

@@ -11,6 +11,8 @@ import {
   type CarriedTopic, type CoverageRow, type HeldLesson, type NextTermGap, type SchemeDate, type SchemeWeek, type TermScheme,
 } from '@/lib/academic/term-scheme';
 import { buildClassTeachingHref, buildCurriculumHref, buildReleaseHref, buildSchemeHref } from '@/lib/curriculum/href';
+import { stepsInWeeks, teamKindFor } from '@/lib/teams/teams';
+import { teamsHref } from '@/components/teams/ClassTeams';
 import { printHtml } from '@/lib/print/print-document';
 import { ActivityBook } from '@/components/curriculum/ActivityBook';
 
@@ -115,8 +117,8 @@ function SchoolDate({ date }: { date: SchemeDate }) {
   );
 }
 
-function Week({ week, now, staff, className, course, busy, onTaught, onCarry, onSheet }: {
-  week: SchemeWeek; now: boolean; staff?: SchemeStaff; className: string; course: string; busy: boolean;
+function Week({ week, now, team, staff, className, course, busy, onTaught, onCarry, onSheet }: {
+  week: SchemeWeek; now: boolean; team: string[]; staff?: SchemeStaff; className: string; course: string; busy: boolean;
   onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void; onSheet: () => void;
 }) {
   const levels = staff && week.kind === 'lesson' && !week.carried ? lessonLevels(week.task, className, course) : null;
@@ -148,6 +150,7 @@ function Week({ week, now, staff, className, course, busy, onTaught, onCarry, on
             </ul>
           </details>
         )}
+        {team.length > 0 && <p className="mt-2 text-sm"><span className="font-semibold">Team project:</span> {team.join(', ')}</p>}
         {levels && (
           <details open={now} className="mt-1 text-sm">
             <summary className="flex min-h-10 cursor-pointer items-center font-semibold text-primary">Level 1 and Level 2 in this lesson</summary>
@@ -265,6 +268,8 @@ export function TermSchemeView() {
     setFollow(row.classId);
     document.getElementById('class-scheme')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  // Teams belong to the term being taught or about to start.
+  const teamSteps = scheme && (scheme.state === 'running' || scheme.state === 'not_started') ? stepsInWeeks(teamKindFor(scheme.courseTitle), scheme.weeks) : [];
   const print = (list: Scheme[]) => void printHtml(schemeHtml(list, window.location.origin));
 
   const change = async (job: Promise<string | null>) => {
@@ -377,6 +382,7 @@ export function TermSchemeView() {
                 {scheme.weeks.length > 0 && <button type="button" onClick={() => setBook(true)} className={BUTTON}>Activity book</button>}
                 <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className={BUTTON}>Open class</Link>
                 <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
+                {teamSteps.length > 0 && <Link href={teamsHref(scheme.classId)} className={BUTTON}>Teams</Link>}
                 {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={BUTTON}>Main curriculum</Link>}
               </div>
               {settingDates && scheme.staff.office && (
@@ -432,7 +438,7 @@ export function TermSchemeView() {
           <ol className="divide-y divide-border">
             {schemeRows(scheme).map((row) => (row.date
               ? <SchoolDate key={`${row.date.kind}-${row.date.start}`} date={row.date} />
-              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} className={scheme.className} course={scheme.courseTitle} busy={busy || loading}
+              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} team={teamSteps[scheme.weeks.indexOf(row.week)]?.map((step) => step.label) ?? []} staff={scheme.staff} className={scheme.className} course={scheme.courseTitle} busy={busy || loading}
                   onTaught={(taught) => void change(saveTaught(scheme.classId, scheme.id, [row.week.week], scheme.staff?.sessions ?? 1, taught))}
                   onCarry={(on) => carry(row.week.week, on)}
                   onSheet={() => setSheet(row.week)} />))}

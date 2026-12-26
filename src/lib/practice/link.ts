@@ -27,6 +27,12 @@ export function readClassLink(token: string): { planId: string; week: number } |
   const body = open('class', token, 17);
   return body && { planId: readId(body.subarray(0, 16)), week: body[16] };
 }
+/** Opens one team's page: their roles and what they do next. */
+export const teamLink = (teamId: string) => seal('team', packId(teamId));
+export function readTeamLink(token: string): string | null {
+  const body = open('team', token, 16);
+  return body && readId(body);
+}
 /** Given to the device after the name is matched, so the child does not type it every week. */
 export const learnerKey = (studentId: string, classId: string) => seal('learner', Buffer.concat([packId(studentId), packId(classId)]));
 export function readLearnerKey(token: string): { studentId: string; classId: string } | null {

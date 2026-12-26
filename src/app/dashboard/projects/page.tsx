@@ -5,6 +5,8 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import Link from 'next/link';
+import { SiteSwitch } from '@/components/lab/SiteSwitch';
+import { ClassTeams } from '@/components/teams/ClassTeams';
 import {
     CodeBracketIcon, RocketLaunchIcon, MagnifyingGlassIcon, UserGroupIcon,
     ArrowPathIcon, ChevronDownIcon, ChevronUpIcon, EyeIcon,
@@ -111,6 +113,7 @@ export default function ProjectsPage() {
     const isStudent = role === 'student';
 
     const [tab, setTab] = useState<Tab>('work');
+    useEffect(() => { if (new URLSearchParams(window.location.search).get('tab') === 'groups') setTab('groups'); }, []);
     const [loading, setLoading] = useState(true);
     const [actLoading, setActLoading] = useState(false);
     const [search, setSearch] = useState('');
@@ -517,6 +520,7 @@ export default function ProjectsPage() {
                                                         </div>
                                                         <p className="text-[10px] text-muted-foreground mb-4">Saved {p.updated_at ? new Date(p.updated_at).toLocaleDateString('en-GB') : '—'}</p>
                                                         <div className="flex items-center gap-2"><CheckCircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /><span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">Counts toward score</span></div>
+                                                        {lang === 'html' && <SiteSwitch projectId={p.id} />}
                                                     </div>
                                                 </div>
                                             );
@@ -583,8 +587,8 @@ export default function ProjectsPage() {
                         ) : groups.length === 0 ? (
                             <div className="border border-dashed border-white/10 p-16 text-center">
                                 <UsersIcon className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                                <p className="text-muted-foreground text-sm font-semibold">You haven't been assigned to a group yet</p>
-                                <p className="text-muted-foreground text-xs mt-1">Your teacher will create project groups and add you</p>
+                                <p className="text-muted-foreground text-sm font-semibold">You are not in a team yet</p>
+                                <p className="text-muted-foreground text-xs mt-1">You get a team when the term starts. Your teacher can also add you.</p>
                             </div>
                         ) : (
                             <div className="space-y-6 max-w-3xl mx-auto">
@@ -622,6 +626,7 @@ export default function ProjectsPage() {
                                             </div>
 
                                             <div className="p-6 space-y-5">
+                                                {group.path && <Link href={group.path} className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">See our roles and next step</Link>}
                                                 {/* My assigned task — shown prominently if set */}
                                                 {myMember?.task_description && (
                                                     <div className="bg-primary/8 border border-primary/30 rounded-xl px-5 py-4">
@@ -1092,6 +1097,7 @@ export default function ProjectsPage() {
                                                                                             <p className="text-[11px] font-black text-foreground truncate">{p.title}</p>
                                                                                             <span className="text-[9px] font-bold" style={{ color }}>{p.language}</span>
                                                                                             <p className="text-[9px] text-muted-foreground mt-1">{p.updated_at ? new Date(p.updated_at).toLocaleDateString('en-GB') : '—'}</p>
+                                                                                            {(p.language || '').toLowerCase() === 'html' && <SiteSwitch projectId={p.id} staff={role !== 'school'} />}
                                                                                         </div>
                                                                                     );
                                                                                 })}
@@ -1154,13 +1160,15 @@ export default function ProjectsPage() {
                         <div className="px-6 md:px-10 py-4 border-b border-border bg-card flex items-center justify-between gap-4 flex-wrap">
                             <div>
                                 <p className="text-sm font-black text-foreground">Project Groups</p>
-                                <p className="text-[11px] text-muted-foreground mt-0.5">{groups.length} group{groups.length !== 1 ? 's' : ''} · assign students from the same class</p>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">Choose a class to see its teams for this term, or create a group yourself</p>
                             </div>
                             <button onClick={() => { setShowCreateGroup(true); setGroupsError(null); }}
                                 className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primarytransition-colors text-white text-xs font-black uppercase tracking-widest">
                                 <PlusIcon className="w-4 h-4" /> Create Group
                             </button>
                         </div>
+
+                        {role !== 'school' && <ClassTeams />}
 
                         {groupsError && (
                             <div className="mx-6 md:mx-10 mt-4 px-4 py-3 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-sm rounded-xl">{groupsError}</div>
@@ -1287,13 +1295,7 @@ export default function ProjectsPage() {
                         <div className="px-6 md:px-10 py-6 space-y-4">
                             {groupsLoading ? (
                                 <div className="flex items-center justify-center py-20"><ArrowPathIcon className="w-8 h-8 text-primary animate-spin" /></div>
-                            ) : groups.length === 0 ? (
-                                <div className="border border-dashed border-border p-16 text-center rounded-2xl">
-                                    <UsersIcon className="w-12 h-12 text-muted-foreground/20 mx-auto mb-4" />
-                                    <p className="text-muted-foreground text-sm font-semibold">No groups created yet</p>
-                                    <p className="text-muted-foreground/60 text-xs mt-1">Create a group to distribute students and assign project work</p>
-                                </div>
-                            ) : (
+                            ) : groups.length === 0 ? null : (
                                 groups.map((group: any) => {
                                     const members: any[] = group.project_group_members || [];
                                     const assignment = group.assignments;
