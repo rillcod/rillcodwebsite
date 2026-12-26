@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TermScheme } from '@/lib/academic/term-scheme';
 import { findGreyscaleViolations } from './greyscale';
 import { sessionTerms } from './session-terms';
-import { bookTerms, buildTermBookHTML, termBookCost } from './term-book';
+import { bookTerms, buildTermBookHTML, bookCost } from './term-book';
 
 const weeks = (name: string, n = 3) => Array.from({ length: n }, (_, i) => ({ week: i + 1, topic: `${name} loops ${i + 1}`, subtopics: ['Repeat a step', 'Count the steps'] }));
 const course = { terms: [{ term: 1, weeks: weeks('Released one') }, { term: 2, weeks: weeks('Released two') }, { year: 2, term: 3, weeks: weeks('Next year') }] };
@@ -34,7 +34,7 @@ describe('choosing a book', () => {
     for (const terms of [[1], [2], [1, 2, 3]]) for (const size of ['auto', 'one', 'two'] as const) {
       const choice = { session, number: 1, terms, pages: size };
       const html = buildTermBookHTML(scheme, choice);
-      expect(pages(html)).toBe(termBookCost(scheme, choice).pages);
+      expect(pages(html)).toBe(bookCost(html).pages);
       expect(html.includes('Am I ready for my certificate?')).toBe(terms.includes(3));
       expect(html).toContain('My road to the certificate');
       expect(findGreyscaleViolations(html)).toEqual([]);

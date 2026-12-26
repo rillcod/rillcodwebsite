@@ -33,6 +33,12 @@ export function readTeamLink(token: string): string | null {
   const body = open('team', token, 16);
   return body && readId(body);
 }
+/** Opens the class's activity book, for a parent who prints it. */
+export const bookLink = (planId: string) => seal('book', packId(planId));
+export function readBookLink(token: string): string | null {
+  const body = open('book', token, 16);
+  return body && readId(body);
+}
 /** Given to the device after the name is matched, so the child does not type it every week. */
 export const learnerKey = (studentId: string, classId: string) => seal('learner', Buffer.concat([packId(studentId), packId(classId)]));
 export function readLearnerKey(token: string): { studentId: string; classId: string } | null {

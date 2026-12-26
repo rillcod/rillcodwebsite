@@ -19,7 +19,7 @@ import { WEEK_KIND_LABELS, type SchemeWeek, type TermScheme } from '@/lib/academ
 import { stepsInWeeks, TEAM_KINDS, teamKindFor, type TeamStep } from '@/lib/teams/teams';
 import { PRINT_COST } from './plan';
 import type { SessionTerm } from './session-terms';
-import { pickOne, svg, type Activity } from './activities';
+import { mixed, pickOne, svg, type Activity } from './activities';
 import { codeLines, lineMeaning } from './guided';
 import { lessonEnd, nextActivity, termProject } from './lesson-guide';
 import { ANY_WORK, PUT_RIGHT } from './put-right';
@@ -40,6 +40,8 @@ export type BookChoice = {
   scan?: Readonly<Record<string, string>>;
   /** The same book with the answers in. */
   teacher?: boolean;
+  /** How it is printed. On both sides, unless the printer can only do one. */
+  sides?: 'both' | 'one';
 };
 type BookTerm = { number: number | null; label: string; weeks: BookWeek[] };
 
@@ -74,14 +76,11 @@ const isProject = (week: BookWeek) => week.kind === 'project' || (week.kind === 
 const twoPages = (scheme: TermScheme, week: BookWeek, pages: BookChoice['pages'] = 'auto') => week.kind === 'lesson'
   && (pages === 'two' || (pages === 'auto' && ['middle', 'older'].includes(classLevel(scheme.className).level)));
 
-/** Pages, and what one copy costs in ink and paper. Binding is extra: it has not been quoted. */
-export function termBookCost(scheme: TermScheme, choice: BookChoice = {}): { pages: number; perCopy: number } {
-  const terms = bookTerms(scheme, choice);
-  const weeks = terms.flatMap((term) => term.weeks);
-  // Each term opens with its topics and its team project, and closes with the show and what was made.
-  const inside = weeks.length + weeks.filter((week) => twoPages(scheme, week, choice.pages)).length + terms.length * 4
-    + (choice.teacher ? 1 : 0) + (withRoad(choice) ? 1 : 0) + (withRoad(choice) && isLast(terms) ? 1 : 0);
-  return { pages: inside + 1, perCopy: (inside + 1) * PRINT_COST.mono };
+const pagesIn = (html: string) => html.match(/<section class="page /g)?.length ?? 0;
+/** Pages, sheets of paper, and what one copy costs in ink and paper. Binding is extra: it has not been quoted. */
+export function bookCost(html: string, sides: BookChoice['sides'] = 'both'): { pages: number; sheets: number; perCopy: number } {
+  const pages = pagesIn(html);
+  return { pages, sheets: sides === 'one' ? pages : Math.ceil(pages / 2), perCopy: pages * PRINT_COST.mono };
 }
 
 const bullets = (items: string[], most: number) =>
@@ -125,7 +124,9 @@ const together = (index: number) => `<div class="ac-line tb-pair"><b>With a part
 function understand(activity: Activity, key: boolean): string {
   const { guide } = activity;
   if (guide) {
-    const lines = codeLines(guide.code).filter((line) => !/^[\s})\];,]+$/.test(line)).slice(0, 7);
+    // A second lesson on the topic reads its own lines, still mixed up, so the page beside it is not given away.
+    const second = activity.title === guide.next?.title ? guide.next : null;
+    const lines = (second ? mixed(second.lines).map((at) => second.lines[at].trim()) : codeLines(guide.code)).filter((line) => !/^[\s})\];,]+$/.test(line)).slice(0, 7);
     return part('What does each line do?', `<p>Read each line. Say it to a partner, then write it in your own words.</p>
       <table class="tb-lines"><tbody>${lines.map((line, at) => `<tr><td><pre>${esc(line)}</pre></td><td>${key || at === 0 ? `<span class="gd-key">${esc(lineMeaning(line))}</span>` : ''}</td></tr>`).join('')}</tbody></table>
       ${write('The hardest line for me is')}`, 'ps-main');
@@ -237,6 +238,13 @@ function showPage(name: string, foot: string): string {
     <div class="m-panel tb-goal"><b>What we will change because of what people said</b>${ruledLines(3)}</div>`, foot);
 }
 
+/** These two are only used where a page is needed, so that the next lesson opens on two facing pages. */
+const wordsPage = (name: string, foot: string) => monoPage('My coding words', name, `<p class="m-lede">Write each new word when you meet it. Say what it means in your own words, or draw it.</p>
+    <table class="plog tb-words"><thead><tr><th>The word</th><th>What it means</th><th>Where I used it</th></tr></thead><tbody><tr><td>Bug</td><td>A mistake in the instructions</td><td>My first program</td></tr>${'<tr><td></td><td></td><td></td></tr>'.repeat(9)}</tbody></table>`, foot);
+const againPage = (name: string, foot: string) => monoPage('Put my mistakes right', name, `<p class="m-lede">Look at the page before this one. Do each question you missed again.</p>
+    <table class="plog tb-words"><thead><tr><th>Question</th><th>The right answer</th><th>Why it is right</th></tr></thead><tbody>${'<tr><td></td><td></td><td></td></tr>'.repeat(6)}</tbody></table>
+    <div class="m-panel tb-goal"><b>What I will remember next time</b>${ruledLines(3)}</div>`, foot);
+
 /** The whole course on one page: three parts, one certificate. This book's parts are marked. */
 function roadPage(scheme: TermScheme, session: readonly SessionTerm[], terms: BookTerm[]): string {
   const legs = session.map((term) => {
@@ -278,6 +286,8 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
     </div>`);
   const used: Activity[] = [];
   let lesson = 0;
+  // Printed on both sides, a lesson's two pages must lie open side by side, so it starts on a left page.
+  let count = pagesIn(cover) + (choice.teacher ? 1 : 0) + (withRoad(choice) ? 1 : 0);
   const inside = terms.map((term) => {
     const name = terms.length === 1 ? span : term.label;
     const foot = `${scheme.courseTitle} · ${name}${choice.teacher ? ' · Teacher’s copy' : ''}`;
@@ -286,7 +296,7 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
       <p class="m-lede">Every lesson has its own page. Tick it when the work is done.${term.weeks.some((week) => choice.scan?.[week.key]) ? ' Scan the square on a lesson page with a phone to practise. Your teacher sees your score.' : ''}</p>
       <table class="tb-plan"><tbody>${term.weeks.map((week) => `<tr><td>${esc(week.label)}</td><td>${esc(week.topic)}</td><td><span class="done-box"></span></td></tr>`).join('')}</tbody></table>
       ${part('How much can I do?', `<p>Colour the stars today. Come back in the last week and colour the second row.</p><div class="tb-know"><b>First week</b>${STARS}<b>Last week</b>${STARS}</div>`)}
-      ${part('Where this term is going', `<p>${project ? `We finish with: <b>${esc(project)}</b>. ` : ''}Each lesson gives you one piece for it. Who should it help? Circle one.</p>${pick(['my family', 'younger children', 'my school', 'a shop', 'my friends'])}${write('I want it to')}`)}`, foot);
+      ${part('Where this book is going', `<p>${project ? `We finish with: <b>${esc(project)}</b>. ` : ''}Each lesson gives you one piece for it. Who should it help? Circle one.</p>${pick(['my family', 'younger children', 'my school', 'a shop', 'my friends'])}${write('I want it to')}`)}`, foot);
     const steps = stepsInWeeks(teamKindFor(scheme.courseTitle), term.weeks);
     const made: Made[] = [];
     let since: Made[] = [];
@@ -296,17 +306,25 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
       if (week.kind === 'lesson') { const item = { week, activity: used[before] }; made.push(item); since.push(item); } else since = [];
       return page;
     });
-    const end = monoPage('What I made this term', 'Show this page at home', `
+    const end = monoPage('What I made', 'Show this page at home', `
       <table class="tb-made"><thead><tr><th>I made</th><th>It works</th><th>In our project</th><th>Who I showed</th></tr></thead>
       <tbody>${made.slice(0, 12).map((item) => `<tr><td>${esc(item.activity.title)}</td><td><span class="done-box"></span></td><td><span class="done-box"></span></td><td></td></tr>`).join('')}</tbody></table>
       <div class="m-panel tb-goal"><b>I am most proud of</b>${ruledLines(3)}</div>
       <div class="m-panel tb-goal"><b>A word from my parent</b>${ruledLines(3)}</div>`, foot);
-    return [plan, teamPage(scheme, term.weeks, steps, name, foot), ...pagesOf, showPage(name, foot), end].join('\n');
+    const pages: string[] = [];
+    [plan, teamPage(scheme, term.weeks, steps, name, foot), ...pagesOf, showPage(name, foot), end].forEach((page, i) => {
+      if (choice.sides !== 'one' && pagesIn(page) === 2 && count % 2 === 0) { pages.push(term.weeks[i - 3] && term.weeks[i - 3].kind !== 'lesson' ? againPage(name, foot) : wordsPage(name, foot)); count += 1; }
+      pages.push(page); count += pagesIn(page);
+    });
+    return pages.join('\n');
   }).join('\n');
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(scheme.courseTitle)} activity book, ${esc(span)}</title>
 <style>${STYLES}${SHEET_STYLES}
+  /* Room for staples or a spiral: on the left of a right-hand page and on the right of a left-hand page. */
+  .page-mono { padding-left: 14mm; padding-right: 6mm; }${choice.sides === 'one' ? '' : ' .page-mono:nth-of-type(even) { padding-left: 6mm; padding-right: 14mm; }'}
+  .tb-words { flex: 1; } .tb-words th { width: 28%; } .tb-words th:nth-child(2) { width: 42%; }
   .tb-mid { padding: 3mm 0 7mm; } body { counter-reset: sheet; } .page { counter-increment: sheet; } .m-foot > span::after { content: " · page " counter(sheet); }
   .tb-star { width: 6mm; height: 6mm; } .tb-stars { display: inline-flex; gap: 1mm; } .tb-know { display: flex; align-items: center; justify-content: space-between; gap: 3mm; margin-top: 2mm; font-size: 11.5pt; } .tb-know .tb-star { width: 8mm; height: 8mm; }
   .tb-scan { width: 18mm; height: 18mm; flex: none; margin: -1mm 0; } .page-mono { padding-bottom: 7.5mm; } .m-body { gap: 2.2mm; } .m-foot { padding-top: 2mm; } .m-head { margin-bottom: 2.4mm; } .done { padding-top: 2mm; } .done-box { width: 7mm; height: 7mm; } .tb-pair { min-height: 6mm; }
