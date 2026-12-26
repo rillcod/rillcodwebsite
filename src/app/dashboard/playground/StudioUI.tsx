@@ -1,10 +1,13 @@
 'use client';
 import { motion, AnimatePresence } from 'framer-motion';
+import { BuildWithAI } from '@/components/lab/BuildWithAI';
+import { isBuildLanguage } from '@/lib/lab/build-with-ai';
+import { STARTER_CODE } from '@/lib/lab/starter-code';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
 import {
   CodeBracketIcon, PlayIcon, TrashIcon, PlusIcon,
   CloudArrowUpIcon, Squares2X2Icon, CommandLineIcon,
-  BeakerIcon, RocketLaunchIcon, SparklesIcon,
+  ArrowDownTrayIcon, BeakerIcon, RocketLaunchIcon, SparklesIcon,
   ArrowPathIcon, XMarkIcon,
   EyeIcon, DocumentTextIcon, CheckCircleIcon,
   ArrowUpTrayIcon, StarIcon, CalendarIcon,
@@ -33,7 +36,6 @@ export interface StudioUIProps {
   view: 'editor'|'output'|'explorer'|'canvas';
   device: 'desktop'|'mobile'; liveUpdate: boolean;
   terminalHeight: number; showAIModal: boolean;
-  aiPrompt: string; isAIGenerating: boolean;
   LANGUAGES: any[]; LAB_EXAMPLES: any; HTML_SNIPPETS: any[];
   setCode: (c: string | ((prev: string) => string)) => void;
   setBlocksXml: (x: string) => void;
@@ -45,7 +47,6 @@ export interface StudioUIProps {
   setLiveUpdate: (v: boolean) => void;
   setShowLeaderboard: (v: boolean) => void;
   setShowAIModal: (v: boolean) => void;
-  setAiPrompt: (v: string) => void;
   setConsoleLogs: (l: string[]) => void;
   handleLangChange: (id: string) => void;
   runCode: () => void; saveProject: () => void; saveToVault?: () => void;
@@ -54,7 +55,7 @@ export interface StudioUIProps {
   submitToAssignment: () => void;
   insertSnippet: (s: string) => void;
   addPicture: (file: File) => Promise<void>;
-  copyCode: () => void; generateWithAI: () => void;
+  copyCode: () => void; downloadCode: () => void; useAICode: (code: string) => void;
   startResizing: () => void; initPyodide: () => void;
   onRobotFinish: () => void;
   RobotSimulator: React.ComponentType<any>;
@@ -69,14 +70,14 @@ export default function StudioUI(p: StudioUIProps) {
     submittingAssignment, assignmentSubmitted, pendingTasks,
     levelInfo, leaderboard, runStreak, totalRuns, showLeaderboard,
     sidebarOpen, view, device, liveUpdate, terminalHeight,
-    showAIModal, aiPrompt, isAIGenerating,
+    showAIModal,
     LANGUAGES, LAB_EXAMPLES, HTML_SNIPPETS,
     setCode, setBlocksXml, setEditorMode, setSidebarOpen, setView,
     setDevice, setLiveUpdate, setShowLeaderboard, setShowAIModal,
-    setAiPrompt, setConsoleLogs,
+    setConsoleLogs,
     handleLangChange, runCode, saveProject, saveToVault, createNew, loadProject,
     deleteProject, submitToAssignment, insertSnippet, addPicture, copyCode,
-    generateWithAI, startResizing, initPyodide, onRobotFinish, RobotSimulator,
+    downloadCode, useAICode, startResizing, initPyodide, onRobotFinish, RobotSimulator,
   } = p;
 
   return (
@@ -120,14 +121,19 @@ export default function StudioUI(p: StudioUIProps) {
                 {isPyodideLoading ? <><ArrowPathIcon className="w-3 h-3 animate-spin text-primary" /><span className="text-primary">Loading</span></> : <><div className="w-2 h-2 rounded-full bg-emerald-400" /><span className="text-emerald-600 dark:text-emerald-400">Python</span></>}
               </button>
             )}
-            {isTeacher && (
+            {(isTeacher || (profile?.role === 'student' && !assignmentId)) && isBuildLanguage(lang) && editorMode === 'code' && (
               <button onClick={() => setShowAIModal(true)} className="flex items-center gap-1 px-2 py-1.5 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg text-primary text-[9px] font-black transition-all touch-manipulation">
-                <SparklesIcon className="w-3.5 h-3.5" /><span className="hidden sm:inline">AI</span>
+                <SparklesIcon className="w-3.5 h-3.5" /><span>Build with AI</span>
               </button>
             )}
             <button onClick={copyCode} className="p-2 rounded-lg hover:bg-muted border border-border text-muted-foreground hover:text-foreground transition-all touch-manipulation" title="Copy code">
               {copiedCode ? <CheckCircleIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <DocumentTextIcon className="w-4 h-4" />}
             </button>
+            {isBuildLanguage(lang) && (
+              <button onClick={downloadCode} className="p-2 rounded-lg hover:bg-muted border border-border text-muted-foreground hover:text-foreground transition-all touch-manipulation" title="Download the file" aria-label="Download the file">
+                <ArrowDownTrayIcon className="w-4 h-4" />
+              </button>
+            )}
             {saveToVault && (
               <button onClick={saveToVault} className="flex items-center gap-1 px-2 py-1.5 bg-card border border-border hover:bg-muted rounded-lg text-primary text-[9px] font-black transition-all touch-manipulation" title="Save Snippet to Code Vault">
                 <BookOpenIcon className="w-3.5 h-3.5" />
@@ -593,43 +599,7 @@ export default function StudioUI(p: StudioUIProps) {
         )}
       </AnimatePresence>
 
-      {/* AI MODAL */}
-      <AnimatePresence>
-        {showAIModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm"
-            onClick={() => setShowAIModal(false)}>
-            <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              onClick={e => e.stopPropagation()}
-              className="w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
-              <div className="flex justify-center pt-3 pb-1 sm:hidden"><div className="w-10 h-1 bg-muted-foreground/30 rounded-full" /></div>
-              <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-gradient-to-r from-primary/10 to-pink-500/10">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 bg-primary/20 rounded-xl flex items-center justify-center border border-primary/30"><SparklesIcon className="w-5 h-5 text-primary" /></div>
-                  <div><h3 className="text-sm font-black uppercase tracking-widest">AI Code Generator</h3><p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">for {p.activeLang?.name}</p></div>
-                </div>
-                <button onClick={() => setShowAIModal(false)} className="p-2 hover:bg-muted rounded-xl text-muted-foreground transition-colors touch-manipulation"><XMarkIcon className="w-4 h-4" /></button>
-              </div>
-              <div className="p-5 space-y-4">
-                <textarea autoFocus value={aiPrompt} onChange={e => setAiPrompt(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) generateWithAI(); }}
-                  placeholder="Describe what you want to build…"
-                  className="w-full h-28 bg-muted/30 border border-border hover:border-primary/30 focus:border-primary/50 rounded-xl p-3 text-sm text-foreground outline-none resize-none transition-all placeholder:text-muted-foreground/40" />
-                <div className="flex flex-wrap gap-1.5">
-                  {['Fibonacci', 'Bubble sort', 'Calculator', 'Animated button', 'Guess the number', 'Robot square'].map(q => (
-                    <button key={q} onClick={() => setAiPrompt(q)} className="px-2.5 py-1 bg-muted/30 hover:bg-primary/10 border border-border hover:border-primary/30 rounded-full text-[9px] font-bold text-muted-foreground hover:text-primary transition-all touch-manipulation">{q}</button>
-                  ))}
-                </div>
-                <button onClick={generateWithAI} disabled={isAIGenerating || !aiPrompt.trim()}
-                  className="w-full h-12 bg-gradient-to-r from-primary to-pink-600 hover:from-primary hover:to-pink-700 disabled:opacity-50 text-white rounded-xl font-black uppercase tracking-widest text-xs transition-all shadow-lg flex items-center justify-center gap-2 active:scale-[0.98] touch-manipulation">
-                  {isAIGenerating ? <><ArrowPathIcon className="w-4 h-4 animate-spin" />Generating…</> : <><SparklesIcon className="w-4 h-4" />Generate Code</>}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {showAIModal && isBuildLanguage(lang) && <BuildWithAI language={lang} code={code} started={Boolean(code.trim()) && code !== STARTER_CODE[lang]} onUse={useAICode} onClose={() => setShowAIModal(false)} />}
 
       <style>{`
         ::-webkit-scrollbar{width:4px;height:4px}

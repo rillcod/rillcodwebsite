@@ -11,6 +11,7 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { decideProjectSource, frameFor } from "@/lib/academic/project-canon";
 import {
@@ -353,7 +354,9 @@ export async function POST(
             week.week,
             yearNumber
           );
-          const syllabusReference = buildSyllabusAnchorText(syllabusWeek);
+          // The same guide the teacher and the activity book use, so online work matches the lesson.
+          const guide = planWeekGuide(plan, Number(week.week));
+          const syllabusReference = withGuide(buildSyllabusAnchorText(syllabusWeek), guide);
 
           // A named class meeting gets the package project. Bulk term runs still
           // only write capstone hand-ins, so an unattended sweep cannot mint

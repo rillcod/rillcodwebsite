@@ -29,7 +29,7 @@ export const TEAM_KINDS: Record<TeamKind, { label: string; roles: string[]; step
       ['built', 'Show how we built it', { use: 'Your real class photos and videos, and the editor', how: ['Show the start, the hard part and the finish', 'Say what AI got wrong and how you fixed it', 'Show faces only if parents agreed'], ready: 'It is under a minute and everyone had a part.' }],
       ['website', 'Build the website', { use: 'Rillcod Playground', open: PLAYGROUND, how: ['Choose HTML/CSS, then the example “Our Film Website”', 'Change the words and add your pictures', 'Save it and ask your teacher to put it online'], ready: 'It opens on a phone and the film plays.' }],
       ['advert', 'Make the adverts', { use: 'Paper, then the class video editor', how: ['Write two first lines that make people stop', 'Make a short advert from each one', 'Show both to people and count who wants to watch'], ready: 'You chose the better advert and can say why.' }],
-      ['show', 'Show the film', { use: 'Your film, your website and your voice', how: ['Practise with a timer', 'Play the film, then show the website', 'Each person explains one part'], ready: 'Everyone in the team answered a question about it.' }],
+      ['show', 'Show the film', { use: 'Your film, your website and your voice', how: ['Practise with a timer', 'Play the film, then show the website', 'Ask people to colour the stars on “Our project show” in your book'], ready: 'Everyone in the team answered a question about it.' }],
     ],
   },
   project: {
@@ -38,10 +38,10 @@ export const TEAM_KINDS: Record<TeamKind, { label: string; roles: string[]; step
     steps: [
       ['idea', 'Choose the idea', { use: 'Paper and pen', how: ['Name a small problem at home or school', 'Each person gives one idea to solve it', 'Choose one you can finish this term'], ready: 'You can say who it helps in one sentence.' }],
       ['plan', 'Plan it on paper', { use: 'Your activity book', how: ['Draw what people will see', 'List the parts to build', 'Give each part to someone'], ready: 'Every person knows their part.' }],
-      ['first', 'Make the first version', { use: 'The tool you use in class', open: PLAYGROUND, how: ['Build only the most important part', 'Run it often', 'Save it with your team name'], ready: 'The main part works, even if it is plain.' }],
+      ['first', 'Make the first version', { use: 'The tool you use in class', open: PLAYGROUND, how: ['Build only the most important part. In the Playground, “Build with AI” can help you start', 'Run it often', 'Save it with your team name'], ready: 'The main part works, even if it is plain.' }],
       ['test', 'Let another team test it', { use: 'Your project and your activity book', how: ['Give it to them and stay quiet', 'Write where they got stuck', 'Ask what they would change first'], ready: 'You have three things to fix.' }],
       ['fix', 'Fix and improve it', { use: 'The tool you use in class', open: PLAYGROUND, how: ['Fix the biggest problem first', 'Test it again after each change', 'Add one thing that makes it yours'], ready: 'The other team can use it without help.' }],
-      ['show', 'Show and explain it', { use: 'Your project and your voice', how: ['Say who it helps', 'Show it working', 'Each person explains one part'], ready: 'Anyone in the team can answer a question about it.' }],
+      ['show', 'Show and explain it', { use: 'Your project and your voice', how: ['Say who it helps, then let people use it', 'Ask them to colour the stars on “Our project show” in your book', 'Each person explains one part'], ready: 'Anyone in the team can answer a question about it.' }],
     ],
   },
 };

@@ -11,6 +11,7 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import {
   parseRequestSession,
@@ -392,7 +393,9 @@ export async function POST(
             week.week,
             yearNumber
           );
-          const syllabusReference = buildSyllabusAnchorText(syllabusWeek);
+          // The same guide the teacher and the activity book use, so online work matches the lesson.
+          const guide = planWeekGuide(plan!, Number(week.week));
+          const syllabusReference = withGuide(buildSyllabusAnchorText(syllabusWeek), guide);
           const lessonMode = inferLessonGenerationMode(week);
           const durationFromSyllabus =
             syllabusWeek?.lesson_plan?.duration_minutes;
@@ -460,7 +463,11 @@ export async function POST(
               title: (d.title || week.topic) as string,
               description: (d.description || "") as string,
               lesson_notes: (d.lesson_notes || "") as string,
-              content_layout: (d.content_layout || []) as [],
+              // Opens with the same guided work as the book page. The second meeting of a week builds on it.
+              content_layout: [
+                ...((session ?? 1) <= 1 ? guide?.blocks ?? [] : []),
+                ...(Array.isArray(d.content_layout) ? d.content_layout : []),
+              ] as unknown as [],
               video_url: (d.video_url || null) as string | null,
               duration_minutes: (d.duration_minutes || 60) as number,
               lesson_type: (ALLOWED_LESSON_TYPES.includes(

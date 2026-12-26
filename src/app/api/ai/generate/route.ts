@@ -72,7 +72,6 @@ export async function POST(req: NextRequest) {
     const STUDENT_PARENT_ALLOWED: GenerateType[] = [
       "lesson-hook",
       "daily-missions",
-      "code-generation",
       "homework" as GenerateType,
     ];
     const canUseType =

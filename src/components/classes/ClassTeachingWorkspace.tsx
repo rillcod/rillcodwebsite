@@ -2667,6 +2667,7 @@ export function ClassTeachingWorkspace({
         isOpen={curriculumDrawer.open}
         onClose={() => setCurriculumDrawer({ open: false, focusWeek: null })}
         courseTitle={selectedCourse?.title}
+        className={data?.class?.name}
         schoolName={
           Array.isArray(data?.class?.schools)
             ? data.class.schools[0]?.name

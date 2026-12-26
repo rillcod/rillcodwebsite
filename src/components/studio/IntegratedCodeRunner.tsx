@@ -12,7 +12,6 @@ import {
   CheckBadgeIcon,
   XMarkIcon,
   CpuChipIcon,
-  SparklesIcon,
 } from '@/lib/icons';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -54,7 +53,6 @@ export default function IntegratedCodeRunner({
   const [running, setRunning] = useState(false);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [isPyodideLoading, setIsPyodideLoading] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [view, setView] = useState<'editor' | 'output' | 'visualizer'>('editor');
   const [visualStep, setVisualStep] = useState(0);
@@ -71,34 +69,6 @@ export default function IntegratedCodeRunner({
     window.addEventListener('resize', apply);
     return () => window.removeEventListener('resize', apply);
   }, [height]);
-
-  const generateAI = async () => {
-    const prompt = window.prompt("What code should I generate?");
-    if (!prompt) return;
-    
-    setIsGenerating(true);
-    try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'code-generation',
-          prompt,
-          language: lang === 'html' ? 'web' : lang
-        })
-      });
-      if (!res.ok) throw new Error('Generation failed');
-      const d = await res.json();
-      if (d.data) {
-        setCode(d.data);
-        toast.success("Code generated!");
-      }
-    } catch (e) {
-      toast.error("Generation failed");
-    } finally {
-      setIsGenerating(false);
-    }
-  };
 
   const pyodideRef = useRef<any>(null);
 
@@ -293,7 +263,7 @@ export default function IntegratedCodeRunner({
             </div>
           </div>
 
-          {/* ─── Row 2: AI + Copy + Run ─── */}
+          {/* ─── Row 2: Copy + Run ─── */}
           <div className="flex items-center justify-between px-4 py-2 border-b border-border/30 bg-black/20 shrink-0 gap-2">
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1.5">
@@ -308,14 +278,6 @@ export default function IntegratedCodeRunner({
                   </span>
                 </div>
               )}
-              <button
-                onClick={generateAI}
-                disabled={isGenerating}
-                className="flex items-center gap-1.5 px-2 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-[9px] font-black uppercase border border-primary/20 transition-all disabled:opacity-50"
-              >
-                {isGenerating ? <ArrowPathIcon className="w-3 h-3 animate-spin" /> : <SparklesIcon className="w-3 h-3" />}
-                <span className="hidden sm:inline">{isGenerating ? 'Generating…' : 'AI'}</span>
-              </button>
             </div>
 
             <div className="flex items-center gap-2">

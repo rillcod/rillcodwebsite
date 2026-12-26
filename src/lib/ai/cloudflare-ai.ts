@@ -48,6 +48,13 @@ export const CF_TEXT_MODELS = [
   '@cf/meta/llama-3.2-3b-instruct',
 ] as const;
 
+/**
+ * Writing code with learners. Tried side by side on 26 Dec 2026 with the same three requests: the first
+ * made the best pages and the fewest wrong facts, the second costs least. Both run on Cloudflare.
+ */
+export const CF_CODE_MODELS = ['@cf/deepseek-ai/deepseek-v4.1-flash-1214', '@cf/mistralai/mistral-small-3.1-24b-instruct'] as const;
+export const CF_SAFETY_MODEL = '@cf/meta/llama-guard-3-8b';
+
 /** Schnell is the cheap, fast FLUX variant — a few Neurons per 512px image. */
 export const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 export const CF_WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -229,15 +236,38 @@ export async function cloudflareTextToSpeech(
   return null;
 }
 
+/**
+ * Is this right for a child? Give the request, and the reply once there is one.
+ * Null means the check could not run, and the caller must then say no.
+ */
+export async function cloudflareIsSafe(request: string, reply?: string): Promise<boolean | null> {
+  if (!hasCloudflareAi()) return null;
+  try {
+    const response = await fetch(endpoint(CF_SAFETY_MODEL), {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: request }, ...(reply ? [{ role: 'assistant', content: reply }] : [])] }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return null;
+    const answer = (await response.json().catch(() => null))?.result?.response;
+    const verdict = typeof answer === 'string' ? answer.trim().toLowerCase() : '';
+    return verdict.startsWith('unsafe') ? false : verdict.startsWith('safe') ? true : null;
+  } catch (err) {
+    console.warn('[cloudflare-ai] safety check failed:', (err as Error)?.message);
+    return null;
+  }
+}
+
 /** Plain system+user text. Rotates across healthy Workers AI models first. */
 export async function cloudflareGenerateText(
   system: string,
   user: string,
-  options: { json?: boolean; maxTokens?: number; temperature?: number; signal?: AbortSignal } = {},
+  options: { json?: boolean; maxTokens?: number; temperature?: number; signal?: AbortSignal; models?: readonly string[] } = {},
 ): Promise<{ text: string; model: string } | null> {
   if (!hasCloudflareAi()) return null;
 
-  const rotatedModels = healthiestFirst([...CF_TEXT_MODELS], (m) => m);
+  const rotatedModels = healthiestFirst<string>([...(options.models ?? CF_TEXT_MODELS)], (m) => m);
 
   for (const model of rotatedModels) {
     if (options.signal?.aborted) return null;

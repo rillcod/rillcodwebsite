@@ -9,6 +9,7 @@ import {
 } from "@/app/api/lesson-plans/authz";
 import { extractCronSecret, isValidCronSecret } from "@/lib/server/cron-auth";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { r2Copy, r2Delete, r2Upload } from "@/lib/r2/client";
 import { reuseWeekContent } from "@/lib/academic/content-reuse-server";
@@ -362,7 +363,7 @@ export async function POST(
         courseName: course?.title || "STEM & Technology",
         planWeekObjectives: planWeek.objectives || "",
         planWeekActivities: planWeek.activities || "",
-        syllabusReference: planWeek.notes || "",
+        syllabusReference: withGuide(planWeek.notes || undefined, planWeekGuide({ plan_data: plan.plan_data, classes: klass, courses: course }, week)) || "",
         lessonSummary: lessonSummary(lesson as Record<string, unknown>),
         slideCount: 7,
       });

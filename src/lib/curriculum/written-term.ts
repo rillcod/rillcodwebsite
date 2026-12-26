@@ -5,6 +5,8 @@
  * An answer used to be saved as long as it held any term at all, so a short term, a
  * blank week or a topic learners had already done went straight into the curriculum.
  */
+import { crammedWeeks } from "./pace";
+
 type Row = Record<string, any>;
 
 export type WrittenTerm = Row & { term: number; year: number; weeks: Row[] };
@@ -107,7 +109,7 @@ export function tidyTerm(raw: Row, term: number, year: number): WrittenTerm {
 
 export function checkTerm(
   term: WrittenTerm,
-  input: { weeks: number; otherTerms?: readonly Row[] | null }
+  input: { weeks: number; otherTerms?: readonly Row[] | null; course?: string }
 ): TermProblem[] {
   const problems: TermProblem[] = [];
   const add = (blocks: boolean, week: number | null, message: string) => problems.push({ blocks, week, message });
@@ -143,6 +145,9 @@ export function checkTerm(
     if (!week.subtopics.length) add(false, at, `Week ${at} does not say what to cover.`);
     if (!hasCheck(week)) add(false, at, `Week ${at} has no way to check what learners understood.`);
   });
+
+  const fast = crammedWeeks(term.weeks, input.course);
+  if (fast) add(false, fast.weeks[1], `${fast.words}.`);
 
   if (term.weeks.length && !isCheckWeek(term.weeks[term.weeks.length - 1]) && !/project/i.test(text(term.weeks[term.weeks.length - 1].topic))) {
     add(false, term.weeks.length, "The last week is not an exam or a project.");
@@ -225,7 +230,7 @@ export function levelGuide(grade: string): string {
   if (/basic|primary|grade/.test(level) && number > 0 && number <= 6)
     return "Learners are about 9 to 11. Mostly block-based, with short typed work near the end if the course needs it. Every lesson makes something they can show.";
   if (/jss|junior/.test(level))
-    return "Learners are about 11 to 14. Typed code in small steps, one new idea each week, with a project they can finish in class.";
+    return "Learners are about 11 to 14. Typed code in small steps, two weeks for each big idea, with a project they can finish in class.";
   if (/ss\s*\d|sss|senior/.test(level))
     return "Learners are about 14 to 17. Real tools, clear reasoning, longer projects and work they can keep in a portfolio.";
   return "Explain every new word the first time it is used, and move in small steps.";

@@ -23,6 +23,7 @@ import { brandContact } from '@/config/brand';
 import type { ProgressionLevel } from '@/lib/partnerships/curriculum';
 import { glossaryFor, sessionsForTerm, FOR_THE_PARENT, HOW_THIS_BOOK_WORKS } from './content';
 import { MONO_INK_END, MONO_INK_START } from './greyscale';
+import { LOGO_MARK } from './logo-mark';
 import {
   COLOUR_SIGNATURE_PAGES,
   TEACHING_WEEKS_PER_TERM,
@@ -79,14 +80,18 @@ export function doneBox(): string {
     <span class="done-sign">Teacher</span></div>`;
 }
 
+/** The top of a cover: the black and white logo, the name and what the book is for. */
+export const coverTop = (label: string) => `<div class="cov-top"><div class="cov-brand"><i class="logo"></i><span>${esc(brandContact.displayName)}<small>${esc(brandContact.tagline)}</small></span></div><div class="cov-year">${esc(label)}</div></div>`;
+export const COVER_WEB = `<p class="cov-web">${esc(brandContact.web)} · ${esc(brandContact.phone)}</p>`;
+
 export function monoPage(title: string, eyebrow: string, body: string, footer: string): string {
-  return `<section class="page page-mono">
+  return `<section class="page page-mono"><i class="logo m-mark"></i>
     <header class="m-head">
       <span class="m-eyebrow">${esc(eyebrow)}</span>
       <h2 class="m-title">${esc(title)}</h2>
     </header>
     <div class="m-body">${body}</div>
-    <footer class="m-foot">${esc(footer)}</footer>
+    <footer class="m-foot"><span>${esc(footer)}</span><b><i class="logo m-logo"></i>${esc(brandContact.displayName)} · ${esc(brandContact.web)}</b></footer>
   </section>`;
 }
 
@@ -99,10 +104,7 @@ export function colourPage(body: string): string {
 function frontCover(plan: WorkbookPlan, input: WorkbookInput): string {
   return colourPage(`
     <div class="cov">
-      <div class="cov-top">
-        <div class="cov-brand">${esc(brandContact.displayName)}</div>
-        <div class="cov-year">Year ${plan.yearNumber} of 12</div>
-      </div>
+      ${coverTop(`Year ${plan.yearNumber} of 12`)}
       <div class="cov-mid">
         <div class="cov-grade">${esc(plan.grade)}</div>
         <h1 class="cov-title">${esc(plan.theme)}</h1>
@@ -407,6 +409,11 @@ export const STYLES = `
   /* findGreyscaleViolations reads exactly this region to prove it.      */
   /* ------------------------------------------------------------------ */
   .page-mono { background: #ffffff; color: #000000; }
+  .logo { display: block; flex: none; aspect-ratio: 420 / 664; background: url(${LOGO_MARK}) center / contain no-repeat; }
+  /* The logo, very faint, behind the work. Light enough to write over. */
+  .page-mono > * { position: relative; }
+  .page-mono > .m-mark { position: absolute; left: 50%; top: 50%; width: 105mm; transform: translate(-50%, -50%); opacity: .04; }
+  .m-foot b { display: flex; align-items: center; gap: 1.5mm; font-weight: 600; white-space: nowrap; } .m-logo { height: 6mm; margin: -1mm 0; }
   .m-head { border-bottom: 2px solid #000000; padding-bottom: 3mm; margin-bottom: 6mm; }
   .m-eyebrow {
     display: block; font-size: 10pt; font-weight: 700; letter-spacing: .14em;
@@ -416,7 +423,7 @@ export const STYLES = `
   .m-body { flex: 1; display: flex; flex-direction: column; gap: 5mm; }
   .m-lede { font-size: 13pt; line-height: 1.45; margin: 0; color: #222222; }
   .m-foot {
-    margin-top: auto; padding-top: 3mm; border-top: 1px solid #999999;
+    margin-top: auto; padding-top: 3mm; border-top: 1px solid #999999; display: flex; justify-content: space-between; align-items: center; gap: 5mm;
     font-size: 9.5pt; color: #555555;
   }
 
@@ -488,62 +495,67 @@ export const STYLES = `
   /* COLOUR. The cover and the eight-page signature — the pages nobody   */
   /* writes on, and the only ones printed at the higher rate.            */
   /* ------------------------------------------------------------------ */
-  .page-colour { background: #0B132B; color: #ffffff; }
+  .page-colour { background: #ffffff; color: #0B132B; }
+  .cov { color: #000000; border: 2px solid #000000; border-radius: 5mm; padding: 9mm; }
+  .cov-top { padding-bottom: 5mm; border-bottom: 3px solid #000000; }
+  .cov-brand { display: flex; align-items: center; gap: 4mm; } .cov-brand .logo { height: 27mm; } .cov-brand small { display: block; font-size: 10.5pt; font-weight: 600; letter-spacing: 0; color: #444444; }
+  .cov-art { flex: 1; margin-top: 7mm; min-height: 40mm; border: 2px dashed #777777; border-radius: 4mm; padding: 3mm 4mm; font-size: 11pt; font-weight: 600; color: #444444; }
+  .cov-web { margin: 3mm 0 0; text-align: center; font-size: 10.5pt; font-weight: 600; color: #444444; }
   .cov { flex: 1; display: flex; flex-direction: column; }
-  .cov-top { display: flex; justify-content: space-between; align-items: baseline; }
-  .cov-brand { font-size: 15pt; font-weight: 800; letter-spacing: -.3px; }
+  .cov-top { display: flex; justify-content: space-between; align-items: center; }
+  .cov-brand { font-size: 17pt; font-weight: 800; letter-spacing: -.3px; }
   .cov-year {
     font-size: 10pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
-    color: #7fb2ff;
+    color: #000000;
   }
   .cov-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .cov-grade {
     display: inline-block; align-self: flex-start;
-    background: #7a0606; color: #ffffff;
+    background: #000000; color: #ffffff;
     font-size: 15pt; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
     padding: 3mm 7mm; border-radius: 2mm;
   }
   .cov-title { font-size: 40pt; line-height: 1.08; margin: 7mm 0 4mm; font-weight: 900; }
-  .cov-sub { font-size: 14pt; color: #b9c6e0; margin: 0; }
+  .cov-sub { font-size: 14pt; color: #444444; margin: 0; }
   .cov-name { display: flex; flex-direction: column; gap: 2mm; }
-  .cov-name label { font-size: 10pt; color: #b9c6e0; font-weight: 700; }
-  .cov-rule { border-bottom: 2px solid #7fb2ff; height: 9mm; margin-bottom: 3mm; }
+  .cov-name label { font-size: 10pt; color: #444444; font-weight: 700; }
+  .cov-rule { border-bottom: 2px solid #000000; height: 9mm; margin-bottom: 3mm; }
   .cov-filled { font-size: 13pt; font-weight: 700; }
   .cov-back .cov-foot { margin-top: auto; }
-  .cov-back .cov-foot p { font-size: 10.5pt; color: #b9c6e0; margin: 1mm 0 0; }
+  .cov-back .cov-foot p { font-size: 10.5pt; color: #444444; margin: 1mm 0 0; }
 
   .cov-inner { flex: 1; display: flex; flex-direction: column; gap: 5mm; }
   .ci-title { font-size: 26pt; font-weight: 900; margin: 0; line-height: 1.12; }
-  .ci-lede { font-size: 13pt; color: #b9c6e0; margin: 0; line-height: 1.45; }
+  .ci-lede { font-size: 13pt; color: #44506a; margin: 0; line-height: 1.45; }
   .ci-list, .ci-plain { margin: 0; padding-left: 6mm; display: flex; flex-direction: column; gap: 4mm; }
   .ci-list li, .ci-plain li { font-size: 12.5pt; line-height: 1.45; }
   .ci-plain { list-style: none; padding-left: 0; }
   .ci-note {
-    margin-top: auto; background: rgba(127,178,255,.14); border-left: 4px solid #7fb2ff;
+    margin-top: auto; background: #eef3fd; border-left: 4px solid #1d4ed8;
     border-radius: 2mm; padding: 4mm 5mm;
   }
-  .ci-note b { display: block; font-size: 11pt; color: #7fb2ff; margin-bottom: 1.5mm; }
+  .ci-note b { display: block; font-size: 11pt; color: #1d4ed8; margin-bottom: 1.5mm; }
   .ci-note p { margin: 0; font-size: 12pt; }
 
   .journey { display: flex; flex-direction: column; gap: 4mm; }
-  .jstep { display: flex; gap: 4mm; align-items: flex-start; background: rgba(255,255,255,.06); border-radius: 2mm; padding: 4mm 5mm; }
-  .jstep-end { background: rgba(122,6,6,.4); }
+  .jstep { display: flex; gap: 4mm; align-items: flex-start; background: #f3f6fc; border-radius: 2mm; padding: 4mm 5mm; }
+  .jstep-end { background: #fdecec; }
   .jnum {
     flex: none; width: 11mm; height: 11mm; border-radius: 50%;
-    background: #7fb2ff; color: #0B132B;
+    background: #1d4ed8; color: #ffffff;
     display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14pt;
   }
   .jstep b { font-size: 13pt; }
-  .jstep p { margin: 1mm 0 0; font-size: 11.5pt; color: #b9c6e0; line-height: 1.4; }
+  .jstep p { margin: 1mm 0 0; font-size: 11.5pt; color: #44506a; line-height: 1.4; }
 
   .concepts { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; flex: 1; align-content: center; }
   .concept-card {
-    background: rgba(255,255,255,.07); border: 1px solid rgba(127,178,255,.35); border-radius: 3mm;
+    background: #f3f6fc; border: 1px solid rgba(127,178,255,.35); border-radius: 3mm;
     padding: 7mm 5mm; font-size: 14pt; font-weight: 700; text-align: center;
     display: flex; align-items: center; justify-content: center; min-height: 34mm;
   }
   .gallery { display: flex; flex-direction: column; gap: 4mm; flex: 1; justify-content: center; }
-  .gal-item { display: flex; gap: 4mm; align-items: center; background: rgba(255,255,255,.06); border-radius: 2mm; padding: 5mm; }
+  .gal-item { display: flex; gap: 4mm; align-items: center; background: #f3f6fc; border-radius: 2mm; padding: 5mm; }
   .gal-num {
     flex: none; width: 10mm; height: 10mm; border-radius: 2mm; background: #7a0606;
     display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13pt;

@@ -83,6 +83,8 @@ export function weekKind(row: Record<string, unknown>, topic: string): SchemeWee
   if (/assess|test/.test(type)) return 'test';
   if (/project/.test(type)) return 'project';
   if (/\bend[- ]of[- ]term\b|\bexam(ination)?\b/i.test(topic)) return 'exam';
+  // Trying out a friend's project is a lesson, not a test they sit.
+  if (/^test (a|your|our|each|and|with)\b/i.test(topic)) return 'lesson';
   if (/^(first|second|third|mid-?term)\s+(assessment|test)\b|^(assessment|test)\b|\bcheckpoint\b/i.test(topic)) return 'test';
   return /\bproject\b/i.test(topic) ? 'project' : 'lesson';
 }

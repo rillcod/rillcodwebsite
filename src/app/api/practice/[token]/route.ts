@@ -3,7 +3,7 @@ import { schemeWeeks } from '@/lib/academic/term-scheme';
 import { findLearner } from '@/lib/practice/find-learner';
 import { pathFor } from '@/lib/practice/steps';
 import { learnerKey, readClassLink, readLearnerKey } from '@/lib/practice/link';
-import { lessonActivity } from '@/lib/workbook/practice-sheet';
+import { lessonActivity } from '@/lib/workbook/lesson-guide';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 

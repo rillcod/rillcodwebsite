@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import BodyPortal, { useOverlayScrollLock } from '@/components/ui/BodyPortal';
+import { LessonGuide } from '@/components/curriculum/LessonGuide';
+import { schemeWeeks } from '@/lib/academic/term-scheme';
 import { SchoolAlignedCurriculumRoadmap } from '@/components/curriculum/SchoolAlignedCurriculumRoadmap';
 import { exportCurriculumToPdf } from '@/lib/curriculum/export-curriculum-pdf';
 import type {
@@ -22,6 +24,7 @@ export interface ClassCurriculumDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   courseTitle?: string | null;
+  className?: string | null;
   schoolName?: string | null;
   academicSession: string;
   termStart?: string | null;
@@ -76,6 +79,7 @@ export function ClassCurriculumDrawer({
   isOpen,
   onClose,
   courseTitle,
+  className,
   schoolName,
   academicSession,
   termStart,
@@ -112,6 +116,10 @@ export function ClassCurriculumDrawer({
 
   if (!isOpen) return null;
 
+  // The same guide as the scheme of work, the register and the activity book.
+  const term = content?.terms?.find((item) => item.weeks?.some((week) => week === matchedWeek));
+  const weeks = matchedWeek && term ? schemeWeeks({ weeks: term.weeks }, null) : [];
+  const guided = weeks.find((week) => week.week === Number(matchedWeek?.week));
   const lp = matchedWeek?.lesson_plan;
   const ap = matchedWeek?.assessment_plan;
 
@@ -226,6 +234,7 @@ export function ClassCurriculumDrawer({
               </div>
             ) : effectiveTab === 'week' && focusWeek ? (
               <div className="space-y-4">
+                {guided?.kind === 'lesson' && <div className="rounded-2xl border border-border bg-card px-4 pt-1"><LessonGuide open week={guided} scheme={{ className: className ?? '', courseTitle: courseTitle ?? '', weeks }} /></div>}
                 {matchedWeek?.subtopics && matchedWeek.subtopics.length > 0 && (
                   <div className="rounded-2xl border border-border bg-card p-4">
                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">

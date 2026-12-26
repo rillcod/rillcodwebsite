@@ -1,4 +1,5 @@
 import { STEPS_RULE } from '@/lib/practice/steps';
+import { PACE_RULE } from '@/lib/curriculum/pace';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from "next/server";
 import { releasedCopies } from "@/lib/curriculum/release-plan";
@@ -237,6 +238,7 @@ ${termLines}
 
 LEARNERS: ${levelGuide(gradeLevel)}
 Write EXACTLY ${weeksPerTerm} weeks, numbered 1 to ${weeksPerTerm}. Spread the learning so that no week is rushed or padded. Each week uses what the week before taught.
+${PACE_RULE}
 ${notes ? `WHAT THE OFFICE ASKED FOR (follow this first):\n${notes}` : ""}
 
 IMPORTANT: Each term object in your JSON must include "year": ${yearNumber} alongside "term".
@@ -1158,7 +1160,7 @@ export async function POST(req: NextRequest) {
         const found = pickTerm(answer, termNumber, [termNumber]);
         if (!found) return null;
         const term = tidyTerm(found, termNumber, resolvedYear);
-        return { answer, term, problems: checkTerm(term, { weeks: wpt, otherTerms: known }) };
+        return { answer, term, problems: checkTerm(term, { weeks: wpt, otherTerms: known, course: course_name }) };
       };
       const firstAnswer = await generateCurriculum(prompt);
       if (!firstAnswer) {

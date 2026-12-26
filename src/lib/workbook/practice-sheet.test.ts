@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SchemeWeek } from '@/lib/academic/term-scheme';
 import { findGreyscaleViolations } from './greyscale';
-import { buildPracticeSheetHTML, lessonActivity, practiceWords } from './practice-sheet';
+import { lessonActivity } from './lesson-guide';
+import { buildPracticeSheetHTML, practiceWords } from './practice-sheet';
 
 const week = (topic: string, points: string[] = []) => ({ week: 3, topic, points, goals: [], kind: 'lesson', starts: '', taught: true, task: 'TEACHER ONLY' }) as unknown as SchemeWeek;
 const scheme = { courseTitle: 'Creative Coding', termLabel: 'Second Term', className: 'Basic 4-6' };
@@ -25,7 +26,7 @@ describe('the practice sheet for home', () => {
   });
   it('is complete in words, for a home with no printer', () => {
     const words = practiceWords(week('Variables: Keeping Score', ['Set the score to 0']));
-    expect(words).toContain('The score starts at 0. Add 1');
+    expect(words).toContain('Copy this:\nwhen flag clicked\nset score to 0');
     expect(words).toContain('no printer');
     expect(words).not.toContain('TEACHER ONLY');
     expect(practiceWords(week('Loops'), 'https://x.test/practice/a')).toMatch(/1\. Tap this link[\s\S]*https:\/\/x\.test\/practice\/a\n2\. Type your child/);

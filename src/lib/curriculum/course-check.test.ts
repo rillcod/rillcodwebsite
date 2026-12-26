@@ -27,6 +27,14 @@ describe("checking a course before schools get it", () => {
     expect(rows[1].place).toEqual({ year: 2, term: 1, week: 3 });
   });
 
+  it("says when big ideas come one after another with no time to use them", () => {
+    const term = (topics: string[]) => [{ term: 1, weeks: topics.map((topic, at) => lesson(at + 1, topic)) }];
+    expect(words(term(["Conditionals and Logic", "Loops", "Functions", "Our Quiz App"]))).toEqual([
+      "Term 1 week 2: weeks 1, 2 and 3 each start a new big idea: decisions, loops and functions. Give each one two weeks",
+    ]);
+    expect(words(term(["Loops: Repeat Work", "Loops: Make a Savings Counter", "Functions: One Job, One Name", "Functions: Make a Bill Splitter"]))).toEqual([]);
+  });
+
   it("lets tests and projects share a name", () => {
     expect(words([{ term: 1, weeks: [{ week: 1, topic: "First Test" }] }, { term: 2, weeks: [{ week: 1, topic: "First Test" }] }])).toEqual([]);
   });

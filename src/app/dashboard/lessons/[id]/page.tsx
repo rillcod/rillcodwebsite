@@ -2478,7 +2478,7 @@ function ActivitySteps({
               <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] font-black text-emerald-600 dark:text-emerald-400 shrink-0">
                 {sIdx + 1}
               </div>
-              <p className="text-sm font-medium text-muted-foreground leading-relaxed pt-1 group-hover/step:text-foreground transition-colors">
+              <p className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium text-muted-foreground leading-relaxed pt-1 group-hover/step:text-foreground transition-colors">
                 {step}
               </p>
             </div>
@@ -3227,7 +3227,7 @@ function CanvaRenderer({
                     </div>
                     <div>
                       <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.5em] mb-1">
-                        Interactive Synthesis Lab
+                        Do it yourself
                       </p>
                       <h3 className="text-xl font-black uppercase tracking-tight text-foreground">
                         {block.title || "Practical Implementation"}
@@ -3235,6 +3235,7 @@ function CanvaRenderer({
                     </div>
                   </div>
                   <div className="space-y-6">
+                    {Array.isArray(block.steps) && block.instructions && <BlockMarkdown content={block.instructions} className="text-base font-medium" />}
                     {block.steps && Array.isArray(block.steps) ? (
                       <ActivitySteps
                         steps={block.steps}

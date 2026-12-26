@@ -21,14 +21,22 @@ describe('the activity book for a term', () => {
     expect(bookWeeks(scheme).map((week) => week.topic)).toEqual(['Mini-Game Design', 'Variables: Keeping Score', 'First Assessment: Variables', 'End-of-Term Project: Our Game']);
     expect(html).not.toContain('Moved to next term');
     expect(html.match(/<section class="page /g)).toHaveLength(termBookCost(scheme).pages);
-    expect(termBookCost(scheme)).toEqual({ pages: 10, perCopy: 80 + 9 * 40 });
+    expect(termBookCost(scheme)).toEqual({ pages: 11, perCopy: 11 * 40 });
     // A young class has one page for each lesson.
-    expect(termBookCost({ ...scheme, className: 'Basic 2' }).pages).toBe(8);
+    expect(termBookCost({ ...scheme, className: 'Basic 2' }).pages).toBe(9);
   });
   it('uses the lesson’s own task and aims, safely', () => {
     expect(html).toContain('Make a cat that counts &lt;mangoes&gt;.');
     expect(html).toContain('Make a score');
     expect(html).toContain('Sunflower');
+  });
+  it('has a square on each lesson that opens its own practice', () => {
+    const scan = { 'now:1': '/practice/abc', 'from:o:9': '/practice/def' };
+    const linked = buildTermBookHTML(scheme, { scan });
+    expect(linked.match(/class="tb-scan"/g)).toHaveLength(2);
+    expect(html).not.toContain('class="tb-scan"');
+    expect(html).not.toContain('Scan the square');
+    expect(findGreyscaleViolations(linked)).toEqual([]);
   });
   it('prints the working pages in one ink', () => {
     expect(findGreyscaleViolations(html)).toEqual([]);

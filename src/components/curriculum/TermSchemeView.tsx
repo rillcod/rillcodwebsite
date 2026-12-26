@@ -1,6 +1,6 @@
 'use client';
 
-import { lessonLevels } from '@/lib/practice/steps';
+import { LessonGuide } from '@/components/curriculum/LessonGuide';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -117,11 +117,10 @@ function SchoolDate({ date }: { date: SchemeDate }) {
   );
 }
 
-function Week({ week, now, team, staff, className, course, busy, onTaught, onCarry, onSheet }: {
-  week: SchemeWeek; now: boolean; team: string[]; staff?: SchemeStaff; className: string; course: string; busy: boolean;
+function Week({ week, now, team, staff, scheme, busy, onTaught, onCarry, onSheet }: {
+  week: SchemeWeek; now: boolean; team: string[]; staff?: SchemeStaff; scheme: Scheme; busy: boolean;
   onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void; onSheet: () => void;
 }) {
-  const levels = staff && week.kind === 'lesson' && !week.carried ? lessonLevels(week.task, className, course) : null;
   return (
     <li className={`flex gap-3 p-4 sm:gap-5 sm:px-6 ${now ? 'bg-primary/10' : ''}`} aria-current={now ? 'date' : undefined}>
       <div className="w-14 shrink-0 text-center">
@@ -151,15 +150,7 @@ function Week({ week, now, team, staff, className, course, busy, onTaught, onCar
           </details>
         )}
         {team.length > 0 && <p className="mt-2 text-sm"><span className="font-semibold">Team project:</span> {team.join(', ')}</p>}
-        {levels && (
-          <details open={now} className="mt-1 text-sm">
-            <summary className="flex min-h-10 cursor-pointer items-center font-semibold text-primary">Level 1 and Level 2 in this lesson</summary>
-            <dl className="grid gap-2 pb-2 leading-6 sm:grid-cols-2">
-              <div className="rounded-xl border border-border bg-card p-3"><dt className="font-bold">Level 1, with help</dt><dd className="break-words">{levels.one}</dd></div>
-              <div className="rounded-xl border border-border bg-card p-3"><dt className="font-bold">Level 2, alone</dt><dd className="break-words">{levels.two}</dd></div>
-            </dl>
-          </details>
-        )}
+        {staff && !week.carried && <LessonGuide week={week} scheme={scheme} open={now} />}
         <div className="mt-1 flex flex-wrap empty:hidden">
           {(now || week.taught) && week.kind === 'lesson' && <button type="button" onClick={onSheet} className={LINK}>Practice sheet</button>}
           {staff && (<>
@@ -438,7 +429,7 @@ export function TermSchemeView() {
           <ol className="divide-y divide-border">
             {schemeRows(scheme).map((row) => (row.date
               ? <SchoolDate key={`${row.date.kind}-${row.date.start}`} date={row.date} />
-              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} team={teamSteps[scheme.weeks.indexOf(row.week)]?.map((step) => step.label) ?? []} staff={scheme.staff} className={scheme.className} course={scheme.courseTitle} busy={busy || loading}
+              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} team={teamSteps[scheme.weeks.indexOf(row.week)]?.map((step) => step.label) ?? []} staff={scheme.staff} scheme={scheme} busy={busy || loading}
                   onTaught={(taught) => void change(saveTaught(scheme.classId, scheme.id, [row.week.week], scheme.staff?.sessions ?? 1, taught))}
                   onCarry={(on) => carry(row.week.week, on)}
                   onSheet={() => setSheet(row.week)} />))}

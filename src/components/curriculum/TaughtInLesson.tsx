@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { savePart, type Scheme } from '@/components/curriculum/TermSchemeView';
+import { LessonGuide } from '@/components/curriculum/LessonGuide';
 import { TeamTicks } from '@/components/teams/TeamTicks';
 import { lessonToRecord, nextLesson, schemeCoverage } from '@/lib/academic/term-scheme';
 import { buildSchemeHref } from '@/lib/curriculum/href';
@@ -72,6 +73,7 @@ export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTo
   const first = owed.length ? `${owed[0].planId}:${owed[0].week}` : week === null ? '' : `${scheme.id}:${week}`;
   const choice = choices.find((item) => item.value === (picked || first));
   const lesson = choice?.planId === scheme.id ? nextLesson(held, choice.week, sessions) : 1;
+  const shown = choice?.planId === scheme.id ? scheme.weeks.find((item) => item.week === choice.week) : undefined;
   const topicOf = (n: number) => scheme.weeks.find((item) => item.week === n)?.topic ?? '';
   const next = schemeCoverage(scheme).next;
 
@@ -115,6 +117,7 @@ export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTo
               {choices.map((item) => <option key={item.value} value={item.value}>{item.text}</option>)}
             </select>
           </label>
+          {shown && <LessonGuide key={shown.week} week={shown} scheme={scheme} />}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={busy || !choice} onClick={() => void record()} className={`${BUTTON} bg-primary text-primary-foreground`}>
               {busy ? 'Saving…' : 'Mark as taught'}

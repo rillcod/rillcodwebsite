@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
+import { STARTER_CODE } from '@/lib/lab/starter-code';
 import { createClient } from '@/lib/supabase/client';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -33,13 +34,6 @@ const LANGUAGES = [
   { id: 'robotics',   name: 'Robotics',    emoji: '🤖', color: 'text-cyan-600 dark:text-cyan-400',    bg: 'bg-cyan-500/10',    border: 'border-cyan-500/30',    desc: 'Simulate & Code' },
 ];
 
-const STARTER_CODE: Record<string, string> = {
-  python:     `print("Hello, Rillcod! 🚀")\n\nfor i in range(5):\n    print(f"Step {i+1}: Keep coding! 💪")`,
-  javascript: `console.log("Hello from Rillcod! 🚀");\n\nconst greet = (name) => console.log(\`Hey \${name}, you're awesome! 🌟\`);\ngreet("Coder");`,
-  html:       `<!DOCTYPE html>\n<html>\n<head><style>\nbody{background:#0f172a;color:white;font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}\n.card{background:rgba(255,255,255,.05);padding:2rem;border-radius:1.5rem;border:1px solid rgba(255,255,255,.1);text-align:center}\nh1{color:#8b5cf6;margin:0 0 .5rem}\n.btn{background:#8b5cf6;color:white;border:none;padding:.75rem 2rem;border-radius:.75rem;font-weight:bold;cursor:pointer;margin-top:1rem}\n</style></head>\n<body><div class="card">\n  <h1>🚀 Rillcod Studio</h1>\n  <p>Edit this code to see changes live!</p>\n  <button class="btn" onclick="this.textContent='🎉 Clicked!'">Click Me!</button>\n</div></body></html>`,
-  robotics:   `# 🤖 Control your robot!\nrobot.forward(100)\nrobot.turnRight(90)\nrobot.forward(100)\nrobot.turnRight(90)\nrobot.forward(100)\nrobot.turnRight(90)\nrobot.forward(100)\nrobot.turnRight(90)`,
-  blockly:    '',
-};
 
 const HTML_SNIPPETS = [
   { name: 'Film link',  cat: 'Film', code: '<a href="https://youtu.be/PUT-YOUR-FILM-HERE" style="display:inline-block;background:#111827;color:white;padding:1rem 1.5rem;border-radius:.75rem;font-weight:bold;text-decoration:none">▶ Watch our film</a>' },
@@ -181,8 +175,6 @@ export default function CodeStudioPage() {
   const [liveUpdate, setLiveUpdate]       = useState(true);
   const [terminalHeight, setTerminalHeight] = useState(220);
   const [showAIModal, setShowAIModal]     = useState(false);
-  const [aiPrompt, setAiPrompt]           = useState('');
-  const [isAIGenerating, setIsAIGenerating] = useState(false);
   const [isPyodideLoading, setIsPyodideLoading] = useState(false);
   const [copiedCode, setCopiedCode]       = useState(false);
   const isResizing = useRef(false);
@@ -470,17 +462,19 @@ import json; robot=Robot()`);
     navigator.clipboard.writeText(code).then(() => { setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); toast.success('Code copied!'); });
   }, [code]);
 
-  const generateWithAI = useCallback(async () => {
-    if (!isTeacher || !aiPrompt.trim()) return;
-    setIsAIGenerating(true);
-    try {
-      const r = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'code-generation', topic: aiPrompt, subject: lang }) });
-      const d = await r.json();
-      if (r.ok && d.data?.code) { setCode(d.data.code); toast.success('AI code generated! 🤖'); setShowAIModal(false); setAiPrompt(''); }
-      else { setCode((LAB_EXAMPLES as any)[lang]?.[0]?.code || STARTER_CODE[lang]); toast.info('Using template example'); }
-    } catch { toast.error('AI failed'); }
-    setIsAIGenerating(false);
-  }, [isTeacher, aiPrompt, lang]);
+  /** The learner's own file, to open in a browser, Thonny or any code editor. */
+  const downloadCode = useCallback(() => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([code], { type: 'text/plain;charset=utf-8' }));
+    link.download = `${(activeProject?.title || 'my-work').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'my-work'}.${lang === 'html' ? 'html' : lang === 'javascript' ? 'js' : 'py'}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  }, [code, lang, activeProject]);
+
+  const useAICode = useCallback((next: string) => {
+    setCode(next); setEditorMode('code');
+    toast.success(isTeacher ? 'The code is in the editor.' : 'It is in your editor. Now change one thing yourself, then save it.');
+  }, [isTeacher]);
 
   // ── Level info ──
   const levelInfo = useMemo(() => {
@@ -541,8 +535,6 @@ import json; robot=Robot()`);
       liveUpdate={liveUpdate}
       terminalHeight={terminalHeight}
       showAIModal={showAIModal}
-      aiPrompt={aiPrompt}
-      isAIGenerating={isAIGenerating}
       LANGUAGES={LANGUAGES}
       LAB_EXAMPLES={LAB_EXAMPLES}
       HTML_SNIPPETS={HTML_SNIPPETS}
@@ -556,7 +548,6 @@ import json; robot=Robot()`);
       setLiveUpdate={setLiveUpdate}
       setShowLeaderboard={setShowLeaderboard}
       setShowAIModal={setShowAIModal}
-      setAiPrompt={setAiPrompt}
       setConsoleLogs={setConsoleLogs}
       handleLangChange={handleLangChange}
       runCode={runCode}
@@ -569,7 +560,8 @@ import json; robot=Robot()`);
       insertSnippet={insertSnippet}
       addPicture={addPicture}
       copyCode={copyCode}
-      generateWithAI={generateWithAI}
+      downloadCode={downloadCode}
+      useAICode={useAICode}
       startResizing={startResizing}
       initPyodide={initPyodide}
       onRobotFinish={() => setRunning(false)}

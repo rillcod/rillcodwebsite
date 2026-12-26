@@ -7,18 +7,24 @@
  * The year book is planned from a level's yearly focus; this one has a page for each topic
  * the class will really be taught, so the page a learner opens is this week's lesson.
  *
- * A lesson is the same page as the home practice sheet, with the class task on it. From Basic 4 it
- * is two pages: one to learn it, one to make it, test it and make it better.
+ * A lesson is the same work as the home practice sheet and the teacher's lesson guide, with the
+ * class task on it. From Basic 4 it is two pages: one to learn it, one to make it and test it. Test
+ * weeks have real questions from the lessons before them. The teacher's copy is the same book with
+ * the answers in.
  */
+import QRCode from 'qrcode';
 import { brandContact } from '@/config/brand';
 import { WEEK_KIND_LABELS, type SchemeWeek, type TermScheme } from '@/lib/academic/term-scheme';
 import { stepsInWeeks, TEAM_KINDS, teamKindFor, type TeamStep } from '@/lib/teams/teams';
 import { PRINT_COST } from './plan';
 import type { SessionTerm } from './session-terms';
-import { freshActivity, type Activity } from './activities';
+import { pickOne, svg, type Activity } from './activities';
+import { codeLines, lineMeaning } from './guided';
+import { nextActivity, termProject } from './lesson-guide';
+import { ANY_WORK, PUT_RIGHT } from './put-right';
 import { classLevel, lessonLevels } from '@/lib/practice/steps';
-import { FACES, lessonActivity, levelOne, levelTwo, part, remember, says, SHEET_STYLES } from './practice-sheet';
-import { colourPage, doneBox, drawBox, esc, monoPage, ruledLines, STYLES, twoColumnGrid } from './workbook-html';
+import { FACES, goalOf, levelOne, levelTwo, part, reasonOf, remember, rememberLine, says, SHEET_STYLES, testQuestions } from './practice-sheet';
+import { colourPage, COVER_WEB, coverTop, doneBox, esc, monoPage, ruledLines, STYLES } from './workbook-html';
 
 type BookWeek = Pick<SchemeWeek, 'topic' | 'kind' | 'points' | 'goals' | 'starts' | 'task'> & { label: string; key: string };
 
@@ -29,6 +35,10 @@ export type BookChoice = {
   /** Lessons left out, as `term:week`. */
   skip?: readonly string[];
   pages?: 'auto' | 'one' | 'two';
+  /** The home practice for each lesson, by the lesson's key, for the square a phone can scan. */
+  scan?: Readonly<Record<string, string>>;
+  /** The same book with the answers in. */
+  teacher?: boolean;
 };
 type BookTerm = { number: number | null; label: string; weeks: BookWeek[] };
 
@@ -64,54 +74,145 @@ const twoPages = (scheme: TermScheme, week: BookWeek, pages: BookChoice['pages']
 export function termBookCost(scheme: TermScheme, choice: BookChoice = {}): { pages: number; perCopy: number } {
   const terms = bookTerms(scheme, choice);
   const weeks = terms.flatMap((term) => term.weeks);
-  // Each term opens with its topics and its team project, and closes with what was made.
-  const inside = weeks.length + weeks.filter((week) => twoPages(scheme, week, choice.pages)).length + terms.length * 3
-    + (withRoad(choice) ? 1 : 0) + (withRoad(choice) && isLast(terms) ? 1 : 0);
-  return { pages: inside + 1, perCopy: PRINT_COST.colour + inside * PRINT_COST.mono };
+  // Each term opens with its topics and its team project, and closes with the show and what was made.
+  const inside = weeks.length + weeks.filter((week) => twoPages(scheme, week, choice.pages)).length + terms.length * 4
+    + (choice.teacher ? 1 : 0) + (withRoad(choice) ? 1 : 0) + (withRoad(choice) && isLast(terms) ? 1 : 0);
+  return { pages: inside + 1, perCopy: (inside + 1) * PRINT_COST.mono };
 }
 
 const bullets = (items: string[], most: number) =>
   `<ul class="tb-list">${items.slice(0, most).map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`;
 
-const step = (number: number, title: string, words: string) =>
-  `<div class="m-step"><span class="m-step-n">${number}</span><div><b>${title}</b><p>${esc(words)}</p></div></div>`;
+const write = (label: string, answer = '') => `<div class="ac-line"><b>${label}</b>${answer ? `<span class="gd-key">${esc(answer)}</span>` : '<i class="ac-fill"></i>'}</div>`;
+const pick = (items: readonly string[]) => `<p class="tb-picks">${items.map((item) => `<b class="gd-pick">${esc(item)}</b>`).join(' ')}</p>`;
 
 const DONE = `<div class="done"><span class="done-box"></span><span class="done-label">Level 1 done</span><span class="done-box"></span><span class="done-label">Level 2 done</span><span class="done-sign">Teacher</span></div>`;
 
+const STAR = svg(24, 24, '<path d="M12 2l3 6.6 7 .8-5.2 4.8 1.4 7L12 17.7 5.8 21.2l1.4-7L2 9.4l7-.8z"/>', 'tb-star');
+/** Five stars to colour in. */
+const STARS = `<span class="tb-stars">${STAR.repeat(5)}</span>`;
+
+/** A square that opens this lesson's practice on a phone. The score goes to the teacher. */
+function scanSquare(path: string | undefined): string {
+  if (!path) return '';
+  const { modules } = QRCode.create(`${brandContact.siteUrl}${path}`, { errorCorrectionLevel: 'L' });
+  const { size, data } = modules;
+  let dots = '';
+  for (let row = 0; row < size; row++) for (let at = 0; at < size; at++) if (data[row * size + at]) dots += `M${at + 2} ${row + 2}h1v1h-1z`;
+  return `<svg class="tb-scan" viewBox="0 0 ${size + 4} ${size + 4}" role="img" aria-label="Scan to practise" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="${dots}"/></svg>`;
+}
+
+/** Two minutes with the person beside them, so every lesson has something to do together. */
+const TOGETHER = [
+  'Swap books. Write one thing they did well',
+  'Ask them question 2 from Level 1. Write their answer',
+  'Ask them what your work is for. Write what they say',
+  'Find one spelling mistake in each other’s work. Write it correctly',
+  'Ask them what you should add. Write it',
+  'Tell them where people could use this. Write the place',
+  'Write one question about today for them to answer',
+  'Each say today’s lesson in one sentence. Write the better one',
+  'Show them your hardest part. Write what they would do',
+  'Ask them to use your work. Write the first thing they did',
+];
+const together = (index: number) => `<div class="ac-line tb-pair"><b>With a partner</b><span>${TOGETHER[index % TOGETHER.length]}</span><i class="ac-fill"></i></div>`;
+
+/** Read the example line by line. A lesson that is not code has one poor piece of work to put right. */
+function understand(activity: Activity, key: boolean): string {
+  const { guide } = activity;
+  if (guide) {
+    const lines = codeLines(guide.code).filter((line) => !/^[\s})\];,]+$/.test(line)).slice(0, 7);
+    return part('What does each line do?', `<p>Read each line. Say it to a partner, then write it in your own words.</p>
+      <table class="tb-lines"><tbody>${lines.map((line, at) => `<tr><td><pre>${esc(line)}</pre></td><td>${key || at === 0 ? `<span class="gd-key">${esc(lineMeaning(line))}</span>` : ''}</td></tr>`).join('')}</tbody></table>
+      ${write('The hardest line for me is')}`, 'ps-main');
+  }
+  const { story, bad, fix } = PUT_RIGHT[activity.title] ?? ANY_WORK;
+  return part('Put this right', `<p>${esc(story)}</p><p class="tb-bad">${esc(bad)}</p><p><b>Write it better. Fill in these three lines.</b></p>${fix.map(([ask, answer], at) => `<div class="tb-point"><p><b>${at + 1}.</b> ${esc(ask)}</p>${key ? `<span class="gd-key">${esc(answer)}</span>` : '<i class="tb-long"></i>'}</div>`).join('')}`, 'ps-main');
+}
+
+/** Lines that take whatever room is left on the page, and none when there is none. */
+const ROOM = `<div class="tb-room"><b>My own version, from the first line to the last</b><i></i></div>`;
+
+/** Real things to try, what should happen, and room for what did. */
+function testTable(activity: Activity): string {
+  const second = activity.guide && activity.title === activity.guide.next?.title;
+  const rows = !activity.guide ? [['Show it to someone who was not here. Ask: “What is this about?”', 'They tell you the right thing'], ['Ask them: “What did you not understand?”', 'They say “nothing”'], ['Read every word aloud', 'No spelling mistake']]
+    : second ? [['Run it', 'It shows the same as step 1'], ['Move one line to the wrong place', 'It shows something else. Put it back'], ['Run your own version', 'It shows your own words']] : activity.guide.tests;
+  return part(activity.guide ? 'Test it' : 'Try it on a real person', `<table class="tb-test"><thead><tr><th>Try this</th><th>It should do this</th><th>Did it? Circle one</th></tr></thead><tbody>${rows.map(([tried, should]) => `<tr><td>${esc(tried)}</td><td>${esc(should)}</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr>`).join('')}</tbody></table>${write(activity.guide ? 'If you circled no, write the line you changed' : 'If you circled no, write what you changed')}`);
+}
+
 /** One page for young classes, two from Basic 4. The class task says what each level does. */
-function lessonPages(scheme: TermScheme, week: BookWeek, index: number, eyebrow: string, foot: string, pages: BookChoice['pages'], used: Activity[]): string {
+function lessonPages(scheme: TermScheme, week: BookWeek, index: number, eyebrow: string, foot: string, choice: BookChoice, used: Activity[]): string {
+  const { pages, teacher: key = false } = choice;
+  const square = scanSquare(choice.scan?.[week.key]);
+  const activity = nextActivity(week, scheme, used);
+  const goal = says(goalOf(activity), `<div class="ps-why">${reasonOf(activity)}</div>`, square);
   const levels = lessonLevels(week.task, scheme.className, scheme.courseTitle);
   const written = /\blevel\s*2\b/i.test(week.task ?? '');
-  const task = says(`In class: ${esc(written ? levels.one : week.task || 'follow your teacher, then make it again on your own.')}`);
-  const activity = freshActivity(lessonActivity(week, scheme), used);
-  used.push(activity);
+  const task = written ? `<p><b>Class task.</b> Level 1: ${esc(levels.one)} Level 2: ${esc(levels.two)}</p>` : week.task ? `<p><b>Class task:</b> ${esc(week.task)}</p>` : '';
   // Different numbers from the home sheet, so nobody can copy one from the other.
   const seed = (index + 1) * 104729;
-  if (!twoPages(scheme, week, pages)) return monoPage(week.topic, eyebrow, `${task}${remember(week)}${levelOne(week, scheme, seed)}${levelTwo(activity)}${DONE}`, foot);
-  return `${monoPage(week.topic, `${eyebrow} · Learn it`, `${remember(week, 'What I learned')}${levelOne(week, scheme, seed, 2)}
-    ${part('Write it out', `<p>Write the most important part of today’s code or plan. Beside each line, say what it does.</p><div class="tb-code"><div><b>My work</b>${ruledLines(4)}</div><div><b>What it does</b>${ruledLines(4)}</div></div>`, 'ps-main tb-write')}
+  if (!twoPages(scheme, week, pages)) return monoPage(week.topic, eyebrow, `${goal}${rememberLine(week)}${levelOne(week, scheme, seed, 1, key)}${levelTwo(activity, key)}${task}${together(index)}${DONE}`, foot);
+  return `${monoPage(week.topic, `${eyebrow} · Learn it`, `${goal}${remember(week, 'What I learned')}${levelOne(week, scheme, seed, 1, key)}${understand(activity, key)}
+    ${together(index)}
     <div class="ps-end"><div><b>How did it go? Colour one.</b><div>${FACES}</div></div><div><b>I still want to ask</b><i></i></div></div>`, foot)}
-  ${monoPage(week.topic, `${eyebrow} · Make it`, `${written ? says(`Level 1: ${esc(levels.one)} Level 2: ${esc(levels.two)}`) : task}${levelTwo(activity)}
-    ${part('Test it and make it better', `<table class="tb-test"><thead><tr><th>What I tried</th><th>What happened</th><th>What I changed</th></tr></thead><tbody>${'<tr><td></td><td></td><td></td></tr>'.repeat(3)}</tbody></table>`)}
+  ${monoPage(week.topic, `${eyebrow} · Make it`, `${(activity.guide ? levelTwo(activity, key).replace(/<\/div>$/, `${ROOM}</div>`) : levelTwo(activity, key))}${task}${testTable(activity)}
     <div class="ac-line"><b>I showed it to</b><i class="ac-fill"></i><b>They said</b><i class="ac-fill" style="flex:2"></i></div>${DONE}`, foot)}`;
 }
 
-function weekPage(scheme: TermScheme, week: BookWeek, steps: TeamStep[], index: number, foot: string, pages: BookChoice['pages'], used: Activity[]): string {
-  const eyebrow = [week.label, week.starts, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind], steps.length ? `Team: ${steps.map((step) => step.label).join(', ')}` : ''].filter(Boolean).join(' · ');
-  if (week.kind === 'lesson') return lessonPages(scheme, week, index, eyebrow, foot, pages, used);
-  const aims = week.goals.length ? week.goals : week.points;
-  const page = (body: string) => monoPage(week.topic, eyebrow, body + doneBox(), foot);
+type Made = { week: BookWeek; activity: Activity };
 
-  // Many terms end with a project in the examination week.
-  if (!isProject(week)) {
-    return page(`${week.points.length ? `<div class="m-panel"><b>Get ready for these</b>${bullets(week.points, 6)}</div>` : ''}
-      ${twoColumnGrid('I know this well', 'I will practise this')}
-      <div class="m-panel"><b>My teacher’s advice</b>${ruledLines(3)}</div>`);
-  }
-  return page(`${week.task ? step(1, 'Make it', week.task) : aims.length ? `<div class="m-panel"><b>What to make</b>${bullets(aims, 4)}</div>` : ''}
-    ${drawBox('My plan, or a drawing of what I made')}
-    <div class="m-panel"><b>The hardest part, and how I solved it</b>${ruledLines(4)}</div>`);
+/** A long lesson name would push the last lines off the sheet, so it is cut at its first comma or colon. */
+const shortName = (week: BookWeek) => week.topic.length <= 34 ? week.topic : `${week.label}: ${week.topic.split(/[:,]/)[0].trim()}`;
+
+/** Nine questions and one thing to show, marked out of 20, all from lessons already taught. */
+function testPage(scheme: TermScheme, week: BookWeek, made: Made[], index: number, eyebrow: string, foot: string, key: boolean): string {
+  const show = [...made].reverse().find((item) => item.activity.guide)?.activity ?? made[made.length - 1].activity;
+  const { guide } = show;
+  const change = guide ? guide.change[0] : 'Your teacher will choose one thing for you to change.';
+  const marks: Array<[string, number]> = guide ? [['It starts and works', 3], ['I made the change by myself', 3], ['I can say what each part does', 3], ['I can say one thing I would add', 2]]
+    : [['I can show the finished work', 3], ['I made the change by myself', 3], ['I can say why I made it this way', 3], ['I can say what to do better', 2]];
+  return monoPage(week.topic, eyebrow, `<div class="ps-name"><span>Name</span><i></i><span>Date</span><i></i><span class="tb-score">Score&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ 20</span></div>
+    ${part('Part 1: circle the right answer (1 mark each, 9 marks)', testQuestions(made.map((item) => item.week), scheme, (index + 1) * 15485863, key))}
+    ${part('Part 2: show your teacher (11 marks)', `<p>Open your work from “${esc(show.title)}”. ${esc(change)}</p>
+      <table class="tb-marks"><tbody>${marks.map(([item, marks]) => `<td>${item} <b>(${marks}&nbsp;marks)</b></td><td><span class="done-box"></span></td>`).reduce((rows, cell, n) => rows + (n % 2 ? `${cell}</tr>` : `<tr>${cell}`), '')}</tbody></table>${key && show.guide ? `<p class="gd-key">What you should see: ${esc(show.guide.change[1])}</p>` : ''}`)}
+    ${part('What I will practise next', `<p>Circle the lessons you want to do again with a partner.</p>${pick([...new Set(made.slice(-6).map((item) => shortName(item.week)))])}<p>I will practise on: ${pickOne(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])}</p>`, 'ps-main')}`, foot);
 }
+
+/** The term project, built from the pieces the lessons made. */
+function projectPage(week: BookWeek, made: Made[], eyebrow: string, foot: string): string {
+  const task = week.task || (week.goals.length ? week.goals.slice(0, 2).join('. ') : week.points.length ? `You will need: ${week.points.slice(0, 3).join('; ')}.` : '');
+  return monoPage(week.topic, eyebrow, `${task ? says(esc(task)) : ''}
+    ${part('1. Who is it for?', `${pick(['my family', 'younger children', 'my school', 'a shop', 'my friends'])}<p class="ac-see"><b>Example:</b> Mama Tee forgets who owes her money. Our app helps her by keeping the list.</p>${write('Their problem is')}${write('It helps them by')}`)}
+    ${part('2. Which pieces will you use?', `<p>You already made these. Circle at least three, then open them and use them again.</p>${pick([...new Set(made.map((item) => item.activity.title))].slice(-10))}`)}
+    ${part('3. Draw it, then build one part at a time', `<p class="ac-see"><b>Example:</b> First I build a box to type a name. It works when I type Ada and see Ada.</p><div class="tb-build"><div class="ac-box"><b>What people will see</b></div><div>${['First I build', 'It works when', 'Then I build', 'It works when', 'Last I build', 'It works when'].map((label) => write(label)).join('')}</div></div>`, 'ps-main')}
+    ${part('4. Test it with a real person', `<table class="tb-test"><thead><tr><th style="width:42%">Try this</th><th style="width:26%">It should do this</th><th>Did it? Circle one</th></tr></thead><tbody><tr><td>Give it to someone. Do not help them.</td><td>They know what to do</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr><tr><td>Let them press or type the wrong thing</td><td>It does not stop working</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr></tbody></table>${write('What I fixed after that')}`)}${doneBox()}`, foot);
+}
+
+function weekPage(scheme: TermScheme, week: BookWeek, steps: TeamStep[], index: number, foot: string, choice: BookChoice, used: Activity[], made: Made[], since: Made[]): string {
+  const eyebrow = [week.label, week.starts, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind], steps.length ? `Team: ${steps.map((step) => step.label).join(', ')}` : ''].filter(Boolean).join(' · ');
+  if (week.kind === 'lesson') return lessonPages(scheme, week, index, eyebrow, foot, choice, used);
+  // Many terms end with a project in the examination week.
+  if (isProject(week)) return projectPage(week, made, eyebrow, foot);
+  const taught = week.kind === 'exam' || !since.length ? made : since;
+  if (taught.length) return testPage(scheme, week, taught, index, eyebrow, foot, !!choice.teacher);
+  return monoPage(week.topic, eyebrow, `${week.points.length ? `<div class="m-panel"><b>Get ready for these</b>${bullets(week.points, 6)}</div>` : ''}<div class="m-panel"><b>My questions for the teacher</b>${ruledLines(4)}</div>${doneBox()}`, foot);
+}
+
+/** The first page of the teacher's copy. The lesson guide on the Scheme of Work follows the same steps. */
+const teachPage = (scheme: TermScheme) => monoPage('How to teach from this book', 'Teacher’s copy', `
+    <p class="m-lede">Answers are filled in or marked in black. Open the class on the Scheme of Work page for the full guide to each lesson.</p>
+    <table class="tb-plan"><tbody>${[
+      ['5 minutes', 'Start', 'Ask what they remember. Read out what they will have at the end.'],
+      ['10 minutes', 'See it work', 'Show the example working before you explain it. Ask what each line does.'],
+      ['20 minutes', 'Change it and add to it', 'Everyone does steps 2 and 3. Walk round. Give a clue, not the answer.'],
+      ['15 minutes', 'Make it yours', 'They choose what it is about. Nobody copies the example.'],
+      ['10 minutes', 'Test and show', 'They swap, try the tests and tell each other what to fix. Tick the books.'],
+    ].map(([time, title, words]) => `<tr><td>${time}</td><td colspan="2"><b>${title}</b><br>${words}</td></tr>`).join('')}</tbody></table>
+    <div class="m-panel"><b>If a learner is slow</b><p>Let them finish step 2 well. Sit them beside someone who can explain. They do not need to finish every step.</p></div>
+    <div class="m-panel"><b>If a learner is fast</b><p>Ask for the class task, then one idea of their own. They can teach a friend.</p></div>
+    <div class="m-panel"><b>If there are few computers</b><p>One types, one reads the book aloud. Change places at every step. With no computer, they write what they think it will show.</p></div>
+    <div class="m-panel tb-goal"><b>My notes</b>${ruledLines(4)}</div>`, scheme.courseTitle);
 
 /** The team's own page: who is in it, and which lesson each step goes with. */
 function teamPage(scheme: TermScheme, weeks: BookWeek[], steps: TeamStep[][], name: string, foot: string): string {
@@ -121,6 +222,15 @@ function teamPage(scheme: TermScheme, weeks: BookWeek[], steps: TeamStep[][], na
     <p><b>We take turns to be:</b> ${esc(TEAM_KINDS[teamKindFor(scheme.courseTitle)].roles.join(', '))}.</p>
     <table class="tb-plan tm-steps"><tbody>${weeks.flatMap((week, i) => steps[i].map((step) => `<tr><td>${esc(week.label)}</td><td><b>${esc(step.label)}</b><br>${esc(step.ready)}</td><td><span class="done-box"></span></td></tr>`)).join('')}</tbody></table>
     <div class="m-panel tb-goal"><b>The part I did myself</b>${ruledLines(2)}</div>`, foot);
+}
+
+/** Show day: other people use the project, score it and say what to change. The class votes too. */
+function showPage(name: string, foot: string): string {
+  return monoPage('Our project show', name, `${says('Let people use your project. Watch them. Do not help at first!')}
+    <table class="plog tb-show"><thead><tr><th>Who used it</th><th>Colour the stars</th><th>They liked</th><th>They would change</th></tr></thead><tbody>${`<tr><td></td><td>${STARS}</td><td></td><td></td></tr>`.repeat(5)}</tbody></table>
+    <div class="ac-line"><b>We got</b><i class="ac-fill" style="flex:.3"></i><b>stars out of 25. The most stars came from</b><i class="ac-fill"></i></div>
+    ${part('Vote for other teams', `<p>You cannot vote for your own team.</p><div class="ac-line"><b>Helps people the most</b><i class="ac-fill"></i></div><div class="ac-line"><b>Explained it best</b><i class="ac-fill"></i></div><div class="ac-line"><b>Surprised me the most</b><i class="ac-fill"></i></div>`)}
+    <div class="m-panel tb-goal"><b>What we will change because of what people said</b>${ruledLines(3)}</div>`, foot);
 }
 
 /** The whole course on one page: three terms, one certificate. This book's terms are marked. */
@@ -149,40 +259,62 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
   const terms = bookTerms(scheme, choice);
   const span = terms.length > 1 ? `${terms[0].label} to ${terms[terms.length - 1].label}` : terms[0] && terms[0].number !== (choice.number ?? null) ? terms[0].label : scheme.termLabel;
   const cover = colourPage(`<div class="cov">
-      <div class="cov-top"><div class="cov-brand">${esc(brandContact.displayName)}</div><div class="cov-year">${esc(span)}</div></div>
-      <div class="cov-mid">
+      ${coverTop(span)}
+      <div class="cov-mid tb-mid">
         <h1 class="cov-title">${esc(scheme.courseTitle)}</h1>
-        <p class="cov-sub">My activity book</p>
+        <p class="cov-sub">${choice.teacher ? 'Teacher’s copy, with answers' : 'My activity book'}</p>
+        <div class="cov-art">Draw what you want to make</div>
       </div>
       <div class="cov-name">
         <label>This book belongs to</label><div class="cov-rule"></div>
         <label>My class</label><div class="cov-rule"></div>
         <label>My school</label><div class="cov-rule"><span class="cov-filled">${esc(scheme.schoolName)}</span></div>
       </div>
+      ${COVER_WEB}
     </div>`);
   const used: Activity[] = [];
   let lesson = 0;
   const inside = terms.map((term) => {
     const name = terms.length === 1 ? span : term.label;
-    const foot = `${scheme.courseTitle} · ${name}`;
+    const foot = `${scheme.courseTitle} · ${name}${choice.teacher ? ' · Teacher’s copy' : ''}`;
+    const project = termProject(term.weeks);
     const plan = monoPage('What I will learn', name, `
-      <p class="m-lede">Every lesson has its own page. Tick it when the work is done.</p>
+      <p class="m-lede">Every lesson has its own page. Tick it when the work is done.${term.weeks.some((week) => choice.scan?.[week.key]) ? ' Scan the square on a lesson page with a phone to practise. Your teacher sees your score.' : ''}</p>
       <table class="tb-plan"><tbody>${term.weeks.map((week) => `<tr><td>${esc(week.label)}</td><td>${esc(week.topic)}</td><td><span class="done-box"></span></td></tr>`).join('')}</tbody></table>
-      <div class="m-panel tb-goal"><b>My goal for this term</b>${ruledLines(4)}</div>`, foot);
+      ${part('How much can I do?', `<p>Colour the stars today. Come back in the last week and colour the second row.</p><div class="tb-know"><b>First week</b>${STARS}<b>Last week</b>${STARS}</div>`)}
+      ${part('Where this term is going', `<p>${project ? `We finish with: <b>${esc(project)}</b>. ` : ''}Each lesson gives you one piece for it. Who should it help? Circle one.</p>${pick(['my family', 'younger children', 'my school', 'a shop', 'my friends'])}${write('I want it to')}`)}`, foot);
     const steps = stepsInWeeks(teamKindFor(scheme.courseTitle), term.weeks);
+    const made: Made[] = [];
+    let since: Made[] = [];
+    const pagesOf = term.weeks.map((week, i) => {
+      const before = used.length;
+      const page = weekPage(scheme, week, steps[i], lesson++, foot, choice, used, made, since);
+      if (week.kind === 'lesson') { const item = { week, activity: used[before] }; made.push(item); since.push(item); } else since = [];
+      return page;
+    });
     const end = monoPage('What I made this term', 'Show this page at home', `
-      <table class="plog"><thead><tr><th>What I made</th><th>Date</th><th>Who I showed</th></tr></thead>
-      <tbody>${'<tr><td></td><td></td><td></td></tr>'.repeat(6)}</tbody></table>
+      <table class="tb-made"><thead><tr><th>I made</th><th>It works</th><th>In our project</th><th>Who I showed</th></tr></thead>
+      <tbody>${made.slice(0, 12).map((item) => `<tr><td>${esc(item.activity.title)}</td><td><span class="done-box"></span></td><td><span class="done-box"></span></td><td></td></tr>`).join('')}</tbody></table>
       <div class="m-panel tb-goal"><b>I am most proud of</b>${ruledLines(3)}</div>
       <div class="m-panel tb-goal"><b>A word from my parent</b>${ruledLines(3)}</div>`, foot);
-    return [plan, teamPage(scheme, term.weeks, steps, name, foot), ...term.weeks.map((week, i) => weekPage(scheme, week, steps[i], lesson++, foot, choice.pages, used)), end].join('\n');
+    return [plan, teamPage(scheme, term.weeks, steps, name, foot), ...pagesOf, showPage(name, foot), end].join('\n');
   }).join('\n');
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(scheme.courseTitle)} activity book, ${esc(span)}</title>
 <style>${STYLES}${SHEET_STYLES}
-  .tb-code { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr; gap: 6mm; font-size: 11.5pt; } .tb-code > div { display: flex; flex-direction: column; } .m-body .tb-write .lines { flex: 1; display: flex; min-height: 21mm; } .m-body .tb-write .line { margin-top: 0; }
-  .tb-test { width: 100%; border-collapse: collapse; font-size: 11pt; } .tb-test th, .tb-test td { border: 1.5px solid #000000; padding: 1mm 2mm; text-align: left; width: 33%; } .tb-test td { height: 12mm; }
+  .tb-mid { padding: 3mm 0 7mm; } body { counter-reset: sheet; } .page { counter-increment: sheet; } .m-foot > span::after { content: " · page " counter(sheet); }
+  .tb-star { width: 6mm; height: 6mm; } .tb-stars { display: inline-flex; gap: 1mm; } .tb-know { display: flex; align-items: center; justify-content: space-between; gap: 3mm; margin-top: 2mm; font-size: 11.5pt; } .tb-know .tb-star { width: 8mm; height: 8mm; }
+  .tb-scan { width: 18mm; height: 18mm; flex: none; margin: -1mm 0; } .page-mono { padding-bottom: 7.5mm; } .m-body { gap: 2.2mm; } .m-foot { padding-top: 2mm; } .m-head { margin-bottom: 2.4mm; } .done { padding-top: 2mm; } .done-box { width: 7mm; height: 7mm; } .tb-pair { min-height: 6mm; }
+  .tb-pair span { font-size: 11pt; } .tb-pair .ac-fill { min-width: 40mm; } .m-body .plog.tb-show td { height: 14mm; } .tb-show td:nth-child(2) { width: 42mm; } .tb-show th { width: 22%; }
+  .tb-lines { width: 100%; border-collapse: collapse; flex: 1; } .tb-lines td { border-bottom: 1px solid #777777; padding: .8mm 1mm; height: 8.4mm; font-size: 11pt; width: 50%; } .tb-lines pre { margin: 0; font-family: Consolas, 'Courier New', monospace; font-size: 10pt; white-space: pre-wrap; }
+  .tb-room { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; font-size: 11.5pt; } .tb-room i { flex: 1; background: repeating-linear-gradient(#ffffff00 0 7.6mm, #777777 7.6mm 7.9mm); } .ps-main:has(> .tb-room) > .gd { flex: none; } .ps-main:has(> .tb-room) .ac-two { flex: none; }
+  .page:has(.tb-marks) .m-body { gap: 1.8mm; } .page:has(.tb-marks) .ps-climb { gap: 2.4mm 0; } .page:has(.tb-marks) .ps-q { gap: 1mm; } .page:has(.tb-marks) .ps-q pre { font-size: 9.5pt; line-height: 1.2; } .page:has(.tb-marks) .ps-q > div { gap: 1mm; }
+  .tb-bad { align-self: flex-start; border: 2px solid #000000; border-radius: 4mm 4mm 4mm 0; padding: 1.6mm 4mm; background: #eeeeee; font-weight: 700; } .tb-long { flex: 1; min-height: 7mm; max-height: 14mm; border-bottom: 1.5px solid #000000; }
+  .tb-point { flex: 1; display: flex; flex-direction: column; font-size: 11.5pt; } .tb-picks { line-height: 1.9 !important; } .tb-score { border: 2px solid #000000; border-radius: 3mm; padding: 1mm 4mm; white-space: nowrap; } .tb-marks, .tb-made { width: 100%; border-collapse: collapse; font-size: 11.5pt; } .tb-marks td, .tb-made td, .tb-made th { border-bottom: 1px solid #777777; padding: 1mm 2mm; text-align: left; } .tb-marks td { padding: .5mm 2mm; } .tb-marks td:nth-child(odd) { width: 50%; } .tb-marks td:nth-child(even) { padding: .5mm 0; } .tb-made th:not(:first-child) { width: 27mm; } .tb-made th:last-child { width: 46mm; } .tb-marks .done-box, .tb-made .done-box { display: block; width: 6mm; height: 6mm; }
+  .tb-build { flex: 1; display: grid; grid-template-columns: 1fr 1.2fr; gap: 5mm; } .tb-build > div:last-child { display: flex; flex-direction: column; justify-content: space-between; }
+ 
+  .tb-test { width: 100%; border-collapse: collapse; font-size: 11pt; } .tb-test th, .tb-test td { border: 1.5px solid #000000; padding: 1mm 2mm; text-align: left; width: 33%; } .tb-test td { height: 9.5mm; }
   .rd { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 3mm; } .rd-leg { flex: 1; display: flex; gap: 5mm; position: relative; } .rd-leg:not(.rd-end)::before { content: ""; position: absolute; left: 6.5mm; top: 14mm; bottom: -5mm; border-left: 3px dashed #000000; }
   .rd-n { width: 14mm; height: 14mm; flex: none; border-radius: 50%; background: #000000; color: #ffffff; font-size: 17pt; font-weight: 800; line-height: 14mm; text-align: center; position: relative; } .rd-body { flex: 1; border: 2px solid #000000; border-radius: 4mm; padding: 2.5mm 4mm; display: flex; flex-direction: column; gap: 1.5mm; } .rd-body h3 { margin: 0; font-size: 13.5pt; } .rd-body em { float: right; font-style: normal; font-size: 10pt; border: 1.5px solid #000000; border-radius: 3mm; padding: .5mm 3mm; }
   .rd-body ul { flex: 1; margin: 0; padding: 0 0 0 5mm; columns: 2; column-gap: 7mm; font-size: 10.5pt; line-height: 1.3; } .rd-body li { break-inside: avoid; margin-bottom: 1mm; } .rd-sign { display: flex; align-items: flex-end; gap: 3mm; font-size: 10.5pt; } .rd-sign .done-box { width: 6mm; height: 6mm; } .rd-end { flex: none; } .rd-end .rd-body { background: #eeeeee; }
@@ -198,6 +330,7 @@ export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): 
   .m-panel .lines { min-height: 34mm; }
 </style></head><body>
 ${cover}
+${choice.teacher ? teachPage(scheme) : ''}
 ${withRoad(choice) ? roadPage(scheme, choice.session!, terms) : ''}
 ${inside}
 ${withRoad(choice) && isLast(terms) ? readyPage(scheme) : ''}

@@ -30,7 +30,7 @@ export const SENT_NOTE: Partial<Record<SendResult, string>> = {
 
 /** See the sheet, then send it or print it. No printer is needed at home. */
 export function PracticeSheet({ scheme, week, words, planId, onClose }: {
-  scheme: Pick<TermScheme, 'courseTitle' | 'termLabel' | 'className'> & Partial<Pick<TermScheme, 'weeks'>>; week: SchemeWeek;
+  scheme: Pick<TermScheme, 'courseTitle' | 'termLabel' | 'className'> & Partial<Pick<TermScheme, 'weeks' | 'carriedIn'>>; week: SchemeWeek;
   /** The message to go with it. Left out, the sheet's own words are used. */
   words?: string;
   /** The class plan, for its teacher: the message then carries the game link. */
@@ -39,8 +39,8 @@ export function PracticeSheet({ scheme, week, words, planId, onClose }: {
   const { link, loading } = usePractice(planId, week.week);
   const box = useRef<HTMLDialogElement>(null);
   const [note, setNote] = useState('');
-  const { courseTitle, termLabel, className } = scheme;
-  const html = useMemo(() => buildPracticeSheetHTML({ courseTitle, termLabel, className }, week), [courseTitle, termLabel, className, week]);
+  const { courseTitle, termLabel, className, weeks, carriedIn } = scheme;
+  const html = useMemo(() => buildPracticeSheetHTML({ courseTitle, termLabel, className, weeks, carriedIn }, week), [courseTitle, termLabel, className, weeks, carriedIn, week]);
   const { picture, drawing } = useSheetPicture(html, `Practice ${week.topic}`);
   const [shown, setShown] = useState('');
   useEffect(() => { if (!box.current?.open) box.current?.showModal(); }, []);

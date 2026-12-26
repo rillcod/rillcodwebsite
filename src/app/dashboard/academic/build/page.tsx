@@ -1854,7 +1854,7 @@ export default function CurriculumPage() {
   const thingsToCheck = checkCourse(curriculum?.content, (place) => {
     const part = isCohortFormat ? `Part ${place.term}` : TERM_LABEL[place.term] ?? `Term ${place.term}`;
     return `${place.year > 1 ? `Year ${place.year}, ` : ""}${part}, week ${place.week}`;
-  });
+  }, selectedCourse?.title);
   const taughtCount = tracking.filter((t) => t.status === "completed").length;
 
   const facts = [

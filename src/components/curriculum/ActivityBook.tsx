@@ -13,11 +13,12 @@ const PAGES: Array<[NonNullable<BookChoice['pages']>, string]> = [['auto', 'Best
 /** Make the right book: one class, one course, and the terms and lessons that belong in it. */
 export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null);
-  const [session, setSession] = useState<{ number: number | null; terms: SessionTerm[] } | null>(null);
+  const [session, setSession] = useState<{ number: number | null; terms: SessionTerm[]; scan?: Record<string, string> } | null>(null);
   const [problem, setProblem] = useState('');
   const [picked, setPicked] = useState<number[] | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
   const [pages, setPages] = useState<NonNullable<BookChoice['pages']>>('auto');
+  const [teacher, setTeacher] = useState(false);
   const [width, setWidth] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
 
@@ -44,7 +45,7 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
   const now = session?.number ?? null;
   const ready = terms.filter((term) => term.weeks.length || term.number === now).map((term) => term.number as number);
   const chosen = useMemo(() => picked ?? (now ? [now] : []), [picked, now]);
-  const choice = useMemo<BookChoice>(() => ({ session: terms, number: now, terms: chosen, skip, pages }), [terms, now, chosen, skip, pages]);
+  const choice = useMemo<BookChoice>(() => ({ session: terms, number: now, terms: chosen, skip, pages, teacher, scan: session?.scan }), [terms, now, chosen, skip, pages, teacher, session]);
   const lessons = useMemo(() => bookTerms(scheme, { ...choice, skip: [] }), [scheme, choice]);
   const empty = !bookTerms(scheme, choice).length;
   const html = useMemo(() => (empty ? '' : buildTermBookHTML(scheme, choice)), [scheme, choice, empty]);
@@ -82,6 +83,10 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
                 {again.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{again.join(' and ')} repeats lessons from an earlier term.</strong> Ask the office to release the new topics before you print.</p>}
               </fieldset>
             )}
+            <fieldset>
+              <legend className="mb-2 font-semibold">Who is it for?</legend>
+              <div className="flex flex-wrap gap-2">{([[false, 'Learners'], [true, 'Teacher, with answers']] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={teacher === on} onClick={() => setTeacher(on)} className={chip(teacher === on)}>{label}</button>)}</div>
+            </fieldset>
             <fieldset>
               <legend className="mb-2 font-semibold">Pages for each lesson</legend>
               <div className="flex flex-wrap gap-2">{PAGES.map(([key, label]) => <button key={key} type="button" aria-pressed={pages === key} onClick={() => setPages(key)} className={chip(pages === key)}>{label}</button>)}</div>

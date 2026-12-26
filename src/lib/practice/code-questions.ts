@@ -332,7 +332,7 @@ export type Lesson = { topic: string; points?: readonly string[]; /** The course
 const AI_AND_MEDIA: ReadonlyArray<[Idea, RegExp]> = [
   ['video', /\b(videos?|films?|movies?|clips?|animat\w+ with ai|storyboards?|veo|sora|capcut)\b/i],
   ['picture', /\b(images?|pictures? (with|using) ai|ai (art|pictures?|images?)|midjourney|photo ?edit\w*)\b/i],
-  ['prompt', /\b(prompts?|chatgpt|gemini|ai (helper|assistant|tools?|basics)|chatbots?)\b/i],
+  ['prompt', /\b(asking ai|prompts?|chatgpt|gemini|ai (helper|assistant|tools?|basics)|chatbots?)\b/i],
 ];
 /** A film course is about making the film, so each stage of the work has its own questions and task. */
 const FILM: ReadonlyArray<[Idea, RegExp]> = [
@@ -346,7 +346,7 @@ const WEB: ReadonlyArray<[Idea, RegExp]> = [
 ];
 /** First match wins, so the narrower ideas come before the wide ones. */
 const PYTHON: ReadonlyArray<[Idea, RegExp]> = [
-  ['objects', /\b(objects?|object-oriented|oop|classes|inheritance|methods?)\b/i], ['files', /\bfiles?\b/i], ['errors', /\b(errors?|try|except\w*|debug\w*)\b/i], ['dictionary', /\bdictionar\w+/i],
+  ['objects', /\b(objects?|object-oriented|oop|classes|inheritance|methods?)\b/i], ['files', /\b(files?|csv)\b/i], ['errors', /\b(errors?|try|except\w*|debug\w*|bugs?)\b/i], ['dictionary', /\bdictionar\w+/i],
   ['lists', /\b(lists?|tuples?|arrays?|comprehensions?)\b/i], ['modules', /\b(modules?|packages?|librar\w+)\b/i], ['functions', /\bfunctions?\b/i], ['loops', /\b(loops?|iterat\w+|repeat\w*|while)\b/i],
   ['choose', /\b(if|else|elif|condition\w*|decisions?|logic|booleans?)\b/i], ['io', /\b(input|output|format\w*|strings?)\b/i], ['operators', /\b(operators?|expressions?|maths?|calculat\w*)\b/i],
   ['chart', /\b(charts?|graphs?|survey\w*|pandas|statistics)\b/i], ['python', /\b(python|variables?|programming|coding)\b/i],
@@ -369,7 +369,7 @@ export const courseFamily = (course = ''): Family => FAMILIES.find(([, words]) =
 function orderFor(lesson: Lesson, level: PlayLevel): ReadonlyArray<[Idea, RegExp]> {
   const code = PYTHON.filter(([idea]) => idea !== 'chart');
   switch (courseFamily(lesson.course)) {
-    case 'scratch': return SCRATCH;
+    case 'scratch': return [[AI_AND_MEDIA[2][0], /\basking ai\b/i], ...SCRATCH];
     case 'python': return [...PYTHON, ...AI_AND_MEDIA, MODEL, WEB[0]];
     case 'web': return [...WEB.slice(0, 2), ...AI_AND_MEDIA, ...code, ...WEB.slice(2), MODEL];
     case 'robots': return SCRATCH;

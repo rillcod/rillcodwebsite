@@ -11,6 +11,7 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { reuseWeekContent } from "@/lib/academic/content-reuse-server";
 import { parseRequestSession } from "@/lib/academic/session-identity";
@@ -355,7 +356,9 @@ export async function POST(
             week.week,
             yearNumber
           );
-          const syllabusReference = buildSyllabusAnchorText(syllabusWeek);
+          // The same guide the teacher and the activity book use, so online work matches the lesson.
+          const guide = planWeekGuide(plan, Number(week.week));
+          const syllabusReference = withGuide(buildSyllabusAnchorText(syllabusWeek), guide);
 
           let aiData: { success: true; data: unknown };
           try {

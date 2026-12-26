@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ownPlan } from '@/lib/academic/own-plan';
+import { schemeWeeks } from '@/lib/academic/term-scheme';
+import { classLink } from '@/lib/practice/link';
 import { sessionTerms } from '@/lib/workbook/session-terms';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +31,19 @@ export async function GET(req: NextRequest) {
     const { data: releases, error } = ids.length ? await db.from('academic_curriculum_releases').select('id, content').in('id', ids).eq('status', 'published') : { data: [], error: null };
     if (error) throw error;
     const order = (row: { id: string }) => ids.indexOf(row.id);
+    // Each printed lesson opens its own practice. Only a published plan has one.
+    const scan: Record<string, string> = {};
+    for (const row of plans.data ?? []) {
+      const term = numberOf.get(row.term_id);
+      for (const week of schemeWeeks(row.plan_data, null)) {
+        if (week.kind !== 'lesson') continue;
+        const path = `/practice/${classLink(row.id, week.week)}`;
+        scan[`from:${row.id}:${week.week}`] = path;
+        scan[`${row.id === plan.id ? 'now' : term}:${week.week}`] = path;
+      }
+    }
     return reply({ data: {
+      scan,
       number: Number(now.term_number),
       terms: sessionTerms({
         year: Number(plan.plan_data?.curriculum_year) || 1,
