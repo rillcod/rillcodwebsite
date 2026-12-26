@@ -116,7 +116,7 @@ export default function ShowcasePage() {
         <p className="mt-1 text-[15px] text-foreground">Films and websites made by our learners. Anyone can see them on the public page.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
           {canAdd && !adding && <button type="button" onClick={() => { setAdding(true); setNote(''); }} className="min-h-11 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground">Add a film</button>}
-          <Link href="/showcase" target="_blank" className={LINK}>See the public page</Link>
+          <Link href="/student-projects#made" target="_blank" className={LINK}>See the public page</Link>
         </div>
       </header>
       {note && <p role="status" className="text-[15px] font-medium text-foreground">{note}</p>}

@@ -63,7 +63,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/partnership`,          lastModified: now, changeFrequency: 'monthly', priority: 0.7 },
 
     // Showcase
-    { url: `${baseUrl}/showcase`,             lastModified: now, changeFrequency: 'weekly',  priority: 0.7 },
     { url: `${baseUrl}/student-projects`,     lastModified: now, changeFrequency: 'weekly',  priority: 0.7 },
 
     // Auth pages excluded — login/signup pages should not be indexed
