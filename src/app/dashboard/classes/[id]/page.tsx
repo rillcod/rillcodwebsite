@@ -45,6 +45,7 @@ import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
 import { ClassParents } from '@/components/classes/ClassParents';
 import { AddLearnersWindow } from '@/components/classes/AddLearnersWindow';
 import type { CarryOver } from '@/components/classes/AddLearners';
+import { ClassworkMarks } from '@/components/classes/ClassworkMarks';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
 import { resultWord } from '@/lib/classes/class-list';
@@ -144,7 +145,7 @@ export default function ClassDetailPage() {
   useEffect(() => {
     setActiveTab(
       activeOperation === 'teaching' ? 'overview'
-        : activeOperation === 'assessment' ? 'assignments'
+        : activeOperation === 'assessment' ? (marksWanted ? 'gradebook' : 'assignments')
           : activeOperation === 'communication' ? 'sessions'
             : 'overview',
     );
@@ -160,9 +161,10 @@ export default function ClassDetailPage() {
     assignments: new Set(),
     exams: new Set(),
   });
-  const [manualEntry, setManualEntry] = useState(false);
-  const [matrixSaving, setMatrixSaving] = useState<Record<string, boolean>>({});
-  const [matrixError, setMatrixError] = useState<string | null>(null);
+  // The marking page opens this one ready for typing: ?operation=assessment&marks=1
+  const marksWanted = searchParams.get('marks') === '1';
+  const [manualEntry, setManualEntry] = useState(marksWanted);
+  const [marksFor, setMarksFor] = useState('');
 
   // Student Management State
   const [processingStudent, setProcessingStudent] = useState<string | null>(null);
@@ -1982,6 +1984,14 @@ export default function ClassDetailPage() {
   ];
   const selectedOperation = operationCards.find(card => card.id === activeOperation) ?? operationCards[0];
 
+  const canMark = profile?.role === 'admin' || profile?.role === 'teacher';
+  const enterMarks = (workId = '') => {
+    setMarksFor(workId);
+    setManualEntry(true);
+    setActiveTab('gradebook');
+    window.setTimeout(() => document.getElementById('class-marks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
   // Records follow the work mode instead of forming a second, competing navigation.
   // "Class record" (details + session history) is reachable from every mode; the rest
   // only appear where they are the work in hand.
@@ -3686,6 +3696,7 @@ export default function ClassDetailPage() {
                   students={confirmedCurrentStudents}
                   assessmentPolicy={assessmentPolicy}
                   resultsActionLabel={assessmentCopy?.resultsAction}
+                  onEnterMarks={() => enterMarks()}
                   onSendToParents={() => { setParentsOpen(true); selectOperation('roster'); }}
                   onPrintBlankSheet={() => {
                     const sheetStudents = confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
@@ -4171,7 +4182,7 @@ export default function ClassDetailPage() {
               )}
 
               {activeTab === 'gradebook' && (
-                <div className="space-y-4">
+                <div id="class-marks" className="scroll-mt-20 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-4">
                     <div className="flex items-center gap-3">
                       <ChartBarIcon className="w-4 h-4 text-primary" />
@@ -4185,13 +4196,13 @@ export default function ClassDetailPage() {
                             : 'Marked class work and CBT feed the Rillcod-managed result after review.'}
                         </p>
                       </div>
-                      {isStaff && (
+                      {canMark && !manualEntry && (
                         <button
-                          onClick={() => setManualEntry(!manualEntry)}
-                          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${manualEntry ? 'bg-emerald-600 text-white' : 'bg-card shadow-sm text-muted-foreground border border-border hover:bg-muted'}`}
+                          type="button"
+                          onClick={() => enterMarks()}
+                          className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground shadow-sm hover:bg-muted"
                         >
-                          {manualEntry ? <CheckIconOutline className="w-3.5 h-3.5" /> : <PencilSquareIconOutline className="w-3.5 h-3.5" />}
-                          {manualEntry ? 'Finish entering marks' : 'Enter marks'}
+                          <PencilSquareIconOutline className="w-3.5 h-3.5" /> Enter marks
                         </button>
                       )}
                     </div>
@@ -4201,16 +4212,19 @@ export default function ClassDetailPage() {
                       </Link>
                     </div>
                   </div>
-                  {matrixError && (
-                    <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
-                      <div>
-                        <p className="font-bold">Grade was not saved</p>
-                        <p className="mt-0.5 text-xs text-rose-700/80 dark:text-rose-300/80">{matrixError} The recorded grade remains unchanged.</p>
-                      </div>
-                      <button type="button" onClick={() => setMatrixError(null)} className="shrink-0 font-black" aria-label="Dismiss grade save error">×</button>
-                    </div>
-                  )}
-                  {items.assignments.length === 0 && items.cbt.length === 0 ? (
+                  {manualEntry && canMark && assessmentRecordsLoaded ? (
+                    <ClassworkMarks
+                      key={marksFor}
+                      classId={id}
+                      courseId={cls?.current_course_id}
+                      works={items.assignments}
+                      marks={items.submissions}
+                      learners={confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : enrollments}
+                      startWith={marksFor}
+                      onSaved={() => fetchData({ silent: true })}
+                      onClose={() => setManualEntry(false)}
+                    />
+                  ) : items.assignments.length === 0 && items.cbt.length === 0 ? (
                     <div className="bg-card shadow-sm border border-border rounded-xl p-12 text-center flex flex-col items-center justify-center">
                       <ChartBarIcon className="w-8 h-8 text-muted-foreground mb-3" />
                       <p className="text-sm text-muted-foreground">No assignments to grade yet.</p>
@@ -4258,82 +4272,11 @@ export default function ClassDetailPage() {
                                 return (
                                   <td
                                     key={a.id}
-                                    onClick={() => {
-                                      if (isStaff && !manualEntry) setManualEntry(true);
-                                    }}
-                                    title={isStaff && !manualEntry ? 'Click to enter marks' : undefined}
-                                    className={`px-4 py-4 text-center border-l border-border transition-all relative ${manualEntry ? 'bg-emerald-500/[0.05]' : isStaff ? 'bg-amber-500/[0.01] cursor-pointer hover:bg-emerald-500/[0.04]' : 'bg-amber-500/[0.01]'}`}
+                                    onClick={() => { if (canMark) enterMarks(a.id); }}
+                                    title={canMark ? 'Enter marks' : undefined}
+                                    className={`px-4 py-4 text-center border-l border-border transition-all relative ${canMark ? 'bg-amber-500/[0.01] cursor-pointer hover:bg-emerald-500/[0.04]' : 'bg-amber-500/[0.01]'}`}
                                   >
-                                    {manualEntry ? (
-                                      <div className="flex flex-col items-center gap-1">
-                                        <input
-                                          aria-label={`Score for ${enr.full_name} on ${a.title}`}
-                                          type="number"
-                                          min={0}
-                                          max={maxPts}
-                                          defaultValue={score ?? ''}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              e.currentTarget.blur();
-                                            }
-                                          }}
-                                          onBlur={async (e) => {
-                                            const input = e.currentTarget;
-                                            const val = e.target.value;
-                                            if (val === '') {
-                                            } else {
-                                              const numVal = Number(val);
-                                              if (isNaN(numVal) || numVal < 0 || numVal > maxPts) {
-                                                alert(`Grade must be a valid number between 0 and ${maxPts}.`);
-                                                e.target.value = score !== null ? String(score) : '';
-                                                return;
-                                              }
-                                            }
-                                            const numVal = val === '' ? null : Number(val);
-                                            const key = `asm-${a.id}-${enr.id}`;
-                                            if (numVal === score) return;
-                                            if (!sub && numVal === null) return;
-
-                                            setMatrixSaving(p => ({ ...p, [key]: true }));
-                                            setMatrixError(null);
-                                            try {
-                                              if (sub) {
-                                                const res = await fetch(`/api/assignment-submissions/${sub.id}`, {
-                                                  method: 'PATCH',
-                                                  headers: { 'Content-Type': 'application/json' },
-                                                  body: JSON.stringify({
-                                                    grade: numVal,
-                                                    feedback: sub.feedback || null,
-                                                    expected_version: sub.version,
-                                                  }),
-                                                });
-                                                if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'The grade service could not save this change.'); }
-                                              } else {
-                                                const res = await fetch(`/api/assignments/${a.id}/grade`, {
-                                                  method: 'POST',
-                                                  headers: { 'Content-Type': 'application/json' },
-                                                  body: JSON.stringify({ student_id: enr.id, grade: numVal, status: 'graded' }),
-                                                });
-                                                if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'The grade service could not save this change.'); }
-                                              }
-                                              await fetchData();
-                                            } catch (err) {
-                                              input.value = score != null ? String(score) : '';
-                                              setMatrixError(err instanceof Error ? err.message : 'The grade service could not save this change.');
-                                            } finally {
-                                              setMatrixSaving(p => ({ ...p, [key]: false }));
-                                            }
-                                          }}
-                                          className="w-14 h-9 bg-card shadow-sm border border-border rounded-xl text-center text-xs font-black text-foreground focus:border-emerald-500 focus:bg-muted outline-none transition-all"
-                                        />
-                                        {waec && (
-                                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${waec.bgColor} ${waec.color}`}>{waec.code}</span>
-                                        )}
-                                        {matrixSaving[`asm-${a.id}-${enr.id}`] && (
-                                          <div className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
-                                        )}
-                                      </div>
-                                    ) : sub ? (
+                                    {sub ? (
                                       score !== null ? (
                                         <div className="space-y-1 flex flex-col items-center">
                                           <span className={`text-sm font-black ${waec ? waec.color : 'text-muted-foreground'}`}>

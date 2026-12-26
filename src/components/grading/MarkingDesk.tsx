@@ -505,6 +505,9 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
           </div>
         ) : (
           <>
+            {!opened.length && room && (
+              <Link href={`/dashboard/classes/${room}?operation=assessment&marks=1`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Enter exercise book marks for this class</Link>
+            )}
             {!opened.length && broken && <QueueUnavailable label="Some of your marking" onRetry={() => void loadAll()} />}
             {!opened.length && !broken && !piles.length && (
               <div className="space-y-3 rounded-2xl border border-dashed border-border bg-card px-5 py-14 text-center">

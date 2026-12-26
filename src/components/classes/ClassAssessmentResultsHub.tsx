@@ -48,6 +48,7 @@ interface ClassAssessmentResultsHubProps {
   assessmentPolicy?: SchoolProgrammePolicy | null;
   resultsActionLabel?: string;
   onPrintBlankSheet: () => void;
+  onEnterMarks: () => void;
   onSendToParents: () => void;
   onToggleHostPapers?: (nextStanding: 'compulsory' | 'optional') => Promise<void> | void;
 }
@@ -68,6 +69,7 @@ export function ClassAssessmentResultsHub({
   assessmentPolicy,
   resultsActionLabel,
   onPrintBlankSheet,
+  onEnterMarks,
   onSendToParents,
   onToggleHostPapers,
 }: ClassAssessmentResultsHubProps) {
@@ -136,6 +138,11 @@ export function ClassAssessmentResultsHub({
               <AcademicCapIcon className="h-4 w-4 shrink-0" />
               <span>{awaitingReviewCount > 0 ? `Mark Work Now (${awaitingReviewCount})` : 'Open Mark work'}</span>
             </Link>
+          )}
+          {!isSchool && (
+            <button type="button" onClick={onEnterMarks} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-xs font-black text-foreground hover:bg-muted">
+              Enter exercise book marks
+            </button>
           )}
         </div>
 

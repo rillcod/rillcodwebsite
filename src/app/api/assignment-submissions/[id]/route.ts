@@ -333,7 +333,8 @@ export async function PATCH(
         }).then(({ error: notificationError }) => {
           if (notificationError) console.error('[assignment-grade] in-app notification failed', notificationError.message);
         });
-        if (!student.email) return;
+        // A whole class typed in from exercise books must not send every family an email.
+        if (!student.email || body.from_exercise_book === true) return;
         const html = buildRillcodTransactionalEmailHtml({
           title: 'Assignment Graded',
           bodyHtml: `<p>Hi ${escapeHtml(student.full_name?.split(' ')[0] || 'there')},</p>

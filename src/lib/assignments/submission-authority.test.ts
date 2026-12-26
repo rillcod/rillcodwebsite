@@ -71,7 +71,7 @@ describe('assignment submission mutation authority', () => {
     const assignment = read('src/app/dashboard/assignments/[id]/page.tsx');
     const project = read('src/app/dashboard/projects/[id]/page.tsx');
     const grades = read('src/app/dashboard/grades/page.tsx');
-    const klass = read('src/app/dashboard/classes/[id]/page.tsx');
+    const klass = read('src/components/classes/ClassworkMarks.tsx');
 
     expect(canonical).toContain("code: 'REVIEW_VERSION_REQUIRED'");
     for (const surface of [queue, assignment, project, grades, klass]) {

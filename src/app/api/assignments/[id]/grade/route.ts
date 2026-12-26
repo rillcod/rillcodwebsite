@@ -59,6 +59,7 @@ async function sendGradeNotifications(
   assignMax: number,
   weightedScore: number | null | undefined,
   feedback?: string | null,
+  byEmail = true,
 ) {
   const { data: student } = await admin
     .from('portal_users').select('email, full_name').eq('id', studentId).single();
@@ -77,7 +78,8 @@ async function sendGradeNotifications(
   }).then(({ error }) => { if (error) console.error('[grade notification]', error.message); });
 
   // ── Email (only if address exists) ────────────────────────────────────────
-  if (!student.email) return;
+  // A whole class typed in from exercise books must not send every family an email.
+  if (!student.email || !byEmail) return;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://rillcod.com';
   const html = buildRillcodTransactionalEmailHtml({
     title: 'Assignment Graded',
@@ -318,7 +320,7 @@ export async function POST(
       if (insertTransition.finalized && data?.portal_user_id) {
         sendGradeNotifications(
           admin, data.portal_user_id, assignment.title || 'Assignment',
-          data.grade, assignMax, data.weighted_score, feedback,
+          data.grade, assignMax, data.weighted_score, feedback, body.from_exercise_book !== true,
         ).catch(console.error);
       }
 
