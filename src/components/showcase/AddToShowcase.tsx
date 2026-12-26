@@ -17,6 +17,20 @@ export async function ask(url: string, method = 'GET', body?: unknown) {
   return json.data;
 }
 
+/** Before something goes on the website: whose consent form is in the app, and whose must be checked on paper. */
+function ConsentForms({ about, forms }: { about: Array<{ id: string; name: string }>; forms: string[] | null }) {
+  if (!forms || !about.length) return null;
+  const missing = about.filter((one) => !forms.includes(one.id));
+  if (!missing.length) return <p className="text-[15px] text-foreground">{about.length === 1 ? 'Consent form: in the app.' : 'Consent forms: all in the app.'}</p>;
+  if (about.length === 1) return <p className="text-[15px] text-foreground">Consent form: not in the app. Check the paper form.</p>;
+  return (
+    <details className="text-[15px] text-foreground">
+      <summary className="min-h-11 cursor-pointer py-2.5">Consent forms in the app: {about.length - missing.length} of {about.length}. Check the paper forms for the rest.</summary>
+      <p className="pb-2">{missing.map((one) => one.name).join(', ')}</p>
+    </details>
+  );
+}
+
 /**
  * The one form for putting something in the showcase: a film learners made, or a class at work.
  * A class post stays with the class and the school unless the teacher chooses the website.
@@ -26,6 +40,7 @@ export function AddToShowcase({ kind, startClass, onDone }: { kind: Adding; star
   const [rooms, setRooms] = useState<Room[]>([]);
   const [room, setRoom] = useState(startClass);
   const [people, setPeople] = useState<ClassTeamsData | null>(null);
+  const [forms, setForms] = useState<string[] | null>(null);
   const [form, setForm] = useState({ learner: '', link: '', title: '', about: '', everyone: false, report: false, agreed: false });
   const [file, setFile] = useState<File | null>(null);
   // Kept, so a second try does not send the same video again.
@@ -39,6 +54,8 @@ export function AddToShowcase({ kind, startClass, onDone }: { kind: Adding; star
     if (!room) return;
     let here = true;
     askTeams(`?class=${room}`).then((data: ClassTeamsData) => { if (here) setPeople(data); }).catch((error) => { if (here) setProblem(problemOf(error)); });
+    // The post can still be made if this cannot be read. The teacher confirms either way.
+    ask(`/api/showcase?forms=${room}`).then((data) => { if (here) setForms(data.learners); }).catch(() => { if (here) setForms(null); });
     return () => { here = false; };
   }, [room]);
 
@@ -81,6 +98,9 @@ export function AddToShowcase({ kind, startClass, onDone }: { kind: Adding; star
   };
 
   const teams = (people?.teams ?? []).filter((team) => team.members.length);
+  // A team's film is about everyone in the team.
+  const team = inClass ? undefined : teams.find((one) => one.members[0].id === form.learner);
+  const about = team?.members ?? (people?.people ?? []).filter((one) => (form.learner ? one.id === form.learner : inClass));
   return (
     <form onSubmit={(event) => void save(event)} className="space-y-4 rounded-2xl border border-border bg-card p-5">
       <h2 className="text-lg font-bold text-foreground">{inClass ? 'Add a class photo or video' : 'Add a film'}</h2>
@@ -92,7 +112,7 @@ export function AddToShowcase({ kind, startClass, onDone }: { kind: Adding; star
       {(!file || tooBig || !inClass) && <label className={LABEL}>{inClass ? 'Or a YouTube link, for a long video' : 'Link of the film'}<input required={!inClass} type="text" inputMode="url" value={form.link} onChange={(event) => { put({ link: event.target.value }); if (event.target.value) setFile(null); }} placeholder="https://youtu.be/…" className={FIELD} /></label>}
       {badLink && <p className="text-sm text-foreground">This is not a YouTube film link yet.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className={LABEL}>Class<select required value={room} onChange={(event) => { setRoom(event.target.value); setPeople(null); put({ learner: '' }); }} className={FIELD}><option value="">Choose a class</option>{rooms.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>
+        <label className={LABEL}>Class<select required value={room} onChange={(event) => { setRoom(event.target.value); setPeople(null); setForms(null); put({ learner: '' }); }} className={FIELD}><option value="">Choose a class</option>{rooms.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>
         <label className={LABEL}>{inClass ? 'Who is it about?' : 'Who made it?'}<select required={!inClass} disabled={!people} value={form.learner} onChange={(event) => put({ learner: event.target.value })} className={FIELD}>
           <option value="">{room && !people ? 'Finding the learners…' : inClass ? 'The whole class' : 'Choose a team or learner'}</option>
           {!inClass && teams.length > 0 && <optgroup label="Teams">{teams.map((team) => <option key={team.id} value={team.members[0].id}>{team.name}</option>)}</optgroup>}
@@ -108,6 +128,7 @@ export function AddToShowcase({ kind, startClass, onDone }: { kind: Adding; star
         </fieldset>
       )}
       {inClass && video && <label className="flex items-start gap-3 text-[15px] text-foreground"><input type="checkbox" checked={form.report} onChange={(event) => put({ report: event.target.checked })} className="mt-0.5 h-5 w-5 shrink-0" /><span>Use it in the school report. Anyone holding the printed report can scan a code and watch it.</span></label>}
+      {anyone && <ConsentForms about={about} forms={forms} />}
       {anyone && <label className="flex items-start gap-3 text-[15px] text-foreground"><input type="checkbox" name="agreed" checked={form.agreed} onChange={(event) => put({ agreed: event.target.checked })} className="mt-0.5 h-5 w-5 shrink-0" /><span>I {inClass ? 'looked at' : 'watched'} all of it. Parents agreed to every child’s face, voice or name in it.</span></label>}
       {problem && <p role="alert" className="text-[15px] font-medium text-foreground">{problem}</p>}
       <div className="flex flex-wrap gap-4"><button type="submit" disabled={!!busy || !ready} className="min-h-11 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy || (inClass && !form.everyone ? 'Save' : 'Put online')}</button><button type="button" disabled={!!busy} onClick={() => onDone('')} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary disabled:opacity-50">Cancel</button></div>

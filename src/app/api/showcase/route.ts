@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isId } from '@/lib/academic/own-plan';
 import { clipIn, clipKey, clipPath, filmIn, filmKey, isFilmKey, isSiteKey } from '@/lib/lab/site';
+import { formsOnFile } from '@/lib/consent/forms-on-file';
 import { removeMedia } from '@/lib/schools/gallery-media';
 import { classOf, manages, maySee, signedIn } from '@/lib/server/showcase-access';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -12,12 +13,22 @@ const FIELDS = 'id, title, description, file_url, item_type, is_published, is_pi
 const OWNER = 'id, item_type, file_url, class_id, portal_users!showcase_items_student_id_fkey(class_id)';
 const NOT_YOURS = 'Only the class teacher or an administrator can do this.';
 
-/** Films, websites and class posts. Staff see what is hidden too. Others see the website and their own class's posts. */
-export async function GET() {
+/**
+ * Films, websites and class posts. Staff see what is hidden too. Others see the website and their own class's posts.
+ * GET ?forms=<class> — for its teacher: which learners of the class have a consent form in the app.
+ */
+export async function GET(req: NextRequest) {
   try {
     const me = await signedIn();
     if (!me) return reply({ error: 'Please sign in.' }, 401);
     const db = createAdminClient() as any;
+    const room = req.nextUrl.searchParams.get('forms');
+    if (room) {
+      if (!isId(room) || !(await manages(db, me))(room)) return reply({ error: NOT_YOURS }, 403);
+      const { data, error } = await db.from('portal_users').select('id').eq('class_id', room).eq('role', 'student');
+      if (error) throw error;
+      return reply({ data: { learners: await formsOnFile(db, (data ?? []).map((one: { id: string }) => one.id)) } });
+    }
     const staff = me.role === 'admin' || me.role === 'teacher';
     let query = db.from('showcase_items').select(FIELDS).not('file_url', 'is', null);
     if (!staff) {

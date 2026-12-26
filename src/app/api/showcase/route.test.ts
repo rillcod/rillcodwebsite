@@ -8,15 +8,16 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const answer = { data: state.rows[table] ?? null, error: null };
-      const chain: any = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, maybeSingle: async () => answer };
+      const chain: any = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, maybeSingle: async () => answer, then: (go: any) => Promise.resolve(answer).then(go) };
       for (const act of ['insert', 'update', 'delete']) chain[act] = (row: any) => { state.done.push([table, act, row]); return Object.assign(Promise.resolve({ error: null }), { eq: async () => ({ error: null }) }); };
       return chain;
     },
   }),
 }));
+vi.mock('@/lib/consent/forms-on-file', () => ({ formsOnFile: async (_db: unknown, ids: string[]) => ids.slice(0, 1) }));
 vi.mock('@/lib/schools/gallery-media', () => ({ removeMedia: async (_db: unknown, id: string) => { state.removed.push(id); } }));
 vi.mock('@/lib/server/showcase-access', () => ({ signedIn: async () => state.me, manages: async () => (id: string | null) => id === ROOM, classOf: (row: any) => row.class_id ?? row.portal_users?.class_id ?? null, maySee: () => false }));
-import { DELETE, POST } from './route';
+import { DELETE, GET, POST } from './route';
 
 const send = async (handler: typeof POST, body: unknown) => { const res = await handler({ json: async () => body } as any); return { status: res.status, body: await res.json() }; };
 const post = { room: ROOM, media: PIC, title: 'Our robot', about: 'It turns.', everyone: false };
@@ -59,5 +60,11 @@ describe('posting a class photo or video', () => {
     expect(state.removed).toEqual([PIC]);
     state.rows.showcase_items = { ...state.rows.showcase_items, item_type: 'project' };
     expect((await send(DELETE, { id: POST_ID })).status).toBe(403);
+  });
+  it('tells only the class teacher whose consent form is in the app', async () => {
+    state.rows.portal_users = [{ id: KID }, { id: OTHER }];
+    const forms = async (room: string) => { const res = await GET({ nextUrl: new URL(`http://x/?forms=${room}`) } as any); return { status: res.status, body: await res.json() }; };
+    expect((await forms(ROOM)).body.data).toEqual({ learners: [KID] });
+    expect((await forms(OTHER)).status).toBe(403);
   });
 });
