@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { notificationsService } from '@/services/notifications.service';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 
@@ -21,6 +24,10 @@ async function handleRequest(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   try {
+    const db = createAdminClient() as any;
+    const controls = await loadOfficeAutomationControls(db);
+    if (!controls.assignment_reminders_enabled) return NextResponse.json({ success: true, disabled: true, reason: 'assignment_reminders_switch' });
+    if (!(await goesNow(db, 'assignment_reminders', controls.timings.assignment_reminders))) return NextResponse.json(NOT_THIS_WEEK);
     await notificationsService.checkUpcomingAssignments();
     return NextResponse.json({ success: true });
   } catch (err: any) {

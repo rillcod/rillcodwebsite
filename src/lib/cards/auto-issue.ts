@@ -1,19 +1,8 @@
+import { newCardCodes } from '@/lib/cards/codes';
+
 type DbClient = {
   from: (table: string) => any;
 };
-
-function makeCode(prefix: string) {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-}
-
-async function generateUniqueCode(db: DbClient, column: 'card_number' | 'verification_code', prefix: string) {
-  for (let i = 0; i < 6; i++) {
-    const code = makeCode(prefix);
-    const { data } = await db.from('identity_cards').select('id').eq(column, code).maybeSingle();
-    if (!data?.id) return code;
-  }
-  return makeCode(prefix);
-}
 
 export async function ensureStudentCardIssued(
   db: DbClient,
@@ -42,8 +31,7 @@ export async function ensureStudentCardIssued(
     return { id: existing.id, created: false };
   }
 
-  const card_number = await generateUniqueCode(db, 'card_number', 'CARD');
-  const verification_code = await generateUniqueCode(db, 'verification_code', 'RC');
+  const { card_number, verification_code } = await newCardCodes(db);
 
   const { data: created, error } = await db
     .from('identity_cards')

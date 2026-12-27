@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useOfficeOptional } from './OfficeContext';
+import { MessageTiming } from './MessageTiming';
+import { termWeekOn, type TermDates, type TimedMessage, type Timing } from '@/lib/communication/message-timing';
+import { watToday } from '@/lib/notifications/term-window';
 
 type Controls = {
   automatic_messages_enabled: boolean;
@@ -12,7 +15,12 @@ type Controls = {
   marketing_enabled: boolean;
   lead_nurture_enabled: boolean;
   form_followup_enabled: boolean;
+  parent_invites_enabled: boolean;
   newsletter_auto_publish_enabled: boolean;
+  parent_update_enabled: boolean;
+  week_done_enabled: boolean;
+  assignment_reminders_enabled: boolean;
+  timings: Record<TimedMessage, Timing>;
 };
 
 type Week = { sent: number; people: number; most: number; held: number };
@@ -21,9 +29,19 @@ const LIMITS = [1, 2, 3, 5, 10];
 
 type Channels = { whatsappApiApproved: boolean; whatsappApiMode: 'off' | 'review' | 'approved'; manualWhatsAppUrl: string };
 
-type SwitchKey = Exclude<keyof Controls, 'messages_per_person_per_day'>;
+type SwitchKey = Exclude<keyof Controls, 'messages_per_person_per_day' | 'timings'>;
 
-const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: SwitchKey; label: string; detail: string }> }> = [
+const GROUPS: Array<{ title: string; description: string; rows: Array<{ key?: SwitchKey; label: string; detail: string; timing?: TimedMessage }> }> = [
+  {
+    title: 'News for families',
+    description: 'Choose what they get, in which weeks of the term, and on which day.',
+    rows: [
+      { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, homework and attendance of the last 30 days, by email.' },
+      { key: 'week_done_enabled', timing: 'week_done', label: 'Your child finished a week', detail: 'Goes when the teacher marks that week as taught.' },
+      { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment reminders', detail: 'To learners, the day before an assignment is due.' },
+      { timing: 'family_fees', label: 'Fee reminders', detail: 'Turned on or off, with the wording, under Finance controls. Here you choose when.' },
+    ],
+  },
   {
     title: 'Help customers until the work is finished',
     description: 'Remind staff about open customer work. This does not send marketing.',
@@ -36,11 +54,24 @@ const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: Swi
     ],
   },
   {
-    title: 'Retention',
+    title: 'Parents who have not opened their account',
+    description: 'They filled a form or were added by staff, but have never come in.',
+    rows: [
+      {
+        key: 'parent_invites_enabled',
+        timing: 'parent_invites',
+        label: 'Invite them by email',
+        detail: 'At most 15 parents each morning and 3 emails to one parent, days apart. After that, the office is asked to call.',
+      },
+    ],
+  },
+  {
+    title: 'Following up families',
     description: 'Helpful reminders for existing learners who have allowed them.',
     rows: [
       {
         key: 'retention_streaks_enabled',
+        timing: 'streaks',
         label: 'Learning streak reminders',
         detail: 'Prompt opted-in students who have not completed learning activity today.',
       },
@@ -57,11 +88,13 @@ const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: Swi
       },
       {
         key: 'lead_nurture_enabled',
+        timing: 'lead_nurture',
         label: 'Emails to interested families',
         detail: 'Friendly monthly-paced emails about programmes (Summer School, Young Innovators, Teen Developers).',
       },
       {
         key: 'form_followup_enabled',
+        timing: 'form_followup',
         label: 'Form follow-up (WhatsApp)',
         detail: 'Consent-aware WhatsApp check-ins at week 1 and week 3 — not daily.',
       },
@@ -82,6 +115,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
   const [controls, setControls] = useState<Controls | null>(null);
   const [channels, setChannels] = useState<Channels | null>(null);
   const [week, setWeek] = useState<Week | null>(null);
+  const [terms, setTerms] = useState<TermDates[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<keyof Controls | null>(null);
   const [error, setError] = useState('');
@@ -96,6 +130,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
       setControls(json.controls);
       setChannels(json.channels);
       setWeek(json.week ?? null);
+      setTerms(json.terms ?? []);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load controls.');
     } finally {
@@ -107,8 +142,8 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
     void load();
   }, [load]);
 
-  async function save(key: keyof Controls, next: boolean | number) {
-    if (!controls) return;
+  async function save(key: keyof Controls, next: boolean | number | Partial<Controls['timings']>): Promise<boolean> {
+    if (!controls) return false;
     setSaving(key);
     setError('');
     try {
@@ -122,12 +157,16 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
       setControls(json.controls);
       setChannels(json.channels);
       notify?.('settings');
+      return true;
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save control.');
+      return false;
     } finally {
       setSaving(null);
     }
   }
+
+  const here = termWeekOn(terms, watToday());
 
   return (
     <div className="space-y-6">
@@ -219,6 +258,10 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
             </select>
           </div>
 
+          {terms.length > 0 ? (
+            <p className="mt-4 text-sm text-foreground">{here ? <>Today is in <b>week {here.week}</b> of {here.term.term_label}.</> : <>Today is a <b>holiday</b>. Messages with chosen weeks wait for the next term.</>}</p>
+          ) : null}
+
           {week ? (
             <p className="mt-4 text-sm text-foreground">
               Last 7 days: <b>{week.sent}</b> sent to <b>{week.people}</b> {week.people === 1 ? 'person' : 'people'}
@@ -236,21 +279,23 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
             <p className="mt-1 text-sm text-muted-foreground">{group.description}</p>
             <div className="mt-4 divide-y divide-border">
               {group.rows.map((row) => {
-                const on = controls[row.key];
+                const { key: switchKey, timing } = row;
+                const on = switchKey ? controls[switchKey] : true;
                 const blockedByMarketing =
                   group.title === 'Marketing and prospect follow-up' &&
-                  row.key !== 'marketing_enabled' &&
+                  switchKey !== 'marketing_enabled' &&
                   !controls.marketing_enabled;
                 return (
-                  <div key={row.key} className="flex items-center justify-between gap-3 py-4">
+                  <div key={row.label} className="py-4">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-foreground">{row.label}</p>
                       <p className="text-sm text-muted-foreground">{row.detail}</p>
                       {on && blockedByMarketing ? <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200">Not running. Turn on the main marketing switch first.</p> : null}
                     </div>
-                    <button
+                    {switchKey && <button
                       type="button"
-                      onClick={() => void save(row.key, !controls[row.key])}
+                      onClick={() => void save(switchKey, !controls[switchKey])}
                       disabled={saving !== null}
                       role="switch"
                       aria-checked={on}
@@ -261,8 +306,10 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
                           : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
-                      {saving === row.key ? 'Saving…' : on ? 'On' : 'Off'}
-                    </button>
+                      {saving === switchKey ? 'Saving…' : on ? 'On' : 'Off'}
+                    </button>}
+                  </div>
+                  {timing && on && !blockedByMarketing && <MessageTiming message={timing} timing={controls.timings[timing]} terms={terms} on={controls.automatic_messages_enabled} saving={saving === 'timings'} onSave={(next) => save('timings', { [timing]: next })} />}
                   </div>
                 );
               })}

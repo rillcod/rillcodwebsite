@@ -1,5 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveOrCreateStudentRowId } from '@/lib/parents/links';
+import { childOnForm, correctedName, sameChild } from '@/lib/consent/child-on-form';
+import { askForChange } from '@/lib/students/change-requests';
+import { nameWords } from '@/lib/students/learner-match';
+import { fillBlanks } from '@/lib/crm/first-answer';
 import { cleanGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 
 type AnySupabase = SupabaseClient<any>;
@@ -138,7 +142,9 @@ export async function syncStudentIdentityAcrossStores(
     authMeta.gender = gender;
     changed = true;
   }
-  if (approxDob && shouldWrite(studentRow?.date_of_birth, mode)) {
+  // A birthday worked out from an age is only a guess, so a real one takes its place.
+  const guessed = Boolean(dob) && /-01-01$/.test(String(studentRow?.date_of_birth ?? ''));
+  if (approxDob && (guessed || shouldWrite(studentRow?.date_of_birth, mode))) {
     studentPatch.date_of_birth = approxDob;
     portalPatch.date_of_birth = approxDob;
     authMeta.date_of_birth = approxDob;
@@ -191,12 +197,35 @@ export async function syncStudentIdentityAcrossStores(
   return true;
 }
 
+/** First answer stays: the account keeps its name, email and phone, and the children get what they lack. */
+async function fillParentContact(admin: AnySupabase, parentId: string, input: ParentContactInput): Promise<boolean> {
+  const { data: account } = await admin.from('portal_users').select('full_name, email, phone').eq('id', parentId).maybeSingle();
+  if (!account) return false;
+  const { email: _login, ...gaps } = fillBlanks(account, { full_name: input.full_name?.trim(), phone: input.phone }).fill;
+  if (Object.keys(gaps).length || input.whatsapp_opt_in) {
+    await admin.from('portal_users').update({ ...gaps, ...(input.whatsapp_opt_in ? { whatsapp_opt_in: true } : {}), updated_at: new Date().toISOString() }).eq('id', parentId);
+  }
+  const truth = { ...account, ...gaps } as { full_name?: string; email?: string; phone?: string };
+  const { data: links } = await admin.from('parent_student_links').select('student_id').eq('parent_id', parentId);
+  const ids = (links ?? []).map((l) => l.student_id).filter(Boolean);
+  if (!ids.length) return true;
+  const { data: children } = await admin.from('students').select('id, parent_name, parent_email, parent_phone').in('id', ids);
+  for (const child of children ?? []) {
+    const { fill } = fillBlanks(child, { parent_name: truth.full_name, parent_email: truth.email, parent_phone: truth.phone });
+    if (Object.keys(fill).length) await admin.from('students').update({ ...fill, updated_at: new Date().toISOString() }).eq('id', child.id);
+  }
+  return true;
+}
+
 /** Cascade parent contact fields to portal_users (parent) and linked student rows. */
 export async function syncParentContactAcrossStores(
   admin: AnySupabase,
   parentId: string,
   input: ParentContactInput,
+  /** A form or a claim only fills gaps. Staff editing the parent replace. */
+  mode: SyncMode = 'overwrite',
 ): Promise<boolean> {
+  if (mode === 'fill-only') return fillParentContact(admin, parentId, input);
   const parentPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.full_name?.trim()) parentPatch.full_name = input.full_name.trim();
   if (input.email?.trim()) parentPatch.email = input.email.trim().toLowerCase();
@@ -239,7 +268,7 @@ export async function refreshMatchedLeadIdentity(
   const { studentUserId, parentId, snapshot } = params;
   if (!studentUserId && !parentId) return;
 
-  let query = admin.from('form_leads').select('id, response_data');
+  let query = admin.from('form_leads').select('id, response_data, matched_student_id');
   if (studentUserId && parentId) {
     query = query.or(`matched_student_id.eq.${studentUserId},matched_parent_id.eq.${parentId}`);
   } else if (studentUserId) {
@@ -251,9 +280,12 @@ export async function refreshMatchedLeadIdentity(
   const { data: leads } = await query.limit(50);
   for (const lead of leads ?? []) {
     const rd = { ...((lead.response_data as Record<string, unknown>) ?? {}) };
-    if (snapshot.child_gender) rd.child_gender = snapshot.child_gender;
-    if (snapshot.child_age) rd.child_age = snapshot.child_age;
-    if (snapshot.child_dob) rd.child_dob = snapshot.child_dob;
+    // A form found through the parent may be about a brother or sister.
+    if (studentUserId && lead.matched_student_id === studentUserId) {
+      if (snapshot.child_gender) rd.child_gender = snapshot.child_gender;
+      if (snapshot.child_age) rd.child_age = snapshot.child_age;
+      if (snapshot.child_dob) rd.child_dob = snapshot.child_dob;
+    }
     if (snapshot.parent_whatsapp) rd.parent_whatsapp = snapshot.parent_whatsapp;
     if (snapshot.parent_whatsapp_opt_in != null) rd.parent_whatsapp_opt_in = snapshot.parent_whatsapp_opt_in;
     await admin.from('form_leads').update({ response_data: rd, updated_at: new Date().toISOString() }).eq('id', lead.id);
@@ -271,22 +303,59 @@ export function leadSnapshotFromResponseData(rd: Record<string, unknown>): LeadI
   };
 }
 
-/** Apply consent lead child fields to student stores (fill-only by default). */
-export async function syncStudentFromLeadResponse(
+/** What another person already told us about this learner, on a form that is joined to them. */
+async function answeredBefore(admin: AnySupabase, studentUserId: string, responseData: Record<string, unknown>, leadId?: string): Promise<{ name: boolean; gender: boolean }> {
+  const { data: links } = await admin.from('form_lead_child_links').select('lead_id, child_index').eq('student_portal_user_id', studentUserId).in('status', ['approved', 'onboarded']);
+  // Once the office has answered about a detail, no form changes it again.
+  const { data: settled } = await admin.from('learner_change_requests').select('field').eq('learner_id', studentUserId).in('status', ['yes', 'no']);
+  const decided = { name: (settled ?? []).some((r) => r.field === 'full_name'), gender: (settled ?? []).some((r) => r.field === 'gender') };
+  const slot = new Map((links ?? []).filter((l) => l.lead_id !== leadId).map((l) => [l.lead_id as string, Number(l.child_index) || 0]));
+  if (!slot.size) return decided;
+  const { data: forms } = await admin.from('form_leads').select('id, email, submitted_at, response_data').in('id', [...slot.keys(), ...(leadId ? [leadId] : [])]);
+  const mine = (forms ?? []).find((f) => f.id === leadId);
+  const mail = (value: unknown) => String(value ?? '').trim().toLowerCase();
+  const me = mail(responseData.parent_email) || mail(mine?.email);
+  const first = (forms ?? []).filter((f) => f.id !== leadId
+    && (!me || (mail((f.response_data as any)?.parent_email) || mail(f.email)) !== me)
+    && (!mine?.submitted_at || String(f.submitted_at ?? '') < String(mine.submitted_at)));
+  const said = first.map((f) => childOnForm(f.response_data as Record<string, unknown>, slot.get(f.id) ?? 0));
+  return { name: decided.name || said.some((c) => nameWords(c.name).length > 1), gender: decided.gender || said.some((c) => normaliseChildGender(c.gender)) };
+}
+
+/**
+ * Correct a learner from the parent's own form: name and gender follow the parent, age and
+ * date of birth only fill a gap, and class or grade is never touched. False when that line
+ * of the form is about somebody else.
+ *
+ * The first family to answer is believed. After that, another person's form can add a missing
+ * name or fill a blank, but never change what the first one said. The same parent may correct
+ * their own answer.
+ */
+export async function correctChildFromForm(
   admin: AnySupabase,
   studentUserId: string,
   responseData: Record<string, unknown>,
-  mode: SyncMode = 'fill-only',
+  childIndex = 0,
+  leadId?: string,
 ): Promise<boolean> {
-  // child_class on the form is the SPECIFIC grade (labeled "Class / Grade"), not the
-  // registered section/cohort. Never write it into section_class.
-  return syncStudentIdentityAcrossStores(admin, studentUserId, {
-    gender: String(responseData.child_gender ?? ''),
-    age: String(responseData.child_age ?? ''),
-    date_of_birth: String(responseData.child_dob ?? ''),
-    full_name: String(responseData.child_name ?? ''),
-    grade: String(responseData.child_class ?? ''),
-  }, mode);
+  const child = childOnForm(responseData, childIndex);
+  const { data: learner, error } = await admin.from('portal_users').select('full_name, gender').eq('id', studentUserId).maybeSingle();
+  if (error || !learner || !sameChild(child.name, learner.full_name)) return false;
+  const earlier = await answeredBefore(admin, studentUserId, responseData, leadId);
+  const name = correctedName(child.name, learner.full_name);
+  const addsWords = Boolean(name) && nameWords(name).length > nameWords(learner.full_name).length;
+  await syncStudentIdentityAcrossStores(admin, studentUserId, {
+    full_name: earlier.name && !addsWords ? null : name, gender: earlier.gender ? null : child.gender,
+  }, 'overwrite');
+  if (earlier.gender) await syncStudentIdentityAcrossStores(admin, studentUserId, { gender: child.gender }, 'fill-only');
+  // What this form says differently waits for the office instead of being lost.
+  const ask = async (field: 'full_name' | 'gender', from: string | null, to: string | null) => {
+    if (to && from && to !== from) await askForChange(admin, { learnerId: studentUserId, field, from, to, askedBy: null, askedByName: String(responseData.parent_name ?? '').trim() || null, source: 'form' });
+  };
+  if (earlier.name && !addsWords) await ask('full_name', learner.full_name, name);
+  if (earlier.gender) await ask('gender', normaliseChildGender(learner.gender), normaliseChildGender(child.gender));
+  await syncStudentIdentityAcrossStores(admin, studentUserId, { age: child.age, date_of_birth: child.dob }, 'fill-only');
+  return true;
 }
 
 /** After any student/parent identity change, push canonical values to leads + return CRM fields. */

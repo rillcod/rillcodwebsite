@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { matchesPerson } from '@/lib/people/search';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
 import {
-  buildListGroups, classColumns, classListCsv, classListHtml, columnsWithData, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig, pastTermStudents,
+  buildListGroups, classColumns, classListCsv, classListHtml, columnsWithData, fillIn, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig, pastTermStudents,
   type ListColumn, type ListConfig, type ListStudent,
 } from '@/lib/classes/class-list';
 import { downloadListPdf } from '@/lib/classes/class-list-pdf';
@@ -34,7 +35,7 @@ async function readJson(res: Response, fallback: string) {
 }
 
 /** The one window for printing names, from any screen: choose the columns, print, save and reopen. */
-export function ClassListMaker({ classes: allClasses = [], initialIds = [], terms = [], initialTerm = '', people, start, session: sessionNow, onClose }: {
+export function ClassListMaker({ classes: allClasses = [], initialIds = [], terms = [], initialTerm = '', people: shownPeople, start, session: sessionNow, onClose }: {
   classes?: ClassOption[]; initialIds?: string[];
   /** Earlier terms that can be printed, and the one to start on. */
   terms?: Array<{ id: string; label: string }>; initialTerm?: string;
@@ -44,15 +45,20 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
   start?: Partial<ListConfig>;
   session: string; onClose: () => void;
 }) {
+  const [details, setDetails] = useState<ReadonlyMap<string, Partial<ListStudent>>>(new Map());
+  const [detailNote, setDetailNote] = useState<'' | 'loading' | 'failed'>('');
+  const people = useMemo(() => shownPeople && fillIn(shownPeople, details), [shownPeople, details]);
+  const [find, setFind] = useState('');
   const [tab, setTab] = useState<'make' | 'bank'>('make');
   const [term, setTerm] = useState(initialTerm);
   const then = terms.find((t) => t.id === term) ?? null;
   const session = then?.label ?? sessionNow;
   const classes = useMemo(() => allClasses.filter((c) => then ? !c.termCounts || (c.termCounts[then.id] ?? 0) > 0 : !c.away), [allClasses, then]);
+  const listed = useMemo(() => (find.trim() ? classes.filter((c) => matchesPerson([c.name, c.schoolName], find)) : classes), [classes, find]);
   const [picked, setPicked] = useState<string[]>(initialIds);
   const [loaded, setLoaded] = useState<Record<string, ListStudent[]>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [config, setConfig] = useState<ListConfig>(people ? { ...NAMES_ON_SCREEN, ...start } : LIST_PRESETS[0].config);
+  const [config, setConfig] = useState<ListConfig>(shownPeople ? { ...NAMES_ON_SCREEN, ...start } : LIST_PRESETS[0].config);
   const [blank, setBlank] = useState('');
   const [layouts, setLayouts] = useState<SavedLayout[]>([]);
   const [bank, setBank] = useState<SavedList[]>([]);
@@ -78,6 +84,25 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
       setFailed((all) => ({ ...all, [key]: e instanceof Error ? e.message : 'could not be loaded' }));
     }
   }, [nameOf, keyOf, then, allClasses]);
+
+  // A screen knows only what it shows. Parent phones, birthdays and the rest are read once, when the window opens.
+  const loadDetails = useCallback(async () => {
+    const ids = (shownPeople ?? []).filter((p) => !p.kind || p.kind === 'Student').map((p) => p.id);
+    if (!ids.length) return;
+    setDetailNote('loading');
+    try {
+      const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 300) }, async (_, i) =>
+        (await readJson(await fetch('/api/people/list-details', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(i * 300, (i + 1) * 300) }),
+        }), 'could not be loaded')).people as ListStudent[]));
+      setDetails(new Map(parts.flat().map((p) => [p.id, p])));
+      setDetailNote('');
+    } catch { setDetailNote('failed'); }
+    // The names are fixed while the window is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the server once, then sets what it said
+  useEffect(() => { void loadDetails(); }, [loadDetails]);
 
   const loadSaved = useCallback(async (ids: string[]) => {
     const results = await Promise.all(ids.map(async (id) => {
@@ -249,8 +274,18 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-bold text-foreground">
               {picked.length === 0 ? 'Choose a class' : picked.length === 1 ? nameOf(picked[0]) : `${picked.length} classes`} <span className="font-normal text-muted-foreground">· tap to change</span>
             </summary>
+            {classes.length > 6 && (
+              <div className="flex flex-wrap gap-2 border-t border-border p-2">
+                <input type="search" aria-label="Find a class or school" placeholder="Find a class or school" className={`${INPUT} min-w-0 flex-1 basis-48`} value={find} onChange={(e) => setFind(e.target.value)} />
+                {listed.length > 0 && listed.some((c) => !picked.includes(c.id)) && (
+                  <button type="button" className={BTN} onClick={() => setPicked((all) => [...new Set([...all, ...listed.map((c) => c.id)])])}>{find.trim() ? `Choose these ${listed.length}` : `Choose all ${listed.length}`}</button>
+                )}
+                {picked.length > 0 && <button type="button" className={BTN} onClick={() => setPicked([])}>Clear</button>}
+              </div>
+            )}
             <div className="grid max-h-56 gap-1 overflow-y-auto border-t border-border p-2 sm:grid-cols-2">
-              {classes.map((c) => (
+              {!listed.length && <p className="p-2 text-sm text-muted-foreground">No class matches.</p>}
+              {listed.map((c) => (
                 <label key={c.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 text-sm text-foreground hover:bg-muted">
                   <input type="checkbox" className="h-5 w-5" checked={picked.includes(c.id)}
                     onChange={() => setPicked((all) => (all.includes(c.id) ? all.filter((x) => x !== c.id) : [...all, c.id]))} />
@@ -343,7 +378,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Who is on it
                 <select className={INPUT} value={config.who} onChange={(e) => set({ who: e.target.value as ListConfig['who'] })}>
-                  {people ? <><option value="everyone">Everyone shown on the screen</option>{offered.includes('phone') && <option value="no_phone">Only with no parent phone</option>}</> : (
+                  {people ? <><option value="everyone">Everyone shown on the screen</option>{offered.includes('phone') && <><option value="with_phone">Only with a parent phone</option><option value="no_phone">Only with no parent phone</option></>}</> : (
                     <>
                       <option value="this_session">{then ? 'Learners of that term' : <>This session&apos;s learners</>}</option>
                       <option value="everyone">{then ? 'Also those who left that term' : 'Everyone on the class list'}</option>
@@ -398,6 +433,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
                 </p>
                 {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
               </div>
+              {detailNote === 'failed' && <p role="alert" className="text-sm text-amber-900 dark:text-amber-300">Parent phones and some other details could not be loaded. <button type="button" className="font-bold underline" onClick={() => void loadDetails()}>Try again</button></p>}
               {problems.map((id) => (
                 <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">
                   {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold underline" onClick={() => void loadStudents(id)}>Try again</button>

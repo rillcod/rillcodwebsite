@@ -160,6 +160,7 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
       const label = friendlyJob(payload.jobName || 'scheduled job');
       if (!window.confirm(`Run ${label} now?\n\nThis performs real scheduled work. Duplicate execution will be blocked automatically.`)) return;
     }
+    if (payload.action === 'close_old_emails' && !window.confirm('Close every email older than a day that was never sent?\n\nThey will not be sent.')) return;
     const key = payload.id || payload.jobName || payload.action;
     setBusy(key);
     setError('');
@@ -373,6 +374,7 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
               <h2 className="font-black">Messages needing help</h2>
               <p className="mt-1 text-xs text-muted-foreground">A message that could not be sent stays here. It is never silently lost.</p>
             </div>
+            <button type="button" disabled={Boolean(busy)} onClick={() => void act({ action: 'close_old_emails' })} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-4 py-2 text-sm font-bold disabled:opacity-50">Close the old emails</button>
             <Link
               href="/dashboard/office?workspace=settings&section=templates"
               className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-4 py-2 text-xs font-black"

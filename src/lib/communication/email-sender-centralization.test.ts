@@ -33,7 +33,7 @@ describe('outbound email transport ownership', () => {
     const page = readFileSync(join(process.cwd(), 'src/app/dashboard/email-log/page.tsx'), 'utf8');
     expect(route).toContain('ledger_ready: operatorDataReady');
     expect(route).toContain('unmatched_receipts: unmatchedResult.count');
-    expect(page).toContain('Lifecycle detail needs a refresh');
+    expect(page).toContain('Some details did not load');
     expect(page).toContain('awaiting a message link');
   });
 

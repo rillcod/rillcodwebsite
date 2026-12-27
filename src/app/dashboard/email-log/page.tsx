@@ -376,7 +376,7 @@ export default function EmailLogPage() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-8 mobile-page-root">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black tracking-tighter text-foreground">Communication Delivery</h1>
+          <h1 className="text-3xl font-black tracking-tighter text-foreground">Messages we sent</h1>
           <p className="text-sm text-muted-foreground">
             One lifecycle for email and WhatsApp, from queue to provider receipt.
           </p>
@@ -430,8 +430,8 @@ export default function EmailLogPage() {
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
           <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <p className="font-black">Lifecycle detail needs a refresh</p>
-            <p className="mt-1">The message records are visible, but receipt, attempt or recipient details could not be fully verified. Retry before acting on an unconfirmed delivery.</p>
+            <p className="font-black">Some details did not load</p>
+            <p className="mt-1">You can see the messages, but not everything about whether they arrived. Refresh before you act on one.</p>
           </div>
         </div>
       ) : null}
@@ -441,7 +441,7 @@ export default function EmailLogPage() {
           <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
             <p className="font-black">{summary?.unmatched_receipts} provider receipt{summary?.unmatched_receipts === 1 ? '' : 's'} awaiting a message link</p>
-            <p className="mt-1">The receipt is preserved and will reconcile automatically when its outbound message arrives. Use Resolve failures if it remains here.</p>
+            <p className="mt-1">It is kept and will be matched to its message. Use Resolve failures if it stays here.</p>
           </div>
         </div>
       ) : null}
@@ -460,7 +460,7 @@ export default function EmailLogPage() {
             <Tile value={counts.queued} label="Queued" tone="warn" active={outcome === 'queued'} onClick={() => setOutcome('queued')} />
             <Tile value={counts.delivered} label="Delivered" tone="good" active={outcome === 'delivered'} onClick={() => setOutcome('delivered')} />
             <Tile value={counts.failed} label="Failed" tone="bad" active={outcome === 'failed'} onClick={() => setOutcome('failed')} />
-            <Tile value={counts.suppressed} label="Suppressed" tone="warn" active={outcome === 'suppressed'} onClick={() => setOutcome('suppressed')} />
+            <Tile value={counts.suppressed} label="Not sent" tone="warn" active={outcome === 'suppressed'} onClick={() => setOutcome('suppressed')} />
             <Tile value={counts.opened} label="Opened" tone="good" active={outcome === 'opened'} onClick={() => setOutcome('opened')} />
             <Tile value={counts.clicked} label="Clicked" tone="good" active={outcome === 'clicked'} onClick={() => setOutcome('clicked')} />
             <Tile value={counts.unconfirmed} label="Unconfirmed" tone="warn" active={outcome === 'unconfirmed'} onClick={() => setOutcome('unconfirmed')} />
@@ -672,7 +672,7 @@ export default function EmailLogPage() {
                       title="Inspect delivery details"
                     >
                       <EyeIcon className="w-3.5 h-3.5" />
-                      <span>Inspect</span>
+                      <span>Open</span>
                     </button>
                   </td>
                 </tr>
@@ -742,9 +742,9 @@ export default function EmailLogPage() {
                 <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 flex items-start gap-3">
                   <XCircleIcon className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                   <div className="space-y-1 text-xs">
-                    <div className="font-bold text-sm">Delivery Unsuccessful</div>
+                    <div className="font-bold text-sm">It did not arrive</div>
                     <div>
-                      {selectedRow.error || selectedRow.provider_reason || 'The mail provider reported a delivery failure or suppression.'}
+                      {selectedRow.error || selectedRow.provider_reason || 'No reason was recorded.'}
                     </div>
                   </div>
                 </div>
@@ -752,7 +752,7 @@ export default function EmailLogPage() {
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 flex items-start gap-3">
                   <ExclamationTriangleIcon className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                   <div className="space-y-1 text-xs">
-                    <div className="font-bold text-sm">Internal Portal Identifier</div>
+                    <div className="font-bold text-sm">School login, not a real mailbox</div>
                     <div>
                       This message was addressed to a synthetic login ID (<span className="font-mono">{selectedRow.recipient}</span>). It cannot receive external SMTP emails. If credentials need to be delivered to a guardian, update their account with an actual inbox or use WhatsApp delivery.
                     </div>
@@ -762,7 +762,7 @@ export default function EmailLogPage() {
                 <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-start gap-3">
                   <CheckCircleIcon className="w-5 h-5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
                   <div className="space-y-1 text-xs">
-                    <div className="font-bold text-sm">Confirmed Delivered</div>
+                    <div className="font-bold text-sm">It arrived</div>
                     <div>
                       The provider accepted and handed off this communication to the destination mail server.
                       {selectedRow.provider_event && ` Event: ${selectedRow.provider_event}.`}
@@ -783,7 +783,7 @@ export default function EmailLogPage() {
 
               {/* Lifecycle Progress Pipeline */}
               <div className={`${CARD} p-4 space-y-3`}>
-                <h4 className={LABEL}>Lifecycle Audit Trail</h4>
+                <h4 className={LABEL}>What happened</h4>
                 <div className="grid grid-cols-4 gap-2 pt-1">
                   {[
                     {
@@ -834,7 +834,7 @@ export default function EmailLogPage() {
               {/* Recipient Profile Card */}
               <div className={`${CARD} p-5 space-y-4`}>
                 <div className="flex items-center justify-between">
-                  <h4 className={LABEL}>Recipient Information</h4>
+                  <h4 className={LABEL}>Who it was for</h4>
                   <span className="text-xs text-muted-foreground">
                     {selectedRow.internal ? 'Internal Login' : 'Standard Mailbox'}
                   </span>
@@ -893,12 +893,12 @@ export default function EmailLogPage() {
                     {copiedKey === 'json' ? (
                       <>
                         <ClipboardDocumentCheckIcon className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>Copied JSON</span>
+                        <span>Copied</span>
                       </>
                     ) : (
                       <>
                         <ClipboardIcon className="w-3.5 h-3.5" />
-                        <span>Copy Diagnostic JSON</span>
+                        <span>Copy the details</span>
                       </>
                     )}
                   </button>
@@ -999,15 +999,15 @@ export default function EmailLogPage() {
                     href={`/dashboard/crm?search=${encodeURIComponent(selectedRow.recipient || selectedRow.recipient_name || '')}`}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs shadow-sm transition-colors"
                   >
-                    <span>Follow Up in CRM</span>
+                    <span>Open in Contacts</span>
                     <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
                   </Link>
 
                   <Link
-                    href={`/dashboard/students/resend-credentials?search=${encodeURIComponent(selectedRow.recipient || selectedRow.recipient_name || '')}`}
+                    href={`/dashboard/records?search=${encodeURIComponent(selectedRow.recipient || selectedRow.recipient_name || '')}`}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors"
                   >
-                    <span>Inspect &amp; Resend in Student Credentials</span>
+                    <span>Open their account</span>
                     <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
                   </Link>
 

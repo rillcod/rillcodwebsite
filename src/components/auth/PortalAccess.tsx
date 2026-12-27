@@ -268,7 +268,7 @@ export default function PortalAccess({
             ← Back to Home
           </Link>
           <div className="text-xs text-muted-foreground dark:text-muted-foreground">
-            Need help? Contact support at support@rillcodacademy.com
+            Need help? Contact support at support@rillcod.com
           </div>
         </div>
       </div>

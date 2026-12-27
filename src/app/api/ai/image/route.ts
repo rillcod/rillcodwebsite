@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { geminiGenerateImage } from '@/lib/gemini/client';
 import { cloudflareGenerateImage } from '@/lib/ai/cloudflare-ai';
 import { withApiProxy } from '@/lib/api-wrapper';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { loadRules } from '@/lib/config/platform-rules';
 
 /**
  * POST /api/ai/image
@@ -64,6 +66,10 @@ async function postHandler(req: NextRequest) {
         }
 
         // ── 3. Fallback: Pollinations.ai (always free, no key) ───────────────
+        const { free_picture_fallback } = await loadRules(createAdminClient(), 'lms.ops.ai');
+        if (!free_picture_fallback) {
+            return NextResponse.json({ error: 'The picture makers are busy. Please try again in a few minutes.' }, { status: 503 });
+        }
         console.warn('[AI Image] Gemini and Cloudflare unavailable — falling back to Pollinations.ai');
         const encoded = encodeURIComponent(enrichedPrompt);
         const pollinationsUrl = `https://image.pollinations.ai/prompt/${encoded}?nologo=true&width=1024&height=1024&model=flux&seed=${Math.floor(Math.random() * 99999)}`;

@@ -15,7 +15,7 @@ import {
 export const maxDuration = 300;
 
 const SYSTEM_PROMPT = [
-  'You read school fee payment records for Rillcod Academy (Nigeria) and copy them out exactly.',
+  'You read school fee payment records for Rillcod Technologies (Nigeria) and copy them out exactly.',
   'Return EVERY learner payment row in the document. Copy what is written: never invent a name, class, fee, receipt number or date.',
   '- student_name: full name. Join surname, first name and other names when they are in separate columns. Skip headings, totals and blank lines.',
   '- class_label: Nigerian class name (Nursery 1-3, Reception, Basic 1-6, JSS 1-3, SS 1-3), keeping an arm letter if written (Basic 4A). When rows sit under a class heading, use that heading. Empty string if not written.',

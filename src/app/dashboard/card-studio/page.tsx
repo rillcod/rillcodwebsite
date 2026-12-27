@@ -77,7 +77,8 @@ const manageHierarchyPick = (r: CardRecord): HierarchyItemFields => {
 
 const asListStudent = (r: CardRecord): ListStudent => ({
   id: r.id, full_name: r.name, email: r.email === 'N/A' ? null : r.email, grade: placeOf(r).grade,
-  class_name: placeOf(r).section, school_name: placeOf(r).school, result: resultWord(r.has_published_report, r.has_draft_report),
+  class_name: placeOf(r).section, school_name: placeOf(r).school,
+  ...(r.roleLabel === 'Student' ? { result: resultWord(r.has_published_report, r.has_draft_report) } : { kind: r.roleLabel, rc: null, family: r.roleLabel === 'Parent' ? r.badge : null }),
 });
 
 /** Class lists follow the term being looked at; printed cards never do. */
@@ -886,7 +887,7 @@ export default function CardStudioPage() {
   const [isIssuingIds, setIsIssuingIds] = useState<Set<string>>(new Set());
   const [isRevokingIds, setIsRevokingIds] = useState<Set<string>>(new Set());
   const [bulkIssuing, setBulkIssuing] = useState(false);
-  const [manageQuery, setManageQuery] = useState('');
+  const [manageQuery, setManageQuery] = useState(() => searchParams.get('q') ?? '');
   const [manageView, setManageView] = useState<'list'|'grid'|'roster'>(() =>
     searchParams.get('view') === 'roster' ? 'roster' : 'list',
   );
@@ -963,6 +964,7 @@ export default function CardStudioPage() {
       const map = new Map<string,DbCard>();
       for(const c of json.data??[]) if(c.holder_id && !map.has(c.holder_id)) map.set(c.holder_id,c);
       setDbCardsMap(map);
+      return map;
     } catch (error) {
       // Without this trace an unreachable card service is indistinguishable from a
       // studio that legitimately has no saved cards.
@@ -1052,7 +1054,7 @@ export default function CardStudioPage() {
   useEffect(() => {
     if (!profile?.id || viewRestored.current) return;
     viewRestored.current = true;
-    if (searchParams.get('class_id') || searchParams.get('student_id') || searchParams.get('school')) return;
+    if (searchParams.get('class_id') || searchParams.get('student_id') || searchParams.get('school') || searchParams.get('q')) return;
     try {
       const v = JSON.parse(localStorage.getItem(`card-studio:view:${profile.id}`) || 'null');
       if (!v || v.cardType !== cardType) return;
@@ -1129,6 +1131,14 @@ export default function CardStudioPage() {
       toast.message('Nobody is in this class yet, so everyone is shown.');
     }
   }, [urlClassId, urlStudentId, records, schoolLock]);
+
+  // Some links name the school by its id.
+  useEffect(() => {
+    if (selectedSchool === 'all' || !records.length || records.some((r) => r.school === selectedSchool)) return;
+    const named = records.find((r) => r.schoolId === selectedSchool)?.school;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- turns the id in a link into the name the filter uses
+    if (named) setSelectedSchool(named);
+  }, [records, selectedSchool]);
 
   useEffect(() => { setSelectedRosterGrades(new Set()); }, [selectedSchool, schoolLock]);
 
@@ -1270,21 +1280,25 @@ export default function CardStudioPage() {
     }
   };
 
+  /** The server decides who is really without a card and makes only those. */
+  const makeCards = async (list: CardRecord[]): Promise<{ issued: number; failed: number; why?: string }> => {
+    const res = await fetch('/api/cards/issue-missing', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ holder_type: cardType, holder_ids: list.map((r) => r.id), expires_at: issueExpiresAt() }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'The cards could not be made. Please try again.');
+    return { issued: Number(json.issued) || 0, failed: Number(json.failed) || 0, why: json.failures?.[0]?.error };
+  };
+
   const bulkIssueList = async (list: CardRecord[]) => {
     if(!list.length || bulkIssuing || cardsLoading || cardsError) return;
     setBulkIssuing(true);
     try {
-      // The server decides who is actually missing a card and issues only those — we just
-      // hand it the holder ids, so the browser never loads the full card set.
-      const res = await fetch('/api/cards/issue-missing',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({holder_type:cardType,holder_ids:list.map(r=>r.id),expires_at:issueExpiresAt()})});
-      const j = await res.json().catch(()=>({}));
-      if(!res.ok){ toast.error(j.error||'Failed to issue cards'); }
-      else {
-        if(j.issued) toast.success(`${j.issued} card(s) issued`);
-        if(j.failed) toast.error(`${j.failed} failed${j.failures?.[0]?.error?` — ${j.failures[0].error}`:''}`);
-        if(!j.issued && !j.failed) toast.success('All cards already issued');
-      }
+      const made = await makeCards(list);
+      if (made.issued) toast.success(`${made.issued} card${made.issued === 1 ? '' : 's'} made`);
+      if (made.failed) toast.error(`${made.failed} could not be made${made.why ? `: ${made.why}` : ''}`);
+      if (!made.issued && !made.failed) toast.success('Everyone already has a card.');
       await loadDbCards(cardType, { silent: true });
     } catch(e:any){
       toast.error(e?.message||'Failed to issue cards');
@@ -1604,8 +1618,18 @@ export default function CardStudioPage() {
       preview.document.body.textContent = 'Preparing your cards...';
     }
     try {
-    const holders: PrintCardHolder[] = sortCardHolders(list.map(r=>{
-      const dbCard=dbCardsMap.get(r.id);
+    // A card with no record behind it would not scan, so it is made first.
+    let cardsNow: Map<string, DbCard> = dbCardsMap;
+    const without = list.filter((r) => !r.isHidden && !dbCardsMap.has(r.id));
+    if (without.length) {
+      const made = await makeCards(without);
+      if (made.failed) toast.error(`${made.failed} could not be made${made.why ? `: ${made.why}` : ''}`);
+      cardsNow = (await loadDbCards(cardType, { silent: true })) ?? dbCardsMap;
+    }
+    const printable = list.filter((r) => r.roleLabel === 'Student' || cardsNow.has(r.id));
+    if (!printable.length) throw new Error('No card could be made for these people.');
+    const holders: PrintCardHolder[] = sortCardHolders(printable.map(r=>{
+      const dbCard=cardsNow.get(r.id);
       return {
         id: r.id,
         full_name: r.name,
@@ -1640,10 +1664,10 @@ export default function CardStudioPage() {
     });
     if (loadingToast) toast.dismiss(loadingToast);
     openPrintWindow(html, preview ?? undefined);
-    } catch {
+    } catch (cause) {
       if (loadingToast) toast.dismiss(loadingToast);
       if (preview && !preview.closed) preview.close();
-      toast.error('Could not prepare the cards. Please try again.');
+      toast.error(cause instanceof Error && cause.message ? cause.message : 'Could not prepare the cards. Please try again.');
     }
   };
 
@@ -2328,7 +2352,7 @@ export default function CardStudioPage() {
           { label: `Create ${plural(missing.length, 'missing card')}`, icon: <CreditCardIcon />, tone: 'primary', hidden: !missing.length || !!ticked, disabled: bulkIssuing, onSelect: createMissing },
         ] },
         { label: 'Save or copy', actions: [
-          { label: 'Print a list', hint: 'Name, class and result. Choose the columns', icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !people.length, onSelect: () => setNamesToPrint(people.map(asListStudent)) },
+          { label: 'Print a list', hint: 'Choose the columns: class, parent phone, result and more', icon: <DocumentTextIcon />, disabled: !people.length, onSelect: () => setNamesToPrint(people.map(asListStudent)) },
           { label: 'Login sheet (PDF)', hint: 'Email, password and card code', icon: <DocumentTextIcon />, disabled: !people.length, onSelect: () => void saveLoginSheet(people) },
           { label: 'Spreadsheet (CSV)', icon: <ArrowDownTrayIcon />, disabled: !people.length, onSelect: () => exportManageCsv(people, `${cardType}-cards`) },
           { label: 'Copy names and codes', icon: <ClipboardIcon />, disabled: !people.length, onSelect: () => void copyRcSummaryList(people) },
@@ -2576,7 +2600,8 @@ export default function CardStudioPage() {
       </div>
 
       <ActionSheet menu={openMenu} onClose={() => setMenuFor(null)} />
-      {namesToPrint && <ClassListMaker people={namesToPrint} session={termOn ? `${termOn.term} · ${termOn.period}` : getSessionBoundary().periodLabel} onClose={() => setNamesToPrint(null)} />}
+      {namesToPrint && <ClassListMaker people={namesToPrint} session={termOn ? `${termOn.term} · ${termOn.period}` : getSessionBoundary().periodLabel} onClose={() => setNamesToPrint(null)}
+        start={cardType === 'student' ? undefined : { title: cardType === 'parent' ? 'Parents' : 'Teachers', columns: ['name', 'login', 'school'], group: 'none' }} />}
       <FilterSheet
         open={manageToolsOpen}
         onClose={() => setManageToolsOpen(false)}

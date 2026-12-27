@@ -1,0 +1,37 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/sync/student-parent-identity', () => ({ correctChildFromForm: vi.fn() }));
+vi.mock('@/lib/parents/links', () => ({ isParentLinkConflict: () => false, syncExplicitParentStudentLink: vi.fn() }));
+vi.mock('@/lib/consent/lead-child-links', () => ({ upsertLeadChildLink: vi.fn() }));
+vi.mock('@/lib/audit/log', () => ({ logAudit: vi.fn() }));
+import { formFamilies, straightenLines, type Lead, type Learner, type Parent } from './form-families';
+
+const mum: Parent = { id: 'mum', full_name: 'Mrs Obi', email: 'mum@x.test', phone: null };
+const ada: Learner = { id: 'ada', rowId: 'r-ada', full_name: 'Adaeze Chioma Obi', school_id: 's', parent_phone: null, parent_email: null };
+const form = (over: Partial<Lead> = {}, data = {}): Lead => ({ id: 'f', email: 'mum@x.test', school_id: 's', matched_school_id: null, matched_parent_id: null, response_data: { child_name: 'Adaeze Chioma Obi', ...data }, ...over });
+const find = (leads: Lead[], learner = ada, parents = [mum], heldBy = new Map<string, string>()) => formFamilies({ leads, learners: [learner], parents, heldBy });
+
+describe('joining a parent to the child on their form', () => {
+  it('joins on its own only with a second proof', () => {
+    expect(find([form()])).toMatchObject([{ sure: false }]);
+    expect(find([form({ matched_parent_id: 'mum' })])).toMatchObject([{ sure: true }]);
+    expect(find([form({}, { parent_whatsapp: '0803 123 4567' })], { ...ada, parent_phone: '+2348031234567' })).toMatchObject([{ sure: true }]);
+  });
+  it('asks when we hold another contact for the child, or two parents name them', () => {
+    expect(find([form({ matched_parent_id: 'mum' })], { ...ada, parent_phone: '08099999999' })).toMatchObject([{ sure: false }]);
+    const dad = { ...mum, id: 'dad', email: 'dad@x.test' };
+    const both = find([form({ matched_parent_id: 'mum' }), form({ id: 'g', email: 'dad@x.test', matched_parent_id: 'dad' })], ada, [mum, dad]);
+    expect(both.map((f) => [f.sure, f.why])).toEqual([[false, 'Two parents named this child.'], [false, 'Two parents named this child.']]);
+  });
+  it('leaves a child who already has a parent, or is in another school', () => {
+    expect(find([form()], ada, [mum], new Map([['r-ada', 'other']]))).toEqual([]);
+    expect(find([form({ school_id: 'elsewhere' })])).toEqual([]);
+  });
+});
+
+it('puts brothers back on their own lines', () => {
+  const line = (id: string, child: number, who: string) => ({ id, lead_id: 'f', child_index: child, student_portal_user_id: who, status: 'approved', source: 'x', linked_by: null, metadata: null });
+  const names = new Map([['a', 'Ada Obi'], ['i', 'Ikenna Obi']]);
+  expect(straightenLines(['Ada Obi', 'Ikenna Obi'], [line('1', 0, 'i'), line('2', 1, 'a')], names).map((l) => [l.student_portal_user_id, l.child_index])).toEqual([['i', 1], ['a', 0]]);
+  expect(straightenLines(['Ada Obi', 'Ikenna Obi'], [line('1', 0, 'a'), line('2', 1, 'i')], names)).toEqual([]);
+});

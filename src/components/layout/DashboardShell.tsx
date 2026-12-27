@@ -29,7 +29,6 @@ const FULLSCREEN_PATHS = [
   '/dashboard/office',
   '/dashboard/whatsapp-groups',
   '/dashboard/crm',
-  '/dashboard/identity-cards',
   '/dashboard/card-studio',
 ];
 

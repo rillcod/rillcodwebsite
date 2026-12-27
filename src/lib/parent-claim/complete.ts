@@ -7,7 +7,7 @@ import { reconcileLeadWithCrm } from '@/lib/crm/reconcile-lead';
 import { deliverResultCheckerCredentials, type CredentialDelivery } from '@/lib/parent-claim/deliver-credentials';
 import { applyParentRecordEnrichment, normaliseChildAge, validateParentSuppliedRecordGaps, type RecordEnrichmentResult } from '@/lib/parent-claim/record-enrichment';
 import { upsertResultCheckerLead } from '@/lib/parent-claim/upsert-lead';
-import { harmonizeStudentParentIdentity } from '@/lib/sync/student-parent-identity';
+import { correctChildFromForm, harmonizeStudentParentIdentity } from '@/lib/sync/student-parent-identity';
 import { getExistingParentLink, resolveOrCreateStudentRowId } from '@/lib/parents/links';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
 import { phonesMatch } from '@/lib/crm/contact-book';
@@ -24,6 +24,8 @@ export interface ClaimDetails {
   childAge?: string | number | null;
   childDob?: string | null;
   whatsappOptIn?: boolean;
+  /** The staff member who finished a claim the parent left halfway */
+  confirmedBy?: string;
 }
 
 export interface ClaimResult {
@@ -100,7 +102,8 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
   const { fullName, email, phone, relationship, childGender, childAge, childDob, whatsappOptIn } = details;
   const parsedAge = normaliseChildAge(childAge);
 
-  const gapError = await validateParentSuppliedRecordGaps(admin, studentId, {
+  // Staff finish with what the parent wrote; a gap is filled later instead of stopping them.
+  const gapError = details.confirmedBy ? null : await validateParentSuppliedRecordGaps(admin, studentId, {
     childGender, childAge, childDob,
   });
   if (gapError) return { ok: false, error: gapError, status: 400 };
@@ -161,6 +164,11 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
     whatsappOptIn,
   });
 
+  // The parent is right about the child's name and gender. Class and grade stay ours.
+  await correctChildFromForm(admin, studentId, {
+    parent_email: email, child_name: details.childName?.trim() || prov.childName, child_gender: childGender, child_age: parsedAge, child_dob: childDob,
+  }).catch((e) => console.error('[parent-claim] child correction failed:', e));
+
   if (prov.schoolId) {
     try {
       const leadId = await upsertResultCheckerLead(admin, {
@@ -198,6 +206,7 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
         formId: formId ?? `result-check-${prov.schoolId}`,
         formTitle: 'Result Checker Intake',
         stage: 'won',
+        learnerId: studentId,
       });
     } catch (e) {
       console.error('[parent-claim] CRM/lead capture failed:', e);
@@ -223,9 +232,9 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
   ].filter(Boolean).join(', ');
 
   await recordParentClaimAudit(admin, {
-    studentId, parentId: prov.parentId, email, phone,
+    studentId, parentId: prov.parentId, actorId: details.confirmedBy, email, phone,
     action: 'linked', siblingsLinked: siblingNames.length,
-    note: enrichNote ? `enriched: ${enrichNote}` : undefined,
+    note: [details.confirmedBy && 'finished by staff', enrichNote && `enriched: ${enrichNote}`].filter(Boolean).join('; ') || undefined,
   });
   await notifyStaffOfClaim(admin, prov.schoolId ?? null, prov.childName ?? null, fullName);
 

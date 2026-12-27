@@ -3,10 +3,7 @@ import { isCardFormatKey } from '@/lib/reports/card-format';
 export const PLATFORM_CONFIGURATION_KEYS = [
   "openrouter_api_key",
   "gemini_api_key",
-  "pollinations_enabled",
-  "ai_free_models",
   "brand_primary_color",
-  "platform_logo_url",
   "lms_teacher_isolation",
   "lms_auto_portals",
   "lms_gamification_enabled",
@@ -14,7 +11,6 @@ export const PLATFORM_CONFIGURATION_KEYS = [
   "lms_course_locking",
   "show_report_indicator",
   "allow_paste_claim_students",
-  "lms_messaging_policy",
   "lms_attendance_threshold",
   "data_cleanup_policy",
 ] as const;
@@ -26,7 +22,7 @@ export type PlatformConfigurationSection = "ai" | "experience";
 
 type SettingDefinition = {
   section: PlatformConfigurationSection;
-  kind: "boolean" | "integer" | "enum" | "text" | "secret" | "color" | "url";
+  kind: "boolean" | "integer" | "enum" | "secret" | "color";
   defaultValue: string;
   allowed?: readonly string[];
   min?: number;
@@ -43,10 +39,7 @@ export const PLATFORM_SETTING_DEFINITIONS: Record<
 > = {
   openrouter_api_key: { section: "ai", kind: "secret", defaultValue: "" },
   gemini_api_key: { section: "ai", kind: "secret", defaultValue: "" },
-  pollinations_enabled: { section: "ai", kind: "boolean", defaultValue: "false" },
-  ai_free_models: { section: "ai", kind: "text", defaultValue: "" },
   brand_primary_color: { section: "experience", kind: "color", defaultValue: "#1A3A8F" },
-  platform_logo_url: { section: "experience", kind: "url", defaultValue: "" },
   lms_teacher_isolation: { section: "experience", kind: "boolean", defaultValue: "false" },
   lms_auto_portals: { section: "experience", kind: "boolean", defaultValue: "true" },
   lms_gamification_enabled: { section: "experience", kind: "boolean", defaultValue: "true" },
@@ -54,12 +47,6 @@ export const PLATFORM_SETTING_DEFINITIONS: Record<
   lms_course_locking: { section: "experience", kind: "boolean", defaultValue: "true" },
   show_report_indicator: { section: "experience", kind: "boolean", defaultValue: "true" },
   allow_paste_claim_students: { section: "experience", kind: "boolean", defaultValue: "false" },
-  lms_messaging_policy: {
-    section: "experience",
-    kind: "enum",
-    defaultValue: "open",
-    allowed: ["open", "support_only", "restricted"],
-  },
   lms_attendance_threshold: {
     section: "experience",
     kind: "integer",
@@ -114,21 +101,6 @@ export function normalizePlatformSetting(
   }
   if (definition.kind === "color" && !/^#[0-9a-f]{6}$/i.test(value)) {
     return { ok: false, error: "Brand color must be a six-digit hex colour such as #1A3A8F" };
-  }
-  if (definition.kind === "url" && value) {
-    if (!value.startsWith("/")) {
-      try {
-        const url = new URL(value);
-        if (url.protocol !== "https:") throw new Error("not https");
-      } catch {
-        return { ok: false, error: "Platform logo must be an HTTPS URL or an app-relative path" };
-      }
-    }
-  }
-  if (key === "ai_free_models") {
-    const models = value.split(",").map((model) => model.trim()).filter(Boolean);
-    if (models.length > 20) return { ok: false, error: "AI fallback list supports at most 20 models" };
-    return { ok: true, value: Array.from(new Set(models)).join(",") };
   }
   return { ok: true, value };
 }

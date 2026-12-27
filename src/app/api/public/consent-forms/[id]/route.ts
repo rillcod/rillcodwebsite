@@ -6,7 +6,8 @@ import {
   deliverConsentParentWhatsAppAck,
   deliverConsentStaffLeadNotification,
 } from '@/lib/consent/lead-notifications';
-import { reconcileLeadWithCrm } from '@/lib/crm/reconcile-lead';
+import { upsertBookParent } from '@/lib/crm/contact-book';
+import { reconcileLeadWithCrm, saveEnquiryChild } from '@/lib/crm/reconcile-lead';
 import { logAudit } from '@/lib/audit/log';
 import {
   hashConsentSubmissionIp,
@@ -645,7 +646,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
 
   // ── Additional children (multi-child) → CRM entries ─────────────────────
-  if (childrenArr && contactId) {
+  if (childrenArr) {
     for (const child of childrenArr.slice(1)) {
       if (!child.name?.trim()) continue;
       const cLabel =
@@ -655,19 +656,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
       // Add child to contact book children array
       try {
-        const { data: cb } = await (sb as any)
-          .from('customer_contact_book').select('metadata').eq('id', contactId).single();
-        if (cb) {
-          const meta = (cb.metadata as Record<string, unknown>) ?? {};
-          const kids = Array.isArray(meta.children) ? meta.children as Record<string, unknown>[] : [];
-          const entry = { name: child.name, age: child.age, class: child.class, program: cLabel, school: child.school };
-          const idx = kids.findIndex(k => String(k.name ?? '').toLowerCase() === child.name.toLowerCase());
-          if (idx >= 0) kids[idx] = { ...kids[idx], ...entry };
-          else kids.push(entry);
-          await (sb as any).from('customer_contact_book')
-            .update({ metadata: { ...meta, children: kids }, updated_at: now })
-            .eq('id', contactId);
-        }
+        await upsertBookParent(sb as any, {
+          fullName: response_data.parent_name || 'Parent/Guardian',
+          email: response_data.parent_email || toEmail || null,
+          phone: response_data.parent_whatsapp || null,
+          source: 'consent_form',
+          childEntry: { name: child.name, age: child.age, gender: child.gender, class: child.class, program: cLabel, school: child.school },
+        });
       } catch (error) {
         console.warn('[consent-submit] additional child contact metadata was not synchronized', {
           leadId: lead.id,
@@ -680,14 +675,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       try {
         const pEmail = (response_data.parent_email || toEmail || '').trim().toLowerCase();
         const pPhone = (response_data.parent_whatsapp || '').replace(/\D/g, '') || null;
-        let existingP: { id: string } | null = null;
-        if (pEmail) {
-          const { data } = await (sb as any)
-            .from('prospective_students').select('id')
-            .eq('parent_email', pEmail).ilike('full_name', child.name).maybeSingle();
-          existingP = data;
-        }
-        const payload = {
+        await saveEnquiryChild(sb as any, {
           full_name:       child.name,
           email:           pEmail || `lead-${lead!.id}-${child.name.replace(/\s+/g, '-').toLowerCase()}@noemail.local`,
           age:             child.age ? parseInt(child.age, 10) : null,
@@ -698,15 +686,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           parent_phone:    pPhone,
           school_id:       matched_school_id ?? form.school_id ?? null,
           school_name:     child.school || schoolName,
+          gender:          child.gender || null,
           status:          'enquiry',
-          updated_at:      now,
-        };
-        if (existingP) {
-          await (sb as any).from('prospective_students').update(payload).eq('id', existingP.id);
-        } else {
-          await (sb as any).from('prospective_students')
-            .insert({ ...payload, created_at: now, is_active: true, is_deleted: false });
-        }
+        });
       } catch (error) {
         console.warn('[consent-submit] additional prospective child was not synchronized', {
           leadId: lead.id,

@@ -1,20 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { classifyMessageSafety } from './message-safety';
+import { loadRules, readRules, type RuleValues } from '@/lib/config/platform-rules';
 
 type SenderRole = 'student' | 'parent' | 'teacher' | 'admin' | 'school';
 type Channel = 'whatsapp_direct' | 'inapp_direct' | 'broadcast' | 'group';
 
-type CommunicationPolicy = {
-  whatsapp_primary_mode: boolean;
-  allow_inapp_fallback: boolean;
-  student_dm_daily_limit: number;
-  parent_dm_daily_limit: number;
-  cooldown_seconds_between_messages: number;
-  blocked_keywords_enabled: boolean;
-  blocked_keywords_list: string;
-  auto_escalate_after_reports: number;
-  require_staff_assignment_for_external_wa: boolean;
-};
+type CommunicationPolicy = RuleValues<'lms.ops.communication'>;
 
 type EvaluateInput = {
   senderId: string;
@@ -38,18 +29,6 @@ function adminClient() {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 }
-
-const DEFAULT_POLICY: CommunicationPolicy = {
-  whatsapp_primary_mode: true,
-  allow_inapp_fallback: true,
-  student_dm_daily_limit: 12,
-  parent_dm_daily_limit: 20,
-  cooldown_seconds_between_messages: 20,
-  blocked_keywords_enabled: true,
-  blocked_keywords_list: 'abuse,insult,threat,spam',
-  auto_escalate_after_reports: 3,
-  require_staff_assignment_for_external_wa: true,
-};
 
 function startOfDayIso() {
   const now = new Date();
@@ -80,28 +59,19 @@ function limitForRole(policy: CommunicationPolicy, role: SenderRole) {
   return 9999;
 }
 
-let policyCache: { value: any; expiresAt: number } | null = null;
+let policyCache: { value: CommunicationPolicy; expiresAt: number } | null = null;
 const POLICY_CACHE_TTL_MS = 60_000; // 60 seconds
 
-export async function loadCommunicationPolicy() {
+export async function loadCommunicationPolicy(): Promise<CommunicationPolicy> {
   const now = Date.now();
   if (policyCache && policyCache.expiresAt > now) {
     return policyCache.value;
   }
-  const admin = adminClient();
-  const { data } = await admin
-    .from('app_settings')
-    .select('value')
-    .eq('key', 'lms.ops.communication')
-    .maybeSingle();
-  let result = DEFAULT_POLICY;
-  if (data?.value) {
-    try {
-      const parsed = JSON.parse(data.value) as Partial<CommunicationPolicy>;
-      result = { ...DEFAULT_POLICY, ...parsed };
-    } catch {
-      result = DEFAULT_POLICY;
-    }
+  let result: CommunicationPolicy;
+  try {
+    result = await loadRules(adminClient(), 'lms.ops.communication');
+  } catch {
+    result = readRules('lms.ops.communication', null);
   }
   policyCache = { value: result, expiresAt: now + POLICY_CACHE_TTL_MS };
   return result;

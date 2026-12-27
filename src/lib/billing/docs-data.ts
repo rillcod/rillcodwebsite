@@ -1,4 +1,5 @@
 import { billingDocsDb } from '@/lib/billing/docs-auth';
+import { termOfDate } from '@/lib/finance/extract-finance-rows';
 import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pricing';
 import {
   classifyStudentSessionStatus,
@@ -544,6 +545,7 @@ export interface CollectionDirectoryStudent {
   has_term_report: boolean;
   existing_receipt_no: string | null;
   existing_amount: number | null;
+  existing_paid_on?: string | null;
 }
 
 /**
@@ -604,13 +606,21 @@ export async function loadCollectionDirectoryData(
     loadResolvedBillingRate(schoolId),
   ]);
 
-  const receiptByPortalId = new Map<string, { receipt_number: string; amount: number }>();
+  // A receipt from another term must never fill this term's list.
+  const wantedYear = academicYear ? String(academicYear).slice(0, 4) : null;
+  const receiptByPortalId = new Map<string, { receipt_number: string; amount: number; paid_on: string | null }>();
   for (const r of (receiptsRes.data ?? []) as any[]) {
     const sid = r.student_id;
+    const paidOn = r.issued_at ? String(r.issued_at).slice(0, 10) : null;
+    if (wantedYear && termNumber) {
+      const place = paidOn ? termOfDate(paidOn) : null;
+      if (!place || place.year !== wantedYear || place.term !== String(termNumber)) continue;
+    }
     if (sid && !receiptByPortalId.has(sid)) {
       receiptByPortalId.set(sid, {
         receipt_number: String(r.receipt_number || ''),
         amount: Number(r.amount) || 0,
+        paid_on: paidOn,
       });
     }
   }
@@ -654,6 +664,7 @@ export async function loadCollectionDirectoryData(
       has_term_report: Boolean(rep),
       existing_receipt_no: rec?.receipt_number || null,
       existing_amount: rec?.amount || null,
+      existing_paid_on: rec?.paid_on ?? null,
     };
     byKey.set(p.id, entry);
     seenNames.add(fullName.toLowerCase());
@@ -678,6 +689,7 @@ export async function loadCollectionDirectoryData(
       has_term_report: true,
       existing_receipt_no: rec?.receipt_number || null,
       existing_amount: rec?.amount || null,
+      existing_paid_on: rec?.paid_on ?? null,
     });
     seenNames.add(fullName.toLowerCase());
   }

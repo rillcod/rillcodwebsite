@@ -11,7 +11,7 @@ export type MatchLevel = 'sure' | 'likely' | 'maybe';
 export type LearnerLike = { id: string; full_name: string | null; parent_phone?: string | null };
 export type LearnerMatch<T extends LearnerLike> = { learner: T; level: MatchLevel; reason: string; score: number; /** Every word is spelt the same; one name is just longer. */ sameWords: boolean };
 
-const words = (raw: string | null | undefined) =>
+export const nameWords = (raw: string | null | undefined): string[] =>
   cleanStudentName(raw).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((w) => w && !/^\d+$/.test(w));
 
@@ -21,7 +21,7 @@ export function phoneKey(raw: string | null | undefined): string {
   return digits.length >= 10 ? digits.slice(-10) : '';
 }
 
-function oneSlip(a: string, b: string): boolean {
+export function oneSlip(a: string, b: string): boolean {
   if (a === b) return true;
   if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
@@ -53,14 +53,14 @@ export function rankLearners<T extends LearnerLike>(
   pool: readonly T[],
   options: { phone?: string | null; limit?: number } = {},
 ): Array<LearnerMatch<T>> {
-  const q = words(typed);
+  const q = nameWords(typed);
   if (q.join('').length < 2) return [];
   const key = duplicateNameKey(typed);
   const phone = phoneKey(options.phone);
   const found: Array<LearnerMatch<T>> = [];
 
   for (const learner of pool) {
-    const w = words(learner.full_name);
+    const w = nameWords(learner.full_name);
     if (!w.length) continue;
     const samePhone = Boolean(phone) && phoneKey(learner.parent_phone) === phone;
     const add = (level: MatchLevel, reason: string, score: number, sameWords = false) =>

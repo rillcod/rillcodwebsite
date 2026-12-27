@@ -9,6 +9,9 @@ import {
   PARENT_TEMPLATE_ARCHIVE,
   ParentTemplateCategory,
   CATEGORY_METADATA,
+  FACTS_TO_ASK,
+  factsToAsk,
+  parentMessageLinks,
 } from '@/lib/communication/parent-template-archive';
 
 export interface ReachOutPersonTarget {
@@ -41,6 +44,7 @@ export default function ParentReachOutModal({
   const [className, setClassName] = useState(initialPerson?.class_from_roster || 'Class');
   const [resolvingContact, setResolvingContact] = useState(false);
 
+  const [facts, setFacts] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -49,6 +53,7 @@ export default function ParentReachOutModal({
     if (!isOpen) return;
 
     setFeedback(null);
+    setFacts({});
     setStudentName(initialPerson?.full_name || 'Student');
     setClassName(initialPerson?.class_from_roster || 'Class');
     setParentName('Parent / Guardian');
@@ -91,7 +96,14 @@ export default function ParentReachOutModal({
   );
   const activeTemplate = PARENT_TEMPLATE_ARCHIVE.find((t) => t.key === selectedTemplateKey) || templatesInCategory[0] || PARENT_TEMPLATE_ARCHIVE[0];
 
-  const siteUrl = 'https://rillcodacademy.org';
+  const siteUrl = 'https://www.rillcod.com';
+  const links = parentMessageLinks(siteUrl);
+  const asked = factsToAsk(activeTemplate);
+  const written = (name: string) => {
+    const value = (facts[name] ?? '').trim();
+    return value && FACTS_TO_ASK[name]?.type === 'date' ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : value;
+  };
+  const missingFacts = asked.filter((name) => !written(name));
   const previewSubject = activeTemplate.subject
     .replace(/\{\{\s*parent_name\s*\}\}/g, isBatchMode ? '[Parent Name]' : parentName || 'Parent')
     .replace(/\{\{\s*student_name\s*\}\}/g, isBatchMode ? '[Student Name]' : studentName || 'Student')
@@ -103,26 +115,9 @@ export default function ParentReachOutModal({
     .replace(/\{\{\s*student_name\s*\}\}/g, isBatchMode ? '[Student Name]' : studentName || 'Student')
     .replace(/\{\{\s*class_name\s*\}\}/g, isBatchMode ? '[Class Name]' : className || 'Class')
     .replace(/\{\{\s*school_name\s*\}\}/g, initialPerson?.school_name || 'Rillcod Technologies')
-    .replace(/\{\{\s*access_link\s*\}\}/g, `${siteUrl}/dashboard/results`)
-    .replace(/\{\{\s*claim_link\s*\}\}/g, `${siteUrl}/claim`)
-    .replace(/\{\{\s*meeting_link\s*\}\}/g, `${siteUrl}/dashboard/meetings`)
-    .replace(/\{\{\s*payment_link\s*\}\}/g, `${siteUrl}/dashboard/billing`)
-    .replace(/\{\{\s*receipt_link\s*\}\}/g, `${siteUrl}/dashboard/receipts`)
-    .replace(/\{\{\s*absence_link\s*\}\}/g, `${siteUrl}/dashboard/attendance`)
-    .replace(/\{\{\s*rsvp_link\s*\}\}/g, `${siteUrl}/events`)
-    .replace(/\{\{\s*portal_url\s*\}\}/g, `${siteUrl}/login`)
     .replace(/\{\{\s*parent_email\s*\}\}/g, isBatchMode ? '[parent@email.com]' : parentEmail || 'parent@example.com')
     .replace(/\{\{\s*temporary_password\s*\}\}/g, '[set via secure credentials flow]')
-    .replace(/\{\{\s*direct_login_link\s*\}\}/g, `${siteUrl}/login`)
-    .replace(/\{\{\s*amount_due\s*\}\}/g, '₦45,000.00')
-    .replace(/\{\{\s*amount_paid\s*\}\}/g, '₦45,000.00')
-    .replace(/\{\{\s*receipt_ref\s*\}\}/g, 'REC-884912')
-    .replace(/\{\{\s*payment_date\s*\}\}/g, new Date().toLocaleDateString('en-GB'))
-    .replace(/\{\{\s*remaining_balance\s*\}\}/g, '₦0.00')
-    .replace(/\{\{\s*due_date\s*\}\}/g, new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-GB'))
-    .replace(/\{\{\s*event_date\s*\}\}/g, new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-GB'))
-    .replace(/\{\{\s*event_time\s*\}\}/g, '10:00 AM')
-    .replace(/\{\{\s*event_location\s*\}\}/g, 'Main School Auditorium');
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (_all, name: string) => links[name] ?? (written(name) || `[${FACTS_TO_ASK[name]?.label ?? name}]`));
 
   const handleSend = async () => {
     if (activeTemplate.key === 'credentials_resend_reassurance') {
@@ -133,12 +128,18 @@ export default function ParentReachOutModal({
       setFeedback('Error: Please enter a parent email, or open Reach Out from a student row so we can resolve their parent contact.');
       return;
     }
+    if (missingFacts.length) {
+      setFeedback(`Error: Please fill in: ${missingFacts.map((name) => FACTS_TO_ASK[name].label).join(', ')}.`);
+      return;
+    }
+    const customVariables = Object.fromEntries(asked.map((name) => [name, written(name)]));
     setSending(true);
     setFeedback(null);
     try {
       const payload = isBatchMode
         ? {
             templateKey: activeTemplate.key,
+            customVariables,
             recipients: recipients.map((r) => ({
               studentPortalId: r.id,
               // Do NOT send student email as parentEmail — server resolves parent contact
@@ -149,6 +150,7 @@ export default function ParentReachOutModal({
           }
         : {
             templateKey: activeTemplate.key,
+            customVariables,
             parentEmail: parentEmail || undefined,
             parentPhone: parentPhone || undefined,
             parentName,
@@ -316,6 +318,16 @@ export default function ParentReachOutModal({
                   Will resolve each student&apos;s parent email from the student record / linked parents, then dispatch to{' '}
                   <strong>{recipients.length} selected students&apos; parents</strong>.
                 </p>
+              </div>
+            )}
+            {asked.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-sm font-bold text-foreground">Fill these in before you send</p>
+                {asked.map((name) => (
+                  <label key={name} className="block text-sm font-semibold text-foreground">{FACTS_TO_ASK[name].label}
+                    <input type={FACTS_TO_ASK[name].type} value={facts[name] ?? ''} onChange={(e) => setFacts((old) => ({ ...old, [name]: e.target.value }))} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground" />
+                  </label>
+                ))}
               </div>
             )}
           </div>

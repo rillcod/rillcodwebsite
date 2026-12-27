@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
 import { linkAndHarmonizeConsentLeadChildren } from '@/lib/consent/sync-lead-linked-identity';
+import { joinFormFamilies } from '@/lib/parents/form-families';
 import { linkParentSiblings, type SiblingLinkResult } from '@/lib/parents/sibling-links';
 
 type AnySupabase = SupabaseClient<any>;
@@ -76,6 +77,14 @@ export async function attachConsentParentToLead(
   await admin.from('form_leads').update({
     matched_parent_id: provisioned.parentId,
   }).eq('id', input.leadId);
+
+  // The child may already be in class. Matching used to run only when the form came in,
+  // before this account existed, so these families stayed apart. Never fatal.
+  try {
+    await joinFormFamilies(admin, input.leadId);
+  } catch (err) {
+    console.error('[attachConsentParentToLead] joining the child failed (the night job tries again):', err);
+  }
 
   // The lead only ever names the child(ren) on the form. Pull in the rest of the
   // family from the roster so a consent-onboarded parent ends up owning the same

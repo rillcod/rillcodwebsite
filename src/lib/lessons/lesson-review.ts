@@ -9,7 +9,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value.trim
 const flat = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function lessonReviewPrompt(ask: { topic: string; grade: string; subject?: string; plan?: string; news?: string; lesson: string; learnt?: string[]; /** The class activity comes from the plan and is put in by the system. */ guided?: boolean }): string {
-  return `You are the second reader at Rillcod Academy. Another teacher wrote the lesson below. You did not, so doubt everything in it. You are looking for what would mislead, confuse, stop or bore a real learner in ${ask.grade}.
+  return `You are the second reader at Rillcod Technologies. Another teacher wrote the lesson below. You did not, so doubt everything in it. You are looking for what would mislead, confuse, stop or bore a real learner in ${ask.grade}.
 Topic: "${ask.topic}"
 Course: ${ask.subject || 'Coding and Technology'}
 ${ask.plan ? `\nWHAT THE CLASS PLAN SAYS. The lesson must not change its example:\n${ask.plan.slice(0, 5000)}\n${ask.guided ? 'The learner has already done this class activity, with all its steps, just before the first part that says what happened. The system puts it in, so it is not in the text below. Never report that the activity, a step or an example of the plan is missing or in another order.\n' : ''}` : ''}${ask.news ? `\nTHE ONLY THINGS KNOWN ABOUT ANY NEWS STORY IN THE LESSON. Anything beyond this was made up:\n${ask.news}\n` : ''}${ask.learnt?.length ? `\nMistakes found in earlier lessons. Look for these too, but do not stop at them:\n${ask.learnt.map((rule) => `- ${rule}`).join('\n')}\n` : ''}

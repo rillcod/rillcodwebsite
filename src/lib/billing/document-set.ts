@@ -1,4 +1,5 @@
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
+import { financeStore } from '@/lib/finance/workspace-sync';
 import { joinPrintableDocuments } from '@/lib/billing/join-documents';
 import {
   buildStatementHtml,
@@ -68,11 +69,43 @@ function readPrices(schoolId: string): { unitPrice?: string; rillcodPct?: string
   }
 }
 
-/** One SBS or CS covering the given terms. `short` leaves the learner list out. */
-export function buildSetStatement(src: SetSource, buckets: StatementTermBucket[], role: SetRole, short: boolean) {
+/** How this school likes its papers. The usual look stays until somebody changes it. */
+export interface PaperLayout {
+  totals: StatementInput['summaryPlacement'];
+  order: StatementInput['groupOrder'];
+  pagePerTerm: boolean;
+  bySection: boolean;
+  showSplit: boolean;
+  rillcodPct: string;
+}
+
+const layoutKey = (schoolId: string) => `rillcod_paper_layout_${schoolId}`;
+
+export function readLayout(schoolId: string): PaperLayout {
+  let own: Partial<PaperLayout> = {};
+  try { own = JSON.parse(localStorage.getItem(layoutKey(schoolId)) || '{}') ?? {}; } catch { /* the usual look */ }
+  const prices = readPrices(schoolId);
+  return {
+    totals: 'embedded', order: 'term_section', pagePerTerm: false, bySection: true, ...own,
+    showSplit: prices.showSplit === true, rillcodPct: String(prices.rillcodPct ?? '70'),
+  };
+}
+
+export function writeLayout(schoolId: string, { showSplit, rillcodPct, ...look }: PaperLayout): void {
+  localStorage.setItem(layoutKey(schoolId), JSON.stringify(look));
+  const before = readPrices(schoolId);
+  // The share is part of the school's fees, so it goes with them to the other computers.
+  if (Boolean(before.showSplit) !== showSplit || String(before.rillcodPct ?? '70') !== rillcodPct) {
+    financeStore.setItem(`rillcod_manual_sheet_pricing_${schoolId}`, JSON.stringify({ ...before, showSplit, rillcodPct }));
+  }
+}
+
+/** One SBS or CS covering the given terms. `short` leaves the learner list out; `whole` is the full copy that is saved. */
+export function buildSetStatement(src: SetSource, buckets: StatementTermBucket[], role: SetRole, short: boolean, whole = false) {
   const several = buckets.length > 1;
   const first = buckets[0];
   const prices = readPrices(src.schoolId);
+  const look = readLayout(src.schoolId);
   const input: StatementInput = {
     schoolName: src.schoolName,
     academicYear: src.academicYear,
@@ -102,10 +135,10 @@ export function buildSetStatement(src: SetSource, buckets: StatementTermBucket[]
     groupByClass: false,
     segregateByTerm: true,
     segregateByYear: true,
-    segregateBySection: true,
-    groupOrder: 'term_section',
-    splitTermsByPage: false,
-    summaryPlacement: role === 'statement' ? 'embedded' : 'none',
+    segregateBySection: look.bySection,
+    groupOrder: look.order,
+    splitTermsByPage: look.pagePerTerm && several,
+    summaryPlacement: role !== 'statement' ? 'none' : whole ? 'embedded' : look.totals,
     effectiveShowBottomSummary: true,
     blankRowCount: 0,
   };
@@ -114,12 +147,18 @@ export function buildSetStatement(src: SetSource, buckets: StatementTermBucket[]
 
 export interface SetSelection { statement: boolean; schedule: boolean }
 
-/** SBS, CS, then the settlement pages, as one printable document. */
-export function buildDocumentSet(title: string, src: SetSource, buckets: StatementTermBucket[], pick: SetSelection, settlementHtml: string | null): string {
+/** SBS, CS, then the settlement pages: the papers of one section in one session. */
+export function documentSetPages(src: SetSource, buckets: StatementTermBucket[], pick: SetSelection, settlementHtml: string | null): string[] {
   const htmls: string[] = [];
   if (buckets.length > 0 && pick.statement) htmls.push(buildSetStatement(src, buckets, 'statement', pick.schedule).html);
   if (buckets.length > 0 && pick.schedule) htmls.push(buildSetStatement(src, buckets, 'schedule', false).html);
   if (settlementHtml) htmls.push(settlementHtml);
+  return htmls;
+}
+
+/** The same papers as one printable document. */
+export function buildDocumentSet(title: string, src: SetSource, buckets: StatementTermBucket[], pick: SetSelection, settlementHtml: string | null): string {
+  const htmls = documentSetPages(src, buckets, pick, settlementHtml);
   return htmls.length === 1 ? htmls[0] : joinPrintableDocuments(title, htmls);
 }
 
@@ -140,7 +179,7 @@ export interface SetSaveItem {
 export function setDocumentsToSave(src: SetSource, buckets: StatementTermBucket[], pick: SetSelection): SetSaveItem[] {
   const roles: SetRole[] = [...(pick.statement ? ['statement' as const] : []), ...(pick.schedule ? ['schedule' as const] : [])];
   return buckets.flatMap((b) => roles.map((role) => {
-    const built = buildSetStatement(src, [b], role, false);
+    const built = buildSetStatement(src, [b], role, false, true);
     return {
       ref: built.docRef,
       role,

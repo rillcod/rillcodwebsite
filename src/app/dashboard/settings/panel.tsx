@@ -1,6 +1,7 @@
 // @refresh reset
 "use client";
 
+import { PlatformCalendarAndRules } from "@/components/settings/PlatformCalendarAndRules";
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -31,7 +32,6 @@ import {
   CommandLineIcon,
   XMarkIcon,
   BookOpenIcon,
-  BoltIcon,
   TrashIcon,
   PlusIcon,
   SparklesIcon,
@@ -41,7 +41,6 @@ import {
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { LANE_LABELS } from "@/lib/qa/resolveQaSpineLane";
-import { liveAcademicSession } from "@/lib/reports/academic-period";
 import {
   isSensitivePlatformSetting,
   PLATFORM_CONFIGURATION_SECTION_KEYS,
@@ -50,8 +49,6 @@ import {
 import { PROGRAMME_DELIVERY_OPTIONS } from "@/lib/academic/programme-delivery";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-
-type OpsData = Record<string, Record<string, unknown>>;
 
 type PolicyProgram = {
   id: string;
@@ -87,105 +84,7 @@ type CatalogSummary = {
   versions: Array<{ catalog_version: string; count: number }>;
 };
 
-type AcademicTermRow = {
-  id: string;
-  academic_year: string;
-  term_number: number;
-  term_label: string;
-  start_date: string | null;
-  end_date: string | null;
-  is_current: boolean;
-};
-
-type SessionRolloverSummary = {
-  releases_needing_new_edition: number;
-  plans_awaiting_live_edition: number;
-  adoptions: number;
-  adoption_conflicts: number;
-  classes: number;
-  roster_rows_created: number;
-  lesson_plans: number;
-  lessons: number;
-  flashcard_decks: number;
-  assignments: number;
-  blocked: number;
-};
-
-type SessionRolloverPreview = {
-  summary: SessionRolloverSummary;
-  plan: {
-    blocked: string[];
-    adoption_conflicts: Array<{ reason: string }>;
-    releases_needing_new_edition: Array<{
-      title: string | null;
-      suggested_title: string | null;
-    }>;
-  };
-};
-
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const OPS_PILLARS = [
-  {
-    id: "setup",
-    label: "School Setup",
-    sections: ["lms.ops.calendar", "lms.ops.permissions", "lms.ops.approvals"],
-  },
-  {
-    id: "academic",
-    label: "Academic Standards",
-    sections: ["lms.ops.assessment", "lms.ops.promotion"],
-  },
-  {
-    id: "intelligence",
-    label: "Alerts & Safety",
-    sections: [
-      "lms.ops.alerts",
-      "lms.ops.communication",
-      "lms.ops.integrity",
-      "lms.ops.pwa",
-    ],
-  },
-];
-
-const OPS_SECTION_META: Record<string, { label: string; desc: string }> = {
-  "lms.ops.calendar": {
-    label: "Academic Calendar",
-    desc: "Term cycles, holidays, and school year dates.",
-  },
-  "lms.ops.permissions": {
-    label: "User Permissions",
-    desc: "What teachers, parents, and schools can see or edit.",
-  },
-  "lms.ops.approvals": {
-    label: "Student & School Enrollment",
-    desc: "Manual or automatic approval for new students and schools.",
-  },
-  "lms.ops.assessment": {
-    label: "Grading Rules",
-    desc: "Global rules for retries, marking schemes, and submission limits.",
-  },
-  "lms.ops.promotion": {
-    label: "Promotion Rules",
-    desc: "Readiness gates and the default Young-to-Teen exit. School overrides live in Session promotion.",
-  },
-  "lms.ops.alerts": {
-    label: "Attendance & Performance Alerts",
-    desc: "Auto-notifications for attendance drops and low scores.",
-  },
-  "lms.ops.communication": {
-    label: "Messaging Limits",
-    desc: "Platform-wide limits and safety rules for student messaging.",
-  },
-  "lms.ops.integrity": {
-    label: "System Health",
-    desc: "Backup frequency and record cleanup settings.",
-  },
-  "lms.ops.pwa": {
-    label: "App Experience",
-    desc: "Offline behavior and performance mode for mobile users.",
-  },
-};
 
 // LANE_LABELS imported from resolveQaSpineLane — 1-14 skill lanes
 
@@ -206,16 +105,6 @@ const DEFAULT_POLICY: EditablePolicy = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function humaniseKey(k: string) {
-  return k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-function isBool(v: unknown): v is boolean {
-  return typeof v === "boolean";
-}
-function isNum(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v);
-}
 
 function toEditablePolicy(prog: PolicyProgram): EditablePolicy {
   const p = prog.progression_policy ?? {};
@@ -328,13 +217,6 @@ function SettingsPageContent({
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
-  // ── Repair state ───────────────────────────────────────────────────────────
-  const [mismatches, setMismatches] = useState<any[]>([]);
-  const [suggestions, setSuggestions] = useState<any[]>([]);
-  const [repairLoading, setRepairLoading] = useState(false);
-  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
-  const [repairing, setRepairing] = useState(false);
-
   // ── Academic Rules state ───────────────────────────────────────────────────
   // Teachers default to Program Rules; only admins can access Platform Settings
   // ?sub=platform from curriculum page link lands directly on Platform sub-tab
@@ -347,41 +229,6 @@ function SettingsPageContent({
       return profile?.role === "admin" ? "platform" : "programs";
     }
   );
-
-  // Term calendar (per school or platform)
-  const [termCalendar, setTermCalendar] = useState({
-    term1_start: "",
-    term1_end: "",
-    term2_start: "",
-    term2_end: "",
-    term3_start: "",
-    term3_end: "",
-  });
-  const [termCalendarSaving, setTermCalendarSaving] = useState(false);
-  const [academicYearSetting, setAcademicYearSetting] = useState("");
-  const [academicYearSaving, setAcademicYearSaving] = useState(false);
-  const [academicTerms, setAcademicTerms] = useState<AcademicTermRow[]>([]);
-  const [currentTermId, setCurrentTermId] = useState("");
-  const [currentTermSaving, setCurrentTermSaving] = useState(false);
-
-  // Session correction — moving work already filed against the wrong session.
-  // Setting the academic year above only names the live session; it cannot
-  // reach a curriculum, class or plan that was saved under a different one.
-  const [rollFrom, setRollFrom] = useState("");
-  const [rollTo, setRollTo] = useState("");
-  const [rollPreview, setRollPreview] = useState<SessionRolloverPreview | null>(
-    null
-  );
-  const [rollBusy, setRollBusy] = useState<"idle" | "preview" | "apply">(
-    "idle"
-  );
-
-  // Platform settings (operations)
-  const [opsData, setOpsData] = useState<OpsData>({});
-  const [opsLoading, setOpsLoading] = useState(false);
-  const [opsSaving, setOpsSaving] = useState(false);
-  const [opsActivePillar, setOpsActivePillar] = useState("setup");
-  const [opsReadonly, setOpsReadonly] = useState(false);
 
   // Program rules (policies)
   const [programs, setPrograms] = useState<PolicyProgram[]>([]);
@@ -529,52 +376,6 @@ function SettingsPageContent({
       setAuditLoading(false);
     })();
   }, [profile?.role, tab]);
-
-  useEffect(() => {
-    if (profile?.role !== "admin" || tab !== "repair") return;
-    loadMismatches();
-    loadSuggestions();
-  }, [profile?.role, tab]);
-
-  // Operations + term calendar
-  useEffect(() => {
-    if (
-      !canManageAcademic ||
-      tab !== "academic-rules" ||
-      academicSubTab !== "platform"
-    )
-      return;
-    setOpsLoading(true);
-    fetch("/api/progression/operations-settings")
-      .then((r) => r.json())
-      .then((j) => {
-        setOpsData((j.data ?? {}) as OpsData);
-        setOpsReadonly(Boolean(j.readonly));
-      })
-      .catch(() => showToast("Failed to load platform settings", false))
-      .finally(() => setOpsLoading(false));
-    loadAcademicCalendarSettings();
-  }, [canManageAcademic, tab, academicSubTab, profile?.school_id]);
-
-  const loadAcademicCalendarSettings = async () => {
-    const schoolId = profile?.school_id;
-    const qs = schoolId ? `?school_id=${schoolId}` : "";
-    const j = await fetch(`/api/settings/academic-year${qs}`, {
-      cache: "no-store",
-    }).then((r) => r.json());
-    setAcademicYearSetting(j.effective ?? j.platform ?? "");
-    const tc = j.term_calendar ?? {};
-    setTermCalendar({
-      term1_start: tc.term1?.start ?? "",
-      term1_end: tc.term1?.end ?? "",
-      term2_start: tc.term2?.start ?? "",
-      term2_end: tc.term2?.end ?? "",
-      term3_start: tc.term3?.start ?? "",
-      term3_end: tc.term3?.end ?? "",
-    });
-    setAcademicTerms((j.terms ?? []) as AcademicTermRow[]);
-    setCurrentTermId(j.current_term?.id ?? "");
-  };
 
   // Policies — load when on either the Program Rules sub-tab or the Teaching Templates tab
   // (Teaching Templates needs the program list for the Add Template dropdown)
@@ -793,193 +594,6 @@ function SettingsPageContent({
     }
   };
 
-  const loadMismatches = async () => {
-    setRepairLoading(true);
-    try {
-      const r = await fetch("/api/admin/fix-school-mismatch");
-      const d = await r.json();
-      setMismatches(d.mismatches ?? []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setRepairLoading(false);
-    }
-  };
-
-  const loadSuggestions = async () => {
-    setSuggestionsLoading(true);
-    try {
-      const r = await fetch("/api/admin/fix-school-mismatch", {
-        method: "PATCH",
-      });
-      const d = await r.json();
-      setSuggestions(d.suggestions ?? []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setSuggestionsLoading(false);
-    }
-  };
-
-  const runRepair = async (
-    action: "align_student" | "unenroll" | "restore_from_history",
-    studentIds: string[]
-  ) => {
-    if (!confirm(`Apply "${action}" to ${studentIds.length} records?`)) return;
-    setRepairing(true);
-    try {
-      const res = await fetch("/api/admin/fix-school-mismatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, studentIds }),
-      });
-      const d = await res.json();
-      if (d.success) {
-        showToast(`Repaired ${d.applied} records`);
-        loadMismatches();
-        loadSuggestions();
-      } else throw new Error(d.error || "Repair failed");
-    } catch (e: any) {
-      showToast(e.message, false);
-    } finally {
-      setRepairing(false);
-    }
-  };
-
-  // Operations
-  const saveOps = async () => {
-    if (opsReadonly) return;
-    setOpsSaving(true);
-    try {
-      const res = await fetch("/api/progression/operations-settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings: opsData }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Save failed");
-      showToast("Settings saved");
-    } catch (e: any) {
-      showToast(e.message ?? "Save failed", false);
-    } finally {
-      setOpsSaving(false);
-    }
-  };
-
-  const updateOpsValue = (section: string, key: string, value: unknown) => {
-    setOpsData((prev) => ({
-      ...prev,
-      [section]: { ...(prev[section] ?? {}), [key]: value },
-    }));
-  };
-
-  const saveAcademicYear = async () => {
-    if (!academicYearSetting) return;
-    setAcademicYearSaving(true);
-    try {
-      const body: Record<string, string> = { year: academicYearSetting };
-      if (profile?.school_id) body.school_id = profile.school_id;
-      const res = await fetch("/api/settings/academic-year", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed");
-      await loadAcademicCalendarSettings();
-      showToast("Academic year saved");
-    } catch (e: any) {
-      showToast(e.message ?? "Save failed", false);
-    } finally {
-      setAcademicYearSaving(false);
-    }
-  };
-
-  const saveTermCalendar = async () => {
-    setTermCalendarSaving(true);
-    try {
-      const calendar = {
-        term1: { start: termCalendar.term1_start, end: termCalendar.term1_end },
-        term2: { start: termCalendar.term2_start, end: termCalendar.term2_end },
-        term3: { start: termCalendar.term3_start, end: termCalendar.term3_end },
-      };
-      const body: Record<string, unknown> = {
-        year: academicYearSetting,
-        term_calendar: calendar,
-      };
-      if (profile?.school_id) body.school_id = profile.school_id;
-      const res = await fetch("/api/settings/academic-year", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed");
-      await loadAcademicCalendarSettings();
-      showToast(
-        "Term dates saved" +
-          (profile?.school_id ? " for your school" : " platform-wide")
-      );
-    } catch (e: any) {
-      showToast(e.message ?? "Save failed", false);
-    } finally {
-      setTermCalendarSaving(false);
-    }
-  };
-
-  const saveCurrentTerm = async () => {
-    if (!currentTermId) return;
-    setCurrentTermSaving(true);
-    try {
-      const body: Record<string, unknown> = { current_term_id: currentTermId };
-      if (profile?.school_id) body.school_id = profile.school_id;
-      const res = await fetch("/api/settings/academic-year", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed");
-      await loadAcademicCalendarSettings();
-      showToast("Current academic term updated");
-    } catch (e: any) {
-      showToast(e.message ?? "Save failed", false);
-    } finally {
-      setCurrentTermSaving(false);
-    }
-  };
-
-  const runSessionRollover = async (apply: boolean) => {
-    if (!rollFrom || !rollTo) return;
-    setRollBusy(apply ? "apply" : "preview");
-    try {
-      const res = await fetch("/api/settings/academic-session/rollover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from_term_id: rollFrom,
-          to_term_id: rollTo,
-          apply,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Session correction failed");
-      if (apply) {
-        setRollPreview(null);
-        await loadAcademicCalendarSettings();
-        const failed = Array.isArray(json.failures) ? json.failures.length : 0;
-        showToast(
-          failed
-            ? `Applied with ${failed} problem(s) — check the activity trail`
-            : "Academic session corrected everywhere",
-          failed === 0
-        );
-      } else {
-        setRollPreview(json);
-      }
-    } catch (e: any) {
-      showToast(e.message ?? "Session correction failed", false);
-    } finally {
-      setRollBusy("idle");
-    }
-  };
-
   const updatePolicy = <K extends keyof EditablePolicy>(
     key: K,
     value: EditablePolicy[K]
@@ -1185,8 +799,6 @@ function SettingsPageContent({
     student: "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
   };
 
-  const currentOpsPillar =
-    OPS_PILLARS.find((p) => p.id === opsActivePillar) || OPS_PILLARS[0];
 
   if (authLoading)
     return (
@@ -1835,618 +1447,10 @@ function SettingsPageContent({
 
                   {/* Platform Settings sub-tab */}
                   {academicSubTab === "platform" && (
-                    <div className="divide-y divide-border">
-                      {/* ── Academic Year ── */}
-                      <div className="p-4 space-y-3">
-                        <p className="text-xs font-bold text-foreground uppercase tracking-widest">
-                          Academic Year
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {profile?.school_id
-                            ? "Sets the academic year for your school. Admins can set it platform-wide."
-                            : "Platform-wide default — applies to all schools that have not set their own."}
-                        </p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <select
-                            value={academicYearSetting}
-                            onChange={(e) =>
-                              setAcademicYearSetting(e.target.value)
-                            }
-                            className="px-3 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary appearance-none"
-                          >
-                            {[
-                              "2023/2024",
-                              "2024/2025",
-                              "2025/2026",
-                              "2026/2027",
-                            ].map((y) => (
-                              <option key={y} value={y}>
-                                {y}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            onClick={saveAcademicYear}
-                            disabled={academicYearSaving}
-                            className="flex items-center gap-2 px-5 py-2 bg-primary rounded-xl text-xs font-bold disabled:opacity-50"
-                          >
-                            {academicYearSaving ? (
-                              <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <CheckIcon className="w-3.5 h-3.5" />
-                            )}
-                            Save Year
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* ── Current Term ── */}
-                      <div className="p-4 space-y-3 bg-primary/5 border-y border-primary/10">
-                        <div className="flex items-start justify-between gap-4 flex-wrap">
-                          <div>
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
-                              Current Active Term
-                            </p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">
-                              This controls the default term used by class
-                              placement, attendance sessions, class plans, and
-                              reports.
-                            </p>
-                          </div>
-                          {(() => {
-                            const live = liveAcademicSession();
-                            const selected = academicTerms.find(
-                              (t) => t.id === currentTermId
-                            );
-                            const isLive = !!(
-                              selected &&
-                              selected.academic_year === live.periodLabel &&
-                              selected.term_label === live.termLabel
-                            );
-                            return isLive ? (
-                              <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest">
-                                Active Now
-                              </span>
-                            ) : null;
-                          })()}
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
-                          <select
-                            value={currentTermId}
-                            onChange={(e) => {
-                              const id = e.target.value;
-                              setCurrentTermId(id);
-                              const term = academicTerms.find(
-                                (t) => t.id === id
-                              );
-                              if (term?.academic_year)
-                                setAcademicYearSetting(term.academic_year);
-                              if (term) {
-                                setTermCalendar((p) => ({
-                                  ...p,
-                                  [`term${term.term_number}_start`]:
-                                    term.start_date ??
-                                    p[
-                                      `term${term.term_number}_start` as keyof typeof p
-                                    ],
-                                  [`term${term.term_number}_end`]:
-                                    term.end_date ??
-                                    p[
-                                      `term${term.term_number}_end` as keyof typeof p
-                                    ],
-                                }));
-                              }
-                            }}
-                            className="px-3 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary appearance-none"
-                          >
-                            <option value="">Select current term</option>
-                            {academicTerms.map((term) => {
-                              const live = liveAcademicSession();
-                              const isLive =
-                                term.academic_year === live.periodLabel &&
-                                term.term_label === live.termLabel;
-                              return (
-                                <option key={term.id} value={term.id}>
-                                  {term.academic_year} · {term.term_label}
-                                  {isLive ? " (Current)" : ""}
-                                </option>
-                              );
-                            })}
-                          </select>
-                          <button
-                            onClick={saveCurrentTerm}
-                            disabled={
-                              currentTermSaving || !currentTermId || !isAdmin
-                            }
-                            className="flex items-center justify-center gap-2 px-5 py-2 bg-primary rounded-xl text-xs font-bold text-primary-foreground disabled:opacity-50"
-                          >
-                            {currentTermSaving ? (
-                              <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <CheckIcon className="w-3.5 h-3.5" />
-                            )}
-                            {isAdmin ? "Set Current Term" : "Admin Only"}
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {academicTerms
-                            .filter(
-                              (t) => t.academic_year === academicYearSetting
-                            )
-                            .sort((a, b) => a.term_number - b.term_number)
-                            .map((term) => (
-                              <div
-                                key={term.id}
-                                className={`rounded-xl border p-3 ${
-                                  term.id === currentTermId
-                                    ? "border-primary bg-primary/10"
-                                    : "border-border bg-background"
-                                }`}
-                              >
-                                <p className="text-xs font-black text-foreground">
-                                  {term.term_label}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground mt-1">
-                                  {term.start_date || "No start"} →{" "}
-                                  {term.end_date || "No end"}
-                                </p>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-
-                      {/* ── Term Calendar ── */}
-                      <div className="p-4 space-y-3">
-                        <div>
-                          <p className="text-xs font-bold text-foreground uppercase tracking-widest">
-                            Term Calendar
-                          </p>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">
-                            {profile?.school_id
-                              ? "Configure actual term start and end dates for your school. The system uses these to auto-detect the current term."
-                              : "Default dates for all schools (Nigerian national calendar). Schools can override with their own dates."}
-                          </p>
-                        </div>
-                        <div className="space-y-2">
-                          {(
-                            [
-                              {
-                                label: "First Term",
-                                startKey: "term1_start",
-                                endKey: "term1_end",
-                                hint: "Sept – Dec",
-                              },
-                              {
-                                label: "Second Term",
-                                startKey: "term2_start",
-                                endKey: "term2_end",
-                                hint: "Jan – Apr",
-                              },
-                              {
-                                label: "Third Term",
-                                startKey: "term3_start",
-                                endKey: "term3_end",
-                                hint: "May – Aug",
-                              },
-                            ] as const
-                          ).map((t) => (
-                            <div
-                              key={t.startKey}
-                              className="grid grid-cols-[120px_1fr_1fr] gap-2 items-center"
-                            >
-                              <span className="text-xs font-semibold text-foreground">
-                                {t.label}{" "}
-                                <span className="text-[10px] text-muted-foreground">
-                                  ({t.hint})
-                                </span>
-                              </span>
-                              <div>
-                                <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-1">
-                                  Start
-                                </label>
-                                <input
-                                  type="date"
-                                  value={termCalendar[t.startKey]}
-                                  onChange={(e) =>
-                                    setTermCalendar((p) => ({
-                                      ...p,
-                                      [t.startKey]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-3 py-1.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-1">
-                                  End
-                                </label>
-                                <input
-                                  type="date"
-                                  value={termCalendar[t.endKey]}
-                                  onChange={(e) =>
-                                    setTermCalendar((p) => ({
-                                      ...p,
-                                      [t.endKey]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-3 py-1.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary"
-                                />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <button
-                          onClick={saveTermCalendar}
-                          disabled={termCalendarSaving}
-                          className="flex items-center gap-2 px-5 py-2 bg-primary rounded-xl text-xs font-bold disabled:opacity-50"
-                        >
-                          {termCalendarSaving ? (
-                            <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <CheckIcon className="w-3.5 h-3.5" />
-                          )}
-                          Save Term Dates
-                          {profile?.school_id
-                            ? " for My School"
-                            : " (Platform Default)"}
-                        </button>
-                      </div>
-
-                      {/* ── Correct an Academic Session (admin only) ──
-                          Everything above names the LIVE session. This moves work
-                          already filed against the wrong one — the case the
-                          platform previously had no screen for at all. */}
-                      {isAdmin && (
-                        <div className="p-4 space-y-3">
-                          <div>
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
-                              Correct an Academic Session
-                            </p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">
-                              Moves a curriculum release, its school adoptions,
-                              the classes on that term, their class plans and
-                              everything generated from those plans to a
-                              different session. Progress reports, attendance and
-                              class sessions are never moved — they are the
-                              record of what was actually taught.
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                            {(
-                              [
-                                {
-                                  label: "Move work off",
-                                  value: rollFrom,
-                                  set: setRollFrom,
-                                },
-                                {
-                                  label: "On to",
-                                  value: rollTo,
-                                  set: setRollTo,
-                                },
-                              ] as const
-                            ).map((field) => (
-                              <div key={field.label}>
-                                <label className="text-[9px] font-black text-muted-foreground uppercase tracking-widest block mb-1">
-                                  {field.label}
-                                </label>
-                                <select
-                                  value={field.value}
-                                  onChange={(e) => {
-                                    field.set(e.target.value);
-                                    setRollPreview(null);
-                                  }}
-                                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary appearance-none"
-                                >
-                                  <option value="">Select a term</option>
-                                  {academicTerms.map((term) => (
-                                    <option key={term.id} value={term.id}>
-                                      {term.term_label} {term.academic_year}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            ))}
-                          </div>
-
-                          {rollPreview && (
-                            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
-                              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                                Nothing has been changed yet
-                              </p>
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {(
-                                  [
-                                    ["School adoptions", "adoptions"],
-                                    ["Classes", "classes"],
-                                    ["Class plans", "lesson_plans"],
-                                    ["Generated lessons", "lessons"],
-                                    ["Flashcard decks", "flashcard_decks"],
-                                    ["Assignments", "assignments"],
-                                    ["Roster rows added", "roster_rows_created"],
-                                  ] as const
-                                ).map(([label, key]) => (
-                                  <div
-                                    key={key}
-                                    className="rounded-lg bg-background border border-border px-2.5 py-1.5"
-                                  >
-                                    <p className="text-sm font-black text-foreground">
-                                      {rollPreview.summary[key]}
-                                    </p>
-                                    <p className="text-[9px] text-muted-foreground uppercase tracking-widest">
-                                      {label}
-                                    </p>
-                                  </div>
-                                ))}
-                              </div>
-                              {rollPreview.plan.blocked.map((reason) => (
-                                <p
-                                  key={reason}
-                                  className="text-[10px] text-rose-600 dark:text-rose-400"
-                                >
-                                  {reason}
-                                </p>
-                              ))}
-                              {rollPreview.summary.adoption_conflicts > 0 && (
-                                <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                                  {rollPreview.summary.adoption_conflicts} school
-                                  adoption(s) left alone — they already have one
-                                  for the target term.
-                                </p>
-                              )}
-                              {rollPreview.summary.plans_awaiting_live_edition >
-                                0 && (
-                                <p className="text-[10px] text-rose-600 dark:text-rose-400">
-                                  {
-                                    rollPreview.summary
-                                      .plans_awaiting_live_edition
-                                  }{" "}
-                                  class plan(s) cannot move — their curriculum
-                                  edition has been retired. Publish a live
-                                  edition for that course, then run this again.
-                                </p>
-                              )}
-                              {rollPreview.plan.releases_needing_new_edition
-                                .length > 0 && (
-                                <div className="text-[10px] text-amber-600 dark:text-amber-400 space-y-1">
-                                  <p>
-                                    A published curriculum edition cannot be
-                                    relabelled in place. These still name the old
-                                    session — publish a new edition in Curriculum
-                                    Governance to correct the wording:
-                                  </p>
-                                  {rollPreview.plan.releases_needing_new_edition.map(
-                                    (release) => (
-                                      <p key={release.title ?? ""}>
-                                        · {release.title}
-                                      </p>
-                                    )
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                              onClick={() => runSessionRollover(false)}
-                              disabled={
-                                rollBusy !== "idle" || !rollFrom || !rollTo
-                              }
-                              className="flex items-center gap-2 px-5 py-2 bg-muted rounded-xl text-xs font-bold disabled:opacity-50"
-                            >
-                              {rollBusy === "preview" ? (
-                                <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <MagnifyingGlassIcon className="w-3.5 h-3.5" />
-                              )}
-                              Check what would change
-                            </button>
-                            <button
-                              onClick={() => runSessionRollover(true)}
-                              disabled={
-                                rollBusy !== "idle" ||
-                                !rollPreview ||
-                                rollPreview.summary.blocked > 0
-                              }
-                              className="flex items-center gap-2 px-5 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold disabled:opacity-50"
-                            >
-                              {rollBusy === "apply" ? (
-                                <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <CheckIcon className="w-3.5 h-3.5" />
-                              )}
-                              Apply the correction
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* ── OPS Pillars (admin only) ── */}
-                      {isAdmin && (
-                        <div>
-                          {opsLoading ? (
-                            <div className="p-10 flex justify-center">
-                              <div className="w-7 h-7 border-4 border-border border-t-primary rounded-full animate-spin" />
-                            </div>
-                          ) : Object.keys(opsData).length === 0 ? (
-                            <div className="p-10 text-center space-y-3">
-                              <BoltIcon className="w-10 h-10 mx-auto text-muted-foreground/30" />
-                              <p className="text-sm font-semibold text-muted-foreground">
-                                No platform settings have been configured yet
-                              </p>
-                              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                                Settings are created the first time you save
-                                this section. Contact your system administrator
-                                if you expect to see options here.
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="divide-y divide-border">
-                              {/* Pillar selector */}
-                              <div className="p-4 flex gap-2 flex-wrap">
-                                {OPS_PILLARS.map((p) => (
-                                  <button
-                                    key={p.id}
-                                    onClick={() => setOpsActivePillar(p.id)}
-                                    className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
-                                      opsActivePillar === p.id
-                                        ? "bg-primary text-white border-primary"
-                                        : "border-border text-muted-foreground hover:border-primary/40"
-                                    }`}
-                                  >
-                                    {p.label}
-                                  </button>
-                                ))}
-                              </div>
-                              {/* Settings for active pillar */}
-                              <div className="p-4 space-y-4">
-                                {currentOpsPillar.sections.map((sectionId) => {
-                                  const block = opsData[sectionId] || {};
-                                  const meta = OPS_SECTION_META[sectionId] || {
-                                    label: sectionId,
-                                    desc: "",
-                                  };
-                                  if (Object.keys(block).length === 0)
-                                    return null;
-                                  return (
-                                    <div
-                                      key={sectionId}
-                                      className="border border-border rounded-xl overflow-hidden"
-                                    >
-                                      <div className="px-4 py-3 bg-muted/20 border-b border-border">
-                                        <p className="text-xs font-bold text-foreground">
-                                          {meta.label}
-                                        </p>
-                                        {meta.desc && (
-                                          <p className="text-[10px] text-muted-foreground mt-0.5">
-                                            {meta.desc}
-                                          </p>
-                                        )}
-                                      </div>
-                                      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        {Object.entries(block).map(
-                                          ([key, value]) => (
-                                            <div key={key}>
-                                              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                                                {humaniseKey(key)}
-                                              </label>
-                                              {key === "api_origin_guard_mode" ? (
-                                                <select
-                                                  value={String(value ?? "observe")}
-                                                  disabled={opsReadonly || profile?.role !== "admin"}
-                                                  onChange={(e) => updateOpsValue(sectionId, key, e.target.value)}
-                                                  className="min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none disabled:opacity-50"
-                                                >
-                                                  <option value="observe">Observe only</option>
-                                                  <option value="enforce">Enforce</option>
-                                                  <option value="off">Off</option>
-                                                </select>
-                                              ) : isBool(value) ? (
-                                                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-background">
-                                                  <span className="text-xs font-bold text-foreground">
-                                                    {value ? "On" : "Off"}
-                                                  </span>
-                                                  <Toggle
-                                                    checked={value}
-                                                    onChange={(v) =>
-                                                      updateOpsValue(
-                                                        sectionId,
-                                                        key,
-                                                        v
-                                                      )
-                                                    }
-                                                  />
-                                                </div>
-                                              ) : isNum(value) ? (
-                                                <input
-                                                  type="number"
-                                                  value={value}
-                                                  disabled={
-                                                    opsReadonly ||
-                                                    ![
-                                                      "admin",
-                                                      "teacher",
-                                                    ].includes(
-                                                      profile?.role ?? ""
-                                                    )
-                                                  }
-                                                  onChange={(e) =>
-                                                    updateOpsValue(
-                                                      sectionId,
-                                                      key,
-                                                      Number(e.target.value)
-                                                    )
-                                                  }
-                                                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary disabled:opacity-50"
-                                                />
-                                              ) : (
-                                                <input
-                                                  type="text"
-                                                  value={String(value ?? "")}
-                                                  disabled={
-                                                    opsReadonly ||
-                                                    ![
-                                                      "admin",
-                                                      "teacher",
-                                                    ].includes(
-                                                      profile?.role ?? ""
-                                                    )
-                                                  }
-                                                  onChange={(e) =>
-                                                    updateOpsValue(
-                                                      sectionId,
-                                                      key,
-                                                      e.target.value
-                                                    )
-                                                  }
-                                                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary disabled:opacity-50"
-                                                />
-                                              )}
-                                            </div>
-                                          )
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                                {currentOpsPillar.sections.every(
-                                  (s) =>
-                                    Object.keys(opsData[s] || {}).length === 0
-                                ) && (
-                                  <p className="text-sm text-muted-foreground text-center py-8">
-                                    No settings configured for this category
-                                    yet.
-                                  </p>
-                                )}
-                              </div>
-                              {!opsReadonly &&
-                                ["admin", "teacher"].includes(
-                                  profile?.role ?? ""
-                                ) &&
-                                Object.keys(opsData).length > 0 && (
-                                  <div className="p-4 border-t border-border">
-                                    <button
-                                      onClick={saveOps}
-                                      disabled={opsSaving}
-                                      className="flex items-center gap-2 px-6 py-2.5 bg-primary rounded-xl text-sm font-bold disabled:opacity-50 transition-all"
-                                    >
-                                      {opsSaving ? (
-                                        <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                                      ) : (
-                                        <CheckIcon className="w-4 h-4" />
-                                      )}
-                                      {opsSaving
-                                        ? "Saving…"
-                                        : "Save Platform Settings"}
-                                    </button>
-                                  </div>
-                                )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <PlatformCalendarAndRules
+                      schoolId={profile?.school_id ?? null}
+                      isAdmin={isAdmin}
+                    />
                   )}
 
                   {/* Program Rules sub-tab */}
@@ -3682,7 +2686,7 @@ function SettingsPageContent({
                   <div>
                     <h2 className="font-bold">AI Configuration</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      API keys for AI features. Stored securely in the database.
+                      Shows whether the AI keys are in place.
                     </p>
                   </div>
                 </div>
@@ -3728,60 +2732,9 @@ function SettingsPageContent({
                         </p>
                       </div>
                     ))}
-                    <div>
-                      <label className="block text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5">
-                        Pollinations Fallback
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={aiSettings.pollinations_enabled ?? ""}
-                          onChange={(e) =>
-                            setAiSettings((prev) => ({
-                              ...prev,
-                              pollinations_enabled: e.target.value,
-                            }))
-                          }
-                          placeholder="true or false"
-                          className="flex-1 px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm font-mono focus:outline-none focus:border-primary transition-colors"
-                        />
-                      </div>
-                      <p className="text-[10px] text-muted-foreground mt-1">
-                        Set to &quot;true&quot; to enable the free Pollinations.ai image fallback.
-                      </p>
-                    </div>
-                    {Object.entries(aiSettings)
-                      .filter(([key]) => key === "ai_free_models")
-                      .map(([key, value]) => (
-                        <div key={key}>
-                          <label className="block text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5">
-                            {key.replace(/_/g, " ")}
-                          </label>
-                          <input
-                            type="text"
-                            value={value}
-                            onChange={(e) =>
-                              setAiSettings((prev) => ({
-                                ...prev,
-                                [key]: e.target.value,
-                              }))
-                            }
-                            className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm font-mono focus:outline-none focus:border-primary transition-colors"
-                          />
-                        </div>
-                      ))}
-                    <button
-                      onClick={() => savePlatformSettings("ai")}
-                      disabled={aiSaving}
-                      className="flex items-center gap-2 px-6 py-2.5 bg-primary disabled:opacity-50 rounded-xl text-sm font-bold text-white transition-all mt-2"
-                    >
-                      {aiSaving ? (
-                        <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <CheckIcon className="w-4 h-4" />
-                      )}{" "}
-                      {aiSaving ? "Saving…" : "Save AI Settings"}
-                    </button>
+                    <p className="text-xs text-muted-foreground">
+                      Free models are chosen and refreshed by the system.
+                    </p>
                   </div>
                 )}
               </div>
@@ -3846,26 +2799,6 @@ function SettingsPageContent({
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-1.5">
                             Affects navigation, buttons, and accents globally.
-                          </p>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold mb-1.5">
-                            Platform Logo URL
-                          </label>
-                          <input
-                            type="text"
-                            value={aiSettings.platform_logo_url || ""}
-                            onChange={(e) =>
-                              setAiSettings((p) => ({
-                                ...p,
-                                platform_logo_url: e.target.value,
-                              }))
-                            }
-                            placeholder="https://..."
-                            className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary"
-                          />
-                          <p className="text-[10px] text-muted-foreground mt-1.5">
-                            SVG or transparent PNG (128×128px).
                           </p>
                         </div>
                       </div>
@@ -3972,32 +2905,6 @@ function SettingsPageContent({
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                           <label className="block text-xs font-bold mb-1.5">
-                            Conversation Access
-                          </label>
-                          <select
-                            value={aiSettings.lms_messaging_policy || "open"}
-                            onChange={(e) =>
-                              setAiSettings((p) => ({
-                                ...p,
-                                lms_messaging_policy: e.target.value,
-                              }))
-                            }
-                            className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary appearance-none cursor-pointer"
-                          >
-                            <option value="open">Open (Collaborative)</option>
-                            <option value="support_only">
-                              Support Only (Staff-to-Student)
-                            </option>
-                            <option value="restricted">
-                              Restricted (No peer-to-peer)
-                            </option>
-                          </select>
-                          <p className="text-[10px] text-muted-foreground mt-1.5">
-                            Who students and parents can message.
-                          </p>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold mb-1.5">
                             Attendance Threshold
                           </label>
                           <div className="flex items-center gap-3">
@@ -4047,7 +2954,6 @@ function SettingsPageContent({
                               lms_gamification_enabled: "true",
                               lms_auto_certificates: "false",
                               lms_course_locking: "true",
-                              lms_messaging_policy: "open",
                               brand_primary_color: "#1A3A8F",
                               show_report_indicator: "true",
                               allow_paste_claim_students: "false",

@@ -44,16 +44,18 @@ export function CrmListToolbar({
       </div>
       <div className="flex gap-2">
         <select
+          aria-label="Who to show"
           value={roleFilter}
           onChange={e => onRoleFilterChange(e.target.value)}
           className="flex-1 min-w-0 text-xs bg-background border border-border rounded-lg px-2 py-1.5 text-muted-foreground focus:outline-none focus:border-primary transition-colors"
         >
-          <option value="all">Parents &amp; Students</option>
+          <option value="all">Families and enquiries</option>
           <option value="parent">Parents only</option>
-          <option value="student">Students only</option>
-          <option value="lead">Form leads</option>
-          <option value="external">External (WhatsApp)</option>
-          <option value="everyone">Everyone (all users)</option>
+          <option value="student">Learners only</option>
+          <option value="lead">Enquiries from forms</option>
+          <option value="school">Schools</option>
+          <option value="external">WhatsApp only</option>
+          <option value="everyone">Everyone</option>
         </select>
         {onRefresh && (
           <button

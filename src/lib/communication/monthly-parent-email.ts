@@ -1,4 +1,4 @@
-import { buildRillcodTransactionalEmailHtml } from '@/lib/email/rillcod-transactional-email';
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { programSpotlightHtml, programSpotlightLinks } from '@/lib/communication/program-spotlight';
 
 export type MonthlyStudentSummary = {
@@ -19,20 +19,20 @@ export function buildMonthlyParentUpdateEmail(input: {
 
   const progressBlock = input.students.map((s) => `
     <p style="margin:0 0 12px;font-size:14px;color:#d4d4d8;line-height:1.65;">
-      <strong style="color:#fff;">${s.name}</strong><br/>
-      Lessons this month: ${s.lessons} · Homework handed in: ${s.assignments}<br/>
+      <strong style="color:#fff;">${escapeHtml(s.name)}</strong><br/>
+      Lessons in the last 30 days: ${s.lessons} · Homework handed in: ${s.assignments}<br/>
       Attendance: ${s.attendanceRate != null ? `${s.attendanceRate}%` : '—'} · Points earned: ${s.xp}
     </p>`).join('');
 
   const bodyHtml = hasActivity
-    ? `<p style="margin:0 0 16px;font-size:15px;color:#d4d4d8;">Hi ${input.parentFirstName}, here is a gentle monthly check-in on how your child(ren) are doing at Rillcod.</p>${progressBlock}`
-    : `<p style="margin:0 0 16px;font-size:15px;color:#d4d4d8;">Hi ${input.parentFirstName}, we did not see much activity on the portal this month — that's okay. Log in anytime to see reports, or reply if you need help getting started.</p>`;
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#d4d4d8;">Hi ${escapeHtml(input.parentFirstName)}, here is how your child is doing at Rillcod.</p>${progressBlock}`
+    : `<p style="margin:0 0 16px;font-size:15px;color:#d4d4d8;">Hi ${escapeHtml(input.parentFirstName)}, we did not see much activity on the portal lately, and that is okay. Log in anytime to see reports, or reply if you need help getting started.</p>`;
 
   const html = buildRillcodTransactionalEmailHtml({
     title: `Your Rillcod update — ${input.monthLabel}`,
     bodyHtml: `${bodyHtml}${programSpotlightHtml()}`,
     cta: { href: links.summerSchool, label: 'See Summer School & programmes →', color: '#f59e0b' },
-    footerNote: 'You receive this once a month because you opted in. Turn off anytime in notification settings.',
+    footerNote: 'You get this because your child learns with us. You can turn it off in your notification settings.',
   });
 
   const primaryChild = input.students[0]?.name ?? 'your child';

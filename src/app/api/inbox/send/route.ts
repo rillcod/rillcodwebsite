@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { evaluateAndTrackMessage } from '@/lib/communication/abusePolicy';
+import { evaluateAndTrackMessage, loadCommunicationPolicy } from '@/lib/communication/abusePolicy';
 import { sendWhatsAppDetailed } from '@/lib/whatsapp/send';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
 import { rateLimitproxy } from '@/proxies/rateLimit.proxy';
@@ -162,6 +162,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       // null portal_user_id = external contact, school role may message them
+    }
+
+    if (!conversation.portal_user_id && !conversation.assigned_staff_id && (await loadCommunicationPolicy()).require_staff_assignment_for_external_wa) {
+      return NextResponse.json({ error: 'Give this chat to a member of staff first, then reply.' }, { status: 409 });
     }
 
     // Check if user has opted out

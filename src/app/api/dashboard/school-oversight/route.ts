@@ -1,5 +1,6 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
+import { fairChange, schoolHeadline, termHistory, type PublishedResult } from '@/lib/school/picture';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
@@ -324,6 +325,13 @@ export async function GET(request: NextRequest) {
       }))
       .sort((a, b) => b.studentCount - a.studentCount);
 
+    const past = schoolId
+      ? await allRows(admin.from('student_progress_reports').select('id, student_id, report_term, report_period, overall_score').eq('school_id', schoolId).eq('is_published', true))
+      : { data: [] };
+    const published = (past.data ?? []) as PublishedResult[];
+    const history = termHistory(published);
+    const change = fairChange(published);
+
     const scored = stuSummaries.filter((s) => s.avgScore != null);
     const measuredAttList = stuSummaries.filter((s) => s.attendance != null);
     const allCbtScores = sessionCbt
@@ -372,6 +380,8 @@ export async function GET(request: NextRequest) {
           attendanceRate: measuredAttList.length > 0 ? Math.round(measuredAttList.reduce((a, s) => a + (s.attendance ?? 0), 0) / measuredAttList.length) : null,
           measuredAttendanceCount: measuredAttList.length,
         },
+        history,
+        headline: schoolHeadline({ learners: stuSummaries.length, classes: classSummaries.length, history, change }),
         classes: classSummaries,
         recentExams,
         topPerformers,

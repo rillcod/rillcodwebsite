@@ -150,6 +150,17 @@ const nextConfig: NextConfig = {
     return [
       {
         // Pages folded into the one that already did the job; saved links still arrive.
+        source: '/dashboard/customer-book',
+        has: [{ type: 'query', key: 'q', value: '(?<q>.*)' }],
+        destination: '/dashboard/office?workspace=crm&search=:q',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/customer-book',
+        destination: '/dashboard/office?workspace=crm',
+        permanent: false,
+      },
+      {
         source: '/dashboard/classes/:id/cards',
         destination: '/dashboard/card-studio?type=student&class_id=:id',
         permanent: false,
@@ -190,12 +201,18 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
+        // Logins and accounts are one page; ?search= and ?filter= travel with the link.
+        source: '/dashboard/:old(users|students/resend-credentials)',
+        destination: '/dashboard/records',
+        permanent: false,
+      },
+      {
         source: '/dashboard/students/bulk-delete',
         destination: '/dashboard/card-studio?type=student',
         permanent: false,
       },
       {
-        source: '/dashboard/identity-cards',
+        source: '/dashboard/:old(identity-cards|students/card-builder)',
         destination: '/dashboard/card-studio',
         permanent: true,
       },

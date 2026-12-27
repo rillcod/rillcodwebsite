@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useOfficeOptional } from './OfficeContext';
 
 const resultLabel = (value: string) =>
-  ({ delivered: 'Delivered', read: 'Read', sent: 'Sent', queued: 'Waiting to send', failed: 'Failed', suppressed: 'Stopped by preference' }[value.toLowerCase()] || value);
+  ({ delivered: 'Delivered', read: 'Read', sent: 'Sent', queued: 'Waiting to send', failed: 'Failed', suppressed: 'Not sent' }[value.toLowerCase()] || value);
 const channelLabel = (value: string) =>
   ({ email: 'Email', whatsapp: 'WhatsApp', in_app: 'In the app', push: 'Phone notification' }[value.toLowerCase()] || value);
 
@@ -33,7 +33,11 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
     );
   }, [data, search]);
 
-  function openAttentionItem(row: { caseId: string | null; openTarget?: 'case' | 'health' }) {
+  function openAttentionItem(row: { caseId: string | null; openTarget?: 'case' | 'health' | 'families' }) {
+    if (row.openTarget === 'families') {
+      window.location.assign('/dashboard/parents');
+      return;
+    }
     if (row.caseId) {
       if (office) office.openCase(row.caseId);
       else window.location.assign(`/dashboard/office?workspace=cases&id=${encodeURIComponent(row.caseId)}`);
@@ -53,7 +57,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
     ? `Updated ${new Date(snapshotMeta.lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : snapshotMeta?.loading
       ? 'Loading counts…'
-      : 'Freshness unknown';
+      : 'Not loaded yet';
 
   const attentionCounts = useMemo(() => {
     const rows = data?.attention ?? [];
@@ -64,7 +68,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
       my_queue: viewerId ? rows.filter((row) => row.assignedToId === viewerId).length : rows.length,
       unassigned: rows.filter((row) => row.owner.includes('Not assigned')).length,
       overdue: rows.filter((row) => row.dueAt && new Date(row.dueAt).getTime() < now).length,
-      failed_delivery: rows.filter((row) => row.reason === 'Delivery failed').length,
+      failed_delivery: rows.filter((row) => row.openTarget === 'health').length,
     };
   }, [data?.attention, data?.viewerId]);
 
@@ -80,7 +84,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
     if (attentionFilter === 'overdue') {
       return rows.filter((row) => row.dueAt && new Date(row.dueAt).getTime() < now);
     }
-    return rows.filter((row) => row.reason === 'Delivery failed');
+    return rows.filter((row) => row.openTarget === 'health');
   }, [attentionFilter, data?.attention, data?.viewerId]);
 
   return (
@@ -283,7 +287,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
                           onClick={() => openAttentionItem(row)}
                           className="min-h-11 w-full shrink-0 touch-manipulation rounded-xl bg-primary px-4 py-3 text-center text-sm font-black text-primary-foreground lg:w-auto"
                         >
-                          {row.caseId ? 'Open this work' : 'Open scheduled jobs'}
+                          {row.caseId ? 'Open this work' : row.openTarget === 'families' ? 'Answer them' : 'Open scheduled jobs'}
                         </button>
                       </div>
                     </article>
@@ -323,7 +327,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
                         <div className="shrink-0 text-left sm:text-right">
                           <p
                             className={`text-sm font-black ${
-                              row.result.toLowerCase() === 'failed' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                              row.result.toLowerCase() === 'failed' ? 'text-rose-600 dark:text-rose-400' : row.result.toLowerCase() === 'suppressed' ? 'text-muted-foreground' : 'text-emerald-600 dark:text-emerald-400'
                             }`}
                           >
                             {resultLabel(row.result)}

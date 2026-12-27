@@ -8,6 +8,8 @@ import {
   ExclamationTriangleIcon, CheckCircleIcon, BookOpenIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
+import { PicturePart, TermColumns } from '@/components/school/SchoolPicture';
+import type { TermPoint } from '@/lib/school/picture';
 
 interface DashStats { label: string; value: string | number; icon: any; gradient: string }
 interface Activity { id: string; title: string; desc: string; time: string; icon: any; color: string }
@@ -19,6 +21,8 @@ interface SchoolOversightData {
   schoolName: string;
   termLabel: string;
   periodLabel: string;
+  history?: TermPoint[];
+  headline?: string;
   kpis: {
     totalStudents: number;
     totalClasses: number;
@@ -146,7 +150,7 @@ export default function SchoolDashboard({
               {oversight?.schoolName || profile.school_name || profile.full_name || 'School Portal'}
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-              Live oversight of student performance, exams completed, classwork, attendance, and published term results.
+              {oversight?.headline ?? 'Results, attendance and class work, straight from the teachers’ records.'}
             </p>
           </div>
 
@@ -156,7 +160,7 @@ export default function SchoolDashboard({
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
             >
               <ChartBarIcon className="h-4 w-4" />
-              <span>Performance Monitor</span>
+              <span>How the school is doing</span>
             </Link>
             <Link
               href="/dashboard/results"
@@ -186,7 +190,13 @@ export default function SchoolDashboard({
         </div>
       </div>
 
-      {/* 6 Real Live Academic Oversight KPIs */}
+      {!!oversight?.history?.length && (
+        <PicturePart title="Results, term by term" note="Average score of every learner with a published result.">
+          <TermColumns terms={oversight.history} />
+        </PicturePart>
+      )}
+
+      {/* This term in numbers */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {loadingOversight && !oversight ? (
           Array.from({ length: 6 }).map((_, i) => (

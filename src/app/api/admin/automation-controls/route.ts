@@ -8,6 +8,7 @@ import {
   parseOfficeAutomationControls,
   type OfficeAutomationControls,
 } from '@/lib/communication/automation-controls';
+import { loadTermDates } from '@/lib/communication/message-timing';
 import { getWhatsAppCloudApiMode, isWhatsAppCloudApiApproved } from '@/lib/whatsapp/approval';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { brandContact } from '@/config/brand';
@@ -50,6 +51,7 @@ export async function GET() {
     return NextResponse.json({
       controls: await loadOfficeAutomationControls(actor.db as any),
       week: await messagesThisWeek(actor.db),
+      terms: await loadTermDates(actor.db as any),
       channels: {
         whatsappApiApproved: isWhatsAppCloudApiApproved(),
         whatsappApiMode: getWhatsAppCloudApiMode(),
@@ -72,7 +74,8 @@ export async function PATCH(req: NextRequest) {
     const patch: Partial<OfficeAutomationControls> = {};
     for (const key of allowed) {
       if (body[key] === undefined) continue;
-      Object.assign(patch, { [key]: body[key] });
+      // One kind of message is changed at a time; the others keep their weeks.
+      Object.assign(patch, { [key]: key === 'timings' ? { ...current.timings, ...body.timings } : body[key] });
     }
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: 'Supply at least one automation control to change.' }, { status: 400 });

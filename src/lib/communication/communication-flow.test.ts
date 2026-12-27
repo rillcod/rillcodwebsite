@@ -36,7 +36,7 @@ describe('communication templates', () => {
     });
     expect(subject).toContain('Chidi');
     expect(subject).toContain('July 2026');
-    expect(html).toContain('Lessons this month: 3');
+    expect(html).toContain('Lessons in the last 30 days: 3');
     expect(html).toContain('Summer School');
   });
 

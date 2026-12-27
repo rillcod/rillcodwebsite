@@ -9,6 +9,7 @@ import { RESULT_INTAKE_FORM_TYPE } from '@/lib/parent-claim/intake-form';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
+import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 
@@ -109,19 +110,35 @@ export async function GET() {
   }
 
   const boundary = getSessionBoundary();
-  const [users, leads, prospects, regResults, childLinks, forms, studentRows, enrollments, parentStudentLinks, classTermRosters, canonicalTermRes] = await Promise.all([
+  const [users, leads, prospects, allRegResults, regBatches, waitingStudents, childLinks, forms, studentRows, enrollments, parentStudentLinks, classTermRosters, canonicalTermRes] = await Promise.all([
     fetchAll(usersQuery),
     fetchAll(leadsQuery),
     fetchAll(prospectsQuery),
-    fetchAll(sb.from('registration_results').select('email, status').in('status', ['created', 'updated', 'success', 'registered'])),
+    fetchAll(sb.from('registration_results').select('id, email, status, batch_id, created_at').order('created_at', { ascending: false }).order('id')),
+    fetchAll(sb.from('registration_batches').select('id, class_name, created_at')),
+    // Approved learners whose login has not been made yet.
+    fetchAll(sb.from('students').select('id, full_name, student_email, parent_name, parent_email, parent_phone, grade_level, school_id, school_name, status, enrollment_type, course_interest, created_at')
+      .is('user_id', null).in('status', ['approved', 'paid', 'partially_paid']).not('is_deleted', 'is', true)),
     fetchAll(sb.from('form_lead_child_links').select('lead_id, student_portal_user_id, source, link_status:status')),
     fetchAll(sb.from('consent_forms').select('id, form_type, title, school_id')),
-    fetchAll(sb.from('students').select('id, user_id, full_name, course_interest, school_id, school_name, parent_name, parent_email, parent_phone').not('user_id', 'is', null)),
+    fetchAll(sb.from('students').select('id, user_id, full_name, course_interest, school_id, school_name, parent_name, parent_email, parent_phone, status, enrollment_type').not('user_id', 'is', null)),
     fetchAll(sb.from('enrollments').select('user_id, program_id, status').eq('status', 'active')),
     fetchAll(sb.from('parent_student_links').select('parent_id, student_id')),
     fetchAll((sb as any).from('class_term_rosters').select('student_id, class_id, status, term_id, started_at, reinstated_at, ended_at')),
     sb.from('academic_terms').select('id').eq('term_label', boundary.termLabel).eq('academic_year', boundary.periodLabel).maybeSingle(),
   ]);
+
+  const regResults = (allRegResults as any[]).filter((r) => ['created', 'updated', 'success', 'registered'].includes(r.status));
+  // The newest row says how the login email went; every row says which batch it came from.
+  const loginsByEmail = new Map<string, { status: string | null; batches: string[] }>();
+  for (const r of allRegResults as any[]) {
+    const key = norm(r.email);
+    if (!key) continue;
+    const seen = loginsByEmail.get(key) ?? { status: (r.status ?? null) as string | null, batches: [] as string[] };
+    if (r.batch_id && !seen.batches.includes(r.batch_id)) seen.batches.push(r.batch_id);
+    loginsByEmail.set(key, seen);
+  }
+  const paidWord = (status?: string | null) => (status === 'paid' || status === 'partially_paid' ? status : null);
 
   const canonicalTermId = (canonicalTermRes?.data as { id?: string } | null)?.id ?? null;
   const rosterByStudentId = new Map<string, any>();
@@ -419,6 +436,14 @@ export async function GET() {
       program,
       source: role === 'student' || role === 'parent' ? sourceFor(u) : '—',
       status: u.is_active === false ? 'Inactive' : 'Active',
+      login: u.is_active === false ? 'off' : 'on',
+      mail: ((status) => (status === 'sent' || status === 'failed' ? status : null))(loginsByEmail.get(norm(u.email))?.status),
+      batches: loginsByEmail.get(norm(u.email))?.batches ?? [],
+      studentRowId: studentRow?.id ?? null,
+      // For a learner `phone` is the parent's, so the account keeps its own.
+      accountPhone: u.phone || '',
+      enrolment: role === 'student' ? normalizeEnrollmentType(studentRow?.enrollment_type || u.enrollment_type) : null,
+      paid: paidWord(studentRow?.status),
       registered: u.created_at || null,
       href: role === 'student' ? `/dashboard/students?focus=${u.id}` : `/dashboard/directory`,
       parentLinked,
@@ -428,6 +453,18 @@ export async function GET() {
       siblingNames,
       familyChildren,
       sessionStatus,
+    });
+  }
+
+  // 1b. Approved learners still waiting for a login.
+  if (!visibleStudentIds) for (const s of waitingStudents as any[]) {
+    if (!inScope(s.school_id)) continue;
+    records.push({
+      id: s.id, type: 'Student', name: s.full_name || '(no name)', email: s.student_email || '', phone: s.parent_phone || '', rcCode: null,
+      school: s.school_name || (s.school_id ? schoolNameById.get(s.school_id) || '' : ''), klass: s.grade_level || '', program: formatProgram(s.course_interest || ''),
+      source: 'Registration', status: 'No login yet', login: 'none', mail: null, batches: [], studentRowId: s.id, accountPhone: '',
+      enrolment: normalizeEnrollmentType(s.enrollment_type), paid: paidWord(s.status), registered: s.created_at || null, href: '/dashboard/students',
+      parentLinked: false, parentName: s.parent_name || null, parentEmail: s.parent_email || null, siblingCount: 0, siblingNames: [], familyChildren: [], sessionStatus: null,
     });
   }
 
@@ -490,5 +527,10 @@ export async function GET() {
   // Newest first.
   records.sort((a, b) => String(b.registered || '').localeCompare(String(a.registered || '')));
 
-  return NextResponse.json({ records, count: records.length, scope: profile.role });
+  const used = new Set(records.flatMap((r) => r.batches ?? []));
+  const batches = (regBatches as any[]).filter((b) => used.has(b.id))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    .map((b) => ({ id: b.id, label: [b.class_name || 'Registration', b.created_at ? new Date(b.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(' · ') }));
+
+  return NextResponse.json({ records, batches, count: records.length, scope: profile.role }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -10,7 +10,7 @@ import {
   CheckCircle, AlertCircle, Clock,
   Send, StickyNote, Calendar, Edit3, Save, ChevronDown,
   Briefcase, Tag, UserPlus,
-  ArrowLeft, CheckSquare, Circle, BookUser, Sparkles,
+  ArrowLeft, CheckSquare, Circle, Sparkles,
 } from 'lucide-react';
 import {
   CRM_PIPELINE_STAGE_META,
@@ -18,13 +18,13 @@ import {
   normalizeCrmStage,
   type CrmPipelineStage,
 } from '@/lib/crm/stages';
-import { computeCrmStageCounts, crmStageMeta, type CrmStats } from '@/lib/crm/ui';
-import { CrmStatChips } from '@/components/crm/CrmStatChips';
+import { computeCrmStageCounts, crmStageMeta, CRM_SOURCE_CFG, type CrmStats } from '@/lib/crm/ui';
 import { CrmListToolbar } from '@/components/crm/CrmListToolbar';
 import { CrmMergePanel } from '@/components/crm/CrmMergePanel';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
+const ALSO_SAID: Record<string, string> = { full_name: 'Name', email: 'Email', phone: 'Phone', school_name: 'School', class_name: 'Class' };
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -126,12 +126,11 @@ const PRIORITY_COLOR: Record<string, string> = {
 
 const ROLE_LABELS: Record<string, string> = {
   parent: 'Parent/Guardian', student: 'Student', teacher: 'Teacher',
-  school: 'School Partner', admin: 'Admin', external: 'External (WhatsApp)',
-  lead: 'Lead (Form)',
+  school: 'School', admin: 'Admin', external: 'WhatsApp only',
+  lead: 'Enquiry',
 };
 
 const INTERACTION_TYPES = ['note', 'call', 'email', 'meeting', 'whatsapp'] as const;
-const CONTACTS_FETCH_LIMIT = 300;
 
 type BookRow = { id: string; full_name: string | null; email: string | null; phone: string | null; role: string };
 
@@ -291,9 +290,9 @@ export default function CRMPage() {
       );
       setEmailFollowUpDays(3);
     } else if (preset === 'parent') {
-      setEmailSubject(`Rillcod Academy — Parent Portal & Term Progress Access`);
+      setEmailSubject(`Rillcod Technologies — Parent Portal & Term Progress Access`);
       setEmailMessage(
-        `Hello ${firstName},\n\nThank you for partnering with Rillcod Academy for your child's STEM & Coding journey.\n\nYou can verify your parent contact and check your child's progress reports anytime at https://www.rillcod.com/result-check using their student RC number.\n\nPlease reply if you need any assistance.\n\nWarm regards,\nRillcod Academy Team`,
+        `Hello ${firstName},\n\nThank you for partnering with Rillcod Technologies for your child's STEM & Coding journey.\n\nYou can verify your parent contact and check your child's progress reports anytime at https://www.rillcod.com/result-check using their student RC number.\n\nPlease reply if you need any assistance.\n\nWarm regards,\nRillcod Technologies Team`,
       );
       setEmailFollowUpDays(5);
     } else if (preset === 'invoice') {
@@ -303,9 +302,9 @@ export default function CRMPage() {
       );
       setEmailFollowUpDays(3);
     } else if (preset === 'reengage') {
-      setEmailSubject(`New Session STEM & Coding Enrollment — Rillcod Academy`);
+      setEmailSubject(`New Session STEM & Coding Enrollment — Rillcod Technologies`);
       setEmailMessage(
-        `Hello ${firstName},\n\nEnrollment for the new session at Rillcod Academy is now open! Our hands-on Robotics, Web Development, and Coding tracks are ready for learners across Basic, JSS, and SS levels.\n\nReply to this email or message us on WhatsApp and we'll reserve a spot right away.\n\nWarm regards,\nRillcod Academy Team`,
+        `Hello ${firstName},\n\nEnrollment for the new session at Rillcod Technologies is now open! Our hands-on Robotics, Web Development, and Coding tracks are ready for learners across Basic, JSS, and SS levels.\n\nReply to this email or message us on WhatsApp and we'll reserve a spot right away.\n\nWarm regards,\nRillcod Technologies Team`,
       );
       setEmailFollowUpDays(5);
     } else {
@@ -427,7 +426,10 @@ export default function CRMPage() {
   // ── Stats ──────────────────────────────────────────────────────
   const [stats, setStats] = useState<CrmStats>({ total: 0, parents: 0, students: 0, active: 0, prospect: 0, at_risk: 0, won: 0, churned: 0, overdueTasks: 0, pipelineValue: 0 });
   const [stageCounts, setStageCounts] = useState<Partial<Record<CrmPipelineStage | 'all', number>>>({ all: 0 });
-  const [contactsTruncated, setContactsTruncated] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [toolMsg, setToolMsg] = useState('');
+  const [toolBusy, setToolBusy] = useState(false);
 
   // ── Data tools (directory merge + dedup) ───────────────────────
   const [showDataTools, setShowDataTools] = useState(false);
@@ -456,31 +458,58 @@ export default function CRMPage() {
   const loadContacts = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: String(CONTACTS_FETCH_LIMIT) });
+      const params = new URLSearchParams({ source: sourceFilter });
       if (search) params.set('search', search);
       params.set('role', roleFilter);
       if (stageFilter !== 'all') params.set('stage', stageFilter);
       const res = await fetch(`/api/crm/contacts?${params}`);
       const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      setLoadError('');
       const list: CRMContact[] = json.contacts || [];
       setContacts(list);
-      setContactsTruncated(!!json.truncated);
       setStageCounts(json.stage_counts || { all: list.length });
 
       setStats(prev => ({
         ...prev,
         ...(json.stats ? json.stats : computeCrmStageCounts(list)),
       }));
-    } catch { /* silent */ }
+    } catch {
+      setLoadError('Your contacts could not be loaded. Please try again.');
+    }
     setLoading(false);
-  }, [search, roleFilter, stageFilter]);
+  }, [search, roleFilter, stageFilter, sourceFilter]);
 
-  useEffect(() => { if (isStaff) loadContacts(); }, [loadContacts, isStaff]);
+  useEffect(() => {
+    if (!isStaff) return;
+    const wait = setTimeout(() => { void loadContacts(); }, 250);
+    return () => clearTimeout(wait);
+  }, [loadContacts, isStaff]);
+
+  /** The two sweeps also run every night; these are for when you cannot wait. */
+  const runTool = async (path: string) => {
+    setToolBusy(true);
+    const res = await fetch(`/api/customer-book/${path}`, { method: 'POST' }).catch(() => null);
+    const json = await res?.json().catch(() => ({}));
+    setToolMsg(res?.ok ? json.message || 'Done.' : json?.error || 'That did not work. Please try again.');
+    if (res?.ok) await loadContacts();
+    setToolBusy(false);
+  };
+
+  const removeContact = async () => {
+    if (!selected || !confirm(`Delete ${selected.full_name} from your contacts? This cannot be undone.`)) return;
+    const res = await fetch(`/api/customer-book/${selected.id}`, { method: 'DELETE' });
+    if (!res.ok) { alert((await res.json().catch(() => ({}))).error || 'Could not delete this contact.'); return; }
+    setContacts((all) => all.filter((c) => c.id !== selected.id));
+    setSelected(null);
+    setShowList(true);
+    office?.notifyOfficeChange('crm');
+  };
 
   const loadBookRows = useCallback(async () => {
     setBookLoading(true);
     try {
-      const res = await fetch('/api/customer-book?limit=500');
+      const res = await fetch('/api/customer-book');
       const json = await res.json();
       setBookRows((json.data ?? json.rows ?? []) as BookRow[]);
     } catch { setBookRows([]); }
@@ -749,6 +778,8 @@ export default function CRMPage() {
       setContacts(prev => prev.map(c => c.id === selected.id ? { ...c, ...updated } : c));
       setEditMode(false);
       office?.notifyOfficeChange('crm');
+    } else {
+      alert(json.error || 'Could not save. Please try again.');
     }
     setEditSaving(false);
   };
@@ -914,7 +945,7 @@ export default function CRMPage() {
       }),
     });
     const json = await res.json();
-    if (res.status === 409) { setNewErr('A contact with this email already exists'); setNewSaving(false); return; }
+    if (res.status === 409) { setNewErr(json.error || 'This contact is already on file.'); setNewSaving(false); return; }
     if (json.contact) {
       setContacts(prev => [{ ...json.contact, pipeline_stage: 'prospect' }, ...prev]);
       setNewName(''); setNewEmail(''); setNewPhone(''); setNewRole('parent'); setNewSchool(''); setNewSchoolId(''); setNewClass('');
@@ -931,7 +962,7 @@ export default function CRMPage() {
   const groupedContacts = useMemo(() => {
     const map = new Map<string, CRMContact[]>();
     for (const c of scopedContacts) {
-      const key = c.school_name?.trim() || '(No School)';
+      const key = c.school_name?.trim() || 'No school';
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(c);
     }
@@ -946,8 +977,8 @@ export default function CRMPage() {
       });
     }
     return [...map.entries()].sort(([a], [b]) => {
-      if (a === '(No School)') return 1;
-      if (b === '(No School)') return -1;
+      if (a === 'No school') return 1;
+      if (b === 'No school') return -1;
       return a.localeCompare(b);
     });
   }, [scopedContacts]);
@@ -956,7 +987,7 @@ export default function CRMPage() {
 
   // ─── Directory export / print ─────────────────────────────────────────────
   function buildExportParams(fmt: string) {
-    const p = new URLSearchParams({ format: fmt, limit: '3000' });
+    const p = new URLSearchParams({ format: fmt, source: sourceFilter });
     if (search) p.set('search', search);
     p.set('role', roleFilter);
     if (stageFilter !== 'all') p.set('stage', stageFilter);
@@ -974,7 +1005,7 @@ export default function CRMPage() {
   if (redirecting) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground mobile-page-root">
-        Opening Retention in Office Center...
+        Opening Contacts…
       </div>
     );
   }
@@ -984,7 +1015,7 @@ export default function CRMPage() {
       <div className="flex items-center justify-center min-h-screen text-muted-foreground mobile-page-root">
         <div className="text-center">
           <AlertCircle className="mx-auto mb-3 text-rose-600 dark:text-rose-400" size={32} />
-          <p className="font-semibold text-foreground">CRM access is for staff only</p>
+          <p className="font-semibold text-foreground">Contacts are for staff only</p>
         </div>
       </div>
     );
@@ -997,21 +1028,18 @@ export default function CRMPage() {
       <div className={`flex-none border-b border-border bg-card ${showList ? '' : 'hidden md:block'}`}>
         <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5">
           {!office ? (
-            <span className="text-xs font-black uppercase tracking-widest text-primary mr-1 shrink-0">Retention</span>
+            <span className="text-xs font-black uppercase tracking-widest text-primary mr-1 shrink-0">Contacts</span>
           ) : null}
-          <CrmStatChips stats={stats} className="hidden flex-1 min-w-0 md:flex" />
+          <p className="text-sm text-foreground">
+            <span className="font-bold">{stats.total} people</span>: {stats.parents} parents, {stats.students} learners
+            {stats.overdueTasks > 0 && <span className="font-semibold text-rose-700 dark:text-rose-300">. {stats.overdueTasks} task{stats.overdueTasks === 1 ? ' is' : 's are'} late</span>}
+          </p>
           <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto sm:ml-auto">
             <Link
               href="/dashboard/partnerships"
               className="hidden min-h-11 items-center gap-1.5 px-3 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors md:flex"
             >
               <Building2 size={12} /> Partnerships
-            </Link>
-            <Link
-              href="/dashboard/customer-book"
-              className="hidden min-h-11 items-center gap-1.5 px-3 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors md:flex"
-            >
-              <BookUser size={12} /> Directory
             </Link>
             {isAdmin && (
               <button
@@ -1031,39 +1059,33 @@ export default function CRMPage() {
           </div>
         </div>
 
-        {contactsTruncated && (
-          <div className="mx-3 sm:mx-4 mb-2 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-            <p>
-              Showing the first {CONTACTS_FETCH_LIMIT} matches for this filter. Narrow search or role, or open{' '}
-              <Link href="/dashboard/customer-book" className="font-bold underline underline-offset-2">Contact Directory</Link>{' '}
-              for the full list.
-            </p>
-          </div>
+        {loadError && (
+          <p role="alert" className="mx-3 mb-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 sm:mx-4">{loadError}</p>
         )}
 
         {showDataTools && isAdmin && (
           <div className="mx-3 sm:mx-4 mb-3 space-y-3 rounded-xl border border-border bg-muted/30 p-3 sm:p-4 mobile-page-root">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="text-sm font-black text-foreground">Contact directory tools</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Merge duplicates or run an automated dedup on captured leads.</p>
+                <p className="text-sm font-black text-foreground">Tidy up contacts</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Join two records of the same person, or bring in unfinished payments now. This also runs every night.</p>
               </div>
               <button type="button" onClick={() => setShowDataTools(false)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted">
                 <X size={14} />
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Link href="/dashboard/customer-book"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-background text-xs font-bold hover:bg-muted">
-                <BookUser size={12} /> Open full directory
-              </Link>
+              <button type="button" onClick={() => void runTool('sync-dropped-payers')} disabled={toolBusy}
+                className="min-h-11 rounded-lg border border-border bg-background px-3 text-sm font-semibold hover:bg-muted disabled:opacity-50">Bring in unfinished payments</button>
+              <button type="button" onClick={() => void runTool('reconcile-parent-stages')} disabled={toolBusy}
+                className="min-h-11 rounded-lg border border-border bg-background px-3 text-sm font-semibold hover:bg-muted disabled:opacity-50">Correct parents’ stages</button>
               <button type="button" onClick={runDedup} disabled={dedupRunning}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold disabled:opacity-50">
                 {dedupRunning ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                {dedupRunning ? 'Running dedup…' : 'Run dedup scan'}
+                {dedupRunning ? 'Joining…' : 'Join repeated contacts'}
               </button>
             </div>
+            {toolMsg && <p role="status" className="text-sm font-semibold text-foreground">{toolMsg}</p>}
             {dedupMsg && (
               <p className={`text-xs font-semibold px-2 py-1.5 rounded-lg ${dedupMsg.includes('complete') ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}>
                 {dedupMsg}
@@ -1084,7 +1106,7 @@ export default function CRMPage() {
           </div>
         )}
 
-        {/* 1-Tap Marketing & Outreach Triage Presets */}
+        {/* Which session, and one email to everybody shown */}
         <div className="px-3 sm:px-4 pb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           <button
             type="button"
@@ -1095,29 +1117,8 @@ export default function CRMPage() {
                 : 'bg-background border-border text-muted-foreground hover:text-foreground'
             }`}
           >
-            {crmSessionOnly ? `Session ${crmSessionBoundary.periodLabel}` : 'All Sessions'}
+            {crmSessionOnly ? `Only this session (${crmSessionBoundary.periodLabel})` : 'Every session'}
           </button>
-          {[
-            { label: 'All Contacts', active: roleFilter === 'all' && stageFilter === 'all', onClick: () => { setRoleFilter('all'); setStageFilter('all'); } },
-            { label: 'Prospects', active: stageFilter === 'prospect', onClick: () => { setRoleFilter('all'); setStageFilter('prospect'); } },
-            { label: 'At Risk', active: stageFilter === 'at_risk', onClick: () => { setRoleFilter('all'); setStageFilter('at_risk'); } },
-            { label: 'Leads (Forms)', active: roleFilter === 'lead', onClick: () => { setRoleFilter('lead'); setStageFilter('all'); } },
-            { label: 'School Partners', active: roleFilter === 'school', onClick: () => { setRoleFilter('school'); setStageFilter('all'); } },
-            { label: 'Parents', active: roleFilter === 'parent', onClick: () => { setRoleFilter('parent'); setStageFilter('all'); } },
-          ].map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={preset.onClick}
-              className={`min-h-10 shrink-0 px-3 rounded-full text-[13px] font-semibold border transition-colors ${
-                preset.active
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background border-border text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {preset.label}
-            </button>
-          ))}
           {realEmailContacts.length > 0 && (
             <button
               type="button"
@@ -1125,7 +1126,7 @@ export default function CRMPage() {
               className="shrink-0 ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black transition-colors"
             >
               <Mail size={11} />
-              Email Filtered ({Math.min(realEmailContacts.length, 25)}{realEmailContacts.length > 25 ? `/${realEmailContacts.length}` : ''})
+              Email the people shown ({Math.min(realEmailContacts.length, 25)}{realEmailContacts.length > 25 ? `/${realEmailContacts.length}` : ''})
             </button>
           )}
         </div>
@@ -1138,8 +1139,13 @@ export default function CRMPage() {
             </span>
             {overdueAlerts.slice(0, 4).map(t => (
               <button key={t.id} onClick={() => {
-                const c = contacts.find(x => x.id === t.contact_id);
-                if (c) { selectContact(c); setTab('tasks'); }
+                void (async () => {
+                  const c = contacts.find(x => x.id === t.contact_id)
+                    ?? (await fetch(`/api/crm/contacts/${t.contact_id}`).then(r => r.json()).catch(() => null))?.contact;
+                  if (!c) { alert('This contact could not be opened.'); return; }
+                  await selectContact(c);
+                  setTab('tasks');
+                })();
               }}
                 className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs hover:bg-rose-500/20 transition-colors">
                 <Clock size={10} /> {t.title} — {t.contact_name}
@@ -1167,6 +1173,14 @@ export default function CRMPage() {
             onExportCsv={exportContactsCSV}
             onPrint={printContactDirectory}
           />
+
+          <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground">
+            Came from
+            <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-sm text-foreground">
+              <option value="all">Anywhere</option>
+              {['consent_form', 'form_capture', 'dropped_payment', 'portal_registration', 'school_partnership', 'whatsapp', 'manual'].map(s => <option key={s} value={s}>{CRM_SOURCE_CFG[s].label}</option>)}
+            </select>
+          </label>
 
           {/* Contact list — grouped by school, then role, then class */}
           <div className="flex-1 overflow-y-auto">
@@ -1276,7 +1290,7 @@ export default function CRMPage() {
             <>
               {/* Contact header */}
               <div className="flex-none border-b border-border bg-card px-4 py-3">
-                <div className="flex items-start gap-3">
+                <div className="flex flex-wrap items-start gap-3">
                   {/* Mobile back button */}
                   <button onClick={() => setShowList(true)} className="md:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground">
                     <ArrowLeft size={16} />
@@ -1284,7 +1298,7 @@ export default function CRMPage() {
                   <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-sm font-black text-primary-foreground shrink-0">
                     {initials(selected.full_name)}
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-[12rem] flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-black">{selected.full_name}</h2>
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${sm.color}`}>{sm.label}</span>
@@ -1298,7 +1312,7 @@ export default function CRMPage() {
                       {selected.school_name && <span className="flex items-center gap-1 text-xs text-muted-foreground"><Building2 size={10} />{selected.school_name}</span>}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex w-full flex-wrap items-center gap-1.5 md:w-auto md:shrink-0">
                     {selected.email && (
                       <button
                         type="button"
@@ -1346,10 +1360,15 @@ export default function CRMPage() {
                         title="Link to matching portal parent"
                         className="px-2 py-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[11px] font-semibold hover:bg-indigo-500/20 transition-colors disabled:opacity-50"
                       >
-                        {editSaving ? '…' : 'Convert to parent'}
+                        {editSaving ? '…' : 'Join to parent account'}
                       </button>
                     )}
-                    <button onClick={() => setEditMode(!editMode)}
+                    {isAdmin && selected.role === 'lead' && (
+                      <button type="button" onClick={() => void removeContact()} aria-label="Delete this contact" className="rounded-lg border border-border bg-muted p-1.5 text-muted-foreground hover:text-rose-700 dark:hover:text-rose-300">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                    <button onClick={() => setEditMode(!editMode)} aria-label="Edit this contact"
                       className={`p-1.5 rounded-lg border transition-colors ${editMode ? 'bg-primary border-primary text-primary-foreground' : 'bg-muted border-border text-muted-foreground hover:text-foreground'}`}>
                       <Edit3 size={14} />
                     </button>
@@ -1375,7 +1394,7 @@ export default function CRMPage() {
                     ['overview', 'Overview', <UserPlus size={12} key="o" />],
                     ['timeline', 'Timeline', <MessageSquare size={12} key="t" />],
                     ['tasks', `Tasks ${tasks.filter(t => t.status !== 'completed').length > 0 ? `(${tasks.filter(t => t.status !== 'completed').length})` : ''}`, <CheckSquare size={12} key="tk" />],
-                    ['opportunities', `Opps ${opps.filter(o => o.stage !== 'lost').length > 0 ? `(${opps.filter(o => o.stage !== 'lost').length})` : ''}`, <Briefcase size={12} key="op" />],
+                    ['opportunities', `Deals ${opps.filter(o => o.stage !== 'lost').length > 0 ? `(${opps.filter(o => o.stage !== 'lost').length})` : ''}`, <Briefcase size={12} key="op" />],
                     ['files', `Files ${attachments.length > 0 ? `(${attachments.length})` : ''}`, <Paperclip size={12} key="f" />],
                   ] as [Tab, string, React.ReactNode][]).map(([t, label, icon]) => (
                     <button key={t} onClick={() => setTab(t)}
@@ -1441,6 +1460,15 @@ export default function CRMPage() {
                             <div className="text-sm text-foreground font-semibold break-all">{v}</div>
                           </div>
                         ))}
+                        {(selected.metadata?.also_said ?? []).length > 0 && (
+                          <div className="sm:col-span-2 rounded-xl border border-border bg-card p-3">
+                            <p className="text-sm font-semibold text-foreground">Also given later</p>
+                            <p className="text-xs text-muted-foreground">We kept the first answer. Press Edit if one of these is right.</p>
+                            <ul className="mt-1 text-sm text-foreground">
+                              {(selected.metadata!.also_said as { field: string; value: string }[]).map((s) => <li key={`${s.field}:${s.value}`} className="break-words">{ALSO_SAID[s.field] ?? s.field}: {s.value}</li>)}
+                            </ul>
+                          </div>
+                        )}
                         {selected.metadata?.notes && (
                           <div className="sm:col-span-2 p-3 bg-card rounded-xl border border-border">
                             <div className="text-[11px] text-muted-foreground/80 uppercase tracking-wider mb-0.5">Notes</div>
@@ -1450,25 +1478,25 @@ export default function CRMPage() {
                       </div>
                     )}
 
-                    {/* Children section — shown for parent contacts */}
-                    {selected.role === 'parent' && (
+                    {/* Every contact who named a child, with or without an account */}
+                    {(selected.role === 'parent' || children.length > 0) && (
                       <div className="p-4 bg-card rounded-xl border border-border space-y-2 mobile-page-root">
                         <div className="flex items-center justify-between">
                           <h3 className="text-xs font-black uppercase tracking-widest text-primary flex items-center gap-2">
-                            Children / Students
+                            Children
                             {children.length > 0 && (
                               <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">{children.length}</span>
                             )}
                           </h3>
-                          <button
+                          {selected.role === 'parent' && <button
                             onClick={openLinkStudent}
                             className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary text-[11px] font-bold transition-colors"
                           >
-                            <Plus size={10} /> Connect Student
-                          </button>
+                            <Plus size={10} /> Join a child
+                          </button>}
                         </div>
                         {children.length === 0 ? (
-                          <p className="text-xs text-muted-foreground italic">No linked students found for this parent's email.</p>
+                          <p className="text-xs text-muted-foreground italic">No child is joined to this parent yet.</p>
                         ) : (
                           <div className="space-y-2">
                             {children.map(child => (
@@ -1490,6 +1518,7 @@ export default function CRMPage() {
                                     {child.grade_level && (
                                       <span className="text-[11px] text-muted-foreground/80">{child.grade_level}</span>
                                     )}
+                                    {!child.user_id && <span className="text-[11px] font-semibold text-foreground">Not matched to a learner yet</span>}
                                     {child.relationship && (
                                       <span className="text-[11px] text-muted-foreground/80 italic">{child.relationship}</span>
                                     )}
@@ -1871,7 +1900,7 @@ export default function CRMPage() {
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
-                  <p className="mt-1 text-[11px] text-muted-foreground">Required for parent / teacher / school / student portal contacts. Students auto-get a class.</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">With an email, they also get a login. Without one, they are kept as a contact only.</p>
                 </div>
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1">Role</label>

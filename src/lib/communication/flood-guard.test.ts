@@ -8,9 +8,11 @@ const base = { paused: false, limit: 3, subject: 'Week 3 completed — Python', 
 describe('flood guard', () => {
   it('stops everything ordinary when switched off, but never a code, receipt or result', () => {
     expect(heldReason({ ...base, paused: true })).toBe('all_paused');
+    expect(heldReason({ ...base, channelOff: true })).toBe('channel_off');
+    expect(heldReason({ ...base, channelOff: true, subject: 'Payment Receipt 4' })).toBeNull();
     for (const subject of [
       'Your Rillcod verification code', 'Payment Receipt — Rillcod Technologies', 'Your student access card',
-      'Progress Report Published — Rillcod Technologies', 'We received your inquiry — Rillcod Academy',
+      'Progress Report Published — Rillcod Technologies', 'We received your inquiry — Rillcod Technologies',
       'Registration Confirmed — Rillcod Technologies', 'Your Rillcod Technologies Login Credentials',
       'Your Rillcod Portal Login — Ada', 'Your certificate for Python is ready', 'Received - CASE-1 - Hello',
     ]) expect(heldReason({ ...base, paused: true, subject }), subject).toBeNull();

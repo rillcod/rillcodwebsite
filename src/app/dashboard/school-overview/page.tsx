@@ -15,11 +15,7 @@ import { coverageSessionOrFilter } from '@/lib/reports/academic-period';
 import { measuredAttendancePercentage } from '@/lib/attendance/policy';
 import Link from 'next/link';
 import {
-  UserGroupIcon,
-  AcademicCapIcon,
-  TrophyIcon,
   DocumentArrowDownIcon,
-  ClipboardDocumentCheckIcon,
   BookOpenIcon,
   CalendarDaysIcon,
   DocumentTextIcon,
@@ -28,7 +24,9 @@ import {
 } from '@/lib/icons';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { DonutChart as RechartDonut, HorizontalBarChart, SparkCard, CHART_COLORS } from '@/components/charts';
+import { BarList } from '@/components/charts/BarList';
+import { BandBar, Facts, MovedUp, PicturePart, TermColumns } from '@/components/school/SchoolPicture';
+import { fairChange, schoolHeadline, scoreBands, termHistory, type PublishedResult } from '@/lib/school/picture';
 
 interface SchoolOption {
   id: string;
@@ -99,6 +97,7 @@ export default function SchoolOverviewPage() {
   const [resolvedSchoolName, setResolvedSchoolName] = useState<string>('');
   const [allStudentRows, setAllStudentRows] = useState<StudentRow[]>([]);
   const [classNames, setClassNames] = useState<string[]>([]);
+  const [results, setResults] = useState<PublishedResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -170,7 +169,7 @@ export default function SchoolOverviewPage() {
       if (schoolRow?.name) setResolvedSchoolName(schoolRow.name);
     }
 
-    const [portalStudentsRes, classesResult] = await Promise.all([
+    const [portalStudentsRes, classesResult, historyRes] = await Promise.all([
       fetchAllSupabaseRows<any>((from: number, to: number) => {
         let q = supabase
           .from('portal_users')
@@ -185,7 +184,11 @@ export default function SchoolOverviewPage() {
       schoolId
         ? supabase.from('classes').select('id, name').eq('school_id', schoolId).limit(500)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+      schoolId
+        ? allRows(supabase.from('student_progress_reports').select('id, student_id, report_term, report_period, overall_score').eq('school_id', schoolId).eq('is_published', true))
+        : Promise.resolve({ data: [] as PublishedResult[] }),
     ]);
+    setResults((historyRes.data ?? []) as PublishedResult[]);
 
     const portalStudents = portalStudentsRes.data;
     const classMap = new Map<string, string>(
@@ -461,6 +464,9 @@ export default function SchoolOverviewPage() {
     };
   }, [scopedStudents]);
 
+  const history = useMemo(() => termHistory(results), [results]);
+  const change = useMemo(() => fairChange(results), [results]);
+
   const classSummaries = useMemo<ClassSummaryRow[]>(() => {
     const byClass = new Map<string, StudentRow[]>();
     for (const row of scopedStudents) {
@@ -518,8 +524,12 @@ export default function SchoolOverviewPage() {
       28,
     );
 
+    doc.setTextColor(30);
+    const summary = doc.splitTextToSize(schoolHeadline({ learners: stats.active, classes: classSummaries.filter((c) => c.name !== 'Unassigned').length, history, change }), 180);
+    doc.text(summary, 14, 36);
+
     autoTable(doc, {
-      startY: 35,
+      startY: 38 + summary.length * 5,
       head: [['Learner', 'Class / Section', 'Term Score', 'Exams Done', 'Work Done', 'Attendance', 'Reports']],
       body: filtered.map((s) => [
         s.full_name,
@@ -595,7 +605,7 @@ export default function SchoolOverviewPage() {
               )}
             </div>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Live session standing across published term reports, graded coursework, and class attendance.
+              Results, attendance and class work, straight from the teachers’ records.
             </p>
           </div>
 
@@ -671,125 +681,31 @@ export default function SchoolOverviewPage() {
         )}
       </header>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        <SparkCard
-          label="Confirmed Learners"
-          value={stats.active}
-          subValue={`${classSummaries.length} active class${classSummaries.length === 1 ? '' : 'es'}`}
-          color={CHART_COLORS.blue}
-          icon={UserGroupIcon}
-          sparkData={[Math.max(0, stats.active - 4), Math.max(0, stats.active - 2), stats.active]}
-        />
-        <SparkCard
-          label="Average Score"
-          value={stats.scoredCount > 0 ? `${Math.round(stats.avgScore)}%` : '—'}
-          subValue={`${stats.scoredCount} of ${stats.active} graded`}
-          color={CHART_COLORS.amber}
-          icon={TrophyIcon}
-          sparkData={[50, Math.round(stats.avgScore * 0.9), Math.round(stats.avgScore)]}
-        />
-        <SparkCard
-          label="Exams Done"
-          value={stats.totalExamsDone}
-          subValue={`${stats.studentsWithExams} sat · ${stats.totalWorkDone} tasks`}
-          color={CHART_COLORS.emerald}
-          icon={BookOpenIcon}
-          sparkData={[0, Math.round(stats.totalExamsDone * 0.6), stats.totalExamsDone]}
-        />
-        <SparkCard
-          label="Attendance Rate"
-          value={stats.measuredAttendanceCount > 0 ? `${Math.round(stats.avgAttendance)}%` : '—'}
-          subValue={`${stats.measuredAttendanceCount} measured`}
-          color={CHART_COLORS.blue}
-          icon={ClipboardDocumentCheckIcon}
-          sparkData={[65, Math.round(stats.avgAttendance * 0.92), Math.round(stats.avgAttendance)]}
-        />
-        <SparkCard
-          label="Published Reports"
-          value={stats.withPublishedReport}
-          subValue={
-            stats.active > 0
-              ? `${Math.round((stats.withPublishedReport / stats.active) * 100)}% report coverage`
-              : 'No learners yet'
-          }
-          color={CHART_COLORS.violet}
-          icon={AcademicCapIcon}
-          sparkData={[0, Math.round(stats.withPublishedReport * 0.6), stats.withPublishedReport]}
-        />
-      </div>
+      <p className="max-w-3xl text-lg font-semibold leading-relaxed text-foreground sm:text-xl">
+        {schoolHeadline({ learners: stats.active, classes: classSummaries.filter((c) => c.name !== 'Unassigned').length, history, change })}
+      </p>
 
-      {/* Analytics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 space-y-3">
-          <p className="text-xs font-black text-muted-foreground uppercase tracking-widest">Score Bands</p>
-          <RechartDonut
-            data={[
-              {
-                label: 'Excellent (75%+)',
-                color: CHART_COLORS.emerald,
-                value: scopedStudents.filter((s) => s.avgGrade != null && s.avgGrade >= 75).length,
-              },
-              {
-                label: 'Good (50–74%)',
-                color: CHART_COLORS.amber,
-                value: scopedStudents.filter((s) => s.avgGrade != null && s.avgGrade >= 50 && s.avgGrade < 75).length,
-              },
-              {
-                label: 'Needs Support (<50%)',
-                color: CHART_COLORS.rose,
-                value: scopedStudents.filter((s) => s.avgGrade != null && s.avgGrade < 50).length,
-              },
-              {
-                label: 'Pending Assessment',
-                color: '#64748b',
-                value: scopedStudents.filter((s) => s.avgGrade == null).length,
-              },
-            ]}
-            centerLabel="Avg Score"
-            centerValue={stats.scoredCount > 0 ? `${Math.round(stats.avgScore)}%` : '—'}
-            height={190}
-            innerRadius={52}
-            outerRadius={78}
-          />
-        </div>
+      <Facts facts={[
+        { name: 'Average this term', value: stats.scoredCount ? `${Math.round(stats.avgScore)}%` : 'None yet', note: `${stats.scoredCount} of ${stats.active} have a score` },
+        { name: 'Attendance', value: stats.measuredAttendanceCount ? `${Math.round(stats.avgAttendance)}%` : 'None yet', note: `${stats.measuredAttendanceCount} of ${stats.active} recorded` },
+        { name: 'Results published', value: String(stats.withPublishedReport), note: stats.active ? `${Math.round((stats.withPublishedReport / stats.active) * 100)}% of learners` : 'No learners yet' },
+        { name: 'Exams done', value: String(stats.totalExamsDone), note: `${stats.studentsWithExams} learners, ${stats.totalWorkDone} class works` },
+      ]} />
 
-        <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 space-y-3">
-          <p className="text-xs font-black text-muted-foreground uppercase tracking-widest">Attendance Bands</p>
-          <RechartDonut
-            data={[
-              {
-                label: 'Strong (75%+)',
-                color: CHART_COLORS.blue,
-                value: scopedStudents.filter((s) => s.attendance != null && s.attendance >= 75).length,
-              },
-              {
-                label: 'Moderate (50–74%)',
-                color: CHART_COLORS.violet,
-                value: scopedStudents.filter((s) => s.attendance != null && s.attendance >= 50 && s.attendance < 75).length,
-              },
-              {
-                label: 'At Risk (<50%)',
-                color: CHART_COLORS.rose,
-                value: scopedStudents.filter((s) => s.attendance != null && s.attendance < 50).length,
-              },
-              {
-                label: 'Not Recorded',
-                color: '#64748b',
-                value: scopedStudents.filter((s) => s.attendance == null).length,
-              },
-            ]}
-            centerLabel="Attendance"
-            centerValue={stats.measuredAttendanceCount > 0 ? `${Math.round(stats.avgAttendance)}%` : '—'}
-            height={190}
-            innerRadius={52}
-            outerRadius={78}
-          />
-        </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <PicturePart title="Results, term by term" note={history.length ? 'Average score of every learner with a published result.' : undefined}>
+          {history.length ? <TermColumns terms={history} /> : <p className="py-8 text-center text-muted-foreground">The first published results will show here.</p>}
+        </PicturePart>
+        <PicturePart title="How learners are doing this term" note={`${stats.active} learners.`}>
+          <BandBar label="Learners by score" bands={scoreBands(scopedStudents.map((s) => s.avgGrade))} />
+          <h3 className="mb-2 mt-6 font-bold text-foreground">Coming to class</h3>
+          <BandBar label="Learners by attendance" bands={scoreBands(scopedStudents.map((s) => s.attendance)).map((b, i) => ({ ...b, name: ['Often, 75% and above', 'Sometimes, 50% to 74%', 'Rarely, below 50%', 'Not recorded'][i] }))} />
+        </PicturePart>
+        {change && <MovedUp change={change} nameOf={(id) => allStudentRows.find((s) => s.id === id)?.full_name} />}
 
         {/* Top Performers */}
         <div className="rounded-2xl bg-card border border-border p-4 sm:p-5">
-          <p className="text-xs font-black text-muted-foreground uppercase tracking-widest mb-3">Top Performers</p>
+          <p className="text-xs font-black text-muted-foreground uppercase tracking-widest mb-3">Best scores this term</p>
           {stats.scoredCount === 0 ? (
             <p className="text-muted-foreground text-sm py-8 text-center">
               Scores will appear once term reports or graded tasks are published.
@@ -836,56 +752,20 @@ export default function SchoolOverviewPage() {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-xs font-black text-muted-foreground uppercase tracking-widest">
-                Class Performance Breakdown
+                Each class
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Tap a class pill below to filter the learner directory.
+                Press a class to see its learners below.
               </p>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setClassFilter('all')}
-                className={`min-h-9 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                  classFilter === 'all'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                All Classes ({scopedStudents.length})
-              </button>
-              {classSummaries.map((cls) => (
-                <button
-                  key={cls.name}
-                  type="button"
-                  onClick={() => setClassFilter(cls.name === classFilter ? 'all' : cls.name)}
-                  className={`min-h-9 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                    classFilter === cls.name
-                      ? 'bg-primary text-primary-foreground'
-                      : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {cls.name} ({cls.learnerCount})
-                </button>
-              ))}
-            </div>
+            {classFilter !== 'all' && <button type="button" onClick={() => setClassFilter('all')} className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted">Show all classes</button>}
           </div>
+          <BarList label="Average score in each class" rows={classSummaries.map((c) => ({
+            key: c.name, label: c.name, value: c.avgScore, of: 100, on: classFilter === c.name,
+            says: c.scoredCount ? `${c.avgScore}% · ${c.learnerCount} learners` : `No scores yet · ${c.learnerCount} learners`,
+            onOpen: () => setClassFilter(c.name === classFilter ? 'all' : c.name),
+          }))} />
 
-          {classSummaries.some((c) => c.scoredCount > 0) && (
-            <HorizontalBarChart
-              data={classSummaries.slice(0, 12).map((c) => ({
-                label: `${c.name} (${c.learnerCount})`,
-                value: c.avgScore,
-                color:
-                  c.avgScore >= 75
-                    ? CHART_COLORS.emerald
-                    : c.avgScore >= 50
-                      ? CHART_COLORS.amber
-                      : CHART_COLORS.rose,
-              }))}
-              formatValue={(v) => `${v}%`}
-            />
-          )}
         </section>
       )}
 

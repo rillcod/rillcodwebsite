@@ -13,6 +13,7 @@ import {
 import { RadialRing, GaugeBar, CHART_COLORS } from '@/components/charts';
 import { parentInactiveLearnerHint } from '@/lib/parents/enrollment-label';
 import { accessCardCodeForStudent, formatAccessCardCodeInput, resolveResultCheckTarget } from '@/lib/access-card-code';
+import { LearnerDetails } from '@/components/people/LearnerDetails';
 import { fetchActionJson } from '@/lib/async-timeout';
 
 interface Child {
@@ -779,6 +780,16 @@ export default function MyChildrenPage() {
                     ) : null}
                   </div>
                 </div>
+
+                {child.user_id && (
+                  <div className="px-4 pb-4">
+                    <LearnerDetails
+                      key={`${child.gender}:${child.date_of_birth}`}
+                      learner={{ id: child.user_id, full_name: child.full_name, gender: child.gender?.trim().toLowerCase() || null, date_of_birth: /-01-01$/.test(child.date_of_birth ?? '') ? null : child.date_of_birth }}
+                      onSaved={(next) => setChildren((all) => all.map((c) => (c.id === child.id ? { ...c, gender: next.gender, date_of_birth: next.date_of_birth ?? c.date_of_birth } : c)))}
+                    />
+                  </div>
+                )}
 
                 {child.lifecycle && child.lifecycle.nextAction.kind !== 'view_overview' && (
                   <div className={`mx-4 mb-4 rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between ${child.lifecycle.nextAction.kind === 'retry'

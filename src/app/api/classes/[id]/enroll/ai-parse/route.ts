@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     );
 
     const systemPrompt = [
-      'You are an ultra-accurate school registrar AI for Rillcod Academy.',
+      'You are an ultra-accurate school registrar AI for Rillcod Technologies.',
       'Your job is to extract clean student names (and optional grade) from ANY messy teacher input:',
       '- WhatsApp messages, numbered lists, Excel/CSV tables, attendance registers, PDF/Word extracts, or casual notes.',
       '- IGNORE headers, dates, timestamps, phone numbers, fees/payment notes ("paid", "owing"), gender ("M", "F", "Male", "Female"), serial numbers, teacher greetings, and non-student lines.',

@@ -1,3 +1,4 @@
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
@@ -37,25 +38,12 @@ export async function resolveSessionStudents(session: Audience): Promise<Recipie
 }
 
 function buildScheduledEmail({ name, title, when, dashUrl }: { name: string; title: string; when: string; dashUrl: string }) {
-  return `
-<!DOCTYPE html><html><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;">
-<div style="max-width:560px;margin:40px auto;background:#111;border:1px solid #222;border-top:4px solid #ea580c;">
-  <div style="padding:32px;">
-    <div style="display:inline-block;background:#ea580c20;border:1px solid #ea580c40;padding:6px 14px;border-radius:4px;margin-bottom:20px;">
-      <span style="color:#ea580c;font-size:11px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">📅 Session Scheduled</span>
-    </div>
-    <h1 style="color:#fff;font-size:22px;font-weight:900;margin:0 0 8px;">${title}</h1>
-    <p style="color:#888;font-size:14px;margin:0 0 8px;">Hi ${name}, a new live session has been scheduled for you.</p>
-    <p style="color:#ea580c;font-size:16px;font-weight:700;margin:0 0 28px;">${when}</p>
-    <a href="${dashUrl}" style="display:inline-block;background:#ea580c;color:#fff;text-decoration:none;padding:14px 32px;font-size:12px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">
-      View Session →
-    </a>
-  </div>
-  <div style="padding:16px 32px;border-top:1px solid #222;">
-    <p style="color:#333;font-size:11px;margin:0;">Rillcod Technologies · <a href="${process.env.NEXT_PUBLIC_APP_URL}/dashboard" style="color:#444;">Dashboard</a></p>
-  </div>
-</div>
-</body></html>`;
+  return buildRillcodTransactionalEmailHtml({
+    eyebrow: 'Live class', title,
+    bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(name)}, a live class is planned for you.</p>`,
+    summaryRows: [{ label: 'When', value: when, highlight: true }],
+    cta: { href: dashUrl, label: 'See my live classes' },
+  });
 }
 
 /**
@@ -96,25 +84,11 @@ export async function notifySessionScheduled(session: {
 }
 
 function buildLiveEmail({ name, title, joinUrl }: { name: string; title: string; joinUrl: string }) {
-  return `
-<!DOCTYPE html><html><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;">
-<div style="max-width:560px;margin:40px auto;background:#111;border:1px solid #222;border-top:4px solid #10b981;">
-  <div style="padding:32px;">
-    <div style="display:inline-block;background:#10b98120;border:1px solid #10b98140;padding:6px 14px;border-radius:4px;margin-bottom:20px;">
-      <span style="color:#10b981;font-size:11px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">● Live Now</span>
-    </div>
-    <h1 style="color:#fff;font-size:22px;font-weight:900;margin:0 0 8px;">${title}</h1>
-    <p style="color:#888;font-size:14px;margin:0 0 28px;">Hi ${name}, your session is live right now. Join immediately.</p>
-    <a href="${joinUrl}" style="display:inline-block;background:#10b981;color:#fff;text-decoration:none;padding:14px 32px;font-size:12px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">
-      Join Session Now →
-    </a>
-    <p style="color:#444;font-size:11px;margin:28px 0 0;">If the button doesn't work, copy this link: <a href="${joinUrl}" style="color:#10b981;">${joinUrl}</a></p>
-  </div>
-  <div style="padding:16px 32px;border-top:1px solid #222;">
-    <p style="color:#333;font-size:11px;margin:0;">Rillcod Technologies · <a href="${process.env.NEXT_PUBLIC_APP_URL}/dashboard" style="color:#444;">Dashboard</a></p>
-  </div>
-</div>
-</body></html>`;
+  return buildRillcodTransactionalEmailHtml({
+    eyebrow: 'Live now', title, accentColor: '#10b981',
+    bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(name)}, your class has started. Come in now.</p>`,
+    cta: { href: joinUrl, label: 'Join the class' },
+  });
 }
 
 /**

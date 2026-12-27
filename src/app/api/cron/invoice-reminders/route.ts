@@ -27,6 +27,8 @@ import { isDeliverableExternalEmail } from '@/lib/finance/smart-communication';
 import { getParentsForStudentPortalId } from '@/lib/parents/links';
 import { trueParentContacts } from '@/lib/parents/true-contact';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow } from '@/lib/communication/message-timing';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 
 export const dynamic = 'force-dynamic';
@@ -105,6 +107,10 @@ async function run(triggeredBy: 'cron' | 'manual') {
   // this resumable — the next scheduled run continues with invoices not yet reached.
   const DEADLINE = Date.now() + 50_000;
 
+  // Overdue marking above always runs. Only the reminders wait for the weeks the office chose.
+  const { timings } = await loadOfficeAutomationControls(db as any);
+  const remindToday = config.finance_messages_enabled && config.invoice_reminders_enabled && await goesNow(db as any, 'family_fees', timings.family_fees);
+
   const { shouldSuppressInvoiceReminder } = await import('@/lib/finance/reminders/orchestrator');
 
   for (const inv of (invoices ?? [])) {
@@ -124,7 +130,7 @@ async function run(triggeredBy: 'cron' | 'manual') {
 
     let reminderToSend: 1 | 2 | 3 | null = null;
 
-    if (config.finance_messages_enabled && config.invoice_reminders_enabled) {
+    if (remindToday) {
       // Reminder 3: overdue threshold
       if (
         !inv.reminder_3_sent_at &&

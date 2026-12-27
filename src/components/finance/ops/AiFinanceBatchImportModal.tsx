@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { nameTokenKey, termOfDate, type FinanceRowFlag } from '@/lib/finance/extract-finance-rows';
+import { fillFromKnown, type KnownLearner } from '@/lib/finance/fill-from-known';
 import { mergeRegisterRows } from '@/lib/finance/merge-register';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
 import { extractDocumentText, prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import {
@@ -15,8 +17,10 @@ import {
   normalizeCollectionClass,
   smartTitleCaseName,
 } from '@/lib/billing/class-grouping';
-import type { ManualSheetEntry } from './ManualCollectionSheetPanel';
-import type { SettlementConfig, SettlementSection, SettlementSourceAudit, SettlementTermKey } from './SpecialSettlementSheetPanel';
+import { deleteList, newRowId, writeList } from '@/lib/finance/learner-list';
+import type { ManualSheetEntry } from '@/lib/billing/statement-html';
+import { readRegister } from '@/lib/billing/document-set';
+import type { SettlementTermKey } from './SpecialSettlementSheetPanel';
 
 type ExtractedSection = 'primary' | 'junior_secondary' | 'senior_secondary';
 
@@ -37,6 +41,8 @@ interface ReviewRow {
   orig_uid?: string;
   student_id?: string | null;
   on_system?: boolean;
+  /** Someone the school has with almost the same name */
+  near?: { id: string | null; name: string; class_label: string };
 }
 
 /** One saved register row handed from SBS into Review (round trip) */
@@ -75,6 +81,8 @@ interface AiFinanceBatchImportModalProps {
     inferredRate?: number;
     openDestination?: 'register' | 'settlement';
     affectedTerms: SettlementTermKey[];
+    /** Terms saved in other sessions, so every imported term opens together. */
+    otherTerms: Record<number, SettlementTermKey[]>;
     affectedSections: ExtractedSection[];
     importedRows: Array<{
       student_name: string;
@@ -101,13 +109,14 @@ function inferSectionFromClass(cls: string): ExtractedSection {
 const decipherTermAndYearFromDate = termOfDate;
 
 /** What to check on this row, in plain words. Empty when nothing is wrong. */
-function rowWarnings(r: ReviewRow): string[] {
+function rowWarnings(r: ReviewRow, wantsReceipt: boolean): string[] {
   const out: string[] = [];
   if (!r.student_name.trim()) out.push('No name');
   if (!r.class_label.trim()) out.push('No class');
   if (!r.amount || r.amount <= 0) out.push('No fee');
   else if (r.flags?.includes('fee_guessed')) out.push('Fee was blank, usual fee filled in');
-  if (!r.receipt_no.trim()) out.push('No receipt number');
+  if (wantsReceipt && !r.receipt_no.trim()) out.push('No receipt number');
+  if (r.near) out.push('Name to confirm');
   if (r.flags?.includes('date_other_term')) out.push('Date is not in this term');
   return out;
 }
@@ -134,45 +143,6 @@ function termLabel(t: SettlementTermKey): string {
   return t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term';
 }
 
-function computeAuditChecksum(schoolId: string, year: string, term: SettlementTermKey, rows: ManualSheetEntry[]): string {
-  const receipts = rows.map((r) => (r.receipt_no || '').trim()).filter(Boolean).sort();
-  const totalAmount = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const src = `${schoolId}|${year}|${term}|${rows.length}|${totalAmount}|${receipts.join(',')}`;
-  let h = 2166136261;
-  for (let i = 0; i < src.length; i++) {
-    h ^= src.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
-}
-
-function buildSourceAudit(schoolId: string, year: string, term: SettlementTermKey, rows: ManualSheetEntry[]): SettlementSourceAudit {
-  const receipts = rows.map((r) => (r.receipt_no || '').trim()).filter(Boolean).sort();
-  const dates = rows.map((r) => (r.payment_date || '').trim()).filter(Boolean).sort();
-  const receiptRange =
-    receipts.length === 0
-      ? undefined
-      : receipts.length === 1
-        ? receipts[0]
-        : `${receipts[0]} – ${receipts[receipts.length - 1]}`;
-  const paymentPeriod =
-    dates.length === 0
-      ? undefined
-      : dates[0] === dates[dates.length - 1]
-        ? fmtDmy(dates[0])
-        : `${fmtDmy(dates[0])} – ${fmtDmy(dates[dates.length - 1])}`;
-
-  return {
-    termNumber: term,
-    receiptedCount: rows.length,
-    totalAmount: rows.reduce((s, r) => s + (Number(r.amount) || 0), 0),
-    receiptRange,
-    paymentPeriod,
-    checksum: computeAuditChecksum(schoolId, year, term, rows),
-    linkedAt: new Date().toISOString(),
-  };
-}
-
 export function AiFinanceBatchImportModal({
   open,
   onClose,
@@ -196,7 +166,17 @@ export function AiFinanceBatchImportModal({
   const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('append');
   const [unreadLines, setUnreadLines] = useState<Array<{ file: string; line: string }>>([]);
   const [failedFiles, setFailedFiles] = useState<Array<{ name: string; reason: string }>>([]);
-  const [syncSettlement, setSyncSettlement] = useState(true);
+  const directoryRef = useRef(new Map<string, Promise<KnownLearner[]>>());
+  // A paper with no receipt numbers at all is not wrong on every line. Only a gap among them is.
+  const papersWithReceipts = useMemo(() => {
+    const seen = new Map<string, { all: number; receipts: number }>();
+    for (const r of rows) {
+      const n = seen.get(r.source_file) ?? { all: 0, receipts: 0 };
+      seen.set(r.source_file, { all: n.all + 1, receipts: n.receipts + (r.receipt_no.trim() ? 1 : 0) });
+    }
+    return new Set([...seen].filter(([, n]) => n.receipts * 2 >= n.all).map(([file]) => file));
+  }, [rows]);
+  const warn = useCallback((r: ReviewRow) => rowWarnings(r, papersWithReceipts.has(r.source_file)), [papersWithReceipts]);
   const [aiUsed, setAiUsed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -259,7 +239,6 @@ export function AiFinanceBatchImportModal({
     );
     setLoadedScopeKeys(Array.from(new Set(preloadRows.map((r) => `${r.academic_year}|${r.term_number}`))));
     setMergeMode('replace');
-    setSyncSettlement(true);
     setActiveTermYearFilter('all');
     setExcludedTermYearKeys([]);
     setWizardStep(2);
@@ -388,7 +367,7 @@ export function AiFinanceBatchImportModal({
     return dups;
   }, [rows]);
 
-  const needsCheck = useMemo(() => rows.filter((r) => rowWarnings(r).length > 0).length, [rows]);
+  const needsCheck = useMemo(() => rows.filter((r) => warn(r).length > 0).length, [rows, warn]);
 
   // How many learners each of these terms already has saved, so adding or replacing is a clear choice
   const savedCounts = useMemo(() => {
@@ -402,6 +381,19 @@ export function AiFinanceBatchImportModal({
     }
     return out;
   }, [open, schoolId, termYearTabs]);
+
+  // New learners against ones already in the saved list, worked out the same way as saving does it
+  const already = useMemo(() => {
+    let count = 0;
+    if (!open || !schoolId || mergeMode !== 'append') return count;
+    for (const t of termYearTabs) {
+      if (!savedCounts.has(t.key)) continue;
+      const saved = JSON.parse(localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${t.year}_T${t.term}`) || '[]') as ManualSheetEntry[];
+      const mine = rows.filter((r) => r.student_name.trim() && `${r.academic_year}|${r.term_number}` === t.key);
+      count += mergeRegisterRows(saved, mine, () => 'x').updated;
+    }
+    return count;
+  }, [open, schoolId, mergeMode, termYearTabs, savedCounts, rows]);
 
   const buckets = useMemo(() => {
     const sortRows = (list: ReviewRow[]) => {
@@ -452,7 +444,7 @@ export function AiFinanceBatchImportModal({
     const filteredRows = rows.filter((r) => {
       if (activeFileFilter !== 'all' && (r.source_file || 'Upload') !== activeFileFilter) return false;
       if (activeTermYearFilter !== 'all' && `${r.academic_year}|${r.term_number}` !== activeTermYearFilter) return false;
-      if (onlyIssues && rowWarnings(r).length === 0) return false;
+      if (onlyIssues && warn(r).length === 0) return false;
       if (q) {
         const hay = `${r.student_name} ${r.class_label} ${r.receipt_no} ${r.payment_date}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -482,9 +474,68 @@ export function AiFinanceBatchImportModal({
     return Array.from(map.values())
       .map((b) => ({ ...b, rows: sortRows(b.rows) }))
       .sort((a, b) => `${a.year}-${a.term}-${a.section}`.localeCompare(`${b.year}-${b.term}-${b.section}`));
-  }, [rows, groupMode, sortMode, activeFileFilter, activeTermYearFilter, reviewSearch, onlyIssues]);
+  }, [rows, groupMode, sortMode, activeFileFilter, activeTermYearFilter, reviewSearch, onlyIssues, warn]);
 
   if (!open || typeof document === 'undefined') return null;
+
+  /** Learners of one session: the portal's own list, and the lists saved here before. */
+  const knownLearners = (year: string, term: string): Promise<KnownLearner[]> => {
+    const key = `${schoolId}|${year}`;
+    const had = directoryRef.current.get(key);
+    if (had) return had;
+    const load = (async () => {
+      const known: KnownLearner[] = [];
+      for (const t of ['1', '2', '3']) {
+        try {
+          const list = JSON.parse(localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${year}_T${t}`) || '[]') as ManualSheetEntry[];
+          for (const e of list) known.push({ id: e.student_id ?? null, name: e.full_name, class_label: normalizeCollectionClass(e.class_label), year });
+        } catch { /* this list cannot be read, the others still help */ }
+      }
+      const qs = new URLSearchParams({ mode: 'collection_directory', schoolId, academicYear: year, termNumber: term });
+      const res = await fetch(`/api/billing/docs/data?${qs}`, { cache: 'no-store' }).catch(() => null);
+      if (!res?.ok) {
+        directoryRef.current.delete(key);
+        return known;
+      }
+      const json = await res.json().catch(() => ({}));
+      for (const s of json.data?.students ?? []) {
+        // A class kept for that session, or today's class when today's session is the one on the paper.
+        const own = s.historical_grade || s.historical_section || year === academicYear;
+        const place = own ? resolveReportClassIdentity({ studentGrade: s.historical_grade || s.grade, sectionClass: s.historical_section || s.section_class }) : null;
+        known.push({ id: s.portal_user_id ?? s.id, name: s.full_name ?? '', class_label: place ? normalizeCollectionClass(place.classLabel || place.rawSection || '') : '', year });
+      }
+      return known;
+    })();
+    directoryRef.current.set(key, load);
+    return load;
+  };
+
+  /** Joins what was read to the school's own learners. */
+  const joinToSchool = async (found: ReviewRow[]): Promise<ReviewRow[]> => {
+    const out: ReviewRow[] = [];
+    for (const year of [...new Set(found.map((r) => r.academic_year))]) {
+      const mine = found.filter((r) => r.academic_year === year);
+      const known = await knownLearners(year, mine[0].term_number).catch(() => []);
+      out.push(...fillFromKnown(mine, known).rows.map((r) => ({ ...r, section: r.class_label ? classifyBillingSection(r.class_label) : r.section })));
+    }
+    return out;
+  };
+
+  const answerNear = (row: ReviewRow, yes: boolean) =>
+    setRows((prev) => prev.map((x) => {
+      if (x.uid !== row.uid || !x.near) return x;
+      const { near, ...rest } = x;
+      if (!yes) return rest;
+      const cls = rest.class_label || near.class_label;
+      return { ...rest, student_name: near.name, student_id: near.id, on_system: Boolean(near.id), class_label: cls, section: cls ? classifyBillingSection(cls) : rest.section };
+    }));
+  const askNear = (r: ReviewRow) => r.near && (
+    <span className="flex flex-wrap items-center gap-2 px-1 py-1 text-xs text-foreground">
+      Same person as <strong>{r.near.name}</strong>{r.near.class_label ? `, ${r.near.class_label}` : ''}?
+      <button type="button" onClick={() => answerNear(r, true)} className="min-h-9 rounded-lg border border-primary bg-primary/10 px-3 font-bold text-primary">Yes</button>
+      <button type="button" onClick={() => answerNear(r, false)} className="min-h-9 rounded-lg border border-border bg-card px-3 font-bold">No</button>
+    </span>
+  );
 
   /** One request to the reader. Files, scanned pages, photos and pasted text all come through here. */
   const readPayload = async (payload: { name: string; text: string; imageDataUrl?: string }) => {
@@ -553,13 +604,12 @@ export function AiFinanceBatchImportModal({
           const found: ReviewRow[] = [];
           if (prepared.pageImages) {
             const badPages: number[] = [];
-            for (let p = 0; p < prepared.pageImages.length; p++) {
-              say(`Reading page ${p + 1} of ${prepared.pageImages.length}…`);
-              try {
-                found.push(...await readPayload({ name: f.name, text: '', imageDataUrl: prepared.pageImages[p] }));
-              } catch {
-                badPages.push(p + 1);
-              }
+            const pages = prepared.pageImages;
+            for (let p = 0; p < pages.length; p += 2) {
+              const pair = pages.slice(p, p + 2);
+              say(`Reading page ${p + 1}${pair.length > 1 ? ` and ${p + 2}` : ''} of ${pages.length}…`);
+              const read = await Promise.allSettled(pair.map((image) => readPayload({ name: f.name, text: '', imageDataUrl: image })));
+              read.forEach((r, i) => (r.status === 'fulfilled' ? found.push(...r.value) : badPages.push(p + i + 1)));
             }
             if (badPages.length > 0 && found.length > 0) {
               failed.push({ name: f.name, reason: `Page ${badPages.join(', ')} could not be read. The other pages are here.` });
@@ -578,7 +628,9 @@ export function AiFinanceBatchImportModal({
           }
 
           if (found.length === 0) throw new Error('No learners were found in it. Try a clearer copy.');
-          setRows((prev) => [...prev, ...found]);
+          say('Matching the names with the school…');
+          const joined = await joinToSchool(found);
+          setRows((prev) => [...prev, ...joined]);
           total += found.length;
           readFiles++;
         } catch (err) {
@@ -620,7 +672,8 @@ export function AiFinanceBatchImportModal({
         toast.info('No learners were found in that text.');
         return;
       }
-      setRows((prev) => [...prev, ...found]);
+      const joined = await joinToSchool(found);
+      setRows((prev) => [...prev, ...joined]);
       setPasteText('');
       setShowPasteBox(false);
       setWizardStep(2);
@@ -655,7 +708,6 @@ export function AiFinanceBatchImportModal({
       toast.error('Select at least one term to save.');
       return;
     }
-    const shouldSyncSettlement = syncSettlement || destination === 'settlement';
 
     // 1. Group selected rows by Year + Term for Fee Collection Register storage
     const byYearTerm = new Map<string, { year: string; term: SettlementTermKey; incoming: ReviewRow[] }>();
@@ -675,7 +727,6 @@ export function AiFinanceBatchImportModal({
     let totalAdded = 0;
     const affectedTerms = new Set<SettlementTermKey>();
     const affectedSections = new Set<ExtractedSection>();
-    const mergedByYearTerm = new Map<string, ManualSheetEntry[]>();
 
     // A re-opened list whose learners were all moved to another term leaves its old term empty.
     // Terms the user unticked, and terms not opened here, are never touched.
@@ -684,124 +735,19 @@ export function AiFinanceBatchImportModal({
         if (byYearTerm.has(k) || excludedTermYearKeys.includes(k)) continue;
         const [yr, tm] = k.split('|');
         if (!yr || !tm) continue;
-        financeStore.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
-        financeStore.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
+        deleteList(schoolId, yr, tm);
       }
     }
 
     let repeated = 0;
     for (const { year, term, incoming } of byYearTerm.values()) {
       affectedTerms.add(term);
-      const storageKey = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
-      let existing: ManualSheetEntry[] = [];
-      if (mergeMode === 'append') {
-        try {
-          const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
-          if (Array.isArray(saved)) existing = saved as ManualSheetEntry[];
-        } catch { /* ignore */ }
-      }
-      const merged = mergeRegisterRows(existing, incoming, () => `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+      const existing = mergeMode === 'append' ? readRegister(schoolId, year, term) : [];
+      const merged = mergeRegisterRows(existing, incoming, newRowId);
       totalAdded += merged.added + merged.updated;
       repeated += merged.repeated;
       for (const r of incoming) affectedSections.add(classifyBillingSection(r.class_label));
-      financeStore.setItem(storageKey, JSON.stringify(merged.rows));
-      mergedByYearTerm.set(`${year}|${term}`, merged.rows);
-    }
-
-    // 2. Update settlement counts + activeTerms + Verified Source Audits per section
-    if (shouldSyncSettlement) {
-      const years = Array.from(new Set([
-        ...selectedRowsToSave.map((r) => r.academic_year),
-        ...loadedScopeKeys.map((k) => k.split('|')[0]).filter(Boolean),
-      ]));
-      const classifyRowSection = (cls: string): ExtractedSection => classifyBillingSection(cls);
-
-      for (const yr of years) {
-        const startYr = parseInt(yr, 10) || parseInt(academicYear, 10) || new Date().getFullYear();
-        const termEntries: Record<SettlementTermKey, ManualSheetEntry[]> = { '1': [], '2': [], '3': [] };
-        (['1', '2', '3'] as const).forEach((t) => {
-          const fromMem = mergedByYearTerm.get(`${yr}|${t}`);
-          if (fromMem) {
-            termEntries[t] = fromMem;
-          } else {
-            try {
-              const raw = localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${t}`);
-              if (raw) termEntries[t] = JSON.parse(raw) as ManualSheetEntry[];
-            } catch { /* ignore */ }
-          }
-        });
-
-        const updateSettlementSection = (sec: SettlementSection) => {
-          const key = `rillcod_special_settlement_${schoolId}_${startYr}_${sec}`;
-          let prev: Partial<SettlementConfig> = {};
-          let hadPrev = false;
-          try {
-            const raw = localStorage.getItem(key);
-            if (raw) { prev = JSON.parse(raw) as Partial<SettlementConfig>; hadPrev = true; }
-          } catch { /* ignore */ }
-
-          // Start fresh for pupils/sssPupils/sourceAudits so stale/deleted old terms are dropped cleanly
-          const pupils = { t1: '', t2: '', t3: '' };
-          const sssPupils = { t1: '', t2: '', t3: '' };
-          const sourceAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = {};
-          const filledTerms: SettlementTermKey[] = [];
-
-          (['1', '2', '3'] as const).forEach((t) => {
-            const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
-            const allT = termEntries[t];
-            if (sec === 'secondary') {
-              const jssRows = allT.filter((e) => classifyRowSection(e.class_label) === 'junior_secondary');
-              const sssRows = allT.filter((e) => classifyRowSection(e.class_label) === 'senior_secondary');
-              if (jssRows.length + sssRows.length > 0) {
-                pupils[pKey] = String(jssRows.length);
-                sssPupils[pKey] = String(sssRows.length);
-                filledTerms.push(t);
-                sourceAudits[t] = {
-                  ...buildSourceAudit(schoolId, yr, t, [...jssRows, ...sssRows]),
-                  jssCount: jssRows.length,
-                  sssCount: sssRows.length,
-                };
-              }
-            } else {
-              const secRows = allT.filter((e) => classifyRowSection(e.class_label) === sec);
-              if (secRows.length > 0) {
-                pupils[pKey] = String(secRows.length);
-                filledTerms.push(t);
-                sourceAudits[t] = buildSourceAudit(schoolId, yr, t, secRows);
-              }
-            }
-          });
-
-          if (filledTerms.length === 0) {
-            // Nothing left for this section: clear stale counts instead of leaving old numbers behind
-            if (hadPrev) {
-              try {
-                financeStore.setItem(key, JSON.stringify({ ...prev, pupils, sssPupils, sourceAudits: {} }));
-              } catch { /* ignore */ }
-            }
-            return;
-          }
-
-          const nextCfg: Partial<SettlementConfig> = {
-            ...prev,
-            section: sec,
-            pupils,
-            sssPupils,
-            includedTerms: filledTerms,
-            scopeMode: filledTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: filledTerms[0],
-            sourceAudits,
-          };
-          try {
-            financeStore.setItem(key, JSON.stringify(nextCfg));
-          } catch { /* ignore */ }
-        };
-
-        updateSettlementSection('primary');
-        updateSettlementSection('junior_secondary');
-        updateSettlementSection('senior_secondary');
-        updateSettlementSection('secondary');
-      }
+      writeList(schoolId, year, term, merged.rows);
     }
 
     const sortedTerms = (['1', '2', '3'] as const).filter((t) => affectedTerms.has(t));
@@ -818,11 +764,6 @@ export function AiFinanceBatchImportModal({
       }
     }
 
-    // Notify every mounted Finance panel (learner list, statement, settlement) immediately
-    window.dispatchEvent(new CustomEvent('rillcod-manual-sheet-updated', {
-      detail: { openAllTerms: byYearTerm.size > 1 },
-    }));
-
     // Send it to the database now instead of waiting for the next quiet moment
     void flushFinanceWorkspace();
 
@@ -831,7 +772,7 @@ export function AiFinanceBatchImportModal({
       toast.warning(`${noClass} learner${noClass === 1 ? ' has' : 's have'} no class yet and will count as Primary until you choose one.`);
     }
     toast.success(
-      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${shouldSyncSettlement ? ' · Settlement updated' : ''}${repeated > 0 ? ` · ${repeated} repeated row${repeated === 1 ? '' : 's'} joined` : ''}.`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${repeated > 0 ? ` · ${repeated} repeated row${repeated === 1 ? '' : 's'} joined` : ''}.`,
     );
     const snapshotRows = selectedRowsToSave.map((r) => ({
       student_name: r.student_name.trim(),
@@ -862,6 +803,7 @@ export function AiFinanceBatchImportModal({
       openDestination: destination,
       // Only the terms of the session being opened
       affectedTerms: sortedTerms.filter((t) => byYearTerm.has(`${targetYear}|${t}`)),
+      otherTerms: Object.fromEntries([...new Set(savedTabs.map((s) => s.year))].filter((yr) => yr !== targetYear).map((yr) => [Number(yr), savedTabs.filter((s) => s.year === yr).map((s) => s.term)])),
       affectedSections: Array.from(affectedSections),
       importedRows: snapshotRows,
     });
@@ -883,7 +825,7 @@ export function AiFinanceBatchImportModal({
             <div className="min-w-0 flex items-center gap-1.5">
               <SparklesIcon className="h-4 w-4 text-primary shrink-0" />
               <h3 className="text-sm font-black text-foreground truncate">
-                AI Smart Import
+                Import a list
               </h3>
             </div>
             {schools.length > 0 && onSelectSchool ? (
@@ -908,7 +850,7 @@ export function AiFinanceBatchImportModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close AI Smart Import"
+              aria-label="Close the import"
               className="min-h-9 min-w-9 flex items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted shrink-0"
             >
               <XMarkIcon className="h-4 w-4" />
@@ -916,8 +858,8 @@ export function AiFinanceBatchImportModal({
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {([
-              { id: 1 as const, label: '1. Upload Files' },
-              { id: 2 as const, label: `2. Review & Save${rows.length > 0 ? ` (${rows.length})` : ''}` },
+              { id: 1 as const, label: '1. Choose the file' },
+              { id: 2 as const, label: `2. Check and save${rows.length > 0 ? ` (${rows.length})` : ''}` },
             ]).map((s) => {
               const active = wizardStep === s.id;
               const disabled = s.id > 1 && rows.length === 0;
@@ -1031,9 +973,9 @@ export function AiFinanceBatchImportModal({
                   className="hidden"
                 />
                 <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
-                  <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Target Term:</span>
+                  <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Which term?</span>
                   {([
-                    { id: 'auto' as const, label: 'Auto-Detect' },
+                    { id: 'auto' as const, label: 'Read it from the file' },
                     { id: '1' as const, label: '1st Term' },
                     { id: '2' as const, label: '2nd Term' },
                     { id: '3' as const, label: '3rd Term' },
@@ -1063,7 +1005,7 @@ export function AiFinanceBatchImportModal({
                     ) : (
                       <SparklesIcon className="h-4 w-4" />
                     )}
-                    <span>{rows.length > 0 ? 'Add More Files' : 'Select Files / Photos'}</span>
+                    <span>{rows.length > 0 ? 'Add more files' : 'Choose files or photos'}</span>
                   </button>
                   <button
                     type="button"
@@ -1071,7 +1013,7 @@ export function AiFinanceBatchImportModal({
                     onClick={() => setShowPasteBox((v) => !v)}
                     className="inline-flex min-h-11 items-center rounded-xl border border-emerald-600/40 bg-card hover:bg-muted px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors disabled:opacity-50"
                   >
-                    {showPasteBox ? 'Hide Paste Box' : 'Or Paste Text'}
+                    {showPasteBox ? 'Hide the paste box' : 'Or paste text'}
                   </button>
                 </div>
                 {showPasteBox && (
@@ -1091,7 +1033,7 @@ export function AiFinanceBatchImportModal({
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 text-xs font-black text-white disabled:opacity-40"
                       >
                         <SparklesIcon className="h-3.5 w-3.5" />
-                        <span>Extract Pasted Rows</span>
+                        <span>Read the pasted list</span>
                       </button>
                     </div>
                   </div>
@@ -1146,6 +1088,20 @@ export function AiFinanceBatchImportModal({
           {/* STEP 2: Review & Align */}
           {wizardStep === 2 && rows.length > 0 && (
             <div className="space-y-3">
+              <div role="status" className={`rounded-xl border px-3.5 py-3 text-sm ${needsCheck > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`}>
+                <p className="font-bold text-foreground">
+                  {rows.length} learner{rows.length === 1 ? '' : 's'}, {curSym}{Math.round(rows.reduce((n, r) => n + r.amount, 0)).toLocaleString()}, {termYearTabs.length} term{termYearTabs.length === 1 ? '' : 's'}
+                </p>
+                <p className="text-foreground">
+                  {needsCheck > 0 ? `${needsCheck} need${needsCheck === 1 ? 's' : ''} a look.` : 'Everything was read clearly.'}
+                  {already > 0 ? ` ${already} ${already === 1 ? 'is' : 'are'} already in the saved list and will not be repeated.` : ''}
+                </p>
+                {(needsCheck > 0 || onlyIssues) && (
+                  <button type="button" aria-pressed={onlyIssues} onClick={() => setOnlyIssues((v) => !v)} className="mt-2 min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground">
+                    {onlyIssues ? 'Show everyone' : 'Show only those'}
+                  </button>
+                )}
+              </div>
               {/* Per-File Filter Chips when 2+ Documents Uploaded */}
               {sourceFileStats.length > 1 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1210,7 +1166,8 @@ export function AiFinanceBatchImportModal({
                 )}
               </div>
 
-              {/* Grouping, Sorting, Search & Smart Audit Bar */}
+              <details>
+                <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-primary">Search, sort and add rows</summary>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-lg border border-border bg-card p-0.5">
@@ -1251,19 +1208,6 @@ export function AiFinanceBatchImportModal({
                     placeholder="Filter name, class, receipt…"
                     className="w-40 sm:w-48 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-emerald-600 focus:outline-none"
                   />
-                  {(needsCheck > 0 || onlyIssues) && (
-                    <button
-                      type="button"
-                      onClick={() => setOnlyIssues((v) => !v)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-black transition-colors ${onlyIssues
-                        ? 'border-amber-600 bg-amber-600 text-white'
-                        : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20'
-                        }`}
-                      title="Show only rows with something missing or doubtful"
-                    >
-                      {onlyIssues ? 'Show all rows' : `To check (${needsCheck})`}
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1290,7 +1234,7 @@ export function AiFinanceBatchImportModal({
                     className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black transition-colors"
                     title="Start a new term bucket or add a blank student row"
                   >
-                    + New Term / Row
+                    Add a row in a new term
                   </button>
                   {rows.some((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.payment_date)) && (
                     <button
@@ -1299,16 +1243,17 @@ export function AiFinanceBatchImportModal({
                       className="px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary text-[11px] font-black transition-colors"
                       title="Automatically move dated rows into their exact Academic Year & Term (Sep–Dec = 1st, Jan–Apr = 2nd, May–Aug = 3rd)"
                     >
-                      Auto-Sort by Date
+                      Sort into terms by date
                     </button>
                   )}
                   {aiUsed && (
                     <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
-                      Read with AI, please check
+                      Read with AI
                     </span>
                   )}
                 </div>
               </div>
+              </details>
 
               {buckets.map((bucket) => {
                 const priCount = bucket.rows.filter((x) => x.section === 'primary').length;
@@ -1476,10 +1421,11 @@ export function AiFinanceBatchImportModal({
                     {/* Mobile-First Thumb-Friendly Editable Cards */}
                     <div className="sm:hidden divide-y divide-border/70">
                       {bucket.rows.map((r, i) => (
-                        <div key={r.uid} className={`p-2.5 space-y-2 ${rowWarnings(r).length > 0 ? 'bg-amber-500/5' : ''}`}>
-                          {rowWarnings(r).length > 0 && (
-                            <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">{rowWarnings(r).join(' · ')}</p>
+                        <div key={r.uid} className={`p-2.5 space-y-2 ${warn(r).length > 0 ? 'bg-amber-500/5' : ''}`}>
+                          {warn(r).length > 0 && (
+                            <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">{warn(r).join(' · ')}</p>
                           )}
+                          {askNear(r)}
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] font-mono font-black text-muted-foreground w-5 shrink-0">#{i + 1}</span>
                             <input
@@ -1624,14 +1570,15 @@ export function AiFinanceBatchImportModal({
                                       prev.map((x) => (x.uid === r.uid ? { ...x, student_name: e.target.value } : x)),
                                     )
                                   }
-                                  title={rowWarnings(r).join(' · ') || undefined}
+                                  title={warn(r).join(' · ') || undefined}
                                   className="w-full min-w-[140px] rounded border border-transparent hover:border-border focus:border-emerald-600 bg-transparent px-1.5 py-0.5 text-xs font-bold text-foreground focus:outline-none"
                                 />
+                                {askNear(r)}
                               </td>
                               <td className="px-2 py-1">
-                                {rowWarnings(r).some((w) => w !== 'No receipt number') && (
+                                {warn(r).some((w) => w !== 'No receipt number' && w !== 'Name to confirm') && (
                                   <p className="px-1 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                                    {rowWarnings(r).filter((w) => w !== 'No receipt number').join(' · ')}
+                                    {warn(r).filter((w) => w !== 'No receipt number' && w !== 'Name to confirm').join(' · ')}
                                   </p>
                                 )}
                                 <select
@@ -1780,27 +1727,16 @@ export function AiFinanceBatchImportModal({
 
         {/* Mobile-Native Safe-Area Sticky Footer (2 Steps) */}
         <div className="shrink-0 border-t border-border bg-card px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-          {wizardStep === 2 && rows.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={mergeMode === 'append'}
-                  onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
-                  className="h-3.5 w-3.5 accent-emerald-700"
-                />
-                <span>Add to learners already saved (untick to replace the terms shown here)</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={syncSettlement}
-                  onChange={(e) => setSyncSettlement(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-emerald-700"
-                />
-                <span>Also update Settlement</span>
-              </label>
-            </div>
+          {wizardStep === 2 && savedCounts.size > 0 && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={mergeMode === 'append'}
+                onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
+                className="h-5 w-5 accent-primary"
+              />
+              <span>Keep the learners already saved. Untick to put this list in their place.</span>
+            </label>
           )}
           <div className="flex items-center gap-2">
             {wizardStep === 1 ? (
@@ -1818,7 +1754,7 @@ export function AiFinanceBatchImportModal({
                   onClick={() => setWizardStep(2)}
                   className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
                 >
-                  <span>Review {rows.length} Student{rows.length === 1 ? '' : 's'} →</span>
+                  <span>Check {rows.length} learner{rows.length === 1 ? '' : 's'}</span>
                 </button>
               </>
             ) : (
@@ -1837,7 +1773,7 @@ export function AiFinanceBatchImportModal({
                   className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-black text-foreground disabled:opacity-40 shrink-0"
                   title="Save, then open the learner list to edit it"
                 >
-                  Save &amp; edit list
+                  Save and edit
                 </button>
                 <button
                   type="button"
@@ -1848,8 +1784,7 @@ export function AiFinanceBatchImportModal({
                 >
                   <CheckCircleIcon className="h-4 w-4 shrink-0" />
                   <span>
-                    Save &amp; see SBS + CS + Settlement ({selectedRowsToSave.length}
-                    {selectedTermCount > 1 ? ` · ${selectedTermCount} terms` : ''})
+                    Save and see the papers ({selectedRowsToSave.length})
                   </span>
                 </button>
               </>

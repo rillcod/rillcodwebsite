@@ -8,7 +8,9 @@ import { buildMonthlyParentUpdateEmail } from '@/lib/communication/monthly-paren
 import { monthlyPeriodKey, markSentThisMonth, wasSentThisMonth } from '@/lib/communication/monthly-send-guard';
 import { getParentLinkScope } from '@/lib/parents/links';
 import { resolveOptedInUsers } from '@/lib/notifications/opt-in';
-import { loadTermWindow } from '@/lib/notifications/term-window';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow, loadTermDates, NOT_THIS_WEEK, termWeekOn } from '@/lib/communication/message-timing';
+import { loadTermWindow, watToday } from '@/lib/notifications/term-window';
 import { optionalStudentPortalUserId, studentDisplayName } from '@/lib/supabase/id-contract';
 import { measuredAttendancePercentage } from '@/lib/attendance/policy';
 
@@ -39,7 +41,19 @@ async function handleRequest(req: NextRequest) {
   const now = new Date();
   const monthStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const monthLabel = now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const periodKey = monthlyPeriodKey(now);
+  let periodKey = monthlyPeriodKey(now);
+
+  // The office may pick the weeks. Each picked week is then its own turn, once per parent.
+  try {
+    const controls = await loadOfficeAutomationControls(supabase as any);
+    if (!controls.parent_update_enabled) return NextResponse.json({ success: true, disabled: true, reason: 'parent_update_switch', sent: 0 });
+    const timing = controls.timings.parent_update;
+    if (!(await goesNow(supabase as any, 'parent_update', timing, now))) return NextResponse.json(NOT_THIS_WEEK);
+    const here = timing.weeks.length ? termWeekOn(await loadTermDates(supabase as any), watToday(now)) : null;
+    if (here) periodKey = `${here.term.academic_year} ${here.term.term_label} week ${here.week}`;
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
+  }
 
   // Skip the period update during a term break. On the Nigerian termly calendar the holiday
   // weeks carry no lessons, attendance or assignments by design, so a summary sent then can
@@ -164,7 +178,6 @@ async function handleRequest(req: NextRequest) {
       students: studentSummaries,
     });
 
-    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     // Claim the slot before SMTP so a concurrent fanout cannot double-send.
     await markSentThisMonth('monthly_summary', parentEmail, periodKey);
 
@@ -175,7 +188,7 @@ async function handleRequest(req: NextRequest) {
       html,
       category: 'weekly_summary',
       eventType: 'monthly_summary',
-      referenceId: `${parentEmail}:${monthKey}`,
+      referenceId: `${parentEmail}:${periodKey}`,
     });
 
     if (delivered) {

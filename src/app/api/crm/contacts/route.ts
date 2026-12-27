@@ -18,7 +18,8 @@ import {
   getSessionBoundary,
   shouldReplaceRosterRow,
 } from '@/lib/academic/session-scope';
-import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { findBookContact, normalizeCrmPhone } from '@/lib/crm/contact-book';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
 import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { findAuthUserIdByEmail } from '@/lib/auth/list-all-users';
@@ -47,26 +48,35 @@ export async function GET(req: NextRequest) {
     const stageFilter: CrmPipelineStage | 'all' =
       stageParam === 'all' ? 'all' : normalizeCrmStage(stageParam);
     const format = searchParams.get('format') || 'json';
-    const limit = Math.min(parseInt(searchParams.get('limit') || '100'), format === 'json' ? 300 : 3000);
+    const source = searchParams.get('source') || 'all';
+    // Name, email, phone or school. Characters that mean something to the search are dropped.
+    const words = search.replace(/[,()%*\\"]/g, ' ').trim();
+    const digits = normalizeCrmPhone(words)?.slice(-10) ?? '';
+    const finds = (columns: string[]) => [
+      ...columns.map((c) => `${c}.ilike.%${words}%`),
+      ...(digits.length >= 7 && /^[\d+\s-]+$/.test(words) ? [`${columns.includes('phone_number') ? 'phone_number' : 'phone'}.ilike.%${digits}%`] : []),
+    ].join(',');
 
     const isPrimary = role === 'all' || role === 'parent' || role === 'student';
     const isEveryone = role === 'everyone';
 
     let q = db.from('portal_users')
-      .select('id, full_name, email, phone, role, school_name, school_id, section_class, is_active, created_at, metadata')
+      .select('id, full_name, email, phone, role, school_name, school_id, section_class, class_id, is_active, created_at, metadata')
       .eq('is_active', true)
+      .not('is_deleted', 'is', true)
       .order('created_at', { ascending: false });
 
     if (isPrimary) {
       if (role === 'parent') q = q.eq('role', 'parent');
       else if (role === 'student') q = q.eq('role', 'student');
       else q = q.in('role', ['parent', 'student', 'school']);
-      q = q.not('phone', 'is', null).neq('phone', '');
+      // A parent we can only email is still a contact. A learner needs a number.
+      q = q.or('role.neq.student,phone.neq.""');
     } else if (!isEveryone && role !== 'external' && role !== 'lead') {
       q = q.eq('role', role);
     }
 
-    if (search) q = q.ilike('full_name', `%${search}%`);
+    if (words) q = q.or(finds(['full_name', 'email', 'phone', 'school_name']));
 
     if (caller.role === 'teacher') {
       const isolated = await isTeacherIsolationOn(db);
@@ -82,7 +92,7 @@ export async function GET(req: NextRequest) {
 
     // Skip portal query when only leads/externals requested
     const skipPortal = role === 'external' || role === 'lead';
-    const { data: portalUsers } = skipPortal ? { data: [] as any[] } : await q.limit(limit);
+    const { data: portalUsers } = skipPortal ? { data: [] as any[] } : await allRows<any>(q.order('id'));
 
     const ids = (portalUsers || []).map((u: any) => u.id);
     const stageMap: Record<string, string> = {};
@@ -92,7 +102,7 @@ export async function GET(req: NextRequest) {
     if (ids.length > 0) {
       const studentIds = (portalUsers || []).filter((u: any) => u.role === 'student').map((u: any) => u.id);
       const [{ data: pipes }, termRes, rosterRes] = await Promise.all([
-        db.from('crm_pipeline').select('contact_id, stage').in('contact_id', ids),
+        fetchRowsByIds<any>(ids, (batch) => db.from('crm_pipeline').select('contact_id, stage').in('contact_id', batch)),
         studentIds.length > 0
           ? db
               .from('academic_terms')
@@ -110,9 +120,9 @@ export async function GET(req: NextRequest) {
             )
           : Promise.resolve({ data: [] }),
       ]);
-      (pipes || []).forEach((p: any) => { stageMap[p.contact_id] = p.stage; });
+      ((pipes || []) as any[]).forEach((p: any) => { stageMap[p.contact_id] = p.stage; });
       canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
-      const classByStudent = new Map((portalUsers || []).map((u: any) => [u.id, u.class_id]));
+      const classByStudent = new Map<string, string | null>(((portalUsers || []) as any[]).map((u: any) => [u.id, u.class_id]));
       for (const r of (rosterRes.data ?? []) as any[]) {
         if (!r?.student_id || !classByStudent.has(r.student_id)) continue;
         const existing = rosterByStudent.get(r.student_id);
@@ -148,7 +158,10 @@ export async function GET(req: NextRequest) {
       // should not be filtered out of the contact book as a system address.
       return isInAppEmail(x) || x.endsWith('@noemail.local');
     };
-    contacts = contacts.filter((c: any) => !isSystemEmail(c.email));
+    // An in-app address is not somewhere to write to, but the person may have a number.
+    contacts = contacts
+      .map((c: any) => (isSystemEmail(c.email) ? { ...c, email: null } : c))
+      .filter((c: any) => c.email || c.phone || c.role === 'parent' || isEveryone);
 
     const parentContacts = contacts.filter((c) => c.role === 'parent' && c.email);
     if (parentContacts.length > 0) {
@@ -189,9 +202,10 @@ export async function GET(req: NextRequest) {
         .is('portal_user_id', null)
         .not('phone_number', 'is', null)
         .order('last_message_at', { ascending: false });
-      if (search) waQ = waQ.ilike('contact_name', `%${search}%`);
-      const { data: waContacts } = await waQ.limit(80);
-      external = (waContacts || []).map((c) => ({
+      if (words) waQ = waQ.or(finds(['contact_name', 'phone_number']));
+      const { data: waContacts } = await allRows<any>(waQ);
+      const known = new Set(contacts.map((c: any) => normalizeCrmPhone(c.phone)).filter(Boolean));
+      external = ((waContacts || []) as any[]).filter((c: any) => !known.has(normalizeCrmPhone(c.phone_number))).map((c: any) => ({
         id: c.id,
         full_name: c.contact_name || c.phone_number,
         phone: c.phone_number,
@@ -206,12 +220,12 @@ export async function GET(req: NextRequest) {
     if (role === 'all' || role === 'lead' || role === 'external') {
       let bookQ = db
         .from('customer_contact_book')
-        .select('id, full_name, email, phone, role, school_name, class_name, source, confirmed_at, created_at, metadata')
-        .order('confirmed_at', { ascending: false })
-        .limit(300);
-      if (search) bookQ = bookQ.or(`full_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`) as any;
+        .select('id, user_id, full_name, email, phone, role, school_name, class_name, source, confirmed_at, created_at, metadata')
+        .order('confirmed_at', { ascending: false });
+      if (source !== 'all') bookQ = bookQ.eq('source', source);
+      if (words) bookQ = bookQ.or(finds(['full_name', 'email', 'phone', 'school_name', 'class_name'])) as any;
 
-      const { data: rawBookRows } = await bookQ;
+      const { data: rawBookRows } = await allRows<any>(bookQ);
       let bookRows = rawBookRows || [];
 
       const needles = await schoolNameNeedlesForCaller(db, caller);
@@ -219,19 +233,23 @@ export async function GET(req: NextRequest) {
       else if (needles !== 'all') {
         bookRows = bookRows.filter((b: any) => rowMatchesSchoolNames(b, needles));
       }
-      bookRows = bookRows.slice(0, 150);
 
       const bookIds = bookRows.map((b: any) => b.id);
       const bookStage: Record<string, string> = {};
       if (bookIds.length) {
-        const { data: pipes } = await db.from('crm_pipeline').select('contact_id, stage').in('contact_id', bookIds);
-        (pipes || []).forEach((p: any) => { bookStage[p.contact_id] = p.stage; });
+        const { data: pipes } = await fetchRowsByIds<any>(bookIds, (batch) => db.from('crm_pipeline').select('contact_id, stage').in('contact_id', batch));
+        ((pipes || []) as any[]).forEach((p: any) => { bookStage[p.contact_id] = p.stage; });
       }
       const portalEmails = new Set(
         contacts.map((c: any) => String(c.email || '').trim().toLowerCase()).filter(Boolean),
       );
+      const portalPhones = new Set(contacts.map((c: any) => normalizeCrmPhone(c.phone)).filter(Boolean));
+      const portalIds = new Set(contacts.map((c: any) => c.id));
       bookLeads = bookRows
         .filter((b: any) => {
+          // One person, one line: joined by account, then number, then email.
+          if (b.user_id && portalIds.has(b.user_id)) return false;
+          if (b.phone && portalPhones.has(normalizeCrmPhone(b.phone))) return false;
           const e = String(b.email || '').trim().toLowerCase();
           return !e || !portalEmails.has(e);
         })
@@ -244,6 +262,7 @@ export async function GET(req: NextRequest) {
           school_name: b.school_name,
           section_class: b.class_name,
           source: b.source || 'contact_book',
+          book_role: b.role,
           pipeline_stage: normalizeCrmStage(bookStage[b.id]),
           created_at: b.confirmed_at || b.created_at,
           metadata: b.metadata,
@@ -252,7 +271,8 @@ export async function GET(req: NextRequest) {
         }));
     }
 
-    const allContacts = [...contacts, ...bookLeads, ...external];
+    // Where somebody came from is only kept for people without an account.
+    const allContacts = source === 'all' ? [...contacts, ...bookLeads, ...external] : bookLeads;
     const stage_counts = buildStageCounts(allContacts);
     const exportContacts =
       stageFilter === 'all'
@@ -313,8 +333,6 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       contacts: exportContacts,
-      limit,
-      truncated: (portalUsers || []).length >= limit,
       stage_counts,
       stats: computeCrmStageCounts(allContacts),
     });
@@ -445,8 +463,23 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Without an email there is no login to make: this is a contact, kept with the rest.
+    if (!authId) {
+      const known = await findBookContact(db, { phone });
+      if (known) return NextResponse.json({ error: 'This phone number is already in your contacts.', existing_id: known.id }, { status: 409 });
+      const stamp = new Date().toISOString();
+      const { data: row, error: rowErr } = await db.from('customer_contact_book').insert({
+        full_name: full_name.trim(), email: null, phone: normalizeCrmPhone(phone), role: contactRole,
+        school_name: placed.schoolName || schoolName, class_name: class_name?.trim() || null,
+        source: 'manual', last_channel: 'manual', confirmed_at: stamp, updated_at: stamp,
+        metadata: { tags: tags || [], notes: notes || '', created_by: caller.id },
+      }).select().single();
+      if (rowErr) return NextResponse.json({ error: rowErr.message }, { status: 500 });
+      return NextResponse.json({ contact: { ...row, role: 'lead', section_class: row.class_name, _type: 'book' } }, { status: 201 });
+    }
+
     const now = new Date().toISOString();
-    const contactId = authId ?? crypto.randomUUID();
+    const contactId = authId;
 
     const { data: contact, error: insertErr } = await db.from('portal_users').upsert({
       id: contactId,
@@ -491,6 +524,7 @@ export async function PUT(req: NextRequest) {
         ...(phone !== undefined && { phone: phone?.trim() || null }),
         ...(school_name !== undefined && { school_name: school_name?.trim() || null }),
         ...(grade !== undefined && { class_name: grade?.trim() || null }),
+        ...((tags !== undefined || notes !== undefined) && { metadata: mergeContactMetadata(access.row.metadata, { tags, notes }) }),
         updated_at: new Date().toISOString(),
       }).eq('id', id).select().single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -501,6 +535,16 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Cannot edit this contact type here' }, { status: 400 });
     }
 
+    // The email is also how this person signs in; changing it here alone would lock them out.
+    if (email !== undefined) {
+      const { data: now } = await db.from('portal_users').select('email').eq('id', id).maybeSingle();
+      const typed = email?.trim().toLowerCase() || null;
+      const saved = now?.email?.trim().toLowerCase() || null;
+      if (typed !== saved && !(typed === null && isInAppEmail(saved || ''))) {
+        return NextResponse.json({ error: 'This email is also their login. Change it on their Accounts page, so both change together.' }, { status: 409 });
+      }
+    }
+
     let metadataUpdate = undefined as ReturnType<typeof mergeContactMetadata> | undefined;
     if (tags !== undefined || notes !== undefined) {
       const { data: existing } = await db.from('portal_users').select('metadata').eq('id', id).single();
@@ -509,7 +553,6 @@ export async function PUT(req: NextRequest) {
 
     const { data, error } = await (db as any).from('portal_users').update({
       ...(full_name !== undefined && { full_name: full_name.trim() }),
-      ...(email !== undefined && { email: email?.trim().toLowerCase() || null }),
       ...(phone !== undefined && { phone: phone?.trim() || null }),
       ...(school_name !== undefined && { school_name: school_name?.trim() || null }),
       ...(grade !== undefined && { grade: grade?.trim() || null }),

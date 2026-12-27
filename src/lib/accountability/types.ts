@@ -37,6 +37,9 @@ export type SchoolAccountabilityRow = {
   gaps: string[];
 };
 
+/** How many learners of this session still lack each detail. */
+export type LearnerRecords = { learners: number; blank: { gender: number; birthday: number; contact: number } };
+
 export type ClassRow = {
   class: string;
   students: number;

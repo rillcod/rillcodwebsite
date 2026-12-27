@@ -1144,7 +1144,7 @@ export default function SchoolsPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              const msg = `Welcome to Rillcod Academy, ${detail.name}!\n\nSchool Portal Login: https://rillcod.com/login\nEmail: ${accCreated.email}\nTemporary Password: ${accCreated.pw}\n\nPlease sign in and change your password on first login.`;
+                              const msg = `Welcome to Rillcod Technologies, ${detail.name}!\n\nSchool Portal Login: https://rillcod.com/login\nEmail: ${accCreated.email}\nTemporary Password: ${accCreated.pw}\n\nPlease sign in and change your password on first login.`;
                               const digits = String(detail.phone || '').replace(/[^0-9]/g, '');
                               const target = digits.length >= 10 && digits.startsWith('0') ? `234${digits.slice(1)}` : digits;
                               window.open(

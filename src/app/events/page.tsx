@@ -95,7 +95,7 @@ const events: EventItem[] = [
     id: 3,
     title: "School Proprietors & Principals STEM Lab Open House",
     description:
-      "Live demonstration of Rillcod Academy's turnkey school STEM partnership: on-site facilitators, structured term curriculum, hardware kits, and automated termly report books.",
+      "Live demonstration of Rillcod Technologies's turnkey school STEM partnership: on-site facilitators, structured term curriculum, hardware kits, and automated termly report books.",
     date: "2027-01-16",
     dateLabel: "January 16, 2027",
     time: "11:00 AM – 2:30 PM WAT",
@@ -251,7 +251,7 @@ export default function Events() {
           name: "Events Updates Subscriber",
           email: subscriberEmail.trim(),
           subject: "Event Updates Subscription",
-          message: "Please add me to Rillcod Academy event, bootcamp, and STEM exhibition notifications.",
+          message: "Please add me to Rillcod Technologies event, bootcamp, and STEM exhibition notifications.",
         }),
       });
       const payload = await res.json().catch(() => ({} as { error?: string }));

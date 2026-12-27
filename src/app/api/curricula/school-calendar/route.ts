@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { getParentLinkScope } from '@/lib/parents/links';
-import { getCurrentAcademicYear } from '@/lib/reports/academic-period';
+import { academicYearInForce } from '@/lib/reports/academic-period';
 import {
   normalizeSchoolTermCalendar,
   type SchoolDeliveryTiming,
@@ -213,9 +213,9 @@ export async function GET(req: NextRequest) {
     (settingsRes.data ?? []).map((row: any) => [String(row.key), row.value]),
   );
 
-  const platformSession = String(settingsMap.get('academic_year') || getCurrentAcademicYear());
+  const platformSession = academicYearInForce(settingsMap.get('academic_year'));
   const schoolSession = effectiveSchoolId
-    ? settingsMap.get(`academic_year_school_${effectiveSchoolId}`)
+    ? settingsMap.get(`academic_year_school_${effectiveSchoolId}`) && academicYearInForce(settingsMap.get(`academic_year_school_${effectiveSchoolId}`))
     : null;
   const adoptionSession = (adoptionsRes.data ?? [])[0]?.academic_session;
   const academicSession = String(schoolSession || adoptionSession || platformSession);

@@ -44,9 +44,7 @@ describe("platform configuration ownership", () => {
   it("normalizes supported values and rejects unsafe or ambiguous values", () => {
     expect(normalizePlatformSetting("lms_attendance_threshold", " 80 ")).toEqual({ ok: true, value: "80" });
     expect(normalizePlatformSetting("lms_attendance_threshold", "101").ok).toBe(false);
-    expect(normalizePlatformSetting("pollinations_enabled", "yes").ok).toBe(false);
-    expect(normalizePlatformSetting("platform_logo_url", "http://example.com/logo.png").ok).toBe(false);
+    expect(normalizePlatformSetting("lms_course_locking", "yes").ok).toBe(false);
     expect(normalizePlatformSetting("brand_primary_color", "blue").ok).toBe(false);
-    expect(normalizePlatformSetting("ai_free_models", " a, b, a ")).toEqual({ ok: true, value: "a,b" });
   });
 });

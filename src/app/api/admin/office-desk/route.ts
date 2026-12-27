@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { loadStoppedClaims } from '@/lib/parent-claim/stopped';
+import { waitingChanges } from '@/lib/students/change-requests';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { buildAttentionReason, evaluateCaseAttention } from '@/lib/operations/attention-rules';
 import { getOfficeAdminActor, officeAdminForbiddenResponse, officeAdminUnauthorizedResponse } from '@/lib/operations/access';
@@ -58,7 +60,7 @@ export async function GET() {
       .select('id,source,job_type,user_id,error,created_at')
       .in('status', ['pending', 'retrying'])
       .order('created_at', { ascending: false })
-      .limit(100),
+      .limit(500),
     db.from('finance_automation_log')
       .select('id,stream,action,entity_type,entity_id,stage,channel,status,error,attempt,created_at')
       .in('status', ['failed', 'success', 'skipped'])
@@ -93,6 +95,8 @@ export async function GET() {
   const names = new Map((people ?? []).map((person: any) => [person.id, person.full_name || person.email || 'Unnamed person']));
   const emailNames = new Map((people ?? []).filter((person: any) => person.email).map((person: any) => [String(person.email).toLowerCase(), person.full_name || person.email]));
 
+  // The desk still opens when these two cannot be read.
+  const [changes, stopped] = await Promise.all([waitingChanges(db).catch(() => []), loadStoppedClaims(db).catch(() => [])]);
   const now = Date.now();
   const activeCases = cases.filter((row: any) => !CLOSED.has(row.status));
   const attention = activeCases
@@ -122,7 +126,22 @@ export async function GET() {
     .map((entry: { item: (typeof attention)[number] }) => entry.item)
     .sort((a: any, b: any) => Number(b.restricted) - Number(a.restricted) || Number(!a.owner.includes('Not assigned')) - Number(!b.owner.includes('Not assigned')) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
-  for (const failure of deadLetters.slice(0, 12)) {
+  // Old mail that was never sent is one job, not a hundred.
+  const dayAgo = now - 86400000;
+  const old = deadLetters.filter((row: any) => row.job_type === 'email' && new Date(row.created_at).getTime() < dayAgo);
+  if (old.length) attention.push({
+    id: 'old-emails', caseId: null, openTarget: 'health',
+    person: `${old.length} old ${old.length === 1 ? 'email' : 'emails'} never sent`, item: 'They are too old to send now', owner: 'Office', assignedToId: null,
+    reason: 'Delivery still needs help', nextAction: 'Look through them, then close them together', dueAt: null, priority: 'normal', restricted: false,
+    updatedAt: old[0].created_at, needsAttention: true,
+  });
+  if (changes.length || stopped.length) attention.push({
+    id: 'families', caseId: null, openTarget: 'families',
+    person: [changes.length && `${changes.length} ${changes.length === 1 ? 'change' : 'changes'} asked for`, stopped.length && `${stopped.length} ${stopped.length === 1 ? 'parent' : 'parents'} stopped halfway`].filter(Boolean).join(', '),
+    item: 'Families waiting for an answer', owner: 'Office', assignedToId: null, reason: 'A family is waiting', nextAction: 'Say yes or no to each one',
+    dueAt: null, priority: 'normal', restricted: false, updatedAt: changes[0]?.at ?? stopped[0]?.at, needsAttention: true,
+  });
+  for (const failure of deadLetters.filter((row: any) => !old.includes(row)).slice(0, 12)) {
     attention.push({
       id: `delivery-help-${failure.id}`,
       caseId: null,
@@ -158,7 +177,7 @@ export async function GET() {
       person: emailNames.get(String(row.recipient || '').toLowerCase()) || row.recipient || 'Recipient not recorded',
       item: row.metadata?.subject || row.metadata?.eventType || row.metadata?.event_type || 'Office message',
       kind: friendlyKind(row.metadata?.subject || '', row.metadata?.eventType || row.metadata?.event_type),
-      summary: row.error || (row.status === 'failed' ? 'The message was not delivered.' : 'The office sent this automatically.'),
+      summary: row.error || (row.status === 'failed' ? 'The message was not delivered.' : row.status === 'suppressed' ? 'It was not sent.' : 'The office sent this automatically.'),
       channel: row.channel,
       result: row.status,
       link: row.case_id ? `/dashboard/office?workspace=cases&id=${row.case_id}` : null,

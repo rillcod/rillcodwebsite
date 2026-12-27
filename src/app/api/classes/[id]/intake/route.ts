@@ -1269,11 +1269,12 @@ export async function PATCH(
 
     const { data: portal } = await admin
       .from('portal_users')
-      .select('id, full_name, email, grade, class_id, metadata')
+      .select('id, full_name, email, grade, class_id, school_id, metadata')
       .eq('id', studentId)
       .eq('role', 'student')
       .single();
-    if (!portal) {
+    // Staff of one class may not change a learner of another school.
+    if (!portal || (portal.class_id !== classId && (!cls.school_id || portal.school_id !== cls.school_id))) {
       return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
     }
 

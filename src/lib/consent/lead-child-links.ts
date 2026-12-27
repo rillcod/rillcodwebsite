@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { looseNameMatch } from '@/lib/parent-claim/name-match';
+import { slotsForChildren } from '@/lib/consent/child-on-form';
 
 type AnySupabase = SupabaseClient<any>;
 
@@ -22,11 +22,6 @@ function submittedChildNames(responseData: Record<string, unknown> | null | unde
   }
   const primary = String(rd.child_name ?? '').trim();
   return primary ? [primary] : [];
-}
-
-function namesPlausiblyMatch(submitted: string, actual: string): boolean {
-  if (!submitted.trim() || !actual.trim()) return false;
-  return looseNameMatch(submitted, actual);
 }
 
 export type LeadChildLink = {
@@ -257,21 +252,13 @@ export async function syncLeadChildrenFromParentOwnership(
     synced++;
   }
 
-  // Fill empty submitted slots from remaining owned children by name or fallback to owned child
+  // Only a line that names the child is filled. Guessing here once joined brothers to each
+  // other's lines; a line that fits nobody stays open for a person.
+  const free = owned.filter((row) => row.user_id && !usedPortalIds.has(row.user_id));
+  const slots = slotsForChildren(names.map((name, i) => (usedIndexes.has(i) ? '' : name)), free.map((row) => ({ id: row.user_id!, full_name: row.full_name })));
   for (let childIndex = 0; childIndex < names.length; childIndex++) {
     if (usedIndexes.has(childIndex)) continue;
-    const submitted = names[childIndex];
-    let match = owned.find((row) =>
-      row.user_id
-      && !usedPortalIds.has(row.user_id)
-      && namesPlausiblyMatch(submitted, row.full_name ?? ''),
-    );
-
-    // Fallback: If no exact name match, but parent owns an un-synced student (e.g. slight spelling variation or 1 child), link it!
-    if (!match?.user_id) {
-      match = owned.find((row) => row.user_id && !usedPortalIds.has(row.user_id));
-    }
-
+    const match = free.find((row) => row.user_id === slots.get(childIndex));
     if (!match?.user_id) continue;
 
     await upsertLeadChildLink(admin, {

@@ -54,7 +54,7 @@ export const OFFICE_WORKSPACES: Array<{ key: OfficeWorkspace; label: string; sho
   { key: 'duty', label: 'Duty roster', short: 'Duty' },
   { key: 'inbox', label: 'WhatsApp inbox', short: 'Inbox' },
   { key: 'feedback', label: 'Feedback', short: 'Feedback' },
-  { key: 'crm', label: 'Retention', short: 'Follow-up' },
+  { key: 'crm', label: 'Contacts', short: 'Contacts' },
   { key: 'newsletters', label: 'Newsletters', short: 'Mail' },
   { key: 'settings', label: 'Settings', short: 'Setup' },
 ];

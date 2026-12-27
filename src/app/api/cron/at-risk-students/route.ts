@@ -6,6 +6,7 @@ import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 import { loadTermWindow } from '@/lib/notifications/term-window';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
+import { loadRules } from '@/lib/config/platform-rules';
 import { loadNeedsHelp } from '@/lib/analytics/needs-help';
 
 export const dynamic = 'force-dynamic';
@@ -86,9 +87,11 @@ async function handleRequest(req: NextRequest) {
     }
   };
 
-  // Off until someone turns it on. The recovery work this used to start in the meantime
+  // Off until an admin turns it on in Settings. The recovery work this used to start in the meantime
   // now has its own timers (onboarding-sweep and streak-reminder run every 15 minutes).
-  if (process.env.AT_RISK_EMAILS_ENABLED !== 'true') {
+  const tell = await loadRules(db as any, 'lms.ops.alerts');
+  const byEmail = tell.email_teacher_on_risk;
+  if (!tell.notify_teacher_on_risk && !byEmail) {
     return NextResponse.json({ success: true, skipped: true, reason: 'teacher_digest_switched_off', date: today });
   }
 
@@ -152,7 +155,7 @@ async function handleRequest(req: NextRequest) {
     for (const t of (teachers ?? []) as any[]) teacherInfo[t.id] = { email: t.email, name: t.full_name };
   }
 
-  // 5. Notify each teacher — in-app always, email when address + preference allow.
+  // 5. Tell each teacher in the ways Settings allows.
   let teachersNotified = 0;
   let loginOnlyEmailsSkipped = 0;
   for (const teacherId of teacherIds) {
@@ -174,8 +177,7 @@ async function handleRequest(req: NextRequest) {
 
     // Per-teacher work is guarded so one teacher's failure never aborts the rest of the digest run.
     try {
-      // In-app alert (always)
-      await notificationsService.logNotification(
+      if (tell.notify_teacher_on_risk) await notificationsService.logNotification(
         teacherId,
         `${list.length} student${list.length > 1 ? 's' : ''} need attention`,
         `${highCount ? `${highCount} high-risk. ` : ''}Tap to review at-risk students in your class.`,
@@ -184,7 +186,7 @@ async function handleRequest(req: NextRequest) {
 
       // Email digest (idempotent per teacher per day; respects attendance_alerts pref)
       const info = teacherInfo[teacherId];
-      if (isDeliverableTeacherEmail(info?.email)) {
+      if (byEmail && isDeliverableTeacherEmail(info?.email)) {
         await notificationsService.sendCategorisedEmail({
           userId: teacherId,
           to: info.email,
@@ -194,7 +196,7 @@ async function handleRequest(req: NextRequest) {
           eventType: 'at_risk_digest',
           referenceId: `${teacherId}:${today}`,
         });
-      } else if (info?.email) {
+      } else if (byEmail && info?.email) {
         loginOnlyEmailsSkipped += 1;
         console.warn('[cron/at-risk-students] skipped login-only or invalid teacher email', { teacherId });
       }

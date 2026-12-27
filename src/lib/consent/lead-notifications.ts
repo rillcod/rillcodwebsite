@@ -80,13 +80,14 @@ export async function deliverConsentParentConfirmationEmail(input: {
       ? `✅ Registration Received for ${input.childrenCount} Children — Rillcod Technologies`
       : `✅ Registration Received — Rillcod Technologies`;
 
-  await notificationsService.sendEmail('system', {
+  const sent = await notificationsService.sendEmail('system', {
     to: input.toEmail,
     subject,
     html,
     fromName: 'Rillcod Technologies',
     replyTo: input.replyTo,
   });
+  if (!sent) throw new Error('The confirmation email was not sent.');
 }
 
 /** Immediate WhatsApp ack after consent form submit (non-credential). */

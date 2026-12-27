@@ -19,6 +19,8 @@ export type CaptureLeadInput = {
   email?: string | null;
   phone?: string | null;
   childName?: string | null;
+  /** What was said about the child, and the learner's record when we know it */
+  child?: { learner_id?: string | null; said_name?: string | null; gender?: string | null; age?: number | null; date_of_birth?: string | null; relationship?: string | null };
   schoolName?: string | null;
   className?: string | null;
   formType: 'portal_registration' | 'special_program' | 'consent_form' | 'general';
@@ -63,6 +65,7 @@ export async function captureLeadToContactBook(
     formTitle: input.formTitle ?? input.programTitle ?? null,
     childEntry: input.childName
       ? {
+          ...input.child,
           name: input.childName,
           grade: input.className ?? null,
           program: input.programTitle ?? input.programSlug ?? null,

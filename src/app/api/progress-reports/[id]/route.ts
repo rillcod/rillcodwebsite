@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import type { Database, TablesUpdate } from '@/types/supabase';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { publishBlocked } from '@/lib/config/platform-rules';
 import { publishProgressReport } from '@/lib/reports/publish-service';
 import { queueProgressReportPublicationDelivery, type ProgressReportDeliveryResult } from '@/lib/reports/publication-delivery';
 import { reconcileReportCourseFromClassContext } from '@/lib/reports/class-course';
@@ -106,6 +107,10 @@ export async function PATCH(
   allowed.updated_at = new Date().toISOString();
   // Unpublishing clears the stamp so the next publish records a fresh published_at.
   if (allowed.is_published === false) allowed.published_at = null;
+  if (allowed.is_published === true) {
+    const blocked = await publishBlocked(adminClient(), caller.role, 'report');
+    if (blocked) return NextResponse.json({ error: blocked, code: 'ADMIN_PUBLISHES' }, { status: 403 });
+  }
 
   const admin = adminClient();
 

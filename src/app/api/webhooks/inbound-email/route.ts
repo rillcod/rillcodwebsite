@@ -1,3 +1,4 @@
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
@@ -6,7 +7,6 @@ import { SMTP_FROM_EMAIL } from '@/config/brand';
 
 export const dynamic = 'force-dynamic';
 
-function safe(value: string) { return value.replace(/[<>&"']/g, (char) => ({ '<':'&lt;', '>':'&gt;', '&':'&amp;', '"':'&quot;', "'":'&#39;' }[char] || char)); }
 
 /**
  * Providers differ in how they let you authenticate a webhook. Resend signs with
@@ -159,7 +159,11 @@ export async function POST(req: NextRequest) {
 
       const dispatch = await notificationsService.sendExternalEmail({
         to: from, fromEmail: SMTP_FROM_EMAIL, subject: `Received - CASE-${caseId.slice(0,8)} - ${subject}`,
-        html: `<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>We received your message</h2><p>Hello ${safe(profile?.full_name || body.from_name || 'there')},</p><p>Your request is recorded as <strong>CASE-${caseId.slice(0,8)}</strong>. Our team will follow up through the appropriate channel.</p><p>Regards,<br>Rillcod Technologies</p></div>`,
+        html: buildRillcodTransactionalEmailHtml({
+          title: 'We received your message',
+          bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(profile?.full_name || body.from_name || 'there')}, thank you for writing. Our team will answer you.</p>`,
+          summaryRows: [{ label: 'Your reference', value: `CASE-${caseId.slice(0, 8)}` }],
+        }),
         caseId, caseEventId: ackEventId || undefined, automated: true, templateKey: 'case_receipt', eventType: 'case_receipt', referenceId: caseId,
       });
       if (dispatch?.providerMessageId) {

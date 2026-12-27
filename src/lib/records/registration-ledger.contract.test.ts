@@ -26,17 +26,16 @@ describe('registration ledger resilience contract', () => {
 
   it('does not present loading or a failed request as an empty ledger', () => {
     expect(pageSource).toContain('fetchActionJson');
-    expect(pageSource).toContain('regsRequestInFlight');
-    expect(pageSource).toContain("regsError ? 'Registration records could not be loaded.'");
-    expect(pageSource).toContain("regsLoading || (!regsLoaded && !regsError) ? 'Loading registrations…'");
+    expect(pageSource).toContain('passwordsLoading');
+    expect(pageSource).toContain("err ? 'The list could not be loaded.'");
+    expect(pageSource).toContain('The passwords could not be loaded.');
   });
 
   it('uses the bounded preview for both cards and tables without truncating exports', () => {
-    expect(pageSource).toContain('cardPreviewPage(activeRows, page)');
-    expect(pageSource).toContain('rows={visibleRows as Rec[]}');
-    expect(pageSource).toContain('(visibleRows as Reg[]).map(');
-    expect(pageSource).toContain('(explicitRows ?? regsFiltered)');
-    expect(pageSource).toContain('selectedVisibleRows.length ? selectedVisibleRows : peopleFiltered');
+    expect(pageSource).toContain('cardPreviewPage(filtered, page)');
+    expect(pageSource).toContain('rows={visibleRecords}');
+    expect(pageSource).toContain('chosen.length ? chosen : filtered');
+    expect(pageSource).toContain('working.filter(hasLogin)');
     expect(pageSource).not.toContain('Show 60 more');
   });
 });

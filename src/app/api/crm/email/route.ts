@@ -86,19 +86,22 @@ export async function POST(request: NextRequest) {
     }
 
     // Log outbound email into CRM interactions timeline
+    let logged = false;
     if (contactId) {
-      await (admin as any)
+      const { error: logErr } = await admin
         .from('crm_interactions')
         .insert({
           contact_id: contactId,
           contact_type: contactType,
+          contact_name: contactName,
           type: 'email',
           direction: 'outbound',
           content: `Subject: ${subject}\n\n${message}`,
           staff_id: caller.id,
           staff_name: caller.full_name || 'Staff',
-        })
-        .catch(() => {});
+        });
+      logged = !logErr;
+      if (logErr) console.error('[crm/email] sent but not logged:', logErr.message);
     }
 
     // Optionally auto-schedule a follow-up task in CRM tasks
@@ -109,7 +112,6 @@ export async function POST(request: NextRequest) {
         .from('crm_tasks')
         .insert({
           contact_id: contactId,
-          contact_type: contactType,
           contact_name: contactName,
           title: `Follow up on email: "${subject.slice(0, 80)}"`,
           due_at: dueDate,
@@ -117,13 +119,16 @@ export async function POST(request: NextRequest) {
           status: 'open',
           owner_id: caller.id,
           owner_name: caller.full_name || 'Staff',
+          created_by: caller.id,
         });
+      if (taskErr) console.error('[crm/email] follow-up not made:', taskErr.message);
       followUpCreated = !taskErr;
     }
 
     return NextResponse.json({
       ok: true,
       sent: true,
+      logged,
       follow_up_created: followUpCreated,
       message: followUpCreated
         ? `Email sent to ${to} & follow-up task scheduled in ${followUpDays} day${followUpDays === 1 ? '' : 's'}.`

@@ -49,7 +49,7 @@ export async function linkAndHarmonizeConsentLeadChildren(
     full_name: params.parentName,
     email: params.parentEmail,
     phone: params.parentPhone,
-  });
+  }, 'fill-only');
 
   if (params.formClassId && linkedPortalIds.length > 0) {
     const { data: cls } = await admin

@@ -24,7 +24,10 @@ import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
 import { claimDailyGuard, claimHourlyGuard, recordFanoutResult } from '@/lib/server/cron-daily-guard';
 import { queuePrepareTeaching } from '@/lib/academic/prepare-teaching';
 import { finishForgottenSittings } from '@/lib/cbt/finish-sitting';
-import { runNightOffice } from '@/lib/server/night-office';
+import { inviteParentsIfOn, runNightOffice } from '@/lib/server/night-office';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow } from '@/lib/communication/message-timing';
+import { isQuietTime, loadRules } from '@/lib/config/platform-rules';
 import {
   retryPaidCredentialDelivery,
   retryUnonboardedPaidStudent,
@@ -42,7 +45,11 @@ export const maxDuration = 120;
 // retired free model costs money quietly instead of breaking anything, because
 // the queue reads OpenRouter's live catalogue on every request, so noticing
 // within a day is soon enough.
-const DAILY_FANOUT = ['term-scheduler', 'at-risk-students', 'assignment-reminders', 'form-followup', 'lead-nurture', 'academic-readiness', 'ai-model-drift'];
+const DAILY_FANOUT = ['term-scheduler', 'academic-readiness', 'ai-model-drift'];
+// These write to people, so they wait until the quiet hours set in Settings are over.
+const MORNING_FANOUT = ['at-risk-students', 'assignment-reminders', 'form-followup', 'lead-nurture'];
+const MORNING_FANOUT_GUARD_KEY = 'cron_onboarding_sweep_morning_fanout_date';
+const MORNING_FANOUT_RESULT_KEY = 'cron_onboarding_sweep_last_morning_fanout';
 // These take 90 to 120 seconds. cron-job.org hangs up after 30, emails "failed" and then switches
 // the entry off, which is how both stopped on 2026-11-13 and left brothers and sisters unjoined for
 // six weeks. Started from here nobody hangs up on them. One at a time, to spare the server.
@@ -58,7 +65,8 @@ const HOURLY_FANOUT = ['auto-generate-content', 'communication-followup'];
 const HOURLY_FANOUT_GUARD_KEY = 'cron_onboarding_sweep_hourly_fanout_hour';
 const HOURLY_FANOUT_RESULT_KEY = 'cron_onboarding_sweep_last_hourly_fanout';
 // NOTE: Do NOT fan out `weekly-summary` here. That job sends the monthly parent update
-// and must run at most once per month (see cron-registry.ts). Fanning it from this 15-minute
+// and must run at most once per month (see cron-registry.ts), unless the office picked weeks:
+// then the once-a-day morning block below starts it. Fanning it from this 15-minute
 // sweep re-mailed parents every run whenever Redis fell back to in-memory.
 
 function adminClient() {
@@ -106,6 +114,33 @@ async function handle(req: NextRequest) {
       }
     } catch (fanErr) {
       console.error('[onboarding-sweep] daily fan-out failed:', fanErr);
+    }
+  });
+
+  // Messages to families and teachers: once a day, as soon as the quiet hours end.
+  after(async () => {
+    try {
+      if (isQuietTime(await loadRules(admin as any, 'lms.ops.communication'))) return;
+      // Read before the day is claimed: a failed read is then tried again in 15 minutes.
+      const { timings, parent_update_enabled } = await loadOfficeAutomationControls(admin as any);
+      const claim = await claimDailyGuard(admin as any, MORNING_FANOUT_GUARD_KEY);
+      if (!claim) return;
+      // The parent update has its own monthly entry. When the office picked weeks it is started
+      // here instead, and only then; each parent still gets it once in a picked week.
+      const updateToday = parent_update_enabled && timings.parent_update.weeks.length > 0
+        && await goesNow(admin as any, 'parent_update', timings.parent_update);
+      const fan = await fanoutCrons(req.url, updateToday ? [...MORNING_FANOUT, 'weekly-summary'] : MORNING_FANOUT);
+      await recordFanoutResult(admin as any, MORNING_FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
+      console.log('[onboarding-sweep] morning messages:', fan);
+      const invited = await inviteParentsIfOn(admin);
+      if (invited) console.log('[onboarding-sweep] parents invited:', invited);
+      const failed = fanoutFailures(fan);
+      if (failed.length) {
+        await claim.release(`morning fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
+        await alertFanoutFailures(admin as any, 'onboarding-sweep (morning)', fan);
+      }
+    } catch (cause) {
+      console.error('[onboarding-sweep] morning messages failed:', cause);
     }
   });
 

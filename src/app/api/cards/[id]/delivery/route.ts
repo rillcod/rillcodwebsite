@@ -1,8 +1,8 @@
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { canAccessSchool, getStaffContext } from '@/lib/cards/rbac';
 import { notificationsService } from '@/services/notifications.service';
-import { brandContact } from '@/config/brand';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const ctx = await getStaffContext();
@@ -38,7 +38,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     await notificationsService.sendExternalEmail({
       to: email,
       subject: `Your ${card.holder_type} access card`,
-      html: `<p>${message}</p><p>Sent by ${brandContact.email}</p>`,
+      automated: false, // A member of staff pressed send.
+      html: buildRillcodTransactionalEmailHtml({
+        title: 'Your access card is ready',
+        bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(card.portal_users?.full_name || 'there')}, your card is ready. Scan the code on it, or open it online.</p>`,
+        summaryRows: [{ label: 'Card number', value: String(card.card_number ?? '') }],
+        cta: { href: verifyUrl, label: 'Open my card' },
+      }),
     });
     delivery.sent = true;
   } else {

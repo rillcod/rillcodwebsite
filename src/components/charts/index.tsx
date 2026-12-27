@@ -76,12 +76,13 @@ export function HorizontalBarChart({
     <div className="space-y-2.5" style={{ minHeight: height }}>
       {data.map((item, i) => {
         const pct = Math.round((item.value / max) * 100);
-        const barColor = item.color ?? color ?? COLOR_SEQ[i % COLOR_SEQ.length];
+        // One measure, one colour: a new colour on every bar looks like it means something.
+        const barColor = item.color ?? color ?? CHART_COLORS.blue;
         return (
           <div key={`${item.label}-${i}`} className="space-y-1">
             <div className="flex items-start justify-between gap-3 text-xs font-bold">
               <span className="min-w-0 flex-1 leading-snug text-foreground/90">{item.label}</span>
-              <span style={{ color: barColor }} className="shrink-0 tabular-nums">{formatValue ? formatValue(item.value) : item.value}</span>
+              <span className="shrink-0 tabular-nums text-foreground">{formatValue ? formatValue(item.value) : item.value}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted/50">
               <div

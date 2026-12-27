@@ -113,7 +113,7 @@ export function lessonWritingPrompt(ask: LessonAsk): string {
   const work = ask.mode === 'project' ? 'This is a building lesson. Most of it is the build, step by step, and the test at the end.'
     : ask.mode === 'interactive' ? 'This is a practice lesson. After each small idea put one question about it.'
     : 'This lesson teaches one idea and uses it straight away.';
-  return `Write one complete online lesson for Rillcod Academy.
+  return `Write one complete online lesson for Rillcod Technologies.
 Topic: "${ask.topic}"
 Class: ${ask.grade}
 Course: ${ask.subject || 'Coding and Technology'}
@@ -203,7 +203,7 @@ ${JSON.stringify(ask.draft).slice(0, 24000)}` : ''}`;
 
 /** The learner's notes for a lesson that is already written. They tell the lesson's own story. */
 export function lessonNotesPrompt(ask: { topic: string; grade: string; subject?: string; lesson?: string; code?: boolean; putRight?: string[] }): string {
-  return `Write the notes a learner keeps after this lesson at Rillcod Academy.
+  return `Write the notes a learner keeps after this lesson at Rillcod Technologies.
 Topic: "${ask.topic}"
 Class: ${ask.grade}
 Course: ${ask.subject || 'Coding and Technology'}

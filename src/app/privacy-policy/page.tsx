@@ -229,7 +229,7 @@ export default function PrivacyPolicy() {
                   <li>• <strong>Portability:</strong> Request your child&apos;s educational records in a portable format</li>
                 </ul>
                 <p className="mt-4 text-sm text-purple-700 dark:text-purple-300">
-                  To exercise any of these rights, contact us at <strong>privacy@rillcodacademy.com</strong> or use the account deletion form at <a href="/account-deletion" className="font-bold underline">rillcod.com/account-deletion</a>.
+                  To exercise any of these rights, contact us at <strong>support@rillcod.com</strong> or use the account deletion form at <a href="/account-deletion" className="font-bold underline">rillcod.com/account-deletion</a>.
                 </p>
               </div>
             </div>
@@ -279,7 +279,7 @@ export default function PrivacyPolicy() {
               <div className="space-y-2">
                 <div className="flex items-center text-gray-700 dark:text-gray-300">
                   <Mail className="h-5 w-5 mr-3 text-blue-600 dark:text-blue-400" />
-                  <span>Email: privacy@rillcodacademy.com</span>
+                  <span>Email: support@rillcod.com</span>
                 </div>
                 <div className="flex items-center text-gray-700 dark:text-gray-300">
                   <Phone className="h-5 w-5 mr-3 text-blue-600 dark:text-blue-400" />

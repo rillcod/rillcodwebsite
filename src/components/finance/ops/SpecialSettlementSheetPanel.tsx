@@ -6,8 +6,10 @@ import { toast } from 'sonner';
 import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import { printHtml } from '@/lib/print/print-document';
+import { chip, PaperSteps, QUIET, SECTION_NAMES } from './term-papers-ui';
 import { ScaledIframePreview } from './ScaledIframePreview';
-import { buildDocumentSet, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource } from '@/lib/billing/document-set';
+import { joinPrintableDocuments } from '@/lib/billing/join-documents';
+import { documentSetPages, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource, readLayout, writeLayout, type PaperLayout } from '@/lib/billing/document-set';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
   downloadStructuredDocx,
@@ -81,6 +83,23 @@ export interface SettlementBankAccount {
   label?: string;
 }
 
+/** What was picked for each school, so a refresh from the database never resets it. */
+type Pick = { section: SettlementSection; terms: SettlementTermKey[]; year: number; others: Record<number, SettlementTermKey[]>; allSections: boolean };
+const lastPick = new Map<string, Pick>();
+
+const TERM_KEYS = ['1', '2', '3'] as const;
+const SHORT: Record<SettlementSection, string> = { primary: 'Pri', junior_secondary: 'JSS', senior_secondary: 'SSS', secondary: 'Sec' };
+
+/** The four papers, by the name a person would use, with the short code printed on the paper. */
+const PAPERS = [
+  { id: 'statement', name: 'Account statement', code: 'SBS', what: 'Who paid, the total, and the account to pay into' },
+  { id: 'schedule', name: 'Learner list', code: 'CS', what: 'Names, classes, receipt numbers and dates' },
+  { id: 'account', name: 'Settlement', code: 'Doc 1', what: 'Rillcod’s part and the school’s part' },
+  { id: 'admin', name: 'School share', code: 'Doc 2', what: 'How the school’s part is divided between its offices' },
+] as const;
+
+const termSlot = (t: SettlementTermKey) => `t${t}` as 't1' | 't2' | 't3';
+
 interface SpecialSettlementSheetPanelProps {
   schoolId: string;
   schoolName: string;
@@ -89,8 +108,6 @@ interface SpecialSettlementSheetPanelProps {
   currency?: string;
   defaultRillcodPct?: string;
   defaultFlatRate?: string;
-  syncedReceiptCount?: number;
-  sourceAudit?: SettlementSourceAudit | null;
   editingRef?: string | null;
   bankAccounts?: SettlementBankAccount[];
   recalledConfig?: Partial<SettlementConfig> | null;
@@ -110,10 +127,11 @@ interface SpecialSettlementSheetPanelProps {
   onSaveStatements?: (docs: SetSaveItem[]) => void;
   preparedBy?: string;
   logoSrc?: string;
-  onBackToSbs?: () => void;
+  /** Back to step 1, on the first term picked here. */
+  onEditList?: (term: SettlementTermKey) => void;
   onChangeYear?: (year: string) => void;
   /** Open on this section and these terms, e.g. what an import has just saved. */
-  openOn?: { section: SettlementSection; terms: SettlementTermKey[] } | null;
+  openOn?: { section: SettlementSection; terms: SettlementTermKey[]; others?: Record<number, SettlementTermKey[]>; allSections?: boolean } | null;
 }
 
 const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
@@ -249,7 +267,7 @@ export function SpecialSettlementSheetPanel({
   savedDocs = [],
   preparedBy = 'Finance Officer',
   logoSrc = '/logo.png',
-  onBackToSbs,
+  onEditList,
   onChangeYear,
   openOn = null,
 }: SpecialSettlementSheetPanelProps) {
@@ -263,8 +281,8 @@ export function SpecialSettlementSheetPanel({
     ? 'secondary'
     : 'primary';
 
-  const makeStorageKey = (sec: SettlementSection) =>
-    `rillcod_special_settlement_${schoolId || 'default'}_${startYr}_${sec}`;
+  const makeStorageKey = (sec: SettlementSection, year = startYr) =>
+    `rillcod_special_settlement_${schoolId || 'default'}_${year}_${sec}`;
 
   const [cfg, setCfg] = useState<SettlementConfig>(() => {
     const initialTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
@@ -293,8 +311,13 @@ export function SpecialSettlementSheetPanel({
     };
   });
 
+  /** Terms of other school years to print together with the one being edited. */
+  const [others, setOthers] = useState<Record<number, SettlementTermKey[]>>(() => (openOn ? openOn.others : lastPick.get(schoolId)?.others) ?? {});
+  const [layout, setLayout] = useState<PaperLayout>(() => readLayout(schoolId));
+  const [allSections, setAllSections] = useState(() => (openOn ? Boolean(openOn.allSections) : lastPick.get(schoolId)?.allSections ?? false));
   const [pullingCount, setPullingCount] = useState(false);
   const [canvasOpen, setCanvasOpen] = useState(true);
+  const [figuresOpen, setFiguresOpen] = useState<boolean | null>(null);
   // Which papers of the term set are shown and printed together.
   const [registerVersion, setRegisterVersion] = useState(0);
   const [parts, setParts] = useState({ statement: true, schedule: true, account: true, admin: true });
@@ -329,7 +352,7 @@ export function SpecialSettlementSheetPanel({
 
   const saveAsSchoolTemplate = () => {
     if (!templateStorageKey || typeof window === 'undefined') {
-      toast.error('Select a partner school first.');
+      toast.error('Choose a school first.');
       return;
     }
     const tpl: Partial<SettlementConfig> = {
@@ -347,7 +370,7 @@ export function SpecialSettlementSheetPanel({
     };
     try {
       financeStore.setItem(templateStorageKey, JSON.stringify(tpl));
-      toast.success(`Saved settlement structure as default template for ${schoolName || 'this school'} (reused across all future sessions).`);
+      toast.success(`Kept. New sheets for ${schoolName || 'this school'} will start with this.`);
     } catch {
       toast.error('Could not save school template.');
     }
@@ -355,7 +378,7 @@ export function SpecialSettlementSheetPanel({
 
   // Discover all academic sessions that have saved SBS registers for this school (1-tap session switcher)
   const savedRegisterYears = useMemo(() => {
-    if (!schoolId || typeof window === 'undefined') return [] as Array<{ year: string; termCount: number }>;
+    if (!schoolId || typeof window === 'undefined') return [] as Array<{ year: number; terms: SettlementTermKey[] }>;
     const prefix = `rillcod_manual_collection_sheet_${schoolId}_`;
     const byYr = new Map<string, Set<string>>();
     try {
@@ -375,11 +398,11 @@ export function SpecialSettlementSheetPanel({
     } catch { /* ignore */ }
     return Array.from(byYr.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([year, terms]) => ({ year, termCount: terms.size }));
+      .map(([year, terms]) => ({ year: Number(year), terms: TERM_KEYS.filter((k) => terms.has(k)) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolId, startYr, cfg.sourceAudits]);
+  }, [schoolId, startYr, cfg.sourceAudits, registerVersion]);
 
-  const readRegistersForSection = (sec: SettlementSection) => {
+  const readRegistersForSection = (sec: SettlementSection, year = startYr) => {
     const empty = {
       pupils: { t1: '', t2: '', t3: '' },
       sssPupils: { t1: '', t2: '', t3: '' },
@@ -397,7 +420,7 @@ export function SpecialSettlementSheetPanel({
     };
 
     // Only the chosen session: figures from another session must never appear under this one's title.
-    const targetYear = String(startYr);
+    const targetYear = String(year);
 
     const mainFees: number[] = [];
     const sssFees: number[] = [];
@@ -493,64 +516,68 @@ export function SpecialSettlementSheetPanel({
     return empty;
   };
 
-  const switchSection = (nextSec: SettlementSection) => {
-    const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
-    const reg = readRegistersForSection(nextSec);
-    const targetKey = makeStorageKey(nextSec);
-    loadedKeyRef.current = targetKey;
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(targetKey);
-        if (raw) {
-          const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
-          const savedPupils = { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) };
-          const savedSss = { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) };
-          // Always prefer live linked registers when present so stale old counts are dropped cleanly
-          const useReg = reg.foundTerms.length > 0;
-          setCfg((prev) => ({
-            ...prev,
-            ...parsed,
-            section: nextSec,
-            sessionLabel: defaultSessionLabel,
-            includedTerms: useReg ? reg.foundTerms : resolveIncludedTerms(parsed),
-            scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : (parsed.scopeMode ?? prev.scopeMode),
-            activeTerm: useReg ? reg.foundTerms[0] : (parsed.activeTerm ?? prev.activeTerm),
-            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, nextSec),
-            ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
-            ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
-            termGross: useReg ? reg.termGross : (parsed.termGross ?? {}),
-            pupils: useReg ? reg.pupils : savedPupils,
-            sssPupils: useReg ? reg.sssPupils : savedSss,
-            sourceAudits: useReg ? reg.audits : {},
-            schoolShareRecipients:
-              Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
-                ? parsed.schoolShareRecipients
-                : prev.schoolShareRecipients,
-          }));
-          return;
-        }
-      } catch { /* ignore */ }
-    }
-    const useReg = reg.foundTerms.length > 0;
-    setCfg((prev) => ({
-      ...prev,
-      section: nextSec,
-      sessionLabel: defaultSessionLabel,
-      documentTitle: buildOfficialHeading(schoolName, nextSec),
-      includedTerms: useReg ? reg.foundTerms : prev.includedTerms,
-      scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : prev.scopeMode,
-      activeTerm: useReg ? reg.foundTerms[0] : prev.activeTerm,
-      ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
-      ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
-      termGross: useReg ? reg.termGross : {},
-      pupils: useReg ? reg.pupils : { t1: '', t2: '', t3: '' },
-      sssPupils: useReg ? reg.sssPupils : { t1: '', t2: '', t3: '' },
-      sourceAudits: useReg ? reg.audits : {},
-      preparedBy: prev.preparedBy || (nextWof ? WOF_DEFAULTS.preparedBy : ''),
-      auditedBy: prev.auditedBy || (nextWof ? WOF_DEFAULTS.auditedBy : ''),
-      approvedBy: prev.approvedBy || (nextWof ? WOF_DEFAULTS.approvedBy : ''),
-    }));
+  /**
+   * The sheet for one section of one session. Learner counts and fees come from the learner
+   * list whenever it has that term; everything else is what was last saved for this sheet,
+   * then the school's usual set-up. The terms asked for are kept: nothing here picks more.
+   */
+  const configFor = (sec: SettlementSection, year: number, wanted: SettlementTermKey[] | null, startAgain = false): SettlementConfig => {
+    const read = (key: string): Partial<SettlementConfig> | null => {
+      try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+    };
+    const own = startAgain ? null : read(makeStorageKey(sec, year));
+    const saved = own ?? readSchoolTemplate() ?? {};
+    const reg = readRegistersForSection(sec, year);
+    const wof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
+    const usualFee = defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil;
+    const fromList = (list: TermPupilCounts, typed?: Partial<TermPupilCounts>): TermPupilCounts => {
+      const out: TermPupilCounts = { t1: '', t2: '', t3: '' };
+      for (const k of TERM_KEYS) out[termSlot(k)] = reg.foundTerms.includes(k) ? list[termSlot(k)] : typed?.[termSlot(k)] ?? '';
+      return out;
+    };
+    const pupils = fromList(reg.pupils, saved.pupils);
+    const sssPupils = fromList(reg.sssPupils, saved.sssPupils);
+    const hasFigures = (k: SettlementTermKey) => Boolean(pupils[termSlot(k)] || sssPupils[termSlot(k)]);
+    const present: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+    const asked = wanted ?? (own ? resolveIncludedTerms(own) : reg.foundTerms);
+    const kept = TERM_KEYS.filter((k) => asked.includes(k) && hasFigures(k));
+    const terms = kept.length ? kept : reg.foundTerms.length ? reg.foundTerms : [present];
+    const people = saved.schoolShareRecipients?.length ? saved.schoolShareRecipients : wof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS;
+    return {
+      enableDeduction: wof,
+      includeSchoolShareDoc: wof,
+      doc2PerTerm: true,
+      facilitiesPerPupil: wof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+      sssFacilitiesPerPupil: saved.facilitiesPerPupil ?? (wof ? WOF_DEFAULTS.facilitiesPerPupil : '0'),
+      rillcodPct: wof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
+      preparedBy: wof ? WOF_DEFAULTS.preparedBy : '',
+      auditedBy: wof ? WOF_DEFAULTS.auditedBy : '',
+      approvedBy: wof ? WOF_DEFAULTS.approvedBy : '',
+      ...saved,
+      deductionLabel: saved.deductionLabel || 'LESS FOR SCHOOL FACILITIES',
+      section: sec,
+      documentTitle: saved.documentTitle || buildOfficialHeading(schoolName, sec),
+      sessionLabel: `${year}/${year + 1} ACADEMIC SESSION`,
+      includedTerms: terms,
+      scopeMode: terms.length === 1 ? 'single_term' : 'full_session',
+      activeTerm: terms[0],
+      grossPerPupil: reg.inferredGross > 0 ? String(reg.inferredGross) : saved.grossPerPupil ?? usualFee,
+      sssGrossPerPupil: reg.inferredSssGross > 0 ? String(reg.inferredSssGross) : saved.sssGrossPerPupil ?? saved.grossPerPupil ?? usualFee,
+      termGross: reg.foundTerms.length ? reg.termGross : saved.termGross ?? {},
+      pupils,
+      sssPupils,
+      sourceAudits: reg.audits,
+      schoolShareRecipients: people.map((r) => ({ ...r })),
+    };
   };
+
+  const openSheet = (sec: SettlementSection, wanted: SettlementTermKey[] | null, startAgain = false) => {
+    loadedKeyRef.current = makeStorageKey(sec);
+    setCfg(configFor(sec, startYr, wanted, startAgain));
+  };
+
+  /** Another section, same terms. */
+  const switchSection = (sec: SettlementSection) => openSheet(sec, resolveIncludedTerms(cfg));
 
   // Apply recalled config when user clicks Edit on a saved Settlement Pack in the Vault
   useEffect(() => {
@@ -575,104 +602,20 @@ export function SpecialSettlementSheetPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recalledConfig]);
 
-  // Restore saved preferences & ALWAYS overlay fresh live register counts when school or academic year changes
+  // Open the sheet when the school or the session changes, on what was last picked there.
   useEffect(() => {
     if (skipNextStorageLoadRef.current) {
       skipNextStorageLoadRef.current = false;
       return;
     }
-    const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
-    const wanted = openOnRef.current.place === `${schoolId}|${academicYear}` ? openOnRef.current.target : null;
-    const guessedSection: SettlementSection = wanted?.section ?? (/secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
-      ? 'secondary'
-      : 'primary');
-    // Smart section detection: prefer the section that actually has live register rows
-    const guessedReg = readRegistersForSection(guessedSection);
-    const altSection: SettlementSection = guessedSection === 'primary' ? 'secondary' : 'primary';
-    const altReg = guessedReg.foundTerms.length === 0 ? readRegistersForSection(altSection) : null;
-    const resolvedSection: SettlementSection =
-      altReg && altReg.foundTerms.length > 0 ? altSection : guessedSection;
-    const liveReg = resolvedSection === altSection && altReg ? altReg : guessedReg;
-    if (wanted) {
-      const asked = liveReg.foundTerms.filter((t) => wanted.terms.includes(t));
-      if (asked.length > 0) liveReg.foundTerms = asked;
-    }
-    const hasLiveReg = liveReg.foundTerms.length > 0;
-
-    const nextSession = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
-    const nextTerm: '1' | '2' | '3' = termNumber === '2' || termNumber === '3' ? termNumber : '1';
-    const targetKey = makeStorageKey(resolvedSection);
-    loadedKeyRef.current = targetKey;
-
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(targetKey);
-        if (raw) {
-          const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
-          setCfg((prev) => ({
-            ...prev,
-            ...parsed,
-            section: resolvedSection,
-            sessionLabel: nextSession,
-            activeTerm: hasLiveReg ? liveReg.foundTerms[0] : (parsed.activeTerm ?? nextTerm),
-            includedTerms: hasLiveReg ? liveReg.foundTerms : resolveIncludedTerms(parsed),
-            scopeMode: hasLiveReg
-              ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session')
-              : (parsed.scopeMode ?? prev.scopeMode),
-            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, resolvedSection),
-            grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
-              ? String(liveReg.inferredGross)
-              : (parsed.grossPerPupil ?? (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil)),
-            termGross: hasLiveReg ? liveReg.termGross : (parsed.termGross ?? {}),
-            sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
-              ? String(liveReg.inferredSssGross)
-              : (parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil),
-            sssFacilitiesPerPupil: parsed.sssFacilitiesPerPupil ?? parsed.facilitiesPerPupil ?? WOF_DEFAULTS.facilitiesPerPupil,
-            pupils: hasLiveReg ? liveReg.pupils : { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
-            sssPupils: hasLiveReg ? liveReg.sssPupils : { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
-            sourceAudits: hasLiveReg ? liveReg.audits : {},
-            schoolShareRecipients:
-              Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
-                ? parsed.schoolShareRecipients
-                : (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
-          }));
-          return;
-        }
-      } catch { /* ignore */ }
-    }
-    const tpl = readSchoolTemplate();
-    setCfg({
-      section: resolvedSection,
-      documentTitle: buildOfficialHeading(schoolName, resolvedSection),
-      sessionLabel: nextSession,
-      scopeMode: hasLiveReg ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session') : 'single_term',
-      activeTerm: hasLiveReg ? liveReg.foundTerms[0] : nextTerm,
-      includedTerms: hasLiveReg ? liveReg.foundTerms : [nextTerm],
-      enableDeduction: tpl?.enableDeduction ?? nextWof,
-      deductionLabel: tpl?.deductionLabel || 'LESS FOR SCHOOL FACILITIES',
-      includeSchoolShareDoc: tpl?.includeSchoolShareDoc ?? nextWof,
-      doc2PerTerm: tpl?.doc2PerTerm ?? true,
-      grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
-        ? String(liveReg.inferredGross)
-        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      termGross: hasLiveReg ? liveReg.termGross : {},
-      facilitiesPerPupil: tpl?.facilitiesPerPupil ?? (nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0'),
-      sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
-        ? String(liveReg.inferredSssGross)
-        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      sssFacilitiesPerPupil: tpl?.sssFacilitiesPerPupil ?? (nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0'),
-      rillcodPct: tpl?.rillcodPct ?? (nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70')),
-      pupils: hasLiveReg ? liveReg.pupils : { t1: '', t2: '', t3: '' },
-      sssPupils: hasLiveReg ? liveReg.sssPupils : { t1: '', t2: '', t3: '' },
-      sourceAudits: hasLiveReg ? liveReg.audits : {},
-      schoolShareRecipients:
-        Array.isArray(tpl?.schoolShareRecipients) && tpl.schoolShareRecipients.length > 0
-          ? tpl.schoolShareRecipients.map((r) => ({ ...r }))
-          : (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
-      preparedBy: tpl?.preparedBy ?? (nextWof ? WOF_DEFAULTS.preparedBy : ''),
-      auditedBy: tpl?.auditedBy ?? (nextWof ? WOF_DEFAULTS.auditedBy : ''),
-      approvedBy: tpl?.approvedBy ?? (nextWof ? WOF_DEFAULTS.approvedBy : ''),
-    });
+    const asked = openOnRef.current.place === `${schoolId}|${academicYear}` ? openOnRef.current.target : null;
+    const last = lastPick.get(schoolId);
+    const byName: SettlementSection = asked?.section ?? last?.section
+      ?? (/secondary|college|high\s+school|jss|sss/i.test(schoolName || '') ? 'secondary' : 'primary');
+    // A section with nobody in it is never the one to open on, unless it was picked.
+    const other: SettlementSection = byName === 'primary' ? 'secondary' : 'primary';
+    const sec = !last && !readRegistersForSection(byName).foundTerms.length && readRegistersForSection(other).foundTerms.length ? other : byName;
+    openSheet(sec, asked?.terms ?? (last?.year === startYr ? last.terms : null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolId, schoolName, startYr]);
 
@@ -685,34 +628,19 @@ export function SpecialSettlementSheetPanel({
     } catch { /* ignore */ }
   }, [storageKey, cfg]);
 
+  useEffect(() => {
+    if (schoolId) lastPick.set(schoolId, { section: cfg.section, terms: resolveIncludedTerms(cfg), year: startYr, others, allSections });
+  }, [schoolId, startYr, cfg, others, allSections]);
+
   // Live auto-sync whenever Manual Entry Add-On or AI Smart Import updates register data
   useEffect(() => {
     if (!schoolId || typeof window === 'undefined') return;
     const handleSheetUpdated = () => {
       setRegisterVersion((v) => v + 1);
       setCfg((prev) => {
-        const reg = readRegistersForSection(prev.section);
-        if (reg.foundTerms.length === 0) {
-          // Registers were cleared/deleted: drop stale audit hashes cleanly
-          return {
-            ...prev,
-            pupils: { t1: '', t2: '', t3: '' },
-            sssPupils: { t1: '', t2: '', t3: '' },
-            sourceAudits: {},
-          };
-        }
-        return {
-          ...prev,
-          pupils: reg.pupils,
-          sssPupils: reg.sssPupils,
-          ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
-          ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
-          termGross: reg.termGross,
-          includedTerms: reg.foundTerms,
-          scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
-          activeTerm: reg.foundTerms[0],
-          sourceAudits: reg.audits,
-        };
+        const now = configFor(prev.section, startYr, resolveIncludedTerms(prev));
+        const { pupils, sssPupils, grossPerPupil, sssGrossPerPupil, termGross, includedTerms, scopeMode, activeTerm, sourceAudits } = now;
+        return { ...prev, pupils, sssPupils, grossPerPupil, sssGrossPerPupil, termGross, includedTerms, scopeMode, activeTerm, sourceAudits };
       });
     };
     window.addEventListener('rillcod-manual-sheet-updated', handleSheetUpdated);
@@ -879,99 +807,40 @@ export function SpecialSettlementSheetPanel({
     });
   };
 
-  const handleClearAndResync = () => {
-    if (typeof window === 'undefined') return;
-    try {
-      const toRemove: string[] = [];
-      const settPrefix = `rillcod_special_settlement_${schoolId || 'default'}_`;
-      const legacyPrefix = `rillcod_manual_sheet_v1_${schoolId || 'default'}_`;
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k) continue;
-        if (k.startsWith(settPrefix) || k.startsWith(legacyPrefix)) {
-          toRemove.push(k);
-        }
-      }
-      toRemove.forEach((k) => financeStore.removeItem(k));
-    } catch { /* ignore */ }
-
-    const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
-    const guessedSec: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
-      ? 'secondary'
-      : 'primary';
-    const guessedReg = readRegistersForSection(guessedSec);
-    const altSec: SettlementSection = guessedSec === 'primary' ? 'secondary' : 'primary';
-    const altReg = guessedReg.foundTerms.length === 0 ? readRegistersForSection(altSec) : null;
-    const resolvedSec: SettlementSection = altReg && altReg.foundTerms.length > 0 ? altSec : guessedSec;
-    const liveReg = resolvedSec === altSec && altReg ? altReg : guessedReg;
-    const hasLive = liveReg.foundTerms.length > 0;
-    const fallbackTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
-
-    loadedKeyRef.current = makeStorageKey(resolvedSec);
-    setCfg({
-      section: resolvedSec,
-      documentTitle: buildOfficialHeading(schoolName, resolvedSec),
-      sessionLabel: defaultSessionLabel,
-      scopeMode: hasLive ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session') : 'single_term',
-      activeTerm: hasLive ? liveReg.foundTerms[0] : fallbackTerm,
-      includedTerms: hasLive ? liveReg.foundTerms : [fallbackTerm],
-      enableDeduction: nextWof,
-      deductionLabel: 'LESS FOR SCHOOL FACILITIES',
-      includeSchoolShareDoc: nextWof,
-      doc2PerTerm: true,
-      grossPerPupil: hasLive && liveReg.inferredGross > 0
-        ? String(liveReg.inferredGross)
-        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      facilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
-      sssGrossPerPupil: hasLive && liveReg.inferredSssGross > 0
-        ? String(liveReg.inferredSssGross)
-        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      sssFacilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
-      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
-      pupils: hasLive ? liveReg.pupils : { t1: '', t2: '', t3: '' },
-      sssPupils: hasLive ? liveReg.sssPupils : { t1: '', t2: '', t3: '' },
-      sourceAudits: hasLive ? liveReg.audits : {},
-      schoolShareRecipients: (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
-      preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
-      auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
-      approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
-    });
-    toast.success(
-      hasLive
-        ? `Cleared stale cache & rebuilt from live ${liveReg.foundTerms.map((t) => `Term ${t}`).join(', ')} registers.`
-        : 'Cleared stale settlement cache (no saved register rows found for this school).',
-    );
+  const startSheetAgain = () => {
+    if (!window.confirm(`Start the ${SECTION_NAMES[cfg.section]} sheet for ${startYr}/${startYr + 1} again? The split, names and account numbers go back to this school’s usual ones. The learner list is not touched.`)) return;
+    openSheet(cfg.section, resolveIncludedTerms(cfg), true);
+    toast.success('Started again from the learner list.');
   };
 
-  const syncAllTermsFromRegisters = () => {
-    if (!schoolId || typeof window === 'undefined') {
-      toast.error('Select a partner school first.');
-      return;
-    }
-    const reg = readRegistersForSection(cfg.section);
-    if (reg.foundTerms.length === 0) {
-      setCfg((p) => ({
-        ...p,
-        pupils: { t1: '', t2: '', t3: '' },
-        sssPupils: { t1: '', t2: '', t3: '' },
-        sourceAudits: {},
-      }));
-      toast.info('No saved register rows found for this section — cleared stale counts.');
-      return;
-    }
-    setCfg((p) => ({
-      ...p,
-      pupils: reg.pupils,
-      sssPupils: reg.sssPupils,
-      ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
-      ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
-      termGross: reg.termGross,
-      includedTerms: reg.foundTerms,
-      scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
-      activeTerm: reg.foundTerms[0],
-      sourceAudits: reg.audits,
-    }));
-    toast.success(`Synced fresh counts for ${reg.foundTerms.map((t) => `Term ${t}`).join(', ')} (stale counts cleared).`);
+  /** Edit another session, keeping this one's terms in the set. */
+  const openYear = (year: number) => {
+    if (year === startYr || !onChangeYear) return;
+    openOnRef.current = { target: { section: cfg.section, terms: others[year] ?? [] }, place: `${schoolId}|${year}` };
+    if (!others[year]?.length) openOnRef.current.target = null;
+    setOthers(({ [year]: _opened, ...rest }) => ({ ...rest, [startYr]: resolveIncludedTerms(cfg) }));
+    onChangeYear(String(year));
+  };
+
+  const editList = () => onEditList?.(resolveIncludedTerms(cfg)[0]);
+
+  const changeLayout = (patch: Partial<PaperLayout>) => {
+    const next = { ...layout, ...patch };
+    writeLayout(schoolId, next);
+    setLayout(next);
+  };
+
+  const toggleOther = (year: number, term: SettlementTermKey) => setOthers((all) => {
+    const now = all[year] ?? [];
+    const { [year]: _was, ...rest } = all;
+    const next = now.includes(term) ? now.filter((k) => k !== term) : TERM_KEYS.filter((k) => now.includes(k) || k === term);
+    return next.length ? { ...rest, [year]: next } : rest;
+  });
+
+  const pickEveryTerm = () => {
+    const mine = savedRegisterYears.find((y) => y.year === startYr)?.terms;
+    if (mine?.length) openSheet(cfg.section, mine);
+    setOthers(Object.fromEntries(savedRegisterYears.filter((y) => y.year !== startYr).map((y) => [y.year, y.terms])));
   };
 
   const pullActivePupilCount = async (targetTerm: SettlementTermKey) => {
@@ -1118,7 +987,7 @@ export function SpecialSettlementSheetPanel({
   };
 
   const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean, embeddedPreview = false) =>
-    buildSettlementHtml(cfg, calc, editingRef, kind, autoPrint, embeddedPreview);
+    buildSettlementHtml(cfg, calc, editingRef, kind, autoPrint, embeddedPreview, startYr);
 
   const buildSettlementHtml = (
     cfg: SettlementConfig,
@@ -1127,6 +996,7 @@ export function SpecialSettlementSheetPanel({
     kind: 'account' | 'admin' | 'both',
     autoPrint: boolean,
     embeddedPreview: boolean,
+    year: number,
   ) => {
     const activeTerms = calc.activeTerms;
     const isSingle = activeTerms.length === 1;
@@ -1141,7 +1011,7 @@ export function SpecialSettlementSheetPanel({
           : cfg.section === 'secondary'
             ? 'SEC'
             : 'PRI';
-    const docRef = editingRef || `${buildSchoolCode(schoolName)}-${String(startYr).slice(-2)}-${secCode}-${buildTermsRefCode(activeTerms)}`;
+    const docRef = editingRef || `${buildSchoolCode(schoolName)}-${String(year).slice(-2)}-${secCode}-${buildTermsRefCode(activeTerms)}`;
     const curSym = currency === 'USD' ? '$' : '₦';
 
     const colHeaders = isSingle
@@ -1740,17 +1610,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   };
 
   // ── The term set: SBS + CS from the register, SET (Doc 1 + Doc 2) from this sheet ──
-  const setSource: SetSource = {
+  const sourceFor = (sheet: SettlementConfig, year: number): SetSource => ({
     schoolId,
     schoolName,
-    academicYear: String(startYr),
-    terms: calc.activeTerms,
-    section: cfg.section,
+    academicYear: String(year),
+    terms: resolveIncludedTerms(sheet),
+    section: sheet.section,
     currency,
     preparedBy,
     logoSrc,
     bankAccounts: bankAccounts.map((b) => ({ ...b })),
-  };
+  });
   const termsKey = calc.activeTerms.join(',');
   const registerBuckets = useMemo(
     () => readTermBuckets({ schoolId, academicYear: String(startYr), terms: termsKey.split(',') as SettlementTermKey[], section: cfg.section }),
@@ -1758,14 +1628,34 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [schoolId, startYr, termsKey, cfg.section, registerVersion],
   );
-  const hasRegister = registerBuckets.length > 0;
-  const hasDoc2 = cfg.includeSchoolShareDoc !== false;
+  /** Every sheet in the set: the open one, plus the other sections and sessions picked. */
+  type Sheet = { year: number; open: boolean; cfg: SettlementConfig; calc: ReturnType<typeof settle>; buckets: ReturnType<typeof readTermBuckets> };
+  const sheets = useMemo<Sheet[]>(() => {
+    const sections: SettlementSection[] = !allSections ? [cfg.section]
+      : cfg.section === 'junior_secondary' || cfg.section === 'senior_secondary'
+        ? ['primary', 'junior_secondary', 'senior_secondary'] : ['primary', 'secondary'];
+    const years = [startYr, ...Object.keys(others).map(Number)].filter((y, i, all) => all.indexOf(y) === i).sort((a, b) => a - b);
+    return years.flatMap((year) => sections.flatMap((section): Sheet[] => {
+      const open = year === startYr && section === cfg.section;
+      if (open) return [{ year, open, cfg, calc, buckets: registerBuckets }];
+      const wanted = year === startYr ? calc.activeTerms : others[year];
+      const terms = readRegistersForSection(section, year).foundTerms.filter((k) => wanted.includes(k));
+      if (!terms.length) return [];
+      const sheet = configFor(section, year, terms);
+      return [{ year, open, cfg: sheet, calc: settle(sheet), buckets: readTermBuckets({ schoolId, academicYear: String(year), terms, section }) }];
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg, calc, registerBuckets, others, allSections, startYr, schoolId, schoolName, registerVersion]);
+  const hasRegister = sheets.some((x) => x.buckets.length > 0);
+  const hasDoc2 = sheets.some((x) => x.cfg.includeSchoolShareDoc !== false);
   const picked = {
     statement: parts.statement && hasRegister,
     schedule: parts.schedule && hasRegister,
     account: parts.account,
     admin: parts.admin && hasDoc2,
   };
+  // With no learner list the figures are typed by hand, so they start open.
+  const figuresShown = figuresOpen ?? !hasRegister;
   const pickedCount = Object.values(picked).filter(Boolean).length;
   const settlementKind = picked.account && picked.admin ? 'both' : picked.account ? 'account' : picked.admin ? 'admin' : null;
   const registerCount = registerBuckets.reduce((s, b) => s + b.rows.length, 0);
@@ -1775,24 +1665,32 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   // Learners who paid different amounts cannot be shown as one fee per pupil.
   const listFeeUneven = registerBuckets.some((b) => new Set(b.rows.map((x) => Number(x.amount) || 0)).size > 1);
 
-  const buildSet = (embeddedPreview: boolean) => buildDocumentSet(
-    `${schoolName || cfg.documentTitle} · ${buildTermsSummary(calc.activeTerms)}`,
-    setSource,
-    registerBuckets,
-    picked,
-    settlementKind ? buildSheetHtml(settlementKind, false, embeddedPreview).html : null,
-  );
+  const buildSet = (embeddedPreview: boolean) => {
+    const pages = sheets.flatMap((x) => {
+      const doc2 = x.cfg.includeSchoolShareDoc !== false;
+      const kind = settlementKind === 'both' && !doc2 ? 'account' : settlementKind === 'admin' && !doc2 ? null : settlementKind;
+      return documentSetPages(
+        sourceFor(x.cfg, x.year),
+        x.buckets,
+        picked,
+        kind ? buildSettlementHtml(x.cfg, x.calc, x.open ? editingRef : null, kind, false, embeddedPreview, x.year).html : null,
+      );
+    });
+    const title = `${schoolName || cfg.documentTitle} · ${sheets.length > 1 ? 'Term documents' : buildTermsSummary(calc.activeTerms)}`;
+    return pages.length === 1 ? pages[0] : joinPrintableDocuments(title, pages);
+  };
 
   // One settlement for each term, always with both pages: printing one page must not
   // replace the saved pair with it.
   const settlementPapers = useMemo(
-    () => calc.activeTerms.map((term) => {
-      const one: SettlementConfig = { ...cfg, includedTerms: [term], scopeMode: 'single_term', activeTerm: term };
+    () => sheets.flatMap((x) => x.calc.activeTerms.map((term) => {
+      const one: SettlementConfig = { ...x.cfg, includedTerms: [term], scopeMode: 'single_term', activeTerm: term };
       const figures = settle(one);
-      const ref = calc.activeTerms.length === 1 ? editingRef : null;
-      const built = buildSettlementHtml(one, figures, ref, hasDoc2 ? 'both' : 'account', false, false);
+      const ref = sheets.length === 1 && calc.activeTerms.length === 1 ? editingRef : null;
+      const built = buildSettlementHtml(one, figures, ref, one.includeSchoolShareDoc !== false ? 'both' : 'account', false, false, x.year);
       return {
         term,
+        year: x.year,
         ref: built.docRef,
         title: built.titleLabel,
         html: built.html,
@@ -1800,14 +1698,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         studentCount: figures.grand.count,
         config: one,
       };
-    }),
+    })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cfg, calc, hasDoc2, editingRef, schoolName, bankAccounts, currency, startYr, pageOrientation],
+    [sheets, editingRef, schoolName, bankAccounts, currency, startYr, pageOrientation],
   );
   const registerPapers = useMemo(
-    () => setDocumentsToSave(setSource, registerBuckets, { statement: true, schedule: true }),
+    () => sheets.flatMap((x) => setDocumentsToSave(sourceFor(x.cfg, x.year), x.buckets, { statement: true, schedule: true })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [registerBuckets, bankAccounts, currency, schoolName, preparedBy, logoSrc],
+    [sheets, bankAccounts, currency, schoolName, preparedBy, logoSrc],
   );
   /** Is the copy in Saved documents the same as what is on screen? */
   const savedState = (papers: Array<{ ref: string; amount: number; studentCount: number }>): 'saved' | 'changed' | 'none' => {
@@ -1837,7 +1735,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           studentCount: paper.studentCount,
           html: paper.html,
           config: paper.config,
-          ownTerm: settlementPapers.length > 1 ? { academicYear: String(startYr), termNumber: paper.term } : undefined,
+          ownTerm: settlementPapers.length > 1 ? { academicYear: String(paper.year), termNumber: paper.term } : undefined,
         });
       }
     }
@@ -1856,9 +1754,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     saveSet();
   };
 
+  const countRows = (year: number, terms: SettlementTermKey[], section: SettlementSection | 'all') =>
+    readTermBuckets({ schoolId, academicYear: String(year), terms, section }).reduce((n, b) => n + b.rows.length, 0);
+  const countPaid = (section: SettlementSection) => [[startYr, calc.activeTerms] as const, ...Object.entries(others).map(([y, terms]) => [Number(y), terms] as const)]
+    .reduce((n, [year, terms]) => n + countRows(year, [...terms], section), 0);
+
   const fileSlug = `${(cfg.documentTitle || 'settlement').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}-${startYr}`;
 
-  const buildStructuredTables = () => {
+  const buildStructuredTables = ({ cfg, calc }: Sheet) => {
     const activeTerms = calc.activeTerms;
     const isSingle = activeTerms.length === 1;
     const periodHeading = buildPeriodHeading(activeTerms, cfg.sessionLabel);
@@ -1967,13 +1870,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   };
 
   const handleExportXlsx = () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
+    const books = sheets.flatMap((x): XlsxSheetSpec[] => {
+    const { cfg, calc } = x;
+    const tag = sheets.length > 1 ? `${SHORT[x.cfg.section]} ${x.year} ` : '';
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables(x);
     const usePerTermDoc2 = cfg.doc2PerTerm !== false && calc.activeTerms.length > 1;
     const doc2Sheets: XlsxSheetSpec[] = !cfg.includeSchoolShareDoc
       ? []
       : usePerTermDoc2
         ? perTermAdminTables.map((pt) => ({
-          name: `Doc 2 - ${pt.tName}`,
+          name: `${tag}Doc 2 ${pt.tName}`,
           rows: [
             [cfg.documentTitle],
             [`${cfg.sessionLabel} · ${pt.tName} · ${calc.sPct}% School Share`],
@@ -1985,7 +1891,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ],
         }))
         : [{
-          name: `Doc 2 - ${calc.sPct}% School Share`,
+          name: `${tag}Doc 2`,
           rows: [
             [cfg.documentTitle],
             [periodHeading],
@@ -1996,9 +1902,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
           ],
         }];
-    const sheets: XlsxSheetSpec[] = [
+    return [
       {
-        name: 'Doc 1 - Master Settlement',
+        name: `${tag}Doc 1`,
         rows: [
           [cfg.documentTitle],
           [periodHeading],
@@ -2011,12 +1917,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       },
       ...doc2Sheets,
     ];
-    downloadXlsxWorkbook(`${fileSlug}.xlsx`, sheets);
-    toast.success(`Downloaded Excel workbook (.xlsx) with ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}.`);
+    });
+    downloadXlsxWorkbook(`${fileSlug}.xlsx`, books);
+    toast.success(`Downloaded Excel workbook (.xlsx) with ${books.length} sheet${books.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportDoc = () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
+    const pages = sheets.flatMap((x): PdfTableSection[] => {
+    const { cfg, calc } = x;
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables(x);
     const usePerTermDoc2 = cfg.doc2PerTerm !== false && calc.activeTerms.length > 1;
     const doc2Pages: PdfTableSection[] = !cfg.includeSchoolShareDoc
       ? []
@@ -2047,7 +1956,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           body: adminBody,
           signatories: sigs,
         }];
-    const pages: PdfTableSection[] = [
+    return [
       {
         title: cfg.documentTitle,
         subtitle: `${periodHeading} · Master Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
@@ -2063,12 +1972,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       },
       ...doc2Pages,
     ];
+    });
     downloadStructuredDocx(`${fileSlug}.docx`, pages, pageOrientation);
     toast.success(`Downloaded genuine Word document (.docx · ${pageOrientation}) with ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportPdf = async () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
+    const pages = sheets.flatMap((x): PdfTableSection[] => {
+    const { cfg, calc } = x;
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables(x);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const isWofDoc = /word\s+of\s+faith/i.test(`${schoolName} ${cfg.documentTitle}`);
     const schoolLogoUrl = isWofDoc ? `${origin}/images/schools/word-of-faith-logo.jpg` : undefined;
@@ -2107,7 +2019,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           body: adminBody,
           signatories: sigs,
         }];
-    const pages: PdfTableSection[] = [
+    return [
       {
         title: cfg.documentTitle,
         subtitle: `${periodHeading} · Master Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
@@ -2126,6 +2038,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       },
       ...doc2Pages,
     ];
+    });
     await downloadStructuredPdf(`${fileSlug}.pdf`, pages, pageOrientation);
     toast.success(`Downloaded ${pages.length}-page PDF (.pdf · ${pageOrientation}).`);
   };
@@ -2133,550 +2046,163 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   const liveCanvasHtml = useMemo(
     () => (pickedCount > 0 ? buildSet(true) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cfg, calc, picked.statement, picked.schedule, picked.account, picked.admin, registerBuckets, bankAccounts, currency, startYr, pageOrientation],
+    [sheets, picked.statement, picked.schedule, picked.account, picked.admin, bankAccounts, currency, startYr, pageOrientation, layout],
   );
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-sm">
-      {/* Clean Compact Header + Preset Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <PaperSteps step={2} onGo={onEditList && editList} />
+
+      {/* What to print: any sections, any terms, from any session with a learner list */}
+      <div className="space-y-4 rounded-xl border border-border bg-muted/25 p-3 sm:p-4">
         <div>
-          <h3 className="text-sm sm:text-base font-black text-foreground">
-            Term documents: SBS, CS and Settlement ({calc.rPct}% / {calc.sPct}%)
-          </h3>
-          <p className="text-[11px] text-muted-foreground">
-            {cfg.documentTitle} · {cfg.sessionLabel}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {onBackToSbs && (
-            <button
-              type="button"
-              onClick={onBackToSbs}
-              className="rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 text-[11px] font-black text-primary transition-colors"
-            >
-              ← Edit learners
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={saveAsSchoolTemplate}
-            className="rounded-lg border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-            title="Save this school's split %, deductions, Doc 2 offices, and signatories as its default template for all future sessions"
-          >
-            Save School Default
-          </button>
-          <button
-            type="button"
-            onClick={handleClearAndResync}
-            className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-700 dark:text-rose-300 transition-colors"
-            title="Wipe all stale cached settlement data for this school and rebuild automatically from live SBS registers"
-          >
-            Clear &amp; Resync
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCfg((prev) => ({
-                ...prev,
-                documentTitle: buildOfficialHeading(schoolName, prev.section),
-                enableDeduction: false,
-                facilitiesPerPupil: '0',
-                sssFacilitiesPerPupil: '0',
-                includeSchoolShareDoc: false,
-                rillcodPct: defaultRillcodPct || '70',
-                schoolShareRecipients: STANDARD_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
-              }));
-              toast.success('Switched to Standard Split (no deduction, 1-page Account Settlement).');
-            }}
-            className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-bold text-foreground transition-colors"
-          >
-            Standard Split
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCfg((prev) => ({
-                ...prev,
-                documentTitle: buildOfficialHeading(schoolName || 'WORD OF FAITH', prev.section),
-                enableDeduction: true,
-                deductionLabel: 'LESS FOR SCHOOL FACILITIES',
-                includeSchoolShareDoc: true,
-                grossPerPupil: WOF_DEFAULTS.grossPerPupil,
-                facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-                sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
-                sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-                rillcodPct: WOF_DEFAULTS.rillcodPct,
-                schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
-                preparedBy: WOF_DEFAULTS.preparedBy,
-                auditedBy: WOF_DEFAULTS.auditedBy,
-                approvedBy: WOF_DEFAULTS.approvedBy,
-              }));
-              toast.success('Loaded Word of Faith preset (65% / 35% + Doc 2).');
-            }}
-            className="rounded-lg border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-          >
-            Word of Faith Preset
-          </button>
-        </div>
-      </div>
-
-      {/* Unified Section, Terms & Single Register Sync Bar (Smooth Mobile Swipe + 3-Col Terms) */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/25 p-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
-          {([
-            { id: 'primary' as const, label: 'Primary' },
-            { id: 'junior_secondary' as const, label: 'JSS' },
-            { id: 'senior_secondary' as const, label: 'SSS' },
-            { id: 'secondary' as const, label: 'Secondary (JSS+SSS)' },
-          ]).map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => switchSection(sec.id)}
-              className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition-colors ${cfg.section === sec.id
-                ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
-                : 'border border-border bg-card text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              {sec.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="grid grid-cols-3 sm:flex items-center gap-1.5">
-            {([
-              { num: '1' as const, label: '1st Term' },
-              { num: '2' as const, label: '2nd Term' },
-              { num: '3' as const, label: '3rd Term' },
-            ]).map((t) => {
-              const checked = calc.activeTerms.includes(t.num);
+          <p className="mb-2 text-sm font-bold text-foreground">Section</p>
+          <div className="flex flex-wrap gap-2">
+            {(['primary', 'junior_secondary', 'senior_secondary', 'secondary'] as const).map((sec) => {
+              const on = !allSections && cfg.section === sec;
+              const paid = countPaid(sec);
               return (
-                <button
-                  key={t.num}
-                  type="button"
-                  onClick={() => toggleTerm(t.num)}
-                  aria-pressed={checked}
-                  className={`inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-black transition-colors ${checked
-                    ? 'border-slate-900 bg-slate-900 text-white dark:border-primary dark:bg-primary dark:text-primary-foreground shadow-sm'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  <span>{checked ? '✓' : '+'}</span>
-                  <span>{t.label}</span>
+                <button key={sec} type="button" aria-pressed={on} onClick={() => { setAllSections(false); if (sec !== cfg.section) switchSection(sec); }} className={chip(on)}>
+                  {SECTION_NAMES[sec]} <span className="font-semibold opacity-80">{paid}</span>
                 </button>
               );
             })}
+            <button type="button" aria-pressed={allSections} onClick={() => setAllSections((v) => !v)} className={chip(allSections)}>All sections</button>
           </div>
-          {schoolId && (
-            <button
-              type="button"
-              onClick={syncAllTermsFromRegisters}
-              className="w-full sm:w-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
-              title="Sync Terms 1–3 counts and verified audit IDs from saved registers"
-            >
-              <ArrowPathIcon className="h-3.5 w-3.5" />
-              <span>Sync Registers</span>
-            </button>
-          )}
         </div>
-      </div>
-
-      {/* Verified Source Register Audit Link Banner */}
-      {(() => {
-        const linkedEntries = calc.activeTerms
-          .map((t) => ({ term: t, audit: cfg.sourceAudits?.[t] }))
-          .filter((x): x is { term: SettlementTermKey; audit: SettlementSourceAudit } => Boolean(x.audit && x.audit.receiptedCount > 0));
-        if (linkedEntries.length === 0) return null;
-        return (
-          <div className="rounded-xl border border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-md bg-emerald-700 text-white px-2 py-0.5 text-[9px] font-black uppercase tracking-wider">
-                Source Verified
-              </span>
-              {linkedEntries.map(({ term, audit }) => {
-                const pKey = term === '1' ? 't1' : term === '2' ? 't2' : 't3';
-                const entered = (parseInt(cfg.pupils[pKey], 10) || 0) + (calc.isSec ? (parseInt(cfg.sssPupils?.[pKey] || '', 10) || 0) : 0);
-                const matches = entered === audit.receiptedCount;
-                return (
-                  <span key={term} className="font-bold text-foreground">
-                    Term {term}: <strong>{audit.receiptedCount}</strong> receipts
-                    {audit.receiptRange ? ` (${audit.receiptRange})` : ''}
-                    {audit.paymentPeriod ? ` · ${audit.paymentPeriod}` : ''}
-                    {' · '}
-                    <code className="font-mono text-[10px] font-black text-emerald-900 dark:text-emerald-300">{audit.checksum}</code>
-                    {!matches && (
-                      <span className="ml-1.5 inline-flex items-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 text-[9px] font-black">
-                        Edited ({entered} vs {audit.receiptedCount})
-                      </span>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => setCfg((p) => ({ ...p, sourceAudits: {} }))}
-              className="text-[10px] font-bold text-muted-foreground hover:text-foreground underline"
-            >
-              Unlink
-            </button>
-          </div>
-        );
-      })()}
-
-      {/* Scalable Saved Academic Sessions Switcher (1-tap jump between saved years) */}
-      {savedRegisterYears.length > 1 && onChangeYear && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/25 px-3 py-2">
-          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Saved Sessions:</span>
-          {savedRegisterYears.map((item) => {
-            const active = item.year === String(startYr);
-            return (
-              <button
-                key={`sett-yr-${item.year}`}
-                type="button"
-                onClick={() => onChangeYear(item.year)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors ${active
-                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                  : 'border-border bg-card text-foreground hover:bg-muted'
-                  }`}
-              >
-                {item.year}/{parseInt(item.year, 10) + 1} ({item.termCount}T)
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Collapsible Document Title, Options & Signatories */}
-      <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
-        <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
-          <span className="text-xs font-black text-foreground">
-            Document Title, Options &amp; Signatories
-          </span>
-          <span className="text-[11px] text-muted-foreground">
-            {cfg.enableDeduction !== false ? 'With Facility Deduction' : 'No Deduction'}
-            {' · '}
-            {cfg.includeSchoolShareDoc !== false ? '2 Docs' : '1 Doc'}
-            {' · '}Customize ▾
-          </span>
-        </summary>
-        <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-                Official Document Title
-              </label>
-              <input
-                type="text"
-                value={cfg.documentTitle}
-                onChange={(e) => setCfg((p) => ({ ...p, documentTitle: e.target.value }))}
-                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-                Academic Session / Year
-              </label>
-              <input
-                type="text"
-                value={cfg.sessionLabel}
-                onChange={(e) => setCfg((p) => ({ ...p, sessionLabel: e.target.value }))}
-                placeholder="2025/2026 ACADEMIC SESSION"
-                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-              <input
-                type="checkbox"
-                checked={cfg.enableDeduction !== false}
-                onChange={(e) => setCfg((p) => ({ ...p, enableDeduction: e.target.checked }))}
-                className="h-3.5 w-3.5 accent-emerald-700"
-              />
-              <span>Deduct Facilities before Split</span>
-            </label>
-            {cfg.enableDeduction !== false && (
-              <input
-                type="text"
-                aria-label="Deduction line label"
-                value={cfg.deductionLabel}
-                onChange={(e) => setCfg((p) => ({ ...p, deductionLabel: e.target.value }))}
-                placeholder="LESS FOR SCHOOL FACILITIES"
-                className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
-              />
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm font-bold text-foreground">Terms</p>
+            {savedRegisterYears.reduce((n, y) => n + y.terms.length, 0) > 1 && (
+              <button type="button" onClick={pickEveryTerm} className="min-h-11 px-2 text-sm font-bold text-primary underline">Pick every term</button>
             )}
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                <input
-                  type="checkbox"
-                  checked={cfg.includeSchoolShareDoc !== false}
-                  onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
-                  className="h-3.5 w-3.5 accent-emerald-700"
-                />
-                <span>Include Doc 2 ({calc.sPct}% School Breakdown)</span>
-              </label>
-              {cfg.includeSchoolShareDoc !== false && calc.activeTerms.length > 1 && (
-                <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-black">
-                  <button
-                    type="button"
-                    onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: false }))}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm === false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="One combined Doc 2 page showing all active terms together"
-                  >
-                    1 Combined Doc 2
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: true }))}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm !== false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="1 Master Doc 1 sheet + 1 separate Doc 2 payout sheet for each active term"
-                  >
-                    Doc 2 By Term ({calc.activeTerms.length})
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Prepared By</label>
-              <input
-                type="text"
-                value={cfg.preparedBy}
-                onChange={(e) => setCfg((p) => ({ ...p, preparedBy: e.target.value }))}
-                placeholder="Prepared by name"
-                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Audited By</label>
-              <input
-                type="text"
-                value={cfg.auditedBy}
-                onChange={(e) => setCfg((p) => ({ ...p, auditedBy: e.target.value }))}
-                placeholder="Audited by name"
-                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Approved By</label>
-              <input
-                type="text"
-                value={cfg.approvedBy}
-                onChange={(e) => setCfg((p) => ({ ...p, approvedBy: e.target.value }))}
-                placeholder="Approved by name"
-                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
-              />
-            </div>
+          <div className="space-y-2">
+            {[...new Set([startYr, ...savedRegisterYears.map((y) => y.year)])].sort((a, b) => b - a).map((year) => {
+              const open = year === startYr;
+              const listed = savedRegisterYears.find((y) => y.year === year)?.terms ?? [];
+              return (
+                <div key={year} className="flex flex-wrap items-center gap-2">
+                  <span className="w-24 text-sm font-semibold text-foreground">{year}/{year + 1}</span>
+                  {TERM_KEYS.filter((k) => open || listed.includes(k)).map((k) => {
+                    const on = (open ? calc.activeTerms : others[year] ?? []).includes(k);
+                    const paid = countRows(year, [k], allSections ? 'all' : cfg.section);
+                    return (
+                      <button key={k} type="button" aria-pressed={on} onClick={() => (open ? toggleTerm(k) : toggleOther(year, k))} className={chip(on)}>
+                        {k === '1' ? '1st' : k === '2' ? '2nd' : '3rd'} Term {paid > 0 && <span className="font-semibold opacity-80">{paid}</span>}
+                      </button>
+                    );
+                  })}
+                  {!open && onChangeYear && (
+                    <button type="button" onClick={() => openYear(year)} className="min-h-11 px-2 text-sm font-bold text-primary underline">Edit its figures</button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
-      </details>
-
-      {/* Per-Pupil Fee & Split Formula */}
-      <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-black uppercase tracking-wider text-foreground">
-            {calc.isSec ? 'Junior Secondary (JSS 1–3) Fee Structure' : 'Primary Per-Pupil Fee & Split Formula'}
-          </span>
-          <span className="text-[10px] font-bold text-muted-foreground">
-            Split: Rillcod {calc.rPct}% · School/Others {calc.sPct}%
-          </span>
-        </div>
-        <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-              {calc.isSec ? 'JSS Paid / Student' : 'Amount Paid / Pupil'}
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={cfg.grossPerPupil}
-              onChange={(e) => setCfg((p) => ({ ...p, grossPerPupil: e.target.value }))}
-              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-            />
-          </div>
-          {cfg.enableDeduction !== false && (
-            <>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-                  {calc.isSec ? 'JSS Less Deduction' : 'Less Deduction / Pupil'}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={cfg.facilitiesPerPupil}
-                  onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
-                  className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-                />
-              </div>
-              <div>
-                <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-                  {calc.isSec ? 'JSS Net Balance' : 'Balance / Pupil'}
-                </span>
-                <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
-                  {fmtNaira(calc.balPerPupil, currency)}
-                </div>
-              </div>
-            </>
-          )}
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-              Rillcod % / School ({calc.sPct}%)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={cfg.rillcodPct}
-              onChange={(e) => setCfg((p) => ({ ...p, rillcodPct: e.target.value }))}
-              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-            />
-          </div>
-        </div>
-
-        {calc.isSec && (
-          <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3 pt-2.5 border-t border-border/70`}>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                SSS Paid / Student
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={cfg.sssGrossPerPupil}
-                onChange={(e) => setCfg((p) => ({ ...p, sssGrossPerPupil: e.target.value }))}
-                className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-              />
-            </div>
-            {cfg.enableDeduction !== false && (
-              <>
-                <div>
-                  <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                    SSS Less Deduction
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={cfg.sssFacilitiesPerPupil}
-                    onChange={(e) => setCfg((p) => ({ ...p, sssFacilitiesPerPupil: e.target.value }))}
-                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-                  />
-                </div>
-                <div>
-                  <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                    SSS Net Balance
-                  </span>
-                  <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
-                    {fmtNaira(calc.sssBalPerPupil, currency)}
-                  </div>
-                </div>
-              </>
-            )}
-            <div className="flex items-end">
-              <p className="text-[10px] text-muted-foreground leading-snug">
-                JSS &amp; SSS are calculated separately in Doc 1{cfg.includeSchoolShareDoc !== false ? ` and combined into the ${calc.sPct}% pool in Doc 2.` : '.'}
-              </p>
-            </div>
-          </div>
+        {sheets.length > 1 && (
+          <p className="text-sm text-muted-foreground">
+            {sheets.length} sheets will print together. The figures below are for {SECTION_NAMES[cfg.section]}, {startYr}/{startYr + 1}.
+          </p>
         )}
       </div>
 
-      {/* Termly Pupil / Student Counts (shows only selected terms so 1-term view stays uncluttered) */}
-      <div className={`grid grid-cols-1 ${calc.activeTerms.length === 2 ? 'sm:grid-cols-2' : calc.activeTerms.length === 3 ? 'sm:grid-cols-3' : ''} gap-3`}>
-        {([
-          { key: 't1' as const, num: '1' as const, label: '1st Term', col: calc.t1 },
-          { key: 't2' as const, num: '2' as const, label: '2nd Term', col: calc.t2 },
-          { key: 't3' as const, num: '3' as const, label: '3rd Term', col: calc.t3 },
-        ]).filter((t) => calc.activeTerms.includes(t.num)).map((t) => {
-          return (
-            <div key={t.key} className="rounded-xl border border-border bg-background p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-black uppercase tracking-wider text-foreground">
-                  {t.label} {calc.isSec ? 'Students' : 'Pupils'}
-                </label>
-                {schoolId && (
-                  <button
-                    type="button"
-                    disabled={pullingCount}
-                    onClick={() => void pullActivePupilCount(t.num)}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-card hover:bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground transition-colors disabled:opacity-40"
-                    title={calc.isSec ? 'Auto-pull JSS and SSS counts for this term' : 'Auto-pull enrolled pupil count for this term'}
-                  >
-                    <ArrowPathIcon className={`h-3 w-3 ${pullingCount ? 'animate-spin' : ''}`} />
-                    Pull
-                  </button>
-                )}
-              </div>
-              {calc.isSec ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="block text-[9px] font-black uppercase tracking-wider text-muted-foreground mb-0.5">JSS</span>
-                    <input
-                      type="number"
-                      min={0}
-                      aria-label={`${t.label} Junior Secondary student count`}
-                      placeholder="JSS"
-                      value={cfg.pupils[t.key]}
-                      onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
-                      className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">SSS</span>
-                    <input
-                      type="number"
-                      min={0}
-                      aria-label={`${t.label} Senior Secondary student count`}
-                      placeholder="SSS"
-                      value={cfg.sssPupils?.[t.key] ?? ''}
-                      onChange={(e) => setCfg((p) => ({ ...p, sssPupils: { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }), [t.key]: e.target.value } }))}
-                      className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                </div>
-              ) : (
+      {/* The papers, by plain name, and one button for all of them */}
+      <div className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
+        <p className="text-sm font-bold text-foreground">Papers to print</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {PAPERS.map((paper) => {
+            const off = paper.id === 'admin' ? !hasDoc2 : paper.id === 'account' ? false : !hasRegister;
+            const saved = savedByPart[paper.id];
+            return (
+              <label key={paper.id} className={`flex items-start gap-3 rounded-xl border p-3 ${off ? 'border-dashed border-border opacity-60' : picked[paper.id] ? 'cursor-pointer border-primary bg-primary/5' : 'cursor-pointer border-border'}`}>
                 <input
-                  type="number"
-                  min={0}
-                  aria-label={`${t.label} pupil count`}
-                  placeholder="e.g. 12"
-                  value={cfg.pupils[t.key]}
-                  onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-base font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                  type="checkbox"
+                  checked={picked[paper.id]}
+                  disabled={off}
+                  onChange={(e) => { const on = e.target.checked; setParts((p) => ({ ...p, [paper.id]: on })); }}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
                 />
-              )}
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Rillcod ({calc.rPct}%): <strong className="text-foreground">{fmtNaira(t.col.rillcod, currency)}</strong></span>
-                <span>School: <strong className="text-foreground">{fmtNaira(t.col.totalSchoolRetained, currency)}</strong></span>
-              </div>
-            </div>
-          );
-        })}
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-foreground">{paper.name} <span className="font-semibold text-muted-foreground">({paper.code})</span></span>
+                  <span className="block text-xs text-muted-foreground">
+                    {off ? (paper.id === 'admin' ? 'Not used on this sheet' : 'Needs a learner list first') : paper.what}
+                    {!off && onDocumentPrinted && saved !== 'none' && (saved === 'saved' ? ' · Saved' : ' · Changed since it was saved')}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      {(!hasRegister || !figuresAgree) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+          <p className="min-w-[14rem] flex-1 text-sm font-semibold text-amber-900 dark:text-amber-200">
+            {!hasRegister
+              ? 'No learners are entered for this section and term yet, so only the settlement can print.'
+              : `These do not match: the learner list has ${registerCount} learners and ${fmtNaira(registerAmount, currency)}, the settlement has ${calc.grand.count} and ${fmtNaira(calc.grand.amountPaid, currency)}.`}
+          </p>
+          {hasRegister && registerCount === calc.grand.count && listFeeUneven ? null : hasRegister ? (
+            <button
+              type="button"
+              onClick={() => openSheet(cfg.section, resolveIncludedTerms(cfg))}
+              className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
+            >
+              Use the learner list
+            </button>
+          ) : onEditList && (
+            <button
+              type="button"
+              onClick={editList}
+              className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
+            >
+              Add learners
+            </button>
+          )}
+        </div>
+      )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <button type="button" onClick={printSet} disabled={pickedCount === 0} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+            <PrinterIcon className="h-5 w-5" /> {pickedCount > 1 || sheets.length > 1 ? 'Print all as one' : 'Print'}
+          </button>
+          {onDocumentPrinted && (
+            <button type="button" onClick={saveSet} disabled={pickedCount === 0} className={`${QUIET} disabled:opacity-50`}>Save without printing</button>
+          )}
+          {!canvasOpen && (
+            <button type="button" onClick={() => setCanvasOpen(true)} className={QUIET}>Show preview</button>
+          )}
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <select
+              aria-label="File type for the settlement"
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
+              className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground sm:flex-initial"
+            >
+              <option value="pdf">Settlement in PDF</option>
+              <option value="docx">Settlement in Word</option>
+              <option value="xlsx">Settlement in Excel</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                if (exportFormat === 'pdf') void handleExportPdf();
+                else if (exportFormat === 'docx') handleExportDoc();
+                else handleExportXlsx();
+              }}
+              className={`${QUIET} inline-flex items-center gap-1.5`}
+            >
+              <ArrowDownTrayIcon className="h-4 w-4" /> Download
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">Printing also saves the papers. To keep them all in one PDF, press print and choose “Save as PDF”.</p>
       </div>
 
       {/* Live Consolidated At-a-Glance Summary Strip */}
       <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-300/60 dark:border-emerald-500/25 pb-1.5">
-          <span className="text-[10px] font-black uppercase tracking-wider text-emerald-950 dark:text-emerald-200">
-            At-a-Glance Settlement Total · {buildTermsSummary(calc.activeTerms)}
-          </span>
-          <span className="text-[10px] font-bold text-emerald-900/80 dark:text-emerald-300">
-            {cfg.section === 'junior_secondary'
-              ? 'Junior Secondary (JNR)'
-              : cfg.section === 'senior_secondary'
-                ? 'Senior Secondary (SNR)'
-                : cfg.section === 'secondary'
-                  ? 'Secondary (JNR + SNR Separate)'
-                  : 'Primary Section'}
-            {' · '}
-            {cfg.includeSchoolShareDoc !== false ? '2 Docs (Account + Admin)' : '1 Doc (Account Only)'}
-          </span>
-        </div>
+        <p className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
+          {SECTION_NAMES[cfg.section]}, {buildTermsSummary(calc.activeTerms)}
+        </p>
         <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-6' : 'sm:grid-cols-4'} gap-2.5`}>
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">
@@ -2711,243 +2237,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Document 2: Collapsible, Spacious Mobile-First School / Others Share Breakdown */}
-      {cfg.includeSchoolShareDoc !== false && (
-        <details className="rounded-xl border border-border bg-muted/20 p-3.5">
-          <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
-            <div className="min-w-0">
-              <p className="text-xs font-black text-foreground">
-                Document 2 — {calc.sPct}% School Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                {calc.recipients.length} offices · Total {calc.recipientPctTotal}% · Tap to edit ▾
-              </p>
-            </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${Math.abs(calc.recipientPctTotal - 100) < 0.01
-                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
-                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
-                }`}
-            >
-              {calc.recipientPctTotal}%
-            </span>
-          </summary>
-
-          <div className="mt-3 pt-3 border-t border-border/70 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {Math.abs(calc.recipientPctTotal - 100) >= 0.01 && calc.recipients.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const diff = Math.round((100 - calc.recipientPctTotal) * 100) / 100;
-                    setCfg((p) => {
-                      if (!p.schoolShareRecipients?.length) return p;
-                      const first = p.schoolShareRecipients[0];
-                      const nextFirstPct = Math.max(0, Math.round(((parseFloat(first.pct) || 0) + diff) * 100) / 100);
-                      return {
-                        ...p,
-                        schoolShareRecipients: p.schoolShareRecipients.map((r, idx) =>
-                          idx === 0 ? { ...r, pct: String(nextFirstPct) } : r,
-                        ),
-                      };
-                    });
-                    toast.success('Balanced recipient percentages cleanly to 100%.');
-                  }}
-                  className="min-h-9 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
-                >
-                  Auto-Balance 100%
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  setCfg((p) => ({
-                    ...p,
-                    schoolShareRecipients: [
-                      ...(p.schoolShareRecipients ?? []),
-                      { id: `row-${Date.now()}`, role: 'OTHER', pct: '0', accountNumber: '' },
-                    ],
-                  }))
-                }
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-black text-foreground"
-              >
-                <PlusIcon className="h-3.5 w-3.5" /> Add Office
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {calc.recipients.map((rec, idx) => (
-                <div key={rec.id} className="rounded-xl border border-border bg-card p-2.5 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
-                  <div className="flex items-center gap-2 sm:col-span-4">
-                    <input
-                      type="text"
-                      aria-label={`Recipient role ${idx + 1}`}
-                      value={rec.role}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCfg((p) => ({
-                          ...p,
-                          schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                            r.id === rec.id ? { ...r, role: val } : r,
-                          ),
-                        }));
-                      }}
-                      className="flex-1 min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Remove ${rec.role}`}
-                      onClick={() =>
-                        setCfg((p) => ({
-                          ...p,
-                          schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
-                        }))
-                      }
-                      className="sm:hidden min-h-11 min-w-11 flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shrink-0"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:contents">
-                    <div className="sm:col-span-2">
-                      <div className="relative">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="0.5"
-                          aria-label={`Percentage for ${rec.role}`}
-                          value={rec.pct}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCfg((p) => ({
-                              ...p,
-                              schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                                r.id === rec.id ? { ...r, pct: val } : r,
-                              ),
-                            }));
-                          }}
-                          className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 pr-6 text-base sm:text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
-                        />
-                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">%</span>
-                      </div>
-                    </div>
-                    <div className="sm:col-span-2 flex items-center justify-end text-sm sm:text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
-                      {fmtNaira(rec.grandAmt, currency)}
-                    </div>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <input
-                      type="text"
-                      aria-label={`Account number for ${rec.role}`}
-                      placeholder="Account No."
-                      value={rec.accountNumber}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCfg((p) => ({
-                          ...p,
-                          schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                            r.id === rec.id ? { ...r, accountNumber: val } : r,
-                          ),
-                        }));
-                      }}
-                      className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono text-foreground focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                  <div className="hidden sm:flex sm:col-span-1 justify-end">
-                    <button
-                      type="button"
-                      aria-label={`Remove ${rec.role}`}
-                      onClick={() =>
-                        setCfg((p) => ({
-                          ...p,
-                          schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
-                        }))
-                      }
-                      className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </details>
-      )}
-
-      {/* Clean Mobile-First Print, Save & Single Export Bar */}
-      <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-border">
-        <button
-          type="button"
-          onClick={() => {
-            if (typeof window !== 'undefined' && window.innerWidth < 768) {
-              setCanvasOpen(true);
-              setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-              return;
-            }
-            printSet();
-          }}
-          className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
-        >
-          <PrinterIcon className="h-4 w-4" />
-          <span>Print and save all ({pickedCount})</span>
-        </button>
-        <div className="grid grid-cols-2 sm:flex items-center gap-2">
-          {onDocumentPrinted && (
-            <button
-              type="button"
-              onClick={saveSet}
-              disabled={pickedCount === 0}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-            >
-              <span>Save all</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setPreviewFullscreen(false);
-              setCanvasOpen((v) => {
-                const next = !v;
-                if (next) {
-                  setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-                }
-                return next;
-              });
-            }}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors"
-          >
-            <EyeIcon className="h-4 w-4" />
-            <span>{canvasOpen ? 'Hide Preview' : 'Preview'}</span>
-          </button>
-        </div>
-        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto">
-          <select
-            aria-label="Choose settlement export format"
-            value={exportFormat}
-            onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
-            className="flex-1 sm:flex-initial min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
-          >
-            <option value="pdf">PDF (.pdf)</option>
-            <option value="docx">Word (.docx)</option>
-            <option value="xlsx">Excel (.xlsx)</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              if (exportFormat === 'pdf') void handleExportPdf();
-              else if (exportFormat === 'docx') handleExportDoc();
-              else handleExportXlsx();
-            }}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors shrink-0"
-          >
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            <span>Export</span>
-          </button>
-        </div>
-      </div>
-
       {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Portal Fullscreen) */}
       {canvasOpen && (() => {
         const previewNode = (
@@ -2961,49 +2250,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           >
           <div className={`flex flex-wrap items-center justify-between gap-2 bg-card border-b border-border px-3 py-2 ${previewFullscreen ? 'rounded-t-xl' : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-wider text-primary mr-1">
-                Live Preview
-              </span>
-              {([
-                { id: 'statement' as const, label: 'SBS · Statement', off: !hasRegister },
-                { id: 'schedule' as const, label: 'CS · Learner list', off: !hasRegister },
-                { id: 'account' as const, label: 'SET · Doc 1', off: false },
-                { id: 'admin' as const, label: `SET · Doc 2 (${calc.sPct}%)`, off: !hasDoc2 },
-              ]).map((part) => (
-                <label
-                  key={part.id}
-                  className={`inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-black transition-colors ${part.off
-                    ? 'cursor-not-allowed border-dashed border-border text-muted-foreground opacity-60'
-                    : picked[part.id]
-                      ? 'cursor-pointer border-primary/50 bg-primary/10 text-primary'
-                      : 'cursor-pointer border-border bg-background text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={picked[part.id]}
-                    disabled={part.off}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-
-                      setParts((p) => ({ ...p, [part.id]: on }));
-                    }}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  {part.label}
-                  {!part.off && onDocumentPrinted && (
-                    <span className={`text-[10px] font-bold ${savedByPart[part.id] === 'saved'
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : savedByPart[part.id] === 'changed'
-                        ? 'text-amber-800 dark:text-amber-300'
-                        : 'text-muted-foreground'
-                      }`}
-                    >
-                      {savedByPart[part.id] === 'saved' ? 'Saved' : savedByPart[part.id] === 'changed' ? 'Changed since saved' : 'Not saved'}
-                    </span>
-                  )}
-                </label>
-              ))}
+              <span className="text-sm font-bold text-foreground">What will print</span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
@@ -3029,14 +2276,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               >
                 {previewFullscreen ? 'Exit Full' : 'Full Screen'}
               </button>
-              <button
-                type="button"
-                onClick={printSet}
-                disabled={pickedCount === 0}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-[11px] font-black text-primary-foreground transition-colors"
-              >
-                <PrinterIcon className="h-3.5 w-3.5" /> Print {pickedCount > 1 ? `all ${pickedCount}` : ''}
-              </button>
+              {previewFullscreen && (
+                <button type="button" onClick={printSet} disabled={pickedCount === 0} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary/90">
+                  <PrinterIcon className="h-3.5 w-3.5" /> Print
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3055,33 +2299,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           </div>
 
-          {(!hasRegister || !figuresAgree) && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2">
-              <p className="min-w-[14rem] flex-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                {!hasRegister
-                  ? 'No learners are entered for this section and term, so SBS and CS are left out.'
-                  : `These do not match: the learner list has ${registerCount} learners and ${fmtNaira(registerAmount, currency)}, the settlement has ${calc.grand.count} and ${fmtNaira(calc.grand.amountPaid, currency)}.`}
-              </p>
-              {hasRegister && registerCount === calc.grand.count && listFeeUneven ? null : hasRegister ? (
-                <button
-                  type="button"
-                  onClick={syncAllTermsFromRegisters}
-                  className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
-                >
-                  Use the learner list
-                </button>
-              ) : onBackToSbs && (
-                <button
-                  type="button"
-                  onClick={onBackToSbs}
-                  className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
-                >
-                  Add learners
-                </button>
-              )}
-            </div>
-          )}
-
           <div className={`w-full bg-slate-200/90 dark:bg-slate-950/80 p-2.5 sm:p-4 ${previewFullscreen ? 'min-h-0 flex-1 overflow-auto rounded-b-xl' : ''}`}>
             <ScaledIframePreview html={liveCanvasHtml} label="Preview of the ticked documents" />
           </div>
@@ -3092,6 +2309,604 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         }
         return previewNode;
       })()}
+
+      {/* How the statement and the learner list are laid out */}
+      <details className="rounded-xl border border-border">
+        <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+          <span className="text-sm font-bold text-foreground">Change how the papers look</span>
+          <span className="text-xs text-muted-foreground">Account statement and learner list ▾</span>
+        </summary>
+        <div className="grid gap-3 border-t border-border p-3 text-sm font-semibold text-foreground sm:grid-cols-2 sm:p-4">
+          <label>Totals on the account statement
+            <select value={layout.totals} onChange={(e) => changeLayout({ totals: e.target.value as PaperLayout['totals'] })} className={`${QUIET} mt-1 w-full`}>
+              <option value="embedded">On the same page as the list</option>
+              <option value="separate_page">On a page of their own</option>
+              <option value="summary_only">Only the totals, no names</option>
+              <option value="none">No totals table</option>
+            </select>
+          </label>
+          <label>Order when there are several terms
+            <select value={layout.order} onChange={(e) => changeLayout({ order: e.target.value as PaperLayout['order'] })} className={`${QUIET} mt-1 w-full`}>
+              <option value="term_section">By term, then section</option>
+              <option value="section_term">By section, then term</option>
+            </select>
+          </label>
+          <label className="flex min-h-11 items-center gap-3">
+            <input type="checkbox" checked={layout.pagePerTerm} onChange={(e) => changeLayout({ pagePerTerm: e.target.checked })} className="h-5 w-5 accent-primary" /> Start each term on a new page
+          </label>
+          <label className="flex min-h-11 items-center gap-3">
+            <input type="checkbox" checked={layout.bySection} onChange={(e) => changeLayout({ bySection: e.target.checked })} className="h-5 w-5 accent-primary" /> Keep Primary, JSS and SSS apart
+          </label>
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+            <label className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" checked={layout.showSplit} onChange={(e) => changeLayout({ showSplit: e.target.checked })} className="h-5 w-5 accent-primary" /> Show each side’s share on the account statement
+            </label>
+            {layout.showSplit && (
+              <label className="flex items-center gap-2">Rillcod’s part %
+                <input type="number" min={0} max={100} value={layout.rillcodPct} onChange={(e) => changeLayout({ rillcodPct: e.target.value })} className={`${QUIET} w-24`} />
+              </label>
+            )}
+          </div>
+        </div>
+      </details>
+
+      {/* Everything that is worked out by the system, kept out of the way until it must change */}
+      <details open={figuresShown} className="rounded-xl border border-border">
+        <summary
+          onClick={(e) => { e.preventDefault(); setFiguresOpen(!figuresShown); }}
+          className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
+        >
+          <span className="text-sm font-bold text-foreground">Change the figures</span>
+          <span className="text-xs text-muted-foreground">Fee, learner numbers, split, offices, title and signatures {figuresShown ? '▴' : '▾'}</span>
+        </summary>
+        {figuresShown && (
+          <div className="space-y-4 border-t border-border p-3 sm:p-4">
+          {/* Verified Source Register Audit Link Banner */}
+          {(() => {
+            const linkedEntries = calc.activeTerms
+              .map((t) => ({ term: t, audit: cfg.sourceAudits?.[t] }))
+              .filter((x): x is { term: SettlementTermKey; audit: SettlementSourceAudit } => Boolean(x.audit && x.audit.receiptedCount > 0));
+            if (linkedEntries.length === 0) return null;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-xs text-foreground">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold">From the learner list:</span>
+                  {linkedEntries.map(({ term, audit }) => {
+                    const pKey = term === '1' ? 't1' : term === '2' ? 't2' : 't3';
+                    const entered = (parseInt(cfg.pupils[pKey], 10) || 0) + (calc.isSec ? (parseInt(cfg.sssPupils?.[pKey] || '', 10) || 0) : 0);
+                    const matches = entered === audit.receiptedCount;
+                    return (
+                      <span key={term} className="font-bold text-foreground">
+                        Term {term}: <strong>{audit.receiptedCount}</strong> paid
+                        {audit.receiptRange ? ` (${audit.receiptRange})` : ''}
+                        {audit.paymentPeriod ? ` · ${audit.paymentPeriod}` : ''}
+                        {!matches && (
+                          <span className="ml-1.5 inline-flex items-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 text-[9px] font-black">
+                            Typed {entered}, list has {audit.receiptedCount}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Per-Pupil Fee & Split Formula */}
+          <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-foreground">
+                {calc.isSec ? 'Junior Secondary (JSS 1–3) Fee Structure' : 'Primary Per-Pupil Fee & Split Formula'}
+              </span>
+              <span className="text-[10px] font-bold text-muted-foreground">
+                Split: Rillcod {calc.rPct}% · School/Others {calc.sPct}%
+              </span>
+            </div>
+            <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                  {calc.isSec ? 'JSS Paid / Student' : 'Amount Paid / Pupil'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={cfg.grossPerPupil}
+                  onChange={(e) => setCfg((p) => ({ ...p, grossPerPupil: e.target.value }))}
+                  className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                />
+              </div>
+              {cfg.enableDeduction !== false && (
+                <>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                      {calc.isSec ? 'JSS Less Deduction' : 'Less Deduction / Pupil'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={cfg.facilitiesPerPupil}
+                      onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                      {calc.isSec ? 'JSS Net Balance' : 'Balance / Pupil'}
+                    </span>
+                    <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+                      {fmtNaira(calc.balPerPupil, currency)}
+                    </div>
+                  </div>
+                </>
+              )}
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                  Rillcod % / School ({calc.sPct}%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={cfg.rillcodPct}
+                  onChange={(e) => setCfg((p) => ({ ...p, rillcodPct: e.target.value }))}
+                  className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                />
+              </div>
+            </div>
+
+            {calc.isSec && (
+              <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3 pt-2.5 border-t border-border/70`}>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                    SSS Paid / Student
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={cfg.sssGrossPerPupil}
+                    onChange={(e) => setCfg((p) => ({ ...p, sssGrossPerPupil: e.target.value }))}
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                  />
+                </div>
+                {cfg.enableDeduction !== false && (
+                  <>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                        SSS Less Deduction
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={cfg.sssFacilitiesPerPupil}
+                        onChange={(e) => setCfg((p) => ({ ...p, sssFacilitiesPerPupil: e.target.value }))}
+                        className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                        SSS Net Balance
+                      </span>
+                      <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+                        {fmtNaira(calc.sssBalPerPupil, currency)}
+                      </div>
+                    </div>
+                  </>
+                )}
+                <div className="flex items-end">
+                  <p className="text-[10px] text-muted-foreground leading-snug">
+                    JSS &amp; SSS are calculated separately in Doc 1{cfg.includeSchoolShareDoc !== false ? ` and combined into the ${calc.sPct}% pool in Doc 2.` : '.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Termly Pupil / Student Counts (shows only selected terms so 1-term view stays uncluttered) */}
+          <div className={`grid grid-cols-1 ${calc.activeTerms.length === 2 ? 'sm:grid-cols-2' : calc.activeTerms.length === 3 ? 'sm:grid-cols-3' : ''} gap-3`}>
+            {([
+              { key: 't1' as const, num: '1' as const, label: '1st Term', col: calc.t1 },
+              { key: 't2' as const, num: '2' as const, label: '2nd Term', col: calc.t2 },
+              { key: 't3' as const, num: '3' as const, label: '3rd Term', col: calc.t3 },
+            ]).filter((t) => calc.activeTerms.includes(t.num)).map((t) => {
+              return (
+                <div key={t.key} className="rounded-xl border border-border bg-background p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-black uppercase tracking-wider text-foreground">
+                      {t.label} {calc.isSec ? 'Students' : 'Pupils'}
+                    </label>
+                    {schoolId && (
+                      <button
+                        type="button"
+                        disabled={pullingCount}
+                        onClick={() => void pullActivePupilCount(t.num)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-card hover:bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground transition-colors disabled:opacity-40"
+                        title={calc.isSec ? 'Auto-pull JSS and SSS counts for this term' : 'Auto-pull enrolled pupil count for this term'}
+                      >
+                        <ArrowPathIcon className={`h-3 w-3 ${pullingCount ? 'animate-spin' : ''}`} />
+                        Pull
+                      </button>
+                    )}
+                  </div>
+                  {calc.isSec ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="block text-[9px] font-black uppercase tracking-wider text-muted-foreground mb-0.5">JSS</span>
+                        <input
+                          type="number"
+                          min={0}
+                          aria-label={`${t.label} Junior Secondary student count`}
+                          placeholder="JSS"
+                          value={cfg.pupils[t.key]}
+                          onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
+                          className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">SSS</span>
+                        <input
+                          type="number"
+                          min={0}
+                          aria-label={`${t.label} Senior Secondary student count`}
+                          placeholder="SSS"
+                          value={cfg.sssPupils?.[t.key] ?? ''}
+                          onChange={(e) => setCfg((p) => ({ ...p, sssPupils: { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }), [t.key]: e.target.value } }))}
+                          className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label={`${t.label} pupil count`}
+                      placeholder="e.g. 12"
+                      value={cfg.pupils[t.key]}
+                      onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
+                      className="w-full rounded-lg border border-border bg-card px-3 py-2 text-base font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                    />
+                  )}
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Rillcod ({calc.rPct}%): <strong className="text-foreground">{fmtNaira(t.col.rillcod, currency)}</strong></span>
+                    <span>School: <strong className="text-foreground">{fmtNaira(t.col.totalSchoolRetained, currency)}</strong></span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Document 2: Collapsible, Spacious Mobile-First School / Others Share Breakdown */}
+          {cfg.includeSchoolShareDoc !== false && (
+            <details className="rounded-xl border border-border bg-muted/20 p-3.5">
+              <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-foreground">
+                    Document 2 — {calc.sPct}% School Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {calc.recipients.length} offices · Total {calc.recipientPctTotal}% · Tap to edit ▾
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${Math.abs(calc.recipientPctTotal - 100) < 0.01
+                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                    }`}
+                >
+                  {calc.recipientPctTotal}%
+                </span>
+              </summary>
+
+              <div className="mt-3 pt-3 border-t border-border/70 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {Math.abs(calc.recipientPctTotal - 100) >= 0.01 && calc.recipients.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const diff = Math.round((100 - calc.recipientPctTotal) * 100) / 100;
+                        setCfg((p) => {
+                          if (!p.schoolShareRecipients?.length) return p;
+                          const first = p.schoolShareRecipients[0];
+                          const nextFirstPct = Math.max(0, Math.round(((parseFloat(first.pct) || 0) + diff) * 100) / 100);
+                          return {
+                            ...p,
+                            schoolShareRecipients: p.schoolShareRecipients.map((r, idx) =>
+                              idx === 0 ? { ...r, pct: String(nextFirstPct) } : r,
+                            ),
+                          };
+                        });
+                        toast.success('Balanced recipient percentages cleanly to 100%.');
+                      }}
+                      className="min-h-9 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
+                    >
+                      Auto-Balance 100%
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCfg((p) => ({
+                        ...p,
+                        schoolShareRecipients: [
+                          ...(p.schoolShareRecipients ?? []),
+                          { id: `row-${Date.now()}`, role: 'OTHER', pct: '0', accountNumber: '' },
+                        ],
+                      }))
+                    }
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-black text-foreground"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" /> Add Office
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {calc.recipients.map((rec, idx) => (
+                    <div key={rec.id} className="rounded-xl border border-border bg-card p-2.5 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
+                      <div className="flex items-center gap-2 sm:col-span-4">
+                        <input
+                          type="text"
+                          aria-label={`Recipient role ${idx + 1}`}
+                          value={rec.role}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCfg((p) => ({
+                              ...p,
+                              schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                                r.id === rec.id ? { ...r, role: val } : r,
+                              ),
+                            }));
+                          }}
+                          className="flex-1 min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove ${rec.role}`}
+                          onClick={() =>
+                            setCfg((p) => ({
+                              ...p,
+                              schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
+                            }))
+                          }
+                          className="sm:hidden min-h-11 min-w-11 flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shrink-0"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:contents">
+                        <div className="sm:col-span-2">
+                          <div className="relative">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              aria-label={`Percentage for ${rec.role}`}
+                              value={rec.pct}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCfg((p) => ({
+                                  ...p,
+                                  schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                                    r.id === rec.id ? { ...r, pct: val } : r,
+                                  ),
+                                }));
+                              }}
+                              className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 pr-6 text-base sm:text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                            />
+                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">%</span>
+                          </div>
+                        </div>
+                        <div className="sm:col-span-2 flex items-center justify-end text-sm sm:text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
+                          {fmtNaira(rec.grandAmt, currency)}
+                        </div>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <input
+                          type="text"
+                          aria-label={`Account number for ${rec.role}`}
+                          placeholder="Account No."
+                          value={rec.accountNumber}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCfg((p) => ({
+                              ...p,
+                              schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                                r.id === rec.id ? { ...r, accountNumber: val } : r,
+                              ),
+                            }));
+                          }}
+                          className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono text-foreground focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                      <div className="hidden sm:flex sm:col-span-1 justify-end">
+                        <button
+                          type="button"
+                          aria-label={`Remove ${rec.role}`}
+                          onClick={() =>
+                            setCfg((p) => ({
+                              ...p,
+                              schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
+                            }))
+                          }
+                          className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </details>
+          )}
+
+          {/* Collapsible Document Title, Options & Signatories */}
+          <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
+            <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+              <span className="text-xs font-black text-foreground">
+                Title, split and signatures
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Rillcod {calc.rPct}%, school {calc.sPct}%
+                {' · '}
+                {cfg.enableDeduction !== false ? 'facilities taken out first' : 'nothing taken out first'}
+                {' · '}
+                {cfg.includeSchoolShareDoc !== false ? 'with the school share paper' : 'no school share paper'}
+              </span>
+            </summary>
+            <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={QUIET} onClick={() => {
+                  setCfg((prev) => ({
+                    ...prev,
+                    documentTitle: buildOfficialHeading(schoolName, prev.section),
+                    enableDeduction: false,
+                    facilitiesPerPupil: '0',
+                    sssFacilitiesPerPupil: '0',
+                    includeSchoolShareDoc: false,
+                    rillcodPct: defaultRillcodPct || '70',
+                    schoolShareRecipients: STANDARD_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+                  }));
+                  toast.success('The standard split is on.');
+                }}>Use the standard split</button>
+                <button type="button" className={QUIET} onClick={() => {
+                  setCfg((prev) => ({
+                    ...prev,
+                    documentTitle: buildOfficialHeading(schoolName || 'WORD OF FAITH', prev.section),
+                    enableDeduction: true,
+                    deductionLabel: 'LESS FOR SCHOOL FACILITIES',
+                    includeSchoolShareDoc: true,
+                    grossPerPupil: WOF_DEFAULTS.grossPerPupil,
+                    facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+                    sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+                    sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+                    rillcodPct: WOF_DEFAULTS.rillcodPct,
+                    schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+                    preparedBy: WOF_DEFAULTS.preparedBy,
+                    auditedBy: WOF_DEFAULTS.auditedBy,
+                    approvedBy: WOF_DEFAULTS.approvedBy,
+                  }));
+                  toast.success('The Word of Faith split is on.');
+                }}>Use the Word of Faith split</button>
+                <button type="button" className={QUIET} onClick={saveAsSchoolTemplate}>Keep this as the school’s usual set-up</button>
+                <button type="button" className={QUIET} onClick={startSheetAgain}>Start this sheet again</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                    Official Document Title
+                  </label>
+                  <input
+                    type="text"
+                    value={cfg.documentTitle}
+                    onChange={(e) => setCfg((p) => ({ ...p, documentTitle: e.target.value }))}
+                    className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                    Academic Session / Year
+                  </label>
+                  <input
+                    type="text"
+                    value={cfg.sessionLabel}
+                    onChange={(e) => setCfg((p) => ({ ...p, sessionLabel: e.target.value }))}
+                    placeholder="2025/2026 ACADEMIC SESSION"
+                    className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={cfg.enableDeduction !== false}
+                    onChange={(e) => setCfg((p) => ({ ...p, enableDeduction: e.target.checked }))}
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                  <span>Deduct Facilities before Split</span>
+                </label>
+                {cfg.enableDeduction !== false && (
+                  <input
+                    type="text"
+                    aria-label="Deduction line label"
+                    value={cfg.deductionLabel}
+                    onChange={(e) => setCfg((p) => ({ ...p, deductionLabel: e.target.value }))}
+                    placeholder="LESS FOR SCHOOL FACILITIES"
+                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={cfg.includeSchoolShareDoc !== false}
+                      onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
+                      className="h-3.5 w-3.5 accent-emerald-700"
+                    />
+                    <span>Include Doc 2 ({calc.sPct}% School Breakdown)</span>
+                  </label>
+                  {cfg.includeSchoolShareDoc !== false && calc.activeTerms.length > 1 && (
+                    <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-black">
+                      <button
+                        type="button"
+                        onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: false }))}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm === false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                        title="One combined Doc 2 page showing all active terms together"
+                      >
+                        1 Combined Doc 2
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: true }))}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm !== false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                        title="1 Master Doc 1 sheet + 1 separate Doc 2 payout sheet for each active term"
+                      >
+                        Doc 2 By Term ({calc.activeTerms.length})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Prepared By</label>
+                  <input
+                    type="text"
+                    value={cfg.preparedBy}
+                    onChange={(e) => setCfg((p) => ({ ...p, preparedBy: e.target.value }))}
+                    placeholder="Prepared by name"
+                    className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Audited By</label>
+                  <input
+                    type="text"
+                    value={cfg.auditedBy}
+                    onChange={(e) => setCfg((p) => ({ ...p, auditedBy: e.target.value }))}
+                    placeholder="Audited by name"
+                    className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Approved By</label>
+                  <input
+                    type="text"
+                    value={cfg.approvedBy}
+                    onChange={(e) => setCfg((p) => ({ ...p, approvedBy: e.target.value }))}
+                    placeholder="Approved by name"
+                    className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+                  />
+                </div>
+              </div>
+            </div>
+          </details>
+          </div>
+        )}
+      </details>
     </div>
   );
 }

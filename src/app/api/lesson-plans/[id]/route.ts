@@ -10,6 +10,7 @@ import { parseTermActivities } from "@/lib/academic/school-programme-standing";
 import { carriedWeeks } from "@/lib/academic/term-scheme";
 import { markChangedTopics } from "@/lib/academic/plan-from-release";
 import { logAudit } from "@/lib/audit/log";
+import { publishBlocked } from "@/lib/config/platform-rules";
 import { requireSupabaseWrite } from "@/lib/supabase/require-result";
 import {
   loadCleanupPolicy,
@@ -222,6 +223,11 @@ export async function PATCH(
     "progression_term_status_update",
   ]) {
     if (key in body) patchBody[key] = body[key];
+  }
+
+  if (patchBody.status === "published" && existingPlanRow.status !== "published") {
+    const blocked = await publishBlocked(createAdminClient(), user.role, "lesson");
+    if (blocked) return NextResponse.json({ error: blocked, code: "ADMIN_PUBLISHES" }, { status: 403 });
   }
 
   // The office fixes when a class starts and when its tests are; a teacher works to them.

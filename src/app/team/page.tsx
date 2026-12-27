@@ -74,7 +74,7 @@ const divisions: DivisionCard[] = [
     division: "Software & AI Platform",
     image: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.03 PM (1).jpeg",
     summary:
-      "Operates the Rillcod Academy web platform powering live classes, CBT assessments, attendance tracking, termly school performance books, and parent visibility.",
+      "Operates the Rillcod Technologies web platform powering live classes, CBT assessments, attendance tracking, termly school performance books, and parent visibility.",
     focusAreas: ["Student & Parent Portals", "Automated Termly Reports", "Live Classrooms"],
     deliverables: [
       "Unified student, teacher, parent, and school partner portals",

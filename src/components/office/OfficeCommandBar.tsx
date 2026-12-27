@@ -23,7 +23,7 @@ export function OfficeCommandBar() {
       { id: 'groups', label: 'Go to WhatsApp Groups', hint: 'Conversations', run: () => office.setWorkspace('inbox', 'groups') },
       { id: 'feedback', label: 'Go to Feedback', hint: 'Conversations', run: () => office.setWorkspace('feedback') },
       { id: 'duty', label: 'Go to Duty Roster', hint: 'Today', run: () => office.setWorkspace('duty') },
-      { id: 'crm', label: 'Go to Retention (CRM)', hint: 'Relationships', run: () => office.setWorkspace('crm') },
+      { id: 'crm', label: 'Go to Contacts', hint: 'Families, schools and enquiries', run: () => office.setWorkspace('crm') },
       { id: 'newsletters', label: 'Go to Newsletters', hint: 'Relationships', run: () => office.setWorkspace('newsletters') },
       { id: 'automation', label: 'Go to Automations', hint: 'Operations', run: () => office.setWorkspace('settings', 'automation') },
       { id: 'templates', label: 'Go to Message Templates', hint: 'Operations', run: () => office.setWorkspace('settings', 'templates') },

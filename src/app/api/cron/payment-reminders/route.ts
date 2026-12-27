@@ -18,6 +18,8 @@ import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { SPECIAL_BALANCE_PATH } from '@/lib/registration/enrollment-types';
 import { resolveApprovedTemplate } from '@/lib/communication/template-registry';
 import { DEFAULT_CONFIG, parseBillingAutomationConfig } from '@/app/api/billing/automation/config';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { registeredProgrammeName } from '@/lib/registration/programme-label';
 import { cronInterval } from '@/lib/operations/cron-registry';
@@ -96,6 +98,13 @@ async function handle(req: NextRequest) {
   }
   if (!governance.finance_messages_enabled) {
     return NextResponse.json({ success: true, disabled: true, reason: 'finance_master_switch', scanned: 0, remindedEmail: 0, remindedWhatsapp: 0, skipped: 0, capped: 0 });
+  }
+
+  try {
+    const { timings } = await loadOfficeAutomationControls(admin as any);
+    if (!(await goesNow(admin as any, 'family_fees', timings.family_fees))) return NextResponse.json(NOT_THIS_WEEK);
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
   }
 
   const settings = {

@@ -70,8 +70,6 @@ function isNavActive(pathname: string, href: string, isAdmin: boolean) {
   const targetPath = href.split("?")[0].replace(/\/$/, "") || "/";
   const currentPath = pathname.replace(/\/$/, "") || "/";
   if (targetPath === "/dashboard") return currentPath === targetPath;
-  // Logins and Accounts are parts of People, not of Students.
-  if (["/dashboard/users", "/dashboard/students/resend-credentials"].includes(currentPath)) return targetPath === "/dashboard/records";
   // An admin reaches Students, Parents and Teachers through People; others have them in their own menu.
   if (targetPath === "/dashboard/records" && isAdmin && ["/dashboard/students", "/dashboard/parents", "/dashboard/teachers"].some((part) => currentPath === part || currentPath.startsWith(`${part}/`))) return true;
   return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
@@ -350,13 +348,13 @@ export default function DashboardNavigation() {
             icon: ChatBubbleLeftEllipsisIcon,
           },
           {
-            name: "Contact Directory",
-            href: "/dashboard/customer-book",
+            name: "Contacts",
+            href: "/dashboard/office?workspace=crm",
             icon: ClipboardDocumentListIcon,
           },
           { divider: true, label: "People" },
           {
-            // One place: Everyone, Logins and Accounts are its tabs.
+            // One place: Accounts, Students, Parents and Teachers are its tabs.
             name: "People",
             href: "/dashboard/records",
             icon: ClipboardDocumentListIcon,
@@ -598,7 +596,7 @@ export default function DashboardNavigation() {
             icon: ClipboardDocumentCheckIcon,
           },
           {
-            name: "Parent QR Claims",
+            name: "Parents and Children",
             href: "/dashboard/parent-claims",
             icon: ShieldCheckIcon,
           },
@@ -919,7 +917,7 @@ export default function DashboardNavigation() {
             icon: ClipboardDocumentCheckIcon,
           },
           {
-            name: "Parent QR Claims",
+            name: "Parents and Children",
             href: "/dashboard/parent-claims",
             icon: ShieldCheckIcon,
           },

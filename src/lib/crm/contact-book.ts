@@ -5,6 +5,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { crmStageRank, normalizeCrmStage } from '@/lib/crm/stages';
+import { addAlsoSaid, addChild, fillBlanks } from '@/lib/crm/first-answer';
 
 type AnySupabase = SupabaseClient<any>;
 
@@ -78,6 +79,13 @@ export function normalizeCrmEmail(email: string | null | undefined): string | nu
   return e || null;
 }
 
+/** The latest matching record. Asking for "exactly one" found nobody once a contact was
+ *  on file twice, and so filed the person a third time. */
+async function latest(query: any): Promise<any | null> {
+  const { data } = await query.order('updated_at', { ascending: false }).limit(1);
+  return data?.[0] ?? null;
+}
+
 /** Prefer enrolled portal parent; else book row. One contact_id for crm_* writes. */
 export async function resolveCanonicalCrmContactId(
   sb: AnySupabase,
@@ -100,12 +108,10 @@ export async function resolveCanonicalCrmContactId(
   }
 
   if (!bookId && email) {
-    const { data } = await sb.from('customer_contact_book').select('id').eq('email', email).maybeSingle();
-    bookId = data?.id ?? null;
+    bookId = (await latest(sb.from('customer_contact_book').select('id').eq('email', email)))?.id ?? null;
   }
   if (!bookId && phone) {
-    const { data } = await sb.from('customer_contact_book').select('id').eq('phone', phone).maybeSingle();
-    bookId = data?.id ?? null;
+    bookId = (await latest(sb.from('customer_contact_book').select('id').in('phone', phoneLookupKeys(phone))))?.id ?? null;
   }
 
   if (bookId) return { contactId: bookId, kind: 'book', bookId };
@@ -126,31 +132,36 @@ export type UpsertBookParentParams = {
   formId?: string | null;
   formTitle?: string | null;
   extraMeta?: Record<string, unknown>;
+  /** Only when the person is correcting their own details. Everybody else fills gaps. */
+  replaces?: boolean;
 };
 
-type BookRow = { id: string; role: string | null; source: string | null; metadata: Record<string, unknown> | null };
+type BookRow = {
+  id: string; user_id: string | null; role: string | null; source: string | null; metadata: Record<string, unknown> | null;
+  full_name: string | null; email: string | null; phone: string | null; school_name: string | null; class_name: string | null;
+};
 
-async function findBookContact(
+export async function findBookContact(
   sb: AnySupabase,
   opts: { userId?: string | null; email?: string | null; phone?: string | null },
 ): Promise<BookRow | null> {
   const email = normalizeCrmEmail(opts.email);
   const phone = normalizeCrmPhone(opts.phone);
-  const select = 'id, role, source, metadata, phone';
+  const select = 'id, user_id, role, source, metadata, full_name, email, phone, school_name, class_name';
+  // A row that belongs to another account is another person, even on the same phone.
+  const theirs = (row: BookRow | null) => (row && !(opts.userId && row.user_id && row.user_id !== opts.userId) ? row : null);
 
   if (opts.userId) {
-    const { data } = await sb.from('customer_contact_book').select(select).eq('user_id', opts.userId).maybeSingle();
+    const data = await latest(sb.from('customer_contact_book').select(select).eq('user_id', opts.userId));
     if (data) return data as BookRow;
   }
   if (email) {
-    const { data } = await sb.from('customer_contact_book').select(select).eq('email', email).maybeSingle();
-    if (data) return data as BookRow;
+    const data = await latest(sb.from('customer_contact_book').select(select).eq('email', email));
+    if (theirs(data)) return data as BookRow;
   }
   if (phone) {
-    for (const key of phoneLookupKeys(phone)) {
-      const { data } = await sb.from('customer_contact_book').select(select).eq('phone', key).maybeSingle();
-      if (data) return data as BookRow;
-    }
+    const data = await latest(sb.from('customer_contact_book').select(select).in('phone', phoneLookupKeys(phone)));
+    if (theirs(data)) return data as BookRow;
     const suffix = phone.slice(-10);
     if (suffix.length === 10) {
       const { data: rows } = await sb
@@ -158,14 +169,17 @@ async function findBookContact(
         .select(select)
         .ilike('phone', `%${suffix}`)
         .limit(12);
-      const match = (rows ?? []).find((r: { phone?: string | null }) => phonesMatch(r.phone, phone));
+      const match = (rows ?? []).find((r: BookRow) => phonesMatch(r.phone, phone) && theirs(r));
       if (match) return match as BookRow;
     }
   }
   return null;
 }
 
-/** Find-or-create parent in customer_contact_book (intake SoT). */
+/**
+ * The one door into Contacts. Every form, claim, payment, message and staff action saves here:
+ * it finds the person first, keeps the first answer, fills what is empty, and joins the child.
+ */
 export async function upsertBookParent(
   sb: AnySupabase,
   params: UpsertBookParentParams,
@@ -184,43 +198,45 @@ export async function upsertBookParent(
     const nextRole = params.role && shouldUpgradeBookRole(existing.role, params.role)
       ? params.role
       : undefined;
-    const children = Array.isArray(meta.children) ? [...(meta.children as Record<string, unknown>[])] : [];
-    if (params.childEntry) {
-      const name = String(params.childEntry.name ?? '').toLowerCase();
-      const idx = children.findIndex((c) => String(c.name ?? '').toLowerCase() === name);
-      if (idx >= 0) children[idx] = { ...children[idx], ...params.childEntry };
-      else children.push(params.childEntry);
-    }
+    const children = addChild(meta.children, params.childEntry);
+    const said = { full_name: params.fullName, email, phone, school_name: params.schoolName, class_name: params.className };
+    const { fill, differs } = fillBlanks({ ...existing, phone: normalizeCrmPhone(existing.phone) }, said);
+    if (params.replaces) Object.assign(fill, differs);
     const formLeads = Array.isArray(meta.form_leads) ? [...(meta.form_leads as string[])] : [];
     if (params.formId && !formLeads.includes(params.formId)) formLeads.push(params.formId);
 
-    await sb.from('customer_contact_book').update({
-      full_name: params.fullName,
-      phone: phone ?? undefined,
-      email: email ?? undefined,
-      school_name: params.schoolName ?? undefined,
-      class_name: params.className ?? undefined,
+    const patch = (values: Record<string, unknown>, also: Record<string, unknown>) => ({
+      ...values,
       last_channel: params.lastChannel || 'consent_form',
       ...(nextSource ? { source: nextSource } : {}),
       ...(nextRole ? { role: nextRole } : {}),
-      ...(params.userId ? { user_id: params.userId } : {}),
+      ...(params.userId && !existing.user_id ? { user_id: params.userId } : {}),
       updated_at: now,
       metadata: {
         ...meta,
         ...params.extraMeta,
+        also_said: addAlsoSaid(meta.also_said, also, now),
         children,
         form_leads: formLeads,
         ...(params.formTitle ? { last_form_title: params.formTitle } : {}),
         ...(params.formId ? { last_form_id: params.formId } : {}),
       },
-    }).eq('id', existing.id);
+    });
+    const save = (values: object) => sb.from('customer_contact_book').update(values).eq('id', existing.id);
+    let { error } = await save(patch(fill, params.replaces ? {} : differs));
+    if (error?.code === '23505') {
+      // That email or phone is on another record. Save the rest, and keep it here as also said.
+      const { email: otherEmail, phone: otherPhone, ...rest } = fill;
+      ({ error } = await save(patch(rest, { ...differs, email: otherEmail ?? differs.email, phone: otherPhone ?? differs.phone })));
+    }
+    if (error) console.error('[contacts] could not update', existing.id, error.message);
     return existing.id;
   }
 
-  const { data: created } = await sb.from('customer_contact_book').insert({
+  const row = (own: { phone: string | null }) => ({
     full_name: params.fullName,
     email,
-    phone,
+    phone: own.phone,
     role: params.role || 'parent',
     user_id: params.userId ?? null,
     source: params.source || 'consent_form',
@@ -228,7 +244,8 @@ export async function upsertBookParent(
     school_name: params.schoolName || null,
     class_name: params.className || null,
     metadata: {
-      children: params.childEntry ? [params.childEntry] : [],
+      children: addChild([], params.childEntry),
+      ...(phone && !own.phone ? { shares_phone: phone } : {}),
       form_leads: params.formId ? [params.formId] : [],
       ...(params.formTitle ? { last_form_title: params.formTitle } : {}),
       ...(params.formId ? { last_form_id: params.formId } : {}),
@@ -237,8 +254,16 @@ export async function upsertBookParent(
     confirmed_at: now,
     created_at: now,
     updated_at: now,
-  }).select('id').single();
-
+  });
+  const add = (values: object) => sb.from('customer_contact_book').insert(values).select('id').single();
+  let { data: created, error } = await add(row({ phone }));
+  if (error?.code === '23505') {
+    // Saved by another way in a moment ago, or two parents who share one phone.
+    const saved = await findBookContact(sb, { userId: params.userId, email });
+    if (saved) return upsertBookParent(sb, params);
+    ({ data: created, error } = await add(row({ phone: null })));
+  }
+  if (error) console.error('[contacts] could not save', error.message);
   return created?.id ?? null;
 }
 

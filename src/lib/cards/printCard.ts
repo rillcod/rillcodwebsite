@@ -1,5 +1,5 @@
 // Shared card print utilities — single source of truth for card config + HTML generation.
-// Used by: students/page, students/bulk-register, students/card-builder, identity-cards.
+// Used by the card studio, the learner list and bulk register.
 
 import { printInFrame } from '@/lib/print/print-document';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';

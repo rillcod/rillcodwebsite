@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
+import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 import { enqueueWhatsApp } from '@/lib/whatsapp/send';
@@ -36,6 +37,7 @@ async function handle(req: NextRequest) {
     if (!controls.marketing_enabled || !controls.form_followup_enabled) {
       return NextResponse.json({ success: true, disabled: true, reason: !controls.marketing_enabled ? 'marketing_master_switch' : 'form_followup_switch' });
     }
+    if (!(await goesNow(sb as any, 'form_followup', controls.timings.form_followup))) return NextResponse.json(NOT_THIS_WEEK);
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
   }

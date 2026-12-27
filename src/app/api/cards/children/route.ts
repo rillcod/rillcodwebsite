@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { cardStatusNow } from '@/lib/cards/status';
 import { getParentLinkScope } from '@/lib/parents/links';
 
 /**
@@ -44,5 +45,5 @@ export async function GET() {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ data: cards ?? [] });
+  return NextResponse.json({ data: (cards ?? []).map((card: any) => ({ ...card, status: cardStatusNow(card) })) });
 }

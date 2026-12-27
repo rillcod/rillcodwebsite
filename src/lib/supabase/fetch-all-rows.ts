@@ -7,7 +7,9 @@ export async function fetchAllSupabaseRows<T>(
   const rows: T[] = [];
   for (let page = 0; page < maxPages; page += 1) {
     const from = page * pageSize;
-    const result = await loadPage(from, from + pageSize - 1);
+    // Without a fixed order the database may repeat one row and skip another between pages.
+    const query = loadPage(from, from + pageSize - 1) as any;
+    const result: { data: T[] | null; error: { message: string } | null } = await (typeof query?.order === 'function' ? query.order('id', { ascending: true }) : query);
     if (result.error) return { data: rows, error: result.error };
     const batch = result.data ?? [];
     rows.push(...batch);

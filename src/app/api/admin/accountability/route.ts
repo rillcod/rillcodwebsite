@@ -5,6 +5,8 @@ import type { Database } from '@/types/supabase';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
+import { roughBirthday } from '@/lib/students/learner-details';
+import { readRules } from '@/lib/config/platform-rules';
 import {
   classifyStudentSessionStatus,
   getSessionBoundary,
@@ -95,14 +97,15 @@ export async function GET() {
       Promise.all([
         db.rpc('get_academic_coverage' as never),
         fetchAllSupabaseRows<any>((from, to) =>
-          db.from('accountability_people_mv' as never).select('*').range(from, to),
+          db.from('accountability_people_mv' as never).select('*').order('id').range(from, to),
         ),
         db.rpc('get_report_backlog' as never),
         fetchAllSupabaseRows<{ id: string; role: string; school_id: string | null; class_id: string | null; created_at: string | null; metadata: any }>((from, to) =>
           db
             .from('portal_users')
-            .select('id, role, school_id, class_id, created_at, metadata')
-            .eq('is_deleted', false)
+            .select('id, role, school_id, class_id, created_at, metadata, gender, date_of_birth')
+            .not('is_deleted', 'is', true)
+            .order('id')
             .range(from, to),
         ),
         db.from('app_settings')
@@ -118,12 +121,14 @@ export async function GET() {
           db
             .from('classes')
             .select('id, name, school_id, term_id, teacher_id, status')
+            .order('id')
             .range(from, to),
         ),
         fetchAllSupabaseRows<{ student_id: string; class_id: string; status: string | null; started_at: string | null; ended_at: string | null; reinstated_at: string | null; term_id: string | null }>((from, to) =>
           (db as any)
             .from('class_term_rosters')
             .select('student_id, class_id, status, started_at, ended_at, reinstated_at, term_id')
+            .order('id')
             .range(from, to),
         ),
       ]),
@@ -143,6 +148,8 @@ export async function GET() {
     return NextResponse.json({ error: peopleRes.error.message }, { status: 500 });
   }
 
+  const recordsRes = await fetchAllSupabaseRows<{ user_id: string; gender: string | null; date_of_birth: string | null }>((from, to) =>
+    db.from('students').select('user_id, gender, date_of_birth').not('user_id', 'is', null).range(from, to) as any);
   const coverageData = (coverageRes.data ?? null) as any;
   const activeTermId: string | null = coverageData?.term_context?.term_id ?? null;
 
@@ -291,6 +298,18 @@ export async function GET() {
     };
   });
 
+  // What is still blank on this session's learners, so the office can see where to ask.
+  const blank = { gender: 0, birthday: 0, contact: 0 };
+  const enrolled = people.filter((p: any) => String(p.role || '').toLowerCase() === 'student' && p.session_scope !== 'archive');
+  const recordOf = new Map((recordsRes.data ?? []).map((r: any) => [r.user_id, r]));
+  for (const p of enrolled) {
+    const account = liveUserMap.get(p.id) as any;
+    const record = recordOf.get(p.id) as any;
+    if (!String(account?.gender ?? record?.gender ?? '').trim()) blank.gender += 1;
+    if (roughBirthday(account?.date_of_birth) && roughBirthday(record?.date_of_birth)) blank.birthday += 1;
+    if (!p.has_parent_contact && !p.has_parent_email) blank.contact += 1;
+  }
+
   const mvRoleCounts = countByRole(people);
   const liveRoleCounts = liveRoleRes.error ? null : countByRole(liveRoleRes.data ?? []);
   const liveTotal = liveRoleCounts
@@ -304,13 +323,8 @@ export async function GET() {
     dataQualityWarnings.push(`The accountability cache contains ${people.length} people while the live account source contains ${liveTotal}. Refresh the cache before acting on totals.`);
   }
   let accountabilityAutoFix = false;
-  if (!settingsRes.error && settingsRes.data?.value) {
-    try {
-      const configured = JSON.parse(settingsRes.data.value) as Record<string, unknown>;
-      accountabilityAutoFix = configured.accountability_auto_fix_class_mismatch === true;
-    } catch {
-      dataQualityWarnings.push('Accountability automation settings are invalid. Automatic repair is safely off.');
-    }
+  if (!settingsRes.error) {
+    accountabilityAutoFix = readRules('lms.ops.permissions', settingsRes.data?.value).accountability_auto_fix_class_mismatch;
   }
 
   return NextResponse.json(
@@ -318,6 +332,7 @@ export async function GET() {
       coverage: coverageData,
       people,
       schools_summary: schoolsSummary,
+      records: recordsRes.error ? null : { learners: enrolled.length, blank },
       backlog: backlogRes.error ? null : (backlogRes.data ?? null),
       census: {
         total: people.length,

@@ -7,5 +7,9 @@ export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs') {
         const { ensureR2Ready } = await import('@/lib/r2/client');
         await ensureR2Ready();
+        const { readTermStarts } = await import('@/lib/server/term-starts');
+        await readTermStarts();
+        // A date changed in Settings reaches every running copy of the app within the hour.
+        setInterval(() => { void readTermStarts(); }, 60 * 60_000).unref?.();
     }
 }

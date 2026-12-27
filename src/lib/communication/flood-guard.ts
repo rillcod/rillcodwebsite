@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { loadRules } from '@/lib/config/platform-rules';
 
 /**
  * The one check every automatic message passes before it leaves, whichever job wrote it.
@@ -9,10 +10,11 @@ import { loadOfficeAutomationControls } from '@/lib/communication/automation-con
  * be emptied or unreachable, and then nothing stood between a faulty job and a family's
  * inbox. This reads the delivery log in the database, so it holds after a restart too.
  */
-export type HeldReason = 'all_paused' | 'same_message' | 'daily_limit';
+export type HeldReason = 'all_paused' | 'channel_off' | 'same_message' | 'daily_limit';
 
 export const HELD_REASON_TEXT: Record<HeldReason, string> = {
   all_paused: 'Held: automatic messages are switched off.',
+  channel_off: 'Held: this kind of automatic message is switched off in Settings.',
   same_message: 'Held: this person already got the same message today.',
   daily_limit: 'Held: this person already got the most messages allowed in a day.',
 };
@@ -34,6 +36,8 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 
 export function heldReason(input: {
   paused: boolean;
+  /** Automatic emails, or automatic WhatsApp messages, are switched off in Settings. */
+  channelOff?: boolean;
   limit: number;
   subject: string;
   /** Subjects of automatic messages this person was sent in the last day. */
@@ -41,6 +45,7 @@ export function heldReason(input: {
 }): HeldReason | null {
   if (alwaysSends(input.subject)) return null;
   if (input.paused) return 'all_paused';
+  if (input.channelOff) return 'channel_off';
   if (input.sentToday.some((s) => sameText(s, input.subject))) return 'same_message';
   if (input.sentToday.filter((s) => !alwaysSends(s)).length >= input.limit) return 'daily_limit';
   return null;
@@ -64,10 +69,13 @@ export async function checkFlood(
         .in('status', ['sent', 'delivered', 'read'])
         .gte('created_at', dayAgo)
         .limit(100);
-    const [controls, { data, error }] = await Promise.all([loadOfficeAutomationControls(db), log]);
+    const [controls, rules, { data, error }] = await Promise.all([
+      loadOfficeAutomationControls(db), loadRules(db, 'lms.ops.communication'), log,
+    ]);
     if (error) throw new Error(error.message);
     return heldReason({
       paused: !controls.automatic_messages_enabled,
+      channelOff: message.channel === 'email' ? !rules.allow_email_notifications : !rules.allow_whatsapp_notifications,
       limit: controls.messages_per_person_per_day,
       subject: message.subject,
       sentToday: (data ?? []).map((row: { metadata: { subject?: string } | null }) => String(row.metadata?.subject ?? '')),

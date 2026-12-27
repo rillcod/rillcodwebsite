@@ -25,7 +25,7 @@ const publicConsentRoute = readFileSync(
 const recordsPage = readFileSync(
   join(process.cwd(), 'src/app/dashboard/records/page.tsx'),
   'utf8',
-);
+) + readFileSync(join(process.cwd(), 'src/components/people/PersonPanel.tsx'), 'utf8');
 const recordsRoute = readFileSync(
   join(process.cwd(), 'src/app/api/records/route.ts'),
   'utf8',
@@ -78,8 +78,8 @@ describe('Records & Family Directory enhancements', () => {
 
   it('persists filters in URL and offers RC code copy, claim link copy, and family filters', () => {
     expect(recordsPage).toContain('window.history.replaceState(null, \'\', targetUrl)');
-    expect(recordsPage).toContain("'No parent linked'");
-    expect(recordsPage).toContain("'Has brothers or sisters'");
+    expect(recordsPage).toContain("No parent linked");
+    expect(recordsPage).toContain("Has brothers or sisters");
     expect(recordsPage).toContain('Copy parent link');
     expect(recordsPage).toContain('Write report');
   });

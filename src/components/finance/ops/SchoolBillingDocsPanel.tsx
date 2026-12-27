@@ -40,11 +40,14 @@ import { classifyBillingSection,
   nextSequentialReceiptNo,
   normalizeCollectionClass,
 } from '@/lib/billing/class-grouping';
-import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
+import { LearnerListPanel } from './LearnerListPanel';
+import { readRegister } from '@/lib/billing/document-set';
+import type { ManualSheetEntry } from '@/lib/billing/statement-html';
+import { savedLists } from '@/lib/finance/learner-list';
 import { FinanceWorkspaceSyncBar } from './FinanceWorkspaceSyncBar';
 import { registerRole, deriveDocCoverage, type DocCoverage } from '@/lib/billing/doc-coverage';
 import { joinPrintableDocuments, prepareSavedDocument } from '@/lib/billing/join-documents';
-import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
+import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSection } from './SpecialSettlementSheetPanel';
 import { ScaledIframePreview } from './ScaledIframePreview';
 import { AiFinanceBatchImportModal, type AiPreloadRow } from './AiFinanceBatchImportModal';
 import { BillingArchiveList } from './BillingArchiveList';
@@ -57,6 +60,16 @@ const LIVE_SCHOOL_TERM = liveSchoolTermRef();
 const YEAR_OPTIONS = academicYearOptions().map((p) => periodStartYear(p)).filter(Boolean);
 
 /** Canonical titles — used in the app UI and every printable HTML header. */
+/** The names shown in lists. The headings printed on the papers stay as they are. */
+const PLAIN_NAMES: Record<DocType, string> = {
+  billing_statement: 'Account statement',
+  manual_sheet: 'Learner list',
+  settlement_pack: 'Settlement',
+  payment_register: 'Receipt register',
+  attendance_roster: 'Attendance bill',
+  fee_slips: 'Fee slips',
+};
+
 const DOC_META: Record<DocType, {
   code: string;
   title: string;
@@ -114,6 +127,10 @@ const DOC_META: Record<DocType, {
     uiTone: 'indigo',
   },
 };
+
+const LIST_META = Object.fromEntries(
+  Object.entries(DOC_META).map(([k, m]) => [k, { ...m, title: PLAIN_NAMES[k as DocType], short: PLAIN_NAMES[k as DocType] }]),
+) as typeof DOC_META;
 
 interface School {
   id: string;
@@ -508,7 +525,15 @@ export function SchoolBillingDocsPanel() {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
-  const [docType, setDocType] = useState<DocType>('billing_statement');
+  const [docType, showDocType] = useState<DocType>('billing_statement');
+  const [showSaved, setShowSaved] = useState(false);
+  // Once a person opens a tab, the page stops choosing one for them.
+  const tabChosenRef = useRef(false);
+  const setDocType = useCallback((next: DocType) => {
+    tabChosenRef.current = true;
+    setShowSaved(false);
+    showDocType(next);
+  }, []);
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState('');
   const [termNumber, setTermNumber] = useState<string>(LIVE_SCHOOL_TERM.termNumber);
@@ -553,7 +578,6 @@ export function SchoolBillingDocsPanel() {
   const [recalledSettlementConfig, setRecalledSettlementConfig] = useState<Partial<SettlementConfig> | null>(null);
   const [recalledManualEntries, setRecalledManualEntries] = useState<ManualSheetEntry[] | null>(null);
   const [lastStatementHtml, setLastStatementHtml] = useState<string | null>(null);
-  const [manualSheetCount, setManualSheetCount] = useState(0);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
   const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string; combined?: boolean } | null>(null);
@@ -563,9 +587,8 @@ export function SchoolBillingDocsPanel() {
   const [aiSyncVersion, setAiSyncVersion] = useState(0);
   // Bumped when the database copy of this school's registers / receipts replaced the device copy.
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
-  const [preferAllTerms, setPreferAllTerms] = useState(false);
-  const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
-  const [openSetOn, setOpenSetOn] = useState<{ section: 'primary' | 'secondary'; terms: Array<'1' | '2' | '3'> } | null>(null);
+  const [listOnAll, setListOnAll] = useState(false);
+  const [openSetOn, setOpenSetOn] = useState<{ section: SettlementSection; terms: Array<'1' | '2' | '3'>; others?: Record<number, Array<'1' | '2' | '3'>>; allSections: boolean } | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
   const [archiveQuery, setArchiveQuery] = useState('');
@@ -2801,106 +2824,27 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     toast.success(`Downloaded ${activeMeta.short} Word document (.docx).`);
   }, [lastStudents, school, lastStatement, termLabel, currency, docType, showDocSplit, docRillcodPct, fmt]);
 
-  const settlementSourceAudit = useMemo<SettlementSourceAudit | null>(() => {
-    if (!schoolId) return null;
-    const tNum: '1' | '2' | '3' = termNumber === '2' || termNumber === '3' ? termNumber : '1';
-    type RawRow = { receiptNo: string; datePaid: string; amount: number; classLabel: string };
-    const rows: RawRow[] = [];
-
-    if (typeof window !== 'undefined') {
-      try {
-        const rawSheet =
-          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`)
-          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${academicYear}_${termNumber}`);
-        if (rawSheet) {
-          const parsed = JSON.parse(rawSheet);
-          if (Array.isArray(parsed)) {
-            for (const item of parsed) {
-              const rec = String(item?.receipt_no || '').trim();
-              const amt = Number(item?.amount) || 0;
-              if (rec || amt > 0) {
-                rows.push({
-                  receiptNo: rec,
-                  datePaid: String(item?.payment_date || '').trim(),
-                  amount: amt,
-                  classLabel: String(item?.class_label || '').trim(),
-                });
-              }
-            }
-          }
-        }
-      } catch { /* ignore */ }
-    }
-
-    if (rows.length === 0) {
-      for (const entry of Object.values(manualReceipts)) {
-        const rec = String(entry?.receiptNo || '').trim();
-        const amt = parseFloat(String(entry?.amount || '0')) || 0;
-        if (rec || amt > 0) {
-          rows.push({
-            receiptNo: rec,
-            datePaid: String(entry?.datePaid || '').trim(),
-            amount: amt,
-            classLabel: '',
-          });
+  /** The fee statement shows the same receipts as the learner list. They are not stored a second time. */
+  const showRowsAsReceipts = useCallback((sheetEntries: ManualSheetEntry[]) => {
+    setManualReceipts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const row of sheetEntries) {
+        if (!row.student_id) continue;
+        const rec = row.receipt_no?.trim() || '';
+        const dt = row.payment_date?.trim() || undefined;
+        const amt = row.amount > 0 ? String(row.amount) : undefined;
+        // A default fee with no receipt or date is not a payment.
+        if (!rec && !dt) continue;
+        const cur = next[row.student_id];
+        if (!cur || cur.receiptNo !== rec || cur.datePaid !== dt || cur.amount !== amt) {
+          next[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
+          changed = true;
         }
       }
-    }
-
-    if (rows.length === 0) return null;
-
-    const receipts = rows.map((r) => r.receiptNo).filter(Boolean).sort();
-    const receiptRange =
-      receipts.length === 0
-        ? undefined
-        : receipts.length === 1
-          ? receipts[0]
-          : `${receipts[0]} – ${receipts[receipts.length - 1]}`;
-
-    const dates = rows.map((r) => r.datePaid).filter(Boolean).sort();
-    const fmtShortDate = (iso: string) => fmtDmy(iso);
-    const paymentPeriod =
-      dates.length === 0
-        ? undefined
-        : dates[0] === dates[dates.length - 1]
-          ? fmtShortDate(dates[0])
-          : `${fmtShortDate(dates[0])} – ${fmtShortDate(dates[dates.length - 1])}`;
-
-    let jssCount = 0;
-    let sssCount = 0;
-    let hasSecondaryLabels = false;
-    for (const r of rows) {
-      if (r.classLabel) {
-        if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(r.classLabel)) {
-          hasSecondaryLabels = true;
-          sssCount++;
-        } else if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(r.classLabel)) {
-          hasSecondaryLabels = true;
-          jssCount++;
-        }
-      }
-    }
-
-    const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
-    const fingerprintSrc = `${schoolId}|${academicYear}|${tNum}|${rows.length}|${totalAmount}|${receipts.join(',')}`;
-    let h = 2166136261;
-    for (let i = 0; i < fingerprintSrc.length; i++) {
-      h ^= fingerprintSrc.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    const checksum = `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
-
-    return {
-      termNumber: tNum,
-      sourceRef: lastStatement?.docRef || lastStatement?.invoiceRef || undefined,
-      receiptedCount: rows.length,
-      totalAmount,
-      receiptRange,
-      paymentPeriod,
-      ...(hasSecondaryLabels ? { jssCount, sssCount } : {}),
-      checksum,
-    };
-  }, [schoolId, academicYear, termNumber, manualReceipts, manualSheetCount, lastStatement]);
+      return changed ? next : prev;
+    });
+  }, []);
 
   const downloadBillingPdf = useCallback(async () => {
     if (!lastStudents.length) return;
@@ -2955,6 +2899,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     }
   }, [lastStatement, schoolId, recipientEmail]);
 
+  // A school with a learner list opens on its papers, which is what people come here for.
+  useEffect(() => {
+    if (!schoolId || tabChosenRef.current) return;
+    const has = savedLists(schoolId).length > 0;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the saved list is only known in the browser
+    showDocType(has ? 'settlement_pack' : 'billing_statement');
+  }, [schoolId, workspaceVersion]);
+
   const canGenerate = docType === 'payment_register'
     ? !!schoolId
     : docType === 'billing_statement'
@@ -2963,25 +2915,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
   return (
     <div ref={formTopRef} className="max-w-6xl mx-auto space-y-5 pb-6">
-      {/* Header */}
-      <div className="flex items-center gap-3 pb-2 border-b border-border">
-        <DocumentTextIcon className="w-5 h-5 text-primary" />
-        <div>
-          <p className="text-sm font-black uppercase tracking-widest text-foreground">School Finance &amp; Billing Center</p>
-          <p className="text-[11px] text-muted-foreground">One place for student account sheets, attendance billing, fee slips, and termly partner settlements.</p>
-        </div>
-      </div>
+      <h2 className="text-lg font-bold text-foreground">School documents</h2>
 
       {/* ── Overdue schools alert ──────────────────────────────────── */}
       {overdueSchools.length > 0 && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
-          <div className="flex items-center gap-2 mb-3">
+        <details className="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
+          <summary className="flex cursor-pointer list-none items-center gap-2">
             <span className="text-red-600 dark:text-red-400 text-sm">⚠ </span>
-            <p className="text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400">
-              {overdueSchools.length} School{overdueSchools.length !== 1 ? 's' : ''} with Overdue Invoice{overdueSchools.length !== 1 ? 's' : ''}
+            <p className="text-sm font-bold text-red-700 dark:text-red-300">
+              {overdueSchools.length} unpaid school bill{overdueSchools.length !== 1 ? 's are' : ' is'} past the date. Tap to see.
             </p>
-          </div>
-          <div className="space-y-2">
+          </summary>
+          <div className="mt-3 space-y-2">
             {overdueSchools.map(ov => (
               <div key={ov.invoice_number} className="flex items-center gap-3 px-3 py-2 bg-card border border-border rounded-lg">
                 <div className="flex-1 min-w-0">
@@ -3004,23 +2949,94 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   }}
                   className="shrink-0 text-[9px] font-black uppercase tracking-widest px-2.5 py-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
                 >
-                  Generate Statement
+                  Make a statement
                 </button>
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
-      {/* Unified Single-Row Workspace Switcher (4 Direct Tabs — No Hidden/Disappearing Modes) */}
-      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto rounded-xl border border-border bg-muted/40 p-1 gap-1">
-            {([
+      {/* Which school */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-5">
+            <DocsLbl>School</DocsLbl>
+            <DocsSelect
+              value={schoolId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSchoolId(nextId);
+                setRecalledSettlementConfig(null);
+                setRecalledManualEntries(null);
+                if (typeof window !== 'undefined' && nextId) {
+                  try { financeStore.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
+                }
+              }}
+            >
+              <option value="">Choose a school</option>
+              {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </DocsSelect>
+          </div>
+
+          {docType !== 'attendance_roster' && (
+            <>
+              <div className={docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-4' : 'lg:col-span-3'}>
+                <DocsLbl>Session</DocsLbl>
+                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
+                  {YEAR_OPTIONS.map(y => (
+                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
+                  ))}
+                </DocsSelect>
+              </div>
+              {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
+                <div className="lg:col-span-2">
+                  <DocsLbl>Term</DocsLbl>
+                  <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
+                    <option value="1">1st Term</option>
+                    <option value="2">2nd Term</option>
+                    <option value="3">3rd Term</option>
+                  </DocsSelect>
+                </div>
+              )}
+            </>
+          )}
+
+          <div className={docType === 'attendance_roster' || docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-3' : 'lg:col-span-2'}>
+            <DocsLbl>Currency</DocsLbl>
+            <DocsSelect value={currency} onChange={e => setCurrency(e.target.value)}>
+              <option value="NGN">NGN (₦)</option>
+              <option value="USD">USD ($)</option>
+            </DocsSelect>
+          </div>
+        </div>
+      </div>
+
+      {/* What to do: the main work first, one plain line saying what each part is */}
+      {(() => {
+        const tabs = [
+              {
+                id: 'settlement' as const,
+                label: 'Term papers',
+                hint: 'One list of who paid, and every paper made from it.',
+                active: !showSaved && (docType === 'settlement_pack' || docType === 'manual_sheet'),
+                onPick: () => {
+                  if (editingDoc?.type !== 'settlement_pack') {
+                    setRecalledSettlementConfig(null);
+                  }
+                  // Nothing to print yet: start with the list.
+                  if (docType !== 'manual_sheet') setDocType(savedLists(schoolId).length ? 'settlement_pack' : 'manual_sheet');
+                  else setDocType('manual_sheet');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                },
+              },
               {
                 id: 'payment' as const,
-                label: 'Payment Account',
-                active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips',
+                label: 'Fee statement',
+                hint: 'A statement made from learners and payments already on the portal.',
+                active: !showSaved && (docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips'),
                 onPick: () => {
                   setDocType('billing_statement');
                   setBillStyle('payment');
@@ -3031,35 +3047,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 },
               },
               {
-                id: 'manual_sbs' as const,
-                label: 'Learners & Receipts',
-                active: docType === 'manual_sheet',
-                onPick: () => {
-                  setDocType('manual_sheet');
-                  setBillStyle('payment');
-                  setRosterResult(null);
-                  setInvoiceCreated(null);
-                  setPreviewHtml(null);
-                },
-              },
-              {
-                id: 'settlement' as const,
-                label: 'SBS + CS + Settlement',
-                active: docType === 'settlement_pack',
-                onPick: () => {
-                  if (editingDoc?.type !== 'settlement_pack') {
-                    setRecalledSettlementConfig(null);
-                  }
-                  setDocType('settlement_pack');
-                  setRosterResult(null);
-                  setInvoiceCreated(null);
-                  setPreviewHtml(null);
-                },
-              },
-              {
                 id: 'attendance' as const,
-                label: 'Attendance',
-                active: docType === 'attendance_roster',
+                label: 'Attendance bill',
+                hint: 'For schools that pay by lessons attended.',
+                active: !showSaved && (docType === 'attendance_roster'),
                 onPick: () => {
                   setDocType('attendance_roster');
                   if (!dateFrom || !dateTo) {
@@ -3075,34 +3066,42 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setPreviewHtml(null);
                 },
               },
-            ]).map((tab) => (
+              {
+                id: 'saved' as const,
+                label: `Saved (${recentDocs.filter((d) => !d.archived).length})`,
+                hint: 'Every paper already made. Open, print, change or put away.',
+                active: showSaved,
+                onPick: () => { tabChosenRef.current = true; setShowSaved(true); },
+              },
+        ];
+        return (
+          <div className="space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:inline-flex sm:flex-wrap">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={tab.active}
+                    onClick={tab.onPick}
+                    className={`min-h-11 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${tab.active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground hover:bg-muted'}`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
               <button
-                key={tab.id}
                 type="button"
-                onClick={tab.onPick}
-                className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${tab.active
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                onClick={() => setAiBatchOpen(true)}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-primary bg-primary/10 px-4 py-2 text-sm font-bold text-primary hover:bg-primary/15"
               >
-                {tab.label}
+                <SparklesIcon className="h-4 w-4" /> Import a list
               </button>
-            ))}
+            </div>
+            <p className="text-sm text-muted-foreground">{tabs.find((x) => x.active)?.hint}</p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAiBatchOpen(true)}
-              className="w-full sm:w-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors"
-              title="Upload any PDF, Excel, Word, CSV, photo, or paste text — AI extracts and sorts into Terms & Sections"
-            >
-              <SparklesIcon className="h-3.5 w-3.5" />
-              <span>AI Smart Import</span>
-            </button>
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Active Edit Mode Banner (in-place CRUD & Document Type Conversion) */}
       {editingDoc && (() => {
@@ -3189,60 +3188,49 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         );
       })()}
 
-      {/* Step 2 — Unified School, Period & Fee Details */}
+      {/* Database status for this school's registers, settlement figures & receipts */}
+      {schoolId && (
+        <FinanceWorkspaceSyncBar
+          schoolId={schoolId}
+          schoolName={school?.name}
+          onRecordsChanged={() => {
+            setWorkspaceVersion((v) => v + 1);
+            setAiSyncVersion((v) => v + 1);
+          }}
+        />
+      )}
+
+      {showSaved ? (
+      <BillingArchiveList
+        docs={recentDocs}
+        docMeta={LIST_META}
+        archiveQuery={archiveQuery}
+        onChangeQuery={setArchiveQuery}
+        archiveTypeFilter={archiveTypeFilter}
+        onChangeTypeFilter={setArchiveTypeFilter}
+        editingRef={editingDoc?.ref ?? null}
+        recallingRef={recallingRef}
+        showArchived={showArchivedDocs}
+        onToggleShowArchived={isAdmin ? toggleShowArchivedDocs : undefined}
+        onOpen={(doc) => void openArchivedDoc(doc as RecentDoc)}
+        onEdit={(doc) => void recallArchivedDoc(doc as RecentDoc)}
+        onSwitchType={(doc, next) => void recallArchivedDoc(doc as RecentDoc, next)}
+        onArchive={(doc) => void deleteArchivedDoc(doc as RecentDoc)}
+        onRestore={isAdmin ? (doc) => void restoreArchivedDoc(doc as RecentDoc) : undefined}
+        onDeletePermanent={isAdmin ? (doc) => void permanentlyDeleteArchivedDoc(doc as RecentDoc) : undefined}
+        schoolFilter={schoolId && schools.length > 1 ? {
+          name: school?.name || 'This school',
+          showAll: showAllSchoolDocs,
+          onChange: setShowAllSchoolDocs,
+        } : undefined}
+        onArchiveAll={() => void clearRecentDocs()}
+        onViewAsOne={(docs, title) => void viewDocsAsOne(docs as RecentDoc[], title)}
+        onTidyDuplicates={isAdmin ? () => void tidyDuplicates() : undefined}
+      />
+      ) : (
+      <>
+      {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
       <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="sm:col-span-2 lg:col-span-5">
-            <DocsLbl>Partner School</DocsLbl>
-            <DocsSelect
-              value={schoolId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setSchoolId(nextId);
-                setRecalledSettlementConfig(null);
-                setRecalledManualEntries(null);
-                if (typeof window !== 'undefined' && nextId) {
-                  try { financeStore.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
-                }
-              }}
-            >
-              <option value="">— Select partner school —</option>
-              {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </DocsSelect>
-          </div>
-
-          {docType !== 'attendance_roster' && (
-            <>
-              <div className={docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-4' : 'lg:col-span-3'}>
-                <DocsLbl>Academic Year</DocsLbl>
-                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
-                  {YEAR_OPTIONS.map(y => (
-                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
-                  ))}
-                </DocsSelect>
-              </div>
-              {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
-                <div className="lg:col-span-2">
-                  <DocsLbl>Term</DocsLbl>
-                  <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
-                    <option value="1">1st Term</option>
-                    <option value="2">2nd Term</option>
-                    <option value="3">3rd Term</option>
-                  </DocsSelect>
-                </div>
-              )}
-            </>
-          )}
-
-          <div className={docType === 'attendance_roster' || docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-3' : 'lg:col-span-2'}>
-            <DocsLbl>Currency</DocsLbl>
-            <DocsSelect value={currency} onChange={e => setCurrency(e.target.value)}>
-              <option value="NGN">NGN (₦)</option>
-              <option value="USD">USD ($)</option>
-            </DocsSelect>
-          </div>
-        </div>
-
         {/* Fee Per Student + Quick Chips (Payment Account mode) */}
         {(docType === 'billing_statement' || docType === 'payment_register') && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1 border-t border-border/60">
@@ -3342,159 +3330,157 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         )}
 
-        {/* Collapsible Secondary Document Options, Columns & Class Filters */}
-        {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
-          <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 group">
-            <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
-              <span className="text-xs font-black text-foreground">
-                Document Options, Columns &amp; Class Filters
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                {gradeFilter || 'All levels'}
-                {groupPdfByClass ? ' · Grouped by class' : ''}
-                {showDocSplit ? ` · Split ${docRillcodPct}%` : ''}
-                {' · '}Customize ▾
-              </span>
-            </summary>
-            <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <DocsLbl>Class Level</DocsLbl>
-                  <DocsSelect value={gradeFilter} onChange={e => setGradeFilter(e.target.value)}>
-                    <option value="">All class levels</option>
-                    {GRADE_ORDER.map(g => <option key={g} value={g}>{g}</option>)}
-                  </DocsSelect>
-                </div>
-                {schoolId && schoolClasses.length > 0 && (
-                  <div>
-                    <DocsLbl>Specific Class</DocsLbl>
-                    <DocsSelect
-                      value={selectedClassId}
-                      onChange={(e) => {
-                        const cid = e.target.value;
-                        setSelectedClassId(cid);
-                        const picked = schoolClasses.find((c) => c.id === cid);
-                        if (picked && picked.status && picked.status !== 'active') {
-                          setIncludeHistorical(true);
-                        }
-                      }}
-                    >
-                      <option value="">All classes ({schoolClasses.length})</option>
-                      {schoolClasses.map((c) => {
-                        const isOld = c.status && c.status !== 'active';
-                        return (
-                          <option key={c.id} value={c.id}>
-                            {c.name}{isOld ? ` (${c.status})` : ''}{c.student_count > 0 ? ` · ${c.student_count}` : ''}
-                          </option>
-                        );
-                      })}
-                    </DocsSelect>
-                  </div>
-                )}
-                <div>
-                  <DocsLbl>Student Session Scope</DocsLbl>
-                  <DocsSelect
-                    value={currentSessionOnly ? 'current' : 'all'}
-                    onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
-                  >
-                    <option value="current">Current Session Only (Confirmed)</option>
-                    <option value="all">Include Unconfirmed Carryover</option>
-                  </DocsSelect>
-                </div>
+        <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 group">
+          <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+            <span className="text-xs font-black text-foreground">
+              Document Options, Columns &amp; Class Filters
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {gradeFilter || 'All levels'}
+              {groupPdfByClass ? ' · Grouped by class' : ''}
+              {showDocSplit ? ` · Split ${docRillcodPct}%` : ''}
+              {' · '}Customize ▾
+            </span>
+          </summary>
+          <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <DocsLbl>Class Level</DocsLbl>
+                <DocsSelect value={gradeFilter} onChange={e => setGradeFilter(e.target.value)}>
+                  <option value="">All class levels</option>
+                  {GRADE_ORDER.map(g => <option key={g} value={g}>{g}</option>)}
+                </DocsSelect>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                    <input
-                      type="checkbox"
-                      aria-label="Include old, archived classes and alumni student records"
-                      checked={includeHistorical}
-                      onChange={(e) => {
-                        const next = e.target.checked;
-                        setIncludeHistorical(next);
-                        if (!next && selectedClassId) {
-                          const picked = schoolClasses.find((c) => c.id === selectedClassId);
-                          if (picked && picked.status && picked.status !== 'active') {
-                            setSelectedClassId('');
-                          }
-                        }
-                      }}
-                      className="h-3.5 w-3.5 accent-emerald-600"
-                    />
-                    <span>Old Classes &amp; Alumni</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                    <input
-                      type="checkbox"
-                      aria-label="Group printed PDF by class with subtotals"
-                      checked={groupPdfByClass}
-                      onChange={(e) => setGroupPdfByClass(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-emerald-600"
-                    />
-                    <span>Group by Class</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                    <input
-                      type="checkbox"
-                      aria-label="Show bottom summary block on printed PDF"
-                      checked={showBottomSummary}
-                      onChange={(e) => setShowBottomSummary(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-emerald-600"
-                    />
-                    <span>Summary Box</span>
-                  </label>
-                  <span className="text-border hidden sm:inline">|</span>
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                    <input type="checkbox" checked={showColDate} onChange={(e) => setShowColDate(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                    <span>Date Paid</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                    <input type="checkbox" checked={showColReceipt} onChange={(e) => setShowColReceipt(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                    <span>Receipt No.</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                    <input type="checkbox" checked={showColSection} onChange={(e) => setShowColSection(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                    <span>Section</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                    <input type="checkbox" checked={showColStatus} onChange={(e) => setShowColStatus(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                    <span>Status</span>
-                  </label>
-                  {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
-                    <>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                        <input
-                          type="checkbox"
-                          aria-label="Show Rillcod and School revenue share split on PDF"
-                          checked={showDocSplit}
-                          onChange={(e) => setShowDocSplit(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-emerald-600"
-                        />
-                        <span>Revenue Split</span>
-                      </label>
-                      {showDocSplit && (
-                        <div className="inline-flex items-center gap-1.5 text-[11px]">
-                          <span className="font-bold text-muted-foreground">Rillcod %:</span>
-                          <input
-                            type="number"
-                            aria-label="Rillcod share percentage for billing document"
-                            min={0}
-                            max={100}
-                            value={docRillcodPct}
-                            onChange={(e) => setDocRillcodPct(e.target.value)}
-                            className="w-16 px-2 py-1 rounded-lg border border-border bg-card text-xs font-black text-center text-foreground"
-                          />
-                        </div>
-                      )}
-                    </>
-                  )}
+              {schoolId && schoolClasses.length > 0 && (
+                <div>
+                  <DocsLbl>Specific Class</DocsLbl>
+                  <DocsSelect
+                    value={selectedClassId}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      setSelectedClassId(cid);
+                      const picked = schoolClasses.find((c) => c.id === cid);
+                      if (picked && picked.status && picked.status !== 'active') {
+                        setIncludeHistorical(true);
+                      }
+                    }}
+                  >
+                    <option value="">All classes ({schoolClasses.length})</option>
+                    {schoolClasses.map((c) => {
+                      const isOld = c.status && c.status !== 'active';
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.name}{isOld ? ` (${c.status})` : ''}{c.student_count > 0 ? ` · ${c.student_count}` : ''}
+                        </option>
+                      );
+                    })}
+                  </DocsSelect>
                 </div>
+              )}
+              <div>
+                <DocsLbl>Student Session Scope</DocsLbl>
+                <DocsSelect
+                  value={currentSessionOnly ? 'current' : 'all'}
+                  onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
+                >
+                  <option value="current">Current Session Only (Confirmed)</option>
+                  <option value="all">Include Unconfirmed Carryover</option>
+                </DocsSelect>
               </div>
             </div>
-          </details>
-        )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Include old, archived classes and alumni student records"
+                    checked={includeHistorical}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIncludeHistorical(next);
+                      if (!next && selectedClassId) {
+                        const picked = schoolClasses.find((c) => c.id === selectedClassId);
+                        if (picked && picked.status && picked.status !== 'active') {
+                          setSelectedClassId('');
+                        }
+                      }
+                    }}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Old Classes &amp; Alumni</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Group printed PDF by class with subtotals"
+                    checked={groupPdfByClass}
+                    onChange={(e) => setGroupPdfByClass(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Group by Class</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Show bottom summary block on printed PDF"
+                    checked={showBottomSummary}
+                    onChange={(e) => setShowBottomSummary(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Summary Box</span>
+                </label>
+                <span className="text-border hidden sm:inline">|</span>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColDate} onChange={(e) => setShowColDate(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Date Paid</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColReceipt} onChange={(e) => setShowColReceipt(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Receipt No.</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColSection} onChange={(e) => setShowColSection(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Section</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColStatus} onChange={(e) => setShowColStatus(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Status</span>
+                </label>
+                {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
+                  <>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                      <input
+                        type="checkbox"
+                        aria-label="Show Rillcod and School revenue share split on PDF"
+                        checked={showDocSplit}
+                        onChange={(e) => setShowDocSplit(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-emerald-600"
+                      />
+                      <span>Revenue Split</span>
+                    </label>
+                    {showDocSplit && (
+                      <div className="inline-flex items-center gap-1.5 text-[11px]">
+                        <span className="font-bold text-muted-foreground">Rillcod %:</span>
+                        <input
+                          type="number"
+                          aria-label="Rillcod share percentage for billing document"
+                          min={0}
+                          max={100}
+                          value={docRillcodPct}
+                          onChange={(e) => setDocRillcodPct(e.target.value)}
+                          className="w-16 px-2 py-1 rounded-lg border border-border bg-card text-xs font-black text-center text-foreground"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
+      )}
 
       {/* Linked invoice callout (payment_register only) */}
       {docType === 'payment_register' && school && (
@@ -3817,18 +3803,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* Database status for this school's registers, settlement figures & receipts */}
-      {schoolId && (
-        <FinanceWorkspaceSyncBar
-          schoolId={schoolId}
-          schoolName={school?.name}
-          onRecordsChanged={() => {
-            setWorkspaceVersion((v) => v + 1);
-            setAiSyncVersion((v) => v + 1);
-          }}
-        />
-      )}
-
       {/* Step 3 — Generate (or Phone-First Manual Sheet / 2-Doc Settlement Pack) */}
       <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
@@ -3842,8 +3816,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             currency={currency}
             defaultRillcodPct={docRillcodPct}
             defaultFlatRate={flatRate}
-            syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
-            sourceAudit={settlementSourceAudit}
             editingRef={editingDoc?.ref ?? null}
             bankAccounts={bankAccounts}
             recalledConfig={recalledSettlementConfig}
@@ -3870,7 +3842,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 });
               }
             }}
-            onBackToSbs={() => {
+            onEditList={(term) => {
+              setTermNumber(term);
+              setListOnAll(false);
               setDocType('manual_sheet');
               setPreviewHtml(null);
             }}
@@ -3898,11 +3872,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       ) : docType === 'manual_sheet' ? (
         <div id="finance-manual-sheet-anchor" className="scroll-mt-4">
-          <ManualCollectionSheetPanel
-            key={`manual-${aiSyncVersion}`}
+          <LearnerListPanel
+            key={`list-${schoolId}-${aiSyncVersion}-${editingDoc?.ref ?? ''}`}
             schoolId={schoolId}
             schoolName={school?.name || ''}
-            termLabel={termLabel}
             academicYear={academicYear}
             termNumber={termNumber}
             defaultRate={flatRate}
@@ -3910,59 +3883,32 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             preparedBy={profile?.full_name || 'Finance Officer'}
             bankAccounts={bankAccounts}
             logoSrc={logoSrc}
-            selectedGrade={gradeFilter}
-            showBottomSummary={showBottomSummary}
-            onToggleBottomSummary={setShowBottomSummary}
             recalledEntries={recalledManualEntries}
-            editingRef={editingDoc?.ref ?? null}
-            onOpenAiImport={(preload) => {
-              if (preload && preload.length > 0) {
-                setAiPreload({ rows: preload, nonce: Date.now() });
-              }
+            editingRef={editingDoc?.type === 'manual_sheet' ? editingDoc.ref : null}
+            startOnAll={listOnAll}
+            onImport={(rows) => {
+              if (rows?.length) setAiPreload({ rows, nonce: Date.now() });
               setAiBatchOpen(true);
             }}
-            initialAllTermsMode={preferAllTerms}
-            autoPreviewOnMount={autoPreviewSbs}
-            onChangeTerm={(t) => { setPreferAllTerms(false); setAutoPreviewSbs(false); setTermNumber(t); }}
-            onChangeYear={(y) => setAcademicYear(y)}
-            onOpenSettlement={(yr) => {
-              setOpenSetOn(null);
+            onChangePeriod={(year, term) => { setAcademicYear(year); setTermNumber(term); }}
+            onSeePapers={({ year, terms, others, section }) => {
+              const some = section !== 'all' ? section : Object.values(others).flat().length + terms.length > 0 && [...terms.map((t) => [year, t] as const), ...Object.entries(others).flatMap(([y, ts]) => ts.map((t) => [y, t] as const))]
+                .flatMap(([y, t]) => readRegister(schoolId, y, t)).some((r) => classifyBillingSection(r.class_label) === 'primary') ? 'primary' : 'secondary';
               setRecalledSettlementConfig(null);
-              if (yr) setAcademicYear(yr);
+              setEditingDoc(null);
+              setOpenSetOn({ section: some, terms, others, allSections: section === 'all' });
               setDocType('settlement_pack');
-              setTimeout(() => {
-                document.getElementById('finance-settlement-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }, 140);
+              setPreviewHtml(null);
+              setTimeout(() => document.getElementById('finance-settlement-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 140);
             }}
-            onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
-              setManualSheetCount(sheetEntries.length);
-              setManualReceipts((prev) => {
-                let changed = false;
-                const next = { ...prev };
-                for (const row of sheetEntries) {
-                  if (!row.student_id) continue;
-                  const rec = row.receipt_no?.trim() || '';
-                  const dt = row.payment_date?.trim() || undefined;
-                  const amt = row.amount > 0 ? String(row.amount) : undefined;
-                  // A default fee with no receipt or date is not a payment.
-                  if (!rec && !dt) continue;
-                  const cur = next[row.student_id];
-                  if (!cur || cur.receiptNo !== rec || cur.datePaid !== dt || cur.amount !== amt) {
-                    next[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
-                    changed = true;
-                  }
-                }
-                // Shown here, but not stored again: the learner list is the saved copy.
-                return changed ? next : prev;
-              });
-            }}
-            onSheetPrinted={(info) => {
+            onRowsChanged={showRowsAsReceipts}
+            onSaveEdited={(info) => {
               if (!isAdmin) return;
               saveRecentDoc({
-                ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+                ref: info.ref,
                 type: 'manual_sheet',
                 school: school?.name ?? (schoolId || 'Partner School'),
-                term: info.termSummary || termLabel,
+                term: termLabel,
                 amount: info.amount,
                 currency,
                 date: new Date().toISOString(),
@@ -3976,7 +3922,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       ) : (
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-            {editingDoc ? `Step 3 — Save Changes to ${editingDoc.ref}` : 'Step 3 — Generate & Print'}
+            {editingDoc ? `Save changes to ${editingDoc.ref}` : 'Make and print'}
           </p>
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:flex-wrap">
             <button
@@ -4212,34 +4158,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         </div>
       )}
-
-      {/* ── Saved & Published Documents (Extracted CRUD Archive List) ── */}
-      <BillingArchiveList
-        docs={recentDocs}
-        docMeta={DOC_META}
-        archiveQuery={archiveQuery}
-        onChangeQuery={setArchiveQuery}
-        archiveTypeFilter={archiveTypeFilter}
-        onChangeTypeFilter={setArchiveTypeFilter}
-        editingRef={editingDoc?.ref ?? null}
-        recallingRef={recallingRef}
-        showArchived={showArchivedDocs}
-        onToggleShowArchived={isAdmin ? toggleShowArchivedDocs : undefined}
-        onOpen={(doc) => void openArchivedDoc(doc as RecentDoc)}
-        onEdit={(doc) => void recallArchivedDoc(doc as RecentDoc)}
-        onSwitchType={(doc, next) => void recallArchivedDoc(doc as RecentDoc, next)}
-        onArchive={(doc) => void deleteArchivedDoc(doc as RecentDoc)}
-        onRestore={isAdmin ? (doc) => void restoreArchivedDoc(doc as RecentDoc) : undefined}
-        onDeletePermanent={isAdmin ? (doc) => void permanentlyDeleteArchivedDoc(doc as RecentDoc) : undefined}
-        schoolFilter={schoolId && schools.length > 1 ? {
-          name: school?.name || 'This school',
-          showAll: showAllSchoolDocs,
-          onChange: setShowAllSchoolDocs,
-        } : undefined}
-        onArchiveAll={() => void clearRecentDocs()}
-        onViewAsOne={(docs, title) => void viewDocsAsOne(docs as RecentDoc[], title)}
-        onTidyDuplicates={isAdmin ? () => void tidyDuplicates() : undefined}
-      />
+      </>
+      )}
 
       {/* ── AI Multi-File Smart Sorter Modal ── */}
       <AiFinanceBatchImportModal
@@ -4260,7 +4180,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         currency={currency}
         preloadRows={aiPreload?.rows ?? null}
         preloadNonce={aiPreload?.nonce ?? 0}
-        onImportApplied={({ targetTerm, targetYear, savedTermCount, inferredRate, openDestination, affectedTerms, importedRows }) => {
+        onImportApplied={({ targetTerm, targetYear, savedTermCount, inferredRate, openDestination, affectedTerms, otherTerms, importedRows }) => {
           // Clear any stale recalled Vault drafts so newly imported AI data is NEVER overwritten
           setRecalledManualEntries(null);
           setRecalledSettlementConfig(null);
@@ -4271,19 +4191,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             setFlatRate(String(inferredRate));
           }
           const multiTerm = (savedTermCount ?? affectedTerms.length) > 1;
-          setPreferAllTerms(multiTerm);
-          setAutoPreviewSbs(openDestination !== 'settlement');
+          setListOnAll(multiTerm);
           // Open the papers on the section and terms that were just imported
           const primary = importedRows.filter((r) => classifyBillingSection(r.class_label) === 'primary').length;
           setOpenSetOn({
             section: primary * 2 >= importedRows.length ? 'primary' : 'secondary',
             terms: affectedTerms,
+            others: otherTerms,
+            allSections: primary > 0 && primary < importedRows.length,
           });
-          if (openDestination === 'settlement' && primary > 0 && primary < importedRows.length) {
-            toast.info('This import has Primary and Secondary learners. Use the section buttons to see each set.');
-          }
           setAiSyncVersion((v) => v + 1);
-          setManualSheetCount((c) => c + 1);
           // Also mirror matching student receipts straight into Receipts & Ref so every view stays in sync
           if (Array.isArray(importedRows) && importedRows.length > 0 && editorStudents.length > 0) {
             const byName = new Map(

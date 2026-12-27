@@ -157,7 +157,7 @@ function OfficeCenterInner() {
             { key: 'inbox', label: 'WhatsApp' },
             { key: 'newsletters', label: 'Newsletters' },
             { key: 'feedback', label: 'Feedback' },
-            { key: 'crm', label: 'Follow-up' },
+            { key: 'crm', label: 'Contacts' },
             { key: 'duty', label: 'Duty' },
             { key: 'settings', label: 'Settings', badge: summary?.failedMessages },
           ]} />

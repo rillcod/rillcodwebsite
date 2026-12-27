@@ -9,7 +9,7 @@ export type ListStudent = {
   /** The card code when the screen already has it. Null for someone who has none. */
   rc?: string | null;
   /** Student, Parent, Teacher. Left out on a list of learners only. */
-  kind?: string | null; programme?: string | null; contact?: string | null; family?: string | null; status?: string | null; registered?: string | null;
+  kind?: string | null; programme?: string | null; contact?: string | null; family?: string | null; status?: string | null; registered?: string | null; batch?: string | null; source?: string | null;
   /** Their report in the term being looked at. Left out when the screen does not know. */
   result?: 'Published' | 'Draft' | 'None';
 };
@@ -22,11 +22,11 @@ export function resultWord(published: number | boolean | null | undefined, draft
 export const LIST_COLUMNS = {
   name: 'Name', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
   parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School', result: 'Result',
-  kind: 'Type', programme: 'Programme', contact: 'Phone or email', family: 'Family', status: 'Status', registered: 'Registered',
+  kind: 'Type', programme: 'Programme', contact: 'Phone or email', family: 'Family', status: 'Status', registered: 'Registered', source: 'Came from', batch: 'Registration list',
 } as const;
 export type ListColumn = keyof typeof LIST_COLUMNS;
 /** Columns only some screens know. They are offered where there is something to show. */
-const EXTRA_COLUMNS: readonly ListColumn[] = ['result', 'kind', 'programme', 'contact', 'family', 'status', 'registered'];
+const EXTRA_COLUMNS: readonly ListColumn[] = ['result', 'kind', 'programme', 'contact', 'family', 'status', 'registered', 'source', 'batch'];
 export const classColumns = (withResult: boolean): ListColumn[] =>
   (Object.keys(LIST_COLUMNS) as ListColumn[]).filter((c) => !EXTRA_COLUMNS.includes(c) || (withResult && c === 'result'));
 
@@ -110,7 +110,7 @@ export function listCell(s: ListStudent, column: ListColumn): string {
     case 'login': return s.email ?? '';
     case 'school': return s.school_name ?? '';
     case 'result': return s.result ?? '';
-    case 'kind': case 'programme': case 'contact': case 'family': case 'status': case 'registered': return s[column] ?? '';
+    case 'kind': case 'programme': case 'contact': case 'family': case 'status': case 'registered': case 'source': case 'batch': return s[column] ?? '';
   }
 }
 
@@ -128,6 +128,17 @@ export function pastTermStudents(rows: readonly TermRow[], className: string, sc
     session_status: s.status === 'withdrawn' ? 'left_that_term' : null,
     result: resultWord(s.report_published, s.has_report && !s.report_published),
   }));
+}
+
+/** Adds what a screen did not know. What the screen shows is never changed. */
+export function fillIn(people: readonly ListStudent[], details: ReadonlyMap<string, Partial<ListStudent>>): ListStudent[] {
+  return people.map((person) => {
+    const known = details.get(person.id);
+    if (!known) return person;
+    const filled: Record<string, unknown> = { ...person };
+    for (const [key, value] of Object.entries(known)) if (filled[key] == null || filled[key] === '') filled[key] = value;
+    return filled as unknown as ListStudent;
+  });
 }
 
 export type ListGroup = { label: string; rows: ListStudent[] };
@@ -161,7 +172,7 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
 }
 
 /** Room each column needs, in characters. Decides the paper when it is left on automatic. */
-const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20, result: 10, kind: 9, programme: 18, contact: 22, family: 22, status: 10, registered: 11 };
+const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20, result: 10, kind: 9, programme: 18, contact: 22, family: 22, status: 10, registered: 11, source: 14, batch: 22 };
 export function listIsLandscape(config: ListConfig): boolean {
   if (config.paper !== 'auto') return config.paper === 'landscape';
   return config.columns.reduce((n, c) => n + WIDTH[c], 0) + config.blanks.reduce((n, b) => n + Math.max(10, b.length), 0) > 92;

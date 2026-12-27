@@ -1,3 +1,4 @@
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -410,17 +411,26 @@ export async function PATCH(
 
   const submitter = (proof as any)?.portal_users;
   if (submitter?.email) {
-    const actionLabel = action === 'approved' ? 'approved ✓' : action === 'rejected' ? 'rejected' : 'flagged for more info';
-    const msgHtml = `<p>Hello ${submitter.full_name},</p><p>Your payment proof for invoice <strong>${invoiceId}</strong> has been <strong>${actionLabel}</strong> by our team.</p>${admin_note ? `<p><strong>Note from reviewer:</strong> ${admin_note}</p>` : ''}<p>Log in to your dashboard for more details.</p>`;
+    const actionLabel = action === 'approved' ? 'approved' : action === 'rejected' ? 'not accepted' : 'waiting for more details';
     try {
       await (await import('@/services/notifications.service')).notificationsService.sendEmail(submitter.id, {
         to: submitter.email,
-        subject: `Your payment proof has been ${actionLabel}`,
-        html: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px;">${msgHtml}</div>`,
+        subject: `Your payment proof: ${actionLabel}`,
+        automated: false, // The office answered this proof.
+        html: buildRillcodTransactionalEmailHtml({
+          title: `Payment proof ${actionLabel}`,
+          bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(submitter.full_name || 'there')}, we checked the payment proof you sent.</p>`,
+          summaryRows: [
+            { label: 'Invoice', value: invoice.invoice_number || invoiceId.slice(0, 8).toUpperCase() },
+            { label: 'Answer', value: actionLabel, highlight: true },
+            ...(admin_note ? [{ label: 'Note', value: String(admin_note) }] : []),
+          ],
+          cta: { href: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://www.rillcod.com').replace(/\/$/, '')}/dashboard`, label: 'Open my page' },
+        }),
         fromName: 'Rillcod Technologies',
         fromEmail: SMTP_FROM_EMAIL,
       });
-    } catch { /* non-critical */ }
+    } catch (cause) { console.error('[proofs] answer email failed:', cause); }
   }
 
   return NextResponse.json({ success: true, data, payment: paymentResult });

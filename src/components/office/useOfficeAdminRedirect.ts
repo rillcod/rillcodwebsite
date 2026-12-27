@@ -41,6 +41,8 @@ export function useOfficeAdminRedirect(target: RedirectTarget) {
       const id = target.feedbackIdFromPath || searchParams.get('feedbackId');
       if (id) params.set('feedbackId', id);
     }
+    const search = searchParams.get('search');
+    if (search) params.set('search', search);
     router.replace(`/dashboard/office?${params.toString()}`);
   }, [shouldRedirect, router, searchParams, target.workspace, target.section, target.preserveCaseId, target.preserveFeedbackId, target.feedbackIdFromPath]);
 

@@ -1,21 +1,13 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { newCardCodes } from '@/lib/cards/codes';
 import { canAccessSchool } from '@/lib/cards/rbac';
 
 type Db = ReturnType<typeof createAdminClient>;
-type StaffCtx = { id: string; role: string; school_ids: string[] };
+type StaffCtx = { /** Empty when the night job makes the card. */ id: string | null; role: string; school_ids: string[] };
 
 export type IssueResult =
   | { ok: true; card: any; reused?: false }
   | { ok: false; status: number; error: string; existingId?: string };
-
-async function generateUniqueCode(db: Db, column: 'card_number' | 'verification_code', prefix: string) {
-  for (let i = 0; i < 8; i++) {
-    const code = `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const { data } = await (db as any).from('identity_cards').select('id').eq(column, code).maybeSingle();
-    if (!data?.id) return code;
-  }
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 12).toUpperCase()}`;
-}
 
 // Everyone on a card belongs to a real school. Resolve a student's/teacher's school from
 // their portal profile → class → school_name (in order of confidence). The Online School is
@@ -102,17 +94,18 @@ export async function createCardForHolder(
   }
 
   // Prevent duplicates — a live (non-revoked) card already exists.
-  const { data: existing } = await (db as any)
+  const { data: existing, error: existingError } = await (db as any)
     .from('identity_cards')
     .select('id, status')
     .eq('holder_type', holder_type)
     .eq('holder_id', holder_id)
     .not('status', 'eq', 'revoked')
+    .limit(1)
     .maybeSingle();
+  if (existingError) return { ok: false, status: 503, error: 'The existing cards could not be checked. Nothing was made. Please try again.' };
   if (existing) return { ok: false, status: 409, error: 'A card has already been issued for this holder', existingId: existing.id };
 
-  const card_number = await generateUniqueCode(db, 'card_number', 'CARD');
-  const verification_code = await generateUniqueCode(db, 'verification_code', 'RC');
+  const { card_number, verification_code } = await newCardCodes(db);
   const now = new Date().toISOString();
 
   const { data, error } = await (db as any)

@@ -5,7 +5,7 @@ export type DeskAttentionItem = {
   /** Real help-request case id, or null for delivery/system items without a case. */
   caseId: string | null;
   /** Where "Open this work" should go when there is no case. */
-  openTarget?: 'case' | 'health';
+  openTarget?: 'case' | 'health' | 'families';
   person: string;
   item: string;
   owner: string;

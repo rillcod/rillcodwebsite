@@ -160,20 +160,18 @@ export async function POST(req: NextRequest) {
           eventType: 'public_contact_inquiry',
           referenceId: eventId ?? caseId ?? undefined,
           automated: false,
-          html: `
-            <div style="font-family:sans-serif;max-width:600px;line-height:1.5;color:#111827">
-              <p style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#4f46e5;margin:0 0 6px">${escapeHtml(categoryLabel)}${shortCaseRef ? ` · ${escapeHtml(shortCaseRef)}` : ''}</p>
-              <h2 style="margin:0 0 12px">New Website Contact Inquiry</h2>
-              <p><strong>Name:</strong> ${escapeHtml(name)}<br/>
-                 <strong>Email:</strong> ${escapeHtml(email)}<br/>
-                 ${phone ? `<strong>Phone:</strong> ${escapeHtml(phone)}${waReplyHref ? ` (<a href="${waReplyHref}" style="color:#059669;font-weight:700">Reply on WhatsApp</a>)` : ''}<br/>` : ''}
-                 ${school ? `<strong>School / Organization:</strong> ${escapeHtml(school)}<br/>` : ''}
-                 <strong>Topic:</strong> ${escapeHtml(subjectLine)}<br/>
-                 <strong>Preferred Channel:</strong> ${escapeHtml(preferredContact)}</p>
-              <div style="padding:12px 16px;background:#f8fafc;border-left:4px solid #2563eb;white-space:pre-wrap">${escapeHtml(message)}</div>
-              ${caseId ? `<p style="font-size:12px;color:#64748b;margin-top:16px">Case Reference: ${escapeHtml(caseId)}</p>` : ''}
-            </div>
-          `,
+          html: buildRillcodTransactionalEmailHtml({
+            eyebrow: [categoryLabel, shortCaseRef].filter(Boolean).join(' · '),
+            title: 'New message from the website',
+            bodyHtml: `<p style="margin:0 0 16px;padding:12px 16px;border-left:4px solid #f59e0b;background:#1c1e22;color:#fff;white-space:pre-wrap;">${escapeHtml(message)}</p>`,
+            summaryRows: [
+              { label: 'Name', value: name }, { label: 'Email', value: email },
+              ...(phone ? [{ label: 'Phone', value: phone }] : []), ...(school ? [{ label: 'School', value: school }] : []),
+              { label: 'Topic', value: subjectLine }, { label: 'Wants a reply by', value: preferredContact },
+              ...(caseId ? [{ label: 'Case', value: caseId }] : []),
+            ],
+            ...(waReplyHref ? { cta: { href: waReplyHref, label: 'Reply on WhatsApp', color: '#10b981' } } : {}),
+          }),
         });
       } catch (emailErr) {
         console.warn('[api/contact] ops alert email failed (case remains saved):', emailErr);
@@ -185,7 +183,7 @@ export async function POST(req: NextRequest) {
       const ackHtml = buildRillcodTransactionalEmailHtml({
         title: `We received your ${categoryLabel.toLowerCase()}`,
         bodyHtml: `<p>Hi ${escapeHtml(name.split(' ')[0] || 'there')},</p>
-          <p>Thank you for reaching out to <strong>Rillcod Academy</strong>. Your inquiry has been logged with our ${escapeHtml(categoryLabel)} desk and a team member will reply shortly.</p>`,
+          <p>Thank you for reaching out to <strong>Rillcod Technologies</strong>. Your inquiry has been logged with our ${escapeHtml(categoryLabel)} desk and a team member will reply shortly.</p>`,
         summaryRows: [
           ...(shortCaseRef ? [{ label: 'Reference', value: shortCaseRef }] : []),
           { label: 'Department', value: categoryLabel },
@@ -199,7 +197,7 @@ export async function POST(req: NextRequest) {
       });
       await notificationsService.sendExternalEmail({
         to: email,
-        subject: `We received your inquiry${shortCaseRef ? ` (${shortCaseRef})` : ''} — Rillcod Academy`,
+        subject: `We received your inquiry${shortCaseRef ? ` (${shortCaseRef})` : ''} — Rillcod Technologies`,
         caseId: caseId ?? undefined,
         eventType: 'public_contact_ack',
         referenceId: caseId ?? undefined,

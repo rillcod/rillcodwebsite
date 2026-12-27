@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     const totalWords = Number(body?.totalWords) || combinedText.split(/\s+/).filter(Boolean).length;
 
     const systemPrompt = [
-      'You are a senior curriculum & examination board analyst for Rillcod Academy.',
+      'You are a senior curriculum & examination board analyst for Rillcod Technologies.',
       'Carefully read the uploaded teaching/exam attachment(s) and produce a formal, publication-grade academic intelligence brief.',
       'Formality & Quality Rules:',
       '- Write in crisp, formal, examination-board academic English (complete grammatical sentences, proper capitalization, zero slang or casual filler).',

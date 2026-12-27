@@ -8,7 +8,7 @@ import {
 import {
   harmonizeStudentParentIdentity,
   syncParentContactAcrossStores,
-  syncStudentFromLeadResponse,
+  correctChildFromForm,
 } from '@/lib/sync/student-parent-identity';
 import { logAudit } from '@/lib/audit/log';
 import {
@@ -24,7 +24,7 @@ export type ConsentResolveSource = 'auto' | 'staff_approve' | 'staff_portal' | '
 
 export type ResolveConsentMatchOk = {
   ok: true;
-  matchStatus: 'approved' | 'auto_matched';
+  matchStatus: 'approved';
   studentPortalId: string;
   parentPortalId: string | null;
 };
@@ -181,7 +181,9 @@ export async function resolveConsentLeadMatch(
   },
 ): Promise<ResolveConsentMatchResult> {
   const childIndex = params.childIndex ?? 0;
-  const matchStatus: 'approved' | 'auto_matched' = params.source === 'auto' ? 'auto_matched' : 'approved';
+  // The column has no word for an automatic match. Any other word fails the whole save,
+  // which stopped every automatic match halfway.
+  const matchStatus = 'approved' as const;
 
   const { data: lead } = await admin
     .from('form_leads')
@@ -295,35 +297,14 @@ export async function resolveConsentLeadMatch(
     return { ok: false, code: 'LEAD_UPDATE_FAILED', message: leadUpdateErr.message };
   }
 
-  const childSlice = childIndex === 0
-    ? rd
-    : {
-        ...rd,
-        child_name: submittedName,
-        child_class: (Array.isArray(rd.children)
-          ? (rd.children as Array<Record<string, string>>)[childIndex]?.class
-          : '') || rd.child_class,
-        child_gender: (Array.isArray(rd.children)
-          ? (rd.children as Array<Record<string, string>>)[childIndex]?.gender
-          : '') || rd.child_gender,
-        child_age: (Array.isArray(rd.children)
-          ? (rd.children as Array<Record<string, string>>)[childIndex]?.age
-          : '') || rd.child_age,
-      };
-
-  await syncStudentFromLeadResponse(
-    admin,
-    params.studentPortalUserId,
-    childSlice as Record<string, unknown>,
-    'overwrite',
-  );
+  await correctChildFromForm(admin, params.studentPortalUserId, rd, childIndex, params.leadId);
 
   if (matchedParentId) {
     await syncParentContactAcrossStores(admin, matchedParentId, {
       full_name: String(rd.parent_name ?? '').trim() || undefined,
       email: parentEmail || undefined,
       phone: parentPhone || undefined,
-    });
+    }, 'fill-only');
   }
 
   await harmonizeStudentParentIdentity(admin, {
@@ -551,28 +532,7 @@ export async function applyConsentSpellingToLinkedStudents(
 
   let applied = 0;
   for (const target of targets) {
-    const childSlice = target.childIndex === 0
-      ? rd
-      : {
-          ...rd,
-          child_name: submittedChildNameForIndex(rd, target.childIndex),
-          child_class: (Array.isArray(rd.children)
-            ? (rd.children as Array<Record<string, string>>)[target.childIndex]?.class
-            : '') || rd.child_class,
-          child_gender: (Array.isArray(rd.children)
-            ? (rd.children as Array<Record<string, string>>)[target.childIndex]?.gender
-            : '') || rd.child_gender,
-          child_age: (Array.isArray(rd.children)
-            ? (rd.children as Array<Record<string, string>>)[target.childIndex]?.age
-            : '') || rd.child_age,
-        };
-    await syncStudentFromLeadResponse(
-      admin,
-      target.studentPortalUserId,
-      childSlice as Record<string, unknown>,
-      'overwrite',
-    );
-    applied++;
+    if (await correctChildFromForm(admin, target.studentPortalUserId, rd, target.childIndex, leadId)) applied++;
   }
   return applied;
 }

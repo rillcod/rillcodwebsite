@@ -32,11 +32,13 @@ beforeEach(() => {
       ? {
         rows: [
           { student_name: 'ADA OBI', class_label: 'JSS 1', section: 'junior_secondary', term_number: '3', academic_year: '2025', amount: 20000, receipt_no: '2', payment_date: '2026-05-06' },
-          { student_name: 'EFE OSA', class_label: 'SS 2', section: 'senior_secondary', term_number: '3', academic_year: '2025', amount: 20000, receipt_no: '3', payment_date: '2026-05-07' },
+          { student_name: 'EFE OSAGI', class_label: 'SS 2', section: 'senior_secondary', term_number: '3', academic_year: '2025', amount: 20000, receipt_no: '3', payment_date: '2026-05-07' },
         ],
         unread: ['4 smudged line 20,000'],
       }
-      : {},
+      : String(url).includes('collection_directory')
+        ? { data: { students: [{ id: 'x1', portal_user_id: 'p9', full_name: 'Obi Ada', grade: 'JSS 1', section_class: null }, { id: 'x2', portal_user_id: 'p8', full_name: 'Efe Osagie', grade: 'SS 2', section_class: null }] } }
+        : {},
   ), { status: 200 })));
 });
 afterEach(async () => {
@@ -45,23 +47,73 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe('choosing what to print', () => {
+  const row = (name: string, cls: string, receipt: string) => ({ ...saved, uid: name, full_name: name, class_label: cls, receipt_no: receipt });
+  const html = () => document.querySelector('iframe')!.getAttribute('srcdoc')!;
+  const pressed = () => [...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent!.replace(/\s+/g, ' ').trim());
+  const sheet = (school: string, extra = {}) => <SpecialSettlementSheetPanel schoolId={school} schoolName="Word of Faith" academicYear="2026" termNumber="1" onChangeYear={() => {}} {...extra} />;
+  const fill = (school: string) => {
+    const put = (key: string, rows: unknown[]) => localStorage.setItem(`rillcod_manual_collection_sheet_${school}_${key}`, JSON.stringify(rows));
+    put('2025_T2', [row('Bola Two', 'Basic 1', '10')]);
+    put('2025_T3', [row('Chidi Three', 'JSS 2', '11')]);
+    put('2026_T1', [row('Dele One', 'Basic 3', '12'), row('Emeka One', 'JSS 1', '13')]);
+  };
+
+  it('keeps the terms and section picked when the page loads again', async () => {
+    fill('a1');
+    localStorage.setItem('rillcod_manual_collection_sheet_a1_2026_T2', JSON.stringify([row('Funke Two', 'JSS 1', '14')]));
+    await show(sheet('a1'));
+    await press('JSS + SSS');
+    await press('2nd Term');
+    await press('1st Term');
+    expect(pressed()).toEqual(['JSS + SSS 1', '2nd Term 1']);
+    await act(async () => root?.unmount());
+    document.body.innerHTML = '';
+    await show(sheet('a1'));
+    expect(pressed()).toEqual(['JSS + SSS 1', '2nd Term 1']);
+    expect(html()).toContain('Funke Two');
+    expect(html()).not.toContain('Emeka One');
+  });
+
+  it('prints every section and every term together, across two sessions', async () => {
+    fill('a2');
+    const onSaveStatements = vi.fn();
+    const onDocumentPrinted = vi.fn();
+    await show(sheet('a2', { onSaveStatements, onDocumentPrinted }));
+    await press('Pick every term');
+    await press('All sections');
+    for (const name of ['Bola Two', 'Chidi Three', 'Dele One', 'Emeka One']) expect(html()).toContain(name);
+    expect(html()).toContain('2025/2026 ACADEMIC SESSION');
+    expect(html()).toContain('2026/2027 ACADEMIC SESSION');
+    await press('Save without printing');
+    const refs = onDocumentPrinted.mock.calls.map(([d]) => `${d.ownTerm.academicYear}-${d.ownTerm.termNumber}-${d.config.section}`);
+    expect(refs).toEqual(['2025-2-primary', '2025-3-secondary', '2026-1-primary', '2026-1-secondary']);
+    const saved = [...onDocumentPrinted.mock.calls.map(([d]) => d.ref), ...onSaveStatements.mock.calls[0][0].map((d: { ref: string }) => d.ref)];
+    expect(new Set(saved).size).toBe(saved.length);
+  });
+});
+
 describe('AI import to finished papers', () => {
   it('adds to the saved list, shows unread lines, and goes to the three papers', async () => {
     const onImportApplied = vi.fn();
     await show(<AiFinanceBatchImportModal open onClose={() => {}} schoolId="s1" schoolName="Word of Faith" academicYear="2025" termNumber="3" defaultRate="20000" currency="NGN" onImportApplied={onImportApplied} />);
-    await press('Or Paste Text');
+    await press('Or paste text');
     await act(async () => {
       const box = document.querySelector('textarea')!;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Ada Obi JSS 1 20,000');
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await press('Extract Pasted Rows');
+    await press('Read the pasted list');
 
     expect(page()).toContain('1 line could not be read');
     expect(page()).toContain('1 already saved, these will be added');
-    await press('see SBS + CS + Settlement');
+    expect(page()).toContain('Same person as Efe Osagie, SS 2?');
+    await press('Yes');
+    expect(page()).toContain('Everything was read clearly');
+    await press('Save and see the papers');
 
-    expect(list().map((r) => r.full_name).sort()).toEqual(['Ada Obi', 'Efe Osa', 'Musa Ali']);
+    expect(list().map((r) => r.full_name).sort()).toEqual(['Ada Obi', 'Efe Osagie', 'Musa Ali']);
+    expect(list().find((r) => r.full_name === 'Ada Obi')).toMatchObject({ student_id: 'p9', on_system: true });
     expect(onImportApplied).toHaveBeenCalledWith(expect.objectContaining({ openDestination: 'settlement', targetYear: '2025', targetTerm: '3', affectedTerms: ['3'] }));
   });
 

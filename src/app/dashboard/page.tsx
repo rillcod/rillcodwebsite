@@ -2,6 +2,7 @@
 // Optimized Dashboard - Uses API routes and caching
 'use client';
 
+import { MyMissingDetails } from '@/components/people/LearnerDetails';
 import { useAuth } from '@/contexts/auth-context';
 import {
   ClockIcon, ExclamationTriangleIcon, BuildingOfficeIcon,
@@ -248,7 +249,7 @@ export default function DashboardPage() {
           onRefresh={refetch}
         />
       )}
-      {role === 'student' && <StudentDashboardWidget />}
+      {role === 'student' && <><MyMissingDetails /><StudentDashboardWidget /></>}
 
       {role === 'parent' && (
         <ParentDashboard
@@ -271,12 +272,10 @@ export default function DashboardPage() {
 // Helper component for welcome banner
 function currentTermLabel(now: Date): { term: string; months: string; number: number; period: string; display: string } {
   const live = liveAcademicSession(now);
-  const m = now.getMonth() + 1;
-  const months = m >= 9 ? 'Sept – Dec' : m >= 5 ? 'May – Aug' : 'Jan – Apr';
   const number = live.termLabel === 'Third Term' ? 3 : live.termLabel === 'Second Term' ? 2 : 1;
   return {
     term: live.termLabel,
-    months,
+    months: ['Sept – Dec', 'Jan – Apr', 'May – Aug'][number - 1],
     number,
     period: live.periodLabel,
     display: formatAcademicSession(live),

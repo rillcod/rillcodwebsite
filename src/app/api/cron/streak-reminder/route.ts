@@ -4,6 +4,7 @@ import { sendPushNotification } from '@/lib/push';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 import { resolveOptedInUsers } from '@/lib/notifications/opt-in';
@@ -42,6 +43,7 @@ async function handleRequest(req: NextRequest) {
     if (!controls.retention_streaks_enabled) {
       return NextResponse.json({ success: true, disabled: true, reason: 'retention_streaks_switch', sent: 0, skipped: 0, total: 0 });
     }
+    if (!(await goesNow(supabase as any, 'streaks', controls.timings.streaks))) return NextResponse.json(NOT_THIS_WEEK);
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
   }

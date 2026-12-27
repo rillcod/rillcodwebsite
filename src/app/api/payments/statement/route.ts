@@ -99,6 +99,7 @@ export async function GET(req: NextRequest) {
           footerNote: 'rillcod technologies limited • finance',
         });
         await notificationsService.sendExternalEmail({
+          automated: false, // A member of staff pressed send.
           to: student.parent_email.trim().toLowerCase(),
           subject: `Payment Statement — ${studentName} | Rillcod Technologies`,
           html,

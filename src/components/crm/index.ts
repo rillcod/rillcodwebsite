@@ -2,4 +2,3 @@ export { CrmContactFormFields, type CrmContactFormValues } from './CrmContactFor
 export { CrmListToolbar } from './CrmListToolbar';
 export { CrmMergePanel, type CrmMergeRow } from './CrmMergePanel';
 export { CrmStageFilter } from './CrmStageFilter';
-export { CrmStatChips } from './CrmStatChips';

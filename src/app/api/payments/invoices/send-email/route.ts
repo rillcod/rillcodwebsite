@@ -238,7 +238,7 @@ export async function POST(req: Request) {
         });
 
         // ── Send ──────────────────────────────────────────────────────
-        await notificationsService.sendEmail(caller?.id || 'system', {
+        const sent = await notificationsService.sendEmail(caller?.id || 'system', {
             automated: false, // A member of staff pressed send.
             to: toEmail,
             subject,
@@ -247,6 +247,7 @@ export async function POST(req: Request) {
             fromEmail: SMTP_FROM_EMAIL,
             replyTo: SMTP_FROM_EMAIL,
         });
+        if (!sent) return NextResponse.json({ success: false, message: 'It was not sent. Check the email address.' }, { status: 409 });
 
         const termLabel =
             typeof invoice.metadata?.term_label === 'string'

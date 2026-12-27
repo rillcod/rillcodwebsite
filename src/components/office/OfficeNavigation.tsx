@@ -29,7 +29,7 @@ const WORKSPACE_LABELS: Record<OfficeWorkspace, string> = {
   duty: 'Duty roster',
   inbox: 'WhatsApp inbox',
   feedback: 'Feedback',
-  crm: 'Retention',
+  crm: 'Contacts',
   newsletters: 'Newsletters',
   settings: 'Settings',
 };

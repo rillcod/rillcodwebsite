@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
     lastChannel: 'inbox',
     role: existing.role,
     userId: user.id,
+    replaces: true,
     extraMeta: { confirmed: true, confirmed_at: new Date().toISOString() },
   });
   if (!bookId) return NextResponse.json({ error: 'Failed to save contact book entry' }, { status: 500 });

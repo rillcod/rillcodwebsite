@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Tables } from '@/types/supabase';
 import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
 import { assertCrmContactAccess, schoolNameNeedlesForCaller, rowMatchesSchoolNames } from '@/lib/crm/scope';
-import { repointCrmContactIds } from '@/lib/crm/contact-book';
+import { findBookContact, normalizeCrmPhone, repointCrmContactIds } from '@/lib/crm/contact-book';
 import { brandContact } from '@/config/brand';
 
 function toCsv(rows: Tables<'customer_contact_book'>[]) {
@@ -183,6 +183,9 @@ export async function PATCH(req: NextRequest) {
     const { error: updateErr } = await admin.from('customer_contact_book').update(updatePayload).eq('id', target.id);
     if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
 
+    // Their forms move with them; the record they came from is about to go.
+    const { error: formsErr } = await admin.from('form_leads').update({ contact_id: target.id }).eq('contact_id', source.id);
+    if (formsErr) return NextResponse.json({ error: formsErr.message }, { status: 500 });
     await repointCrmContactIds(admin, source.id, target.id);
 
     const { error: deleteErr } = await admin.from('customer_contact_book').delete().eq('id', source.id);
@@ -219,13 +222,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const known = await findBookContact(admin, { email, phone });
+    if (known) {
+      return NextResponse.json({ error: 'This email or phone number is already in your contacts.', existing_id: known.id }, { status: 409 });
+    }
+
     const now = new Date().toISOString();
     const { data, error } = await admin
       .from('customer_contact_book')
       .insert({
         full_name: full_name.trim(),
         email: email?.trim().toLowerCase() || null,
-        phone: phone?.trim() || null,
+        phone: normalizeCrmPhone(phone),
         role: role || 'parent',
         school_name: resolvedSchoolName,
         class_name: class_name?.trim() || null,

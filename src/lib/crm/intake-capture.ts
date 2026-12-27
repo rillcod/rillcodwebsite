@@ -262,6 +262,7 @@ export async function finalizeEnrollmentIntake(
         role: 'external',
         childEntry: {
           name: studentName,
+          learner_id: studentPortalUserId,
           grade: className ?? null,
           program,
           school: schoolName ?? null,

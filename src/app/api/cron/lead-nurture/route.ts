@@ -13,6 +13,7 @@ import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { processLeadNurture } from '@/lib/crm/lead-nurture';
 
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 export const dynamic = 'force-dynamic';
@@ -39,6 +40,7 @@ async function handle(req: NextRequest) {
     if (!controls.marketing_enabled || !controls.lead_nurture_enabled) {
       return NextResponse.json({ success: true, disabled: true, reason: !controls.marketing_enabled ? 'marketing_master_switch' : 'lead_nurture_switch', scanned: 0, sent: 0, byStep: {} });
     }
+    if (!(await goesNow(admin as any, 'lead_nurture', controls.timings.lead_nurture))) return NextResponse.json(NOT_THIS_WEEK);
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
   }

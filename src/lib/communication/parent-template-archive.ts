@@ -354,3 +354,35 @@ Class Teacher & Mentorship Desk
     requiredVariables: ['parent_name', 'student_name', 'class_name', 'school_name', 'access_link'],
   },
 ];
+
+/** Facts only a person knows. They are asked for before sending and never made up. */
+export const FACTS_TO_ASK: Record<string, { label: string; type: 'text' | 'date' | 'time' }> = {
+  amount_due: { label: 'Amount to pay', type: 'text' },
+  due_date: { label: 'Pay before', type: 'date' },
+  amount_paid: { label: 'Amount paid', type: 'text' },
+  receipt_ref: { label: 'Receipt number', type: 'text' },
+  payment_date: { label: 'Date paid', type: 'date' },
+  remaining_balance: { label: 'Balance left', type: 'text' },
+  event_date: { label: 'Date of the meeting', type: 'date' },
+  event_time: { label: 'Time', type: 'time' },
+  event_location: { label: 'Place', type: 'text' },
+};
+
+export function factsToAsk(template: Pick<ParentTemplate, 'requiredVariables'>): string[] {
+  return template.requiredVariables.filter((name) => name in FACTS_TO_ASK);
+}
+
+/** Every link a parent message may carry. Each opens a page a parent is allowed to see. */
+export function parentMessageLinks(site: string): Record<string, string> {
+  return {
+    access_link: `${site}/dashboard/parent-results`,
+    claim_link: `${site}/parent-claim`,
+    meeting_link: `${site}/dashboard/parent-feedback`,
+    payment_link: `${site}/dashboard/parent-invoices`,
+    receipt_link: `${site}/dashboard/parent-invoices`,
+    absence_link: `${site}/dashboard/parent-feedback`,
+    rsvp_link: `${site}/events`,
+    portal_url: `${site}/login`,
+    direct_login_link: `${site}/login`,
+  };
+}

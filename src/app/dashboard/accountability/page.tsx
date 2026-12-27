@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { ArrowPathIcon, ShieldCheckIcon } from '@/lib/icons';
 import AccountabilityDashboard from '@/components/accountability/AccountabilityDashboard';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
-import type { Backlog, Coverage, Person, SchoolAccountabilityRow } from '@/lib/accountability/types';
+import type { Backlog, Coverage, LearnerRecords, Person, SchoolAccountabilityRow } from '@/lib/accountability/types';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import type { StudentExceptionKind } from '@/lib/accountability/student-exceptions';
 
@@ -27,6 +27,7 @@ export default function AccountabilityPage() {
       live_by_role: Record<string, number> | null;
       source: string;
     } | null;
+    records?: LearnerRecords | null;
     data_quality?: { complete: boolean; warnings: string[]; checked_at: string };
     automation?: { auto_fix_class_mismatch: boolean };
   } | null>(null);
@@ -171,6 +172,7 @@ export default function AccountabilityPage() {
       schoolsSummary={data?.schools_summary ?? []}
       backlog={data?.backlog ?? null}
       census={data?.census ?? null}
+      records={data?.records ?? null}
       exceptionTotals={exceptionTotals ?? undefined}
       loading={loading}
       refreshing={refreshing}

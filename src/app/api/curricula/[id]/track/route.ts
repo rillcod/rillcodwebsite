@@ -1,3 +1,4 @@
+import { buildWeekDoneEmail } from '@/lib/email/rillcod-transactional-email';
 import { NextRequest, NextResponse } from 'next/server';
 import { partName } from '@/lib/academic/course-part';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -217,7 +218,7 @@ async function notifyParentsWeekComplete(opts: {
 
     // Email notification
     if (channels.includes('email') && info?.parent_email) {
-      const htmlBody = `<p>Your child has completed <b>${termLabel} Week ${weekNumber}</b>${weekTopic ? ` — <b>${weekTopic}</b>` : ''}${courseName ? ` (${courseName})` : ''}.</p><p>Keep encouraging them — great progress! 🎉</p><p style="color:#888;font-size:12px;">— Rillcod Technologies</p>`;
+      const htmlBody = buildWeekDoneEmail({ parentName: info.parent_name, childName: student.full_name, part: termLabel, week: weekNumber, topic: weekTopic, course: courseName });
       await notificationsService.sendExternalEmail({
         to: info.parent_email,
         subject: `Week ${weekNumber} completed — ${courseName ?? 'Rillcod'}`,

@@ -1,3 +1,4 @@
+import { finishEmailHtml } from '@/lib/email/rillcod-transactional-email';
 import { checkFlood, HELD_REASON_TEXT } from '@/lib/communication/flood-guard';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
@@ -592,17 +593,14 @@ export class NotificationsService {
         }
     }
 
-    private addAutomationNotice(html: string, automated: boolean | undefined): string {
-        if (automated === false || /automated service message/i.test(html)) return html;
-        return `${html}<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;color:#64748b;font-size:11px;line-height:1.5;">This is an automated service message from Rillcod Technologies. Reply to reach the team handling your request.</p>`;
-    }
-
     private async recordEmailDelivery(payload: EmailPayload, result: EmailDispatchResult | null, error?: string, forcedStatus?: 'sent' | 'failed' | 'suppressed'): Promise<string | null> {
         const status = forcedStatus || (error ? 'failed' : 'sent');
         const now = new Date().toISOString();
         try {
             const db = createAdminClient() as any;
+            const { data: owner } = await db.from('portal_users').select('id').eq('email', String(payload.to).trim().toLowerCase()).limit(1).maybeSingle();
             let { data, error: insertError } = await db.from('communication_delivery_log').insert({
+                recipient_user_id: owner?.id ?? null,
                 case_id: payload.caseId ?? null,
                 case_event_id: payload.caseEventId ?? null,
                 channel: 'email', recipient: payload.to,
@@ -674,176 +672,80 @@ export class NotificationsService {
         return true;
     }
 
-    async sendEmail(userId: string, payload: EmailPayload) {
-        const deliverability = validateDeliverableAuthEmail(payload.to, 'signup');
-        if (!deliverability.ok) {
-            console.log(`[notifications] Suppressing non-deliverable recipient "${payload.to}" (${deliverability.reason}) to prevent hard bounce.`);
-            await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
-            return false;
-        }
-        if (payload.category && !(await this.checkCategoryPreference(userId, payload.category))) {
-            console.log(`User ${userId} has disabled ${payload.category} notifications. Skipping.`);
-            await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
-            return false;
-        }
-        if (!(await this.checkPreferences(userId, 'email'))) {
-            console.log(`User ${userId} has disabled email notifications. Skipping.`);
-            await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
+    /** An email to somebody with an account. False when it was not sent; the log says why. */
+    async sendEmail(userId: string, payload: EmailPayload): Promise<boolean> {
+        let refused = this.cannotReceive(payload);
+        if (!refused && payload.category && !(await this.checkCategoryPreference(userId, payload.category))) refused = `This person turned off ${payload.category} messages.`;
+        if (!refused && !(await this.checkPreferences(userId, 'email'))) refused = 'This person turned off emails.';
+        if (refused) {
+            await this.recordEmailDelivery(payload, null, refused, 'suppressed');
             return false;
         }
         if (await this.heldByFloodGuard(payload)) return false;
-
-        // attachments_binary = base64-encoded binary files (PDF, images, etc.)
-        const attachmentsBinary = payload.attachments && payload.attachments.length > 0
-            ? Object.fromEntries(payload.attachments.map(a => {
-                const base64Data = a.content.includes('base64,') ? a.content.split('base64,')[1] : a.content;
-                return [a.filename, base64Data];
-            }))
-            : undefined;
-
-        const replyTo = resolveReplyTo(payload);
-        const emailData: any = {
-            email: {
-                html: Buffer.from(this.addAutomationNotice(payload.html, payload.automated)).toString('base64'),
-                text: htmlToPlainText(this.addAutomationNotice(payload.html, payload.automated)),
-                subject: payload.subject,
-                from: resolveSmtpFrom(payload),
-                to: [{ name: payload.to, email: payload.to }],
-                // SendPulse requires reply_to as a dedicated object, NOT inside headers
-                ...(replyTo ? { reply_to: replyTo } : {}),
-                ...(attachmentsBinary ? { attachments_binary: attachmentsBinary } : {}),
-            }
-        };
-
         try {
-            const result = await this.dispatchSmtpEmail(emailData);
-            await this.recordEmailDelivery(payload, result);
-
-            // Delivery succeeded — this is operational metadata, not a user-facing
-            // notification, so we do NOT write it to the recipient's in-app feed
-            // (doing so flooded the notification bell with "Email sent successfully").
+            await this.deliver(payload, userId);
             return true;
         } catch (error: any) {
-            await this.recordEmailDelivery(payload, null, error.message);
-            console.error(`[notifications] Email delivery failed for ${userId}: ${error.message}`);
-            // Durable recovery for sync failures (queue path already uses dead-letter).
-            await recordDeadLetter({
-                source: 'notifications.service',
-                jobType: 'email',
-                userId,
-                originalJobId: payload.referenceId
-                    ? `sync:${userId}:${payload.referenceId}`
-                    : `sync:${userId}:${payload.subject}:${payload.to}`,
-                payload: {
-                    to: payload.to ? `${String(payload.to).slice(0, 2)}***` : null,
-                    subject: payload.subject,
-                    html: '[redacted]',
-                    caseId: payload.caseId,
-                    caseEventId: payload.caseEventId,
-                    templateKey: payload.templateKey,
-                    campaignKey: payload.campaignKey,
-                    eventType: payload.eventType,
-                    referenceId: payload.referenceId,
-                    category: payload.category,
-                    automated: payload.automated,
-                    replyTo: payload.replyTo ? `${String(payload.replyTo).slice(0, 2)}***` : undefined,
-                    // Retry payload kept separately for ops-health (full content).
-                    retry: {
-                      to: payload.to,
-                      subject: payload.subject,
-                      html: payload.html,
-                      caseId: payload.caseId,
-                      caseEventId: payload.caseEventId,
-                      templateKey: payload.templateKey,
-                      campaignKey: payload.campaignKey,
-                      eventType: payload.eventType,
-                      referenceId: payload.referenceId,
-                      category: payload.category,
-                      automated: payload.automated,
-                      replyTo: payload.replyTo,
-                    },
-                },
-                error: error.message || 'Email delivery failed',
-                attempts: 1,
-            });
             throw new AppError(`Email delivery failed: ${error.message}`, 500);
         }
     }
 
-    // Send to non-portal recipients (no user preferences/logging)
+    /** An email to any address, with or without an account. */
     async sendExternalEmail(payload: EmailPayload): Promise<EmailDispatchResult> {
-        const deliverability = validateDeliverableAuthEmail(payload.to, 'signup');
-        if (!deliverability.ok) {
-            console.log(`[notifications] Suppressing non-deliverable external recipient "${payload.to}" (${deliverability.reason}) to prevent hard bounce.`);
-            await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
-            return { provider: 'resend', providerMessageId: `suppressed:${deliverability.reason}` };
+        const refused = this.cannotReceive(payload);
+        if (refused) {
+            await this.recordEmailDelivery(payload, null, refused, 'suppressed');
+            // Somebody pressed send and is waiting, so they are told instead of seeing "sent".
+            if (payload.automated === false) throw new AppError(refused, 400);
+            return { provider: 'resend', providerMessageId: 'suppressed:address' };
         }
-        if (await this.heldByFloodGuard(payload)) {
-            return { provider: 'resend', providerMessageId: 'suppressed:flood_guard' };
-        }
-        // attachments_binary = base64-encoded binary files (PDF, images, etc.)
-        const attachmentsBinary = payload.attachments && payload.attachments.length > 0
-            ? Object.fromEntries(payload.attachments.map(a => {
-                const base64Data = a.content.includes('base64,') ? a.content.split('base64,')[1] : a.content;
-                return [a.filename, base64Data];
-            }))
-            : undefined;
+        if (await this.heldByFloodGuard(payload)) return { provider: 'resend', providerMessageId: 'suppressed:flood_guard' };
+        return this.deliver(payload, null);
+    }
 
+    private cannotReceive(payload: EmailPayload): string | null {
+        const check = validateDeliverableAuthEmail(payload.to, 'signup');
+        return check.ok ? null : 'Not sent: this address cannot receive email. Ask for another one.';
+    }
+
+    /** The only place a message is built, sent and written down. A failure is kept so it can be sent again. */
+    private async deliver(payload: EmailPayload, userId: string | null): Promise<EmailDispatchResult> {
+        const html = finishEmailHtml(payload.html, { subject: payload.subject, automated: payload.automated !== false });
         const replyTo = resolveReplyTo(payload);
-        const emailData: any = {
-            email: {
-                html: Buffer.from(this.addAutomationNotice(payload.html, payload.automated)).toString('base64'),
-                text: htmlToPlainText(this.addAutomationNotice(payload.html, payload.automated)),
-                subject: payload.subject,
-                from: resolveSmtpFrom(payload),
-                to: [{ name: payload.to, email: payload.to }],
-                ...(replyTo ? { reply_to: replyTo } : {}),
-                ...(attachmentsBinary ? { attachments_binary: attachmentsBinary } : {}),
-            }
-        };
-
+        const attachments = payload.attachments?.length
+            ? Object.fromEntries(payload.attachments.map((a) => [a.filename, a.content.includes('base64,') ? a.content.split('base64,')[1] : a.content]))
+            : undefined;
         try {
-            const result = await this.dispatchSmtpEmail(emailData);
+            const result = await this.dispatchSmtpEmail({
+                email: {
+                    html: Buffer.from(html).toString('base64'),
+                    text: htmlToPlainText(html),
+                    subject: payload.subject,
+                    from: resolveSmtpFrom(payload),
+                    to: [{ name: payload.to, email: payload.to }],
+                    // SendPulse wants reply_to as its own object, not inside headers.
+                    ...(replyTo ? { reply_to: replyTo } : {}),
+                    ...(attachments ? { attachments_binary: attachments } : {}),
+                },
+            });
             await this.recordEmailDelivery(payload, result);
             return result;
         } catch (error: any) {
             const message = error?.message || 'Email delivery failed';
+            console.error('[notifications] Email delivery failed:', message);
             await this.recordEmailDelivery(payload, null, message);
+            const { to, replyTo: answerTo, attachments: files, fromName: _name, fromEmail: _from, ...rest } = payload;
+            const hidden = (value: string | undefined) => (value ? `${String(value).slice(0, 2)}***` : undefined);
             await recordDeadLetter({
-                source: 'notifications.service.external',
+                source: userId ? 'notifications.service' : 'notifications.service.external',
                 jobType: 'email',
-                userId: null,
-                originalJobId: payload.referenceId
-                    ? `ext:${payload.referenceId}`
-                    : `ext:${payload.subject}:${payload.to}`,
+                userId,
+                originalJobId: `${userId ? `sync:${userId}` : 'ext'}:${payload.referenceId || `${payload.subject}:${to}`}`,
                 payload: {
-                    to: payload.to ? `${String(payload.to).slice(0, 2)}***` : null,
-                    subject: payload.subject,
-                    html: '[redacted]',
-                    caseId: payload.caseId,
-                    caseEventId: payload.caseEventId,
-                    templateKey: payload.templateKey,
-                    campaignKey: payload.campaignKey,
-                    eventType: payload.eventType,
-                    referenceId: payload.referenceId,
-                    category: payload.category,
-                    automated: payload.automated,
-                    replyTo: payload.replyTo ? `${String(payload.replyTo).slice(0, 2)}***` : undefined,
-                    // Retry payload kept separately for ops-health (full content).
-                    retry: {
-                      to: payload.to,
-                      subject: payload.subject,
-                      html: payload.html,
-                      caseId: payload.caseId,
-                      caseEventId: payload.caseEventId,
-                      templateKey: payload.templateKey,
-                      campaignKey: payload.campaignKey,
-                      eventType: payload.eventType,
-                      referenceId: payload.referenceId,
-                      category: payload.category,
-                      automated: payload.automated,
-                      replyTo: payload.replyTo,
-                    },
+                    ...rest, html: '[redacted]', to: hidden(to) ?? null, replyTo: hidden(answerTo),
+                    // A retry cannot attach what was not kept, so whoever sends it again is told.
+                    ...(files?.length ? { hadAttachments: files.map((a) => a.filename) } : {}),
+                    retry: { ...rest, to, replyTo: answerTo },
                 },
                 error: message,
                 attempts: 1,

@@ -101,7 +101,7 @@ export async function applyParentWhatsappOptIn(
   optedIn: boolean,
 ): Promise<boolean> {
   if (!optedIn) return false;
-  return syncParentContactAcrossStores(admin, parentId, { phone, whatsapp_opt_in: true });
+  return syncParentContactAcrossStores(admin, parentId, { phone, whatsapp_opt_in: true }, 'fill-only');
 }
 
 /** Reject claim submissions that omit required fill-only record fields. */

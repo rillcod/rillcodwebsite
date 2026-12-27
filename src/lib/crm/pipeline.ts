@@ -28,7 +28,7 @@ export async function upsertCrmPipeline(sb: AnySupabase, params: UpsertPipelineP
 
   const { data: pipe } = await sb
     .from('crm_pipeline')
-    .select('id, stage')
+    .select('id, stage, contact_name')
     .eq('contact_id', params.contactId)
     .maybeSingle();
 
@@ -45,7 +45,9 @@ export async function upsertCrmPipeline(sb: AnySupabase, params: UpsertPipelineP
   if (pipe) {
     const current = normalizeCrmStage(pipe.stage);
     const next = promoteOnly && crmStageRank(current) > crmStageRank(desired) ? current : desired;
-    await sb.from('crm_pipeline').update({ ...payload, stage: next }).eq('contact_id', params.contactId);
+    // The name stays as first saved; only a missing one is filled.
+    const { contact_name: name, ...rest } = payload;
+    await sb.from('crm_pipeline').update({ ...rest, ...(pipe.contact_name ? {} : { contact_name: name }), stage: next }).eq('contact_id', params.contactId);
     return next;
   }
 

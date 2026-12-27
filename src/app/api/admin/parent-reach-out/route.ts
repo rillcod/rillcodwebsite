@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { PARENT_TEMPLATE_ARCHIVE } from '@/lib/communication/parent-template-archive';
+import { factsToAsk, FACTS_TO_ASK, PARENT_TEMPLATE_ARCHIVE, parentMessageLinks } from '@/lib/communication/parent-template-archive';
 import { renderCommunicationTemplate } from '@/lib/communication/template-registry';
 import { notificationsService } from '@/services/notifications.service';
 import {
@@ -248,8 +248,13 @@ export async function POST(req: Request) {
     );
   }
 
+  const unknown = factsToAsk(template).filter((name) => !String(customVariables?.[name] ?? '').trim());
+  if (unknown.length) {
+    return NextResponse.json({ error: `Please fill in: ${unknown.map((name) => FACTS_TO_ASK[name].label).join(', ')}.` }, { status: 400 });
+  }
+
   const db = createAdminClient();
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://rillcodacademy.org';
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.rillcod.com';
 
   let sentCount = 0;
   let failedCount = 0;
@@ -279,32 +284,11 @@ export async function POST(req: Request) {
         student_name: target.studentName || 'Student',
         class_name: target.className || 'Class',
         school_name: schoolName || 'Rillcod Technologies',
-        access_link: `${siteUrl}/dashboard/results`,
-        claim_link: `${siteUrl}/claim`,
-        meeting_link: `${siteUrl}/dashboard/meetings`,
-        payment_link: `${siteUrl}/dashboard/billing`,
-        receipt_link: `${siteUrl}/dashboard/receipts`,
-        absence_link: `${siteUrl}/dashboard/attendance`,
-        rsvp_link: `${siteUrl}/events`,
-        portal_url: `${siteUrl}/login`,
+        ...parentMessageLinks(siteUrl),
         parent_email: target.email,
         // Never invent a real password — credentials template is blocked unless provided.
         temporary_password: String(customVariables?.temporary_password || ''),
-        direct_login_link: `${siteUrl}/login`,
-        // Demo placeholders for Template Machine billing/event copy (overridable).
-        amount_due: String(customVariables?.amount_due || '₦45,000.00'),
-        amount_paid: String(customVariables?.amount_paid || '₦45,000.00'),
-        receipt_ref: String(customVariables?.receipt_ref || `REC-${Date.now().toString().slice(-6)}`),
-        payment_date: String(customVariables?.payment_date || new Date().toLocaleDateString('en-GB')),
-        remaining_balance: String(customVariables?.remaining_balance || '₦0.00'),
-        due_date: String(
-          customVariables?.due_date || new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-GB'),
-        ),
-        event_date: String(
-          customVariables?.event_date || new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-GB'),
-        ),
-        event_time: String(customVariables?.event_time || '10:00 AM'),
-        event_location: String(customVariables?.event_location || 'Main School Auditorium / Online Stream'),
+        // Amounts, receipts and dates come only from the person sending. A missing one stops the message.
         ...Object.fromEntries(
           Object.entries(customVariables || {}).map(([k, v]) => [k, v == null ? '' : String(v)]),
         ),

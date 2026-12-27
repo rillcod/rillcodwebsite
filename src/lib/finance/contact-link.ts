@@ -1,4 +1,4 @@
-/** Staff deep-link from a payment row to Contact Directory search. */
+/** Staff deep-link from a payment row to a search in Contacts. */
 export function contactDirectorySearchUrl(opts: {
   contactEmail?: string | null;
   contactPhone?: string | null;
@@ -7,7 +7,7 @@ export function contactDirectorySearchUrl(opts: {
 }): string | null {
   const q = (opts.contactEmail || opts.contactPhone || opts.payerName || opts.studentName || '').trim();
   if (!q) return null;
-  return `/dashboard/customer-book?q=${encodeURIComponent(q)}`;
+  return `/dashboard/office?workspace=crm&search=${encodeURIComponent(q)}`;
 }
 
 export function txPrimaryLabel(tx: {

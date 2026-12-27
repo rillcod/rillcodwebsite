@@ -298,6 +298,8 @@ export async function PATCH(req: NextRequest) {
       });
       const warning = skipped
         ? 'This job is already running. A second copy was safely prevented.'
+        : result?.reason === 'not_in_chosen_weeks'
+        ? 'Nothing was sent: today is not one of the weeks or days you chose under Automation.'
         : monitoringUnavailable
           ? 'The job completed, but its operational history could not be saved. Check the database connection before running it again.'
           : null;
@@ -311,6 +313,19 @@ export async function PATCH(req: NextRequest) {
       });
       return NextResponse.json({ error: message }, { status: 502 });
     }
+  }
+
+  if (action === 'close_old_emails') {
+    const closedAt = new Date().toISOString();
+    const { data: closed, error } = await actor.db.from('notification_dead_letters').update({
+      status: 'ignored', resolved_at: closedAt, resolved_by: actor.user.id, resolution_note: 'Too old to send. Closed together by the office.', updated_at: closedAt,
+    }).eq('status', 'pending').eq('job_type', 'email').lt('created_at', new Date(Date.now() - 86400000).toISOString()).select('id');
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAudit(actor.db, {
+      action: 'ignore_notification_dead_letter', actorId: actor.user.id, resourceType: 'notification_dead_letter', tableName: 'notification_dead_letters',
+      newValue: `Closed ${closed?.length ?? 0} old emails that were never sent`, newValues: { ids: (closed ?? []).map((r: { id: string }) => r.id) },
+    });
+    return NextResponse.json({ success: true, closed: closed?.length ?? 0 });
   }
 
   const id = String(body.id || '');

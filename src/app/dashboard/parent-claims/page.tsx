@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { isStaffRole } from '@/lib/dashboard/route-access';
 import { fetchActionJson } from '@/lib/async-timeout';
 import { useSearchParams } from 'next/navigation';
+import { ParentSetupBoard } from '@/components/parents/ParentSetupBoard';
 
 function customerError(response: Response, error: unknown, fallback: string): string {
   return response.status < 500 && typeof error === 'string' && error.trim() ? error : fallback;
@@ -139,9 +140,10 @@ export default function ParentClaimsAuditPage() {
   const { profile, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const [tab, setTab] = useState<'audit' | 'unlinked' | 'links'>(
-    requestedTab === 'unlinked' || requestedTab === 'links' ? requestedTab : 'audit',
+  const [tab, setTab] = useState<'board' | 'audit' | 'unlinked' | 'links'>(
+    requestedTab === 'unlinked' || requestedTab === 'links' || requestedTab === 'audit' ? requestedTab : 'board',
   );
+  const [turn, setTurn] = useState(0);
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [unlinked, setUnlinked] = useState<UnlinkedRow[]>([]);
   const [links, setLinks] = useState<LinkRow[]>([]);
@@ -247,7 +249,7 @@ export default function ParentClaimsAuditPage() {
     if (!authLoading && profile && isStaffRole(profile.role)) {
       if (tab === 'audit') void load();
       else if (tab === 'unlinked') void loadUnlinked();
-      else void loadLinks();
+      else if (tab === 'links') void loadLinks();
     }
   }, [authLoading, profile, tab, load, loadUnlinked, loadLinks]);
 
@@ -295,15 +297,15 @@ export default function ParentClaimsAuditPage() {
             <UserGroupIcon className="w-6 h-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-black tracking-tight">Parent QR Claims</h1>
+            <h1 className="text-2xl font-black tracking-tight">Parents and their children</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Manage parent–child links: view & create links, invite unlinked parents to self-claim, and audit every scan (codes sent, links, blocked hijacks).
+              See who has opened their page, who was never told, and who needs a call.
             </p>
           </div>
         </div>
         <button
           type="button"
-          onClick={() => { if (tab === 'audit') void load(); else if (tab === 'unlinked') void loadUnlinked(); else void loadLinks(); }}
+          onClick={() => { if (tab === 'audit') void load(); else if (tab === 'unlinked') void loadUnlinked(); else if (tab === 'links') void loadLinks(); else setTurn((n) => n + 1); }}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border text-xs font-black uppercase tracking-widest hover:bg-muted"
         >
           <ArrowPathIcon className={`w-4 h-4 ${loading || linksLoading ? 'animate-spin' : ''}`} />
@@ -311,20 +313,20 @@ export default function ParentClaimsAuditPage() {
         </button>
       </header>
 
-      <div className="flex gap-2 border-b border-border pb-1">
-        {(['links', 'unlinked', 'audit'] as const).map(t => (
+      <div className="flex flex-wrap gap-2 border-b border-border pb-1">
+        {(['board', 'links', 'unlinked', 'audit'] as const).map(t => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
             className={`px-4 py-2 text-xs font-black uppercase tracking-widest rounded-t-lg ${tab === t ? 'bg-card border border-border border-b-transparent text-primary' : 'text-muted-foreground hover:text-foreground'}`}
           >
-            {t === 'audit' ? 'Claim activity' : t === 'unlinked' ? `Unlinked (${unlinked.length || '…'})` : 'Linked parents'}
+            {t === 'board' ? 'Progress' : t === 'audit' ? 'Everything that happened' : t === 'unlinked' ? 'Learners with no parent' : 'Joined families'}
           </button>
         ))}
       </div>
 
-      {tab === 'links' ? (
+      {tab === 'board' ? <ParentSetupBoard key={turn} onLinkByHand={() => setTab('links')} /> : tab === 'links' ? (
         <div className="space-y-5">
           {/* Create a link */}
           <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3 mobile-page-root">

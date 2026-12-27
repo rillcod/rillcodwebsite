@@ -87,11 +87,11 @@ export async function GET(
         userRole = String(profile?.role ?? 'student').toLowerCase();
 
         // Proprietary resource protection: students may view study materials inline
-        // inside Rillcod Academy, but may NEVER force-download or share raw files.
+        // inside Rillcod Technologies, but may NEVER force-download or share raw files.
         const isStaff = ['admin', 'teacher', 'school'].includes(userRole);
         if (!isStaff && req.nextUrl.searchParams.has('download')) {
             return NextResponse.json(
-                { error: 'Downloading study materials is restricted to teachers and admins. Please view inside Rillcod Academy.' },
+                { error: 'Downloading study materials is restricted to teachers and admins. Please view inside Rillcod Technologies.' },
                 { status: 403, headers: { 'Cache-Control': 'no-store' } },
             );
         }

@@ -6,6 +6,7 @@ import { ArrowPathIcon, MagnifyingGlassIcon, PrinterIcon } from '@/lib/icons';
 export type PersonRow = {
   id: string; type: string; name: string; email: string; phone?: string; rcCode?: string | null; school: string; klass: string;
   parentLinked?: boolean; parentName?: string | null; siblingCount?: number; familyChildren?: string[];
+  login?: 'on' | 'off' | 'none' | null; mail?: 'sent' | 'failed' | null;
   sessionStatus?: 'confirmed_current' | 'carryover_unconfirmed' | 'withdrawn' | null;
 };
 export type Choice = { value: string; label: string };
@@ -23,7 +24,10 @@ const TYPE: Record<string, string> = {
   School: 'border-amber-500/30 bg-amber-500/15 text-amber-900 dark:text-amber-200',
   Lead: 'border-sky-500/30 bg-sky-500/15 text-sky-800 dark:text-sky-200',
 };
-const MANY: Record<string, string> = { Student: 'Students', Parent: 'Parents', Teacher: 'Teachers', School: 'Schools', Lead: 'Leads', Prospect: 'Prospects' };
+/** What a person's login is doing, in the same words everywhere. */
+export const LOGIN_WORD = { on: 'Can log in', off: 'Switched off', none: 'No login yet' } as const;
+export const loginTone = (login: 'on' | 'off' | 'none') => (login === 'on' ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-900 dark:text-amber-300');
+const MANY: Record<string, string> = { Admin: 'Office', Student: 'Students', Parent: 'Parents', Teacher: 'Teachers', School: 'Schools', Lead: 'Leads', Prospect: 'Prospects' };
 
 /** Search, who to show, and the filters. What is set stays readable while the box is closed. */
 export function PeopleTools({ search, onSearch, kinds, labels = MANY, kind, total, onKind, filters = [], sort = '', sorts = [], onSort = () => {}, onClear, onPrint, printing, count, onRefresh, busy, more, hint = 'Name, card code, phone, parent…' }: {
@@ -76,10 +80,14 @@ export function PeopleTools({ search, onSearch, kinds, labels = MANY, kind, tota
 }
 
 /** One list for phone and computer. A tap on the name opens everything about that person. */
-export function PeopleList({ rows, picked, onPick, onPickAll, allPicked, total, onOpen, onCopy, copied, empty }: {
+export function PeopleList({ rows, picked, onPick, onPickAll, allPicked, total, onOpen, onCopy, copied, empty, password, accountsOnly = false }: {
   rows: PersonRow[]; picked: (row: PersonRow) => boolean; onPick: (row: PersonRow) => void;
   onPickAll: () => void; allPicked: boolean; total: number;
   onOpen: (row: PersonRow) => void; onCopy: (row: PersonRow) => void; copied: string; empty: string;
+  /** Leaves out class and family news, which belong to the Students and Parents tabs. */
+  accountsOnly?: boolean;
+  /** The saved password, only while the reader has asked to see passwords. */
+  password?: (row: PersonRow) => string | null | undefined;
 }) {
   return (
     <section aria-label="People" className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -96,15 +104,20 @@ export function PeopleList({ rows, picked, onPick, onPickAll, allPicked, total, 
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="break-words font-bold text-foreground">{row.name || 'No name'}</span>
                   <span className={`${PILL} ${TYPE[row.type] ?? 'border-border bg-muted text-foreground'}`}>{row.type}</span>
-                  {row.type === 'Student' && row.sessionStatus === 'carryover_unconfirmed' && <span className={`${PILL} ${TYPE.School}`}>Not confirmed this term</span>}
+                  {!accountsOnly && row.type === 'Student' && row.sessionStatus === 'carryover_unconfirmed' && <span className={`${PILL} ${TYPE.School}`}>Not confirmed this term</span>}
                 </span>
                 <span className="mt-0.5 block break-words text-sm text-muted-foreground">{[row.klass, row.school].filter(Boolean).join(' · ') || row.email || row.phone || 'No school'}</span>
-                <span className="block break-words text-sm">
+                {row.login && <span className="block break-all text-sm text-muted-foreground">
+                  <span className={`font-semibold ${loginTone(row.login)}`}>{LOGIN_WORD[row.login]}</span>{row.email ? ` · ${row.email}` : ''}
+                  {row.mail === 'failed' && <span className="font-semibold text-rose-800 dark:text-rose-300"> · Login email failed</span>}
+                  {password?.(row) && <span className="font-mono font-bold text-foreground"> · {password(row)}</span>}
+                </span>}
+                {!accountsOnly && <span className="block break-words text-sm">
                   {row.type === 'Student' ? (row.parentLinked
                     ? <span className="text-emerald-800 dark:text-emerald-300">Parent: {row.parentName || 'linked'}{row.siblingCount ? `, ${row.siblingCount} sibling${row.siblingCount === 1 ? '' : 's'}` : ''}</span>
                     : <span className="text-amber-900 dark:text-amber-300">No parent linked</span>)
                     : row.familyChildren?.length ? <span className="text-foreground">Children: {row.familyChildren.join(', ')}</span> : null}
-                </span>
+                </span>}
               </button>
               {row.rcCode && <button type="button" aria-label={`Copy card code of ${row.name}`} onClick={() => onCopy(row)} className="min-h-11 shrink-0 self-center rounded-lg px-2 font-mono text-sm font-bold text-primary hover:bg-primary/10 max-sm:hidden">{copied === `${row.id}:rc` ? 'Copied' : row.rcCode}</button>}
             </li>

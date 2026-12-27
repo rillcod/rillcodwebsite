@@ -284,7 +284,7 @@ function resolveAuditResourceLink(log: AuditLog): { href: string; label: string 
     return { href: "/dashboard/consent-forms", label: "Open Consent Forms →" };
   }
   if (resType.includes("portal_user") || resType.includes("user")) {
-    return { href: "/dashboard/users", label: "Open Users →" };
+    return { href: "/dashboard/records", label: "Open Accounts →" };
   }
   return null;
 }

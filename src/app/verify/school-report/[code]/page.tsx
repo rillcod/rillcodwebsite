@@ -262,7 +262,7 @@ export default function VerifySchoolReportPage() {
                   href="/"
                   className="rounded-xl bg-primary px-5 py-2.5 text-xs font-black text-primary-foreground hover:bg-primary/90 transition-colors"
                 >
-                  Visit Rillcod Academy
+                  Visit Rillcod Technologies
                 </Link>
               </div>
             </div>

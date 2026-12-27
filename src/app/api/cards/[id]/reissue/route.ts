@@ -2,15 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { canAccessSchool, getStaffContext } from '@/lib/cards/rbac';
 import { logAudit } from '@/lib/audit/log';
-
-async function generateUniqueCode(db: ReturnType<typeof createAdminClient>, column: 'card_number' | 'verification_code', prefix: string) {
-  for (let i = 0; i < 8; i++) {
-    const code = `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const { data } = await (db as any).from('identity_cards').select('id').eq(column, code).maybeSingle();
-    if (!data?.id) return code;
-  }
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 12).toUpperCase()}`;
-}
+import { newCardCodes } from '@/lib/cards/codes';
 
 // POST /api/cards/[id]/reissue — replace a lost/damaged card in one step:
 // revokes the old card (history preserved) and issues a new one with fresh codes.
@@ -54,8 +46,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (revokeErr) return NextResponse.json({ error: revokeErr.message }, { status: 500 });
 
   // 2. Issue the replacement with fresh codes
-  const card_number = await generateUniqueCode(db, 'card_number', 'CARD');
-  const verification_code = await generateUniqueCode(db, 'verification_code', 'RC');
+  const { card_number, verification_code } = await newCardCodes(db);
 
   const { data: newCard, error: issueErr } = await (db as any)
     .from('identity_cards')
@@ -76,7 +67,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     })
     .select('*')
     .single();
-  if (issueErr) return NextResponse.json({ error: issueErr.message }, { status: 500 });
+  if (issueErr) {
+    // Nobody is left without a card: the old one works again.
+    await (db as any).from('identity_cards')
+      .update({ status: card.status, revoked_at: card.revoked_at ?? null, revoked_reason: card.revoked_reason ?? null, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    return NextResponse.json({ error: 'The new card could not be made. The old card still works. Please try again.' }, { status: 500 });
+  }
 
   await (db as any).from('card_audit_logs').insert([
     {

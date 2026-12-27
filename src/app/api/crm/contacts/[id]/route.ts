@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { assertCrmContactAccess, normalizeCrmStage } from '@/lib/crm/scope';
+import { childrenOfContact } from '@/lib/crm/contact-children';
 import { mergeContactMetadata } from '@/lib/supabase/json';
+import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
+import { normalizeCrmPhone } from '@/lib/crm/contact-book';
 
 // GET /api/crm/contacts/[id]
 export async function GET(
@@ -50,7 +53,7 @@ export async function GET(
       const allOpps: any[] = opportunitiesRes.data || [];
       const activeOpps = allOpps.filter((o) => o.stage !== 'lost');
       const meta = (book.metadata || {}) as Record<string, unknown>;
-      const childrenMeta = Array.isArray(meta.children) ? meta.children : [];
+      const childrenMeta = await childrenOfContact(db, meta);
 
       const pipeline = pipelineRes.data
         ? { ...pipelineRes.data, stage: normalizeCrmStage((pipelineRes.data as any).stage) }
@@ -85,14 +88,7 @@ export async function GET(
           total_value: activeOpps.reduce((sum, o) => sum + (o.estimated_value || 0), 0),
         },
         recent_interactions: interactionsRes.data || [],
-        children: childrenMeta.map((c: any, i: number) => ({
-          id: `book-child-${i}`,
-          full_name: c.name,
-          school_name: c.school || book.school_name,
-          grade_level: c.class,
-          section_class: c.class,
-          relationship: 'child',
-        })),
+        children: childrenMeta.map((c) => ({ ...c, school_name: c.school_name || book.school_name })),
       });
     }
 
@@ -100,11 +96,12 @@ export async function GET(
     const nowIso = new Date().toISOString();
     const parentEmail = contact.role === 'parent' ? (contact.email as string | null) : null;
 
-    // Children enrichment — school-scoped for non-admins
+    // Joined children, and any who only carry this parent's email. School-scoped for non-admins.
+    const linkedIds = parentEmail ? ((await db.from('parent_student_links').select('student_id').eq('parent_id', id)).data ?? []).map((l) => l.student_id) : [];
     let childrenQuery = parentEmail
       ? db.from('students')
           .select('id, full_name, school_name, school_id, grade_level, section_class:section, current_class, user_id, parent_relationship')
-          .ilike('parent_email', parentEmail)
+          .or(`${linkedIds.length ? `id.in.(${linkedIds.join(',')}),` : ''}parent_email.ilike.${JSON.stringify(parentEmail)}`)
           .order('full_name')
       : null;
 
@@ -178,7 +175,7 @@ export async function PATCH(
       const { data, error } = await db.from('customer_contact_book').update({
         ...(full_name !== undefined && { full_name: String(full_name).trim() }),
         ...(email !== undefined && { email: String(email).trim().toLowerCase() || null }),
-        ...(phone !== undefined && { phone: String(phone).trim() || null }),
+        ...(phone !== undefined && { phone: normalizeCrmPhone(phone) }),
         ...(school_name !== undefined && { school_name: String(school_name).trim() || null }),
         ...(section_class !== undefined && { class_name: String(section_class).trim() || null }),
         metadata,
@@ -199,6 +196,15 @@ export async function PATCH(
       return NextResponse.json({ error: 'This contact type cannot be edited here' }, { status: 400 });
     }
 
+    // The email is also how this person signs in; changing it here alone would lock them out.
+    if (email !== undefined) {
+      const typed = String(email ?? '').trim().toLowerCase();
+      const saved = String(access.row.email ?? '').trim().toLowerCase();
+      if (typed !== saved && !(typed === '' && isInAppEmail(saved))) {
+        return NextResponse.json({ error: 'This email is also their login. Change it in Accounts, so both change together.' }, { status: 409 });
+      }
+    }
+
     // Teachers cannot reassign school_id via body — keep existing school.
     const metadataUpdate =
       tags !== undefined || notes !== undefined
@@ -207,7 +213,6 @@ export async function PATCH(
 
     const { data, error } = await (db as any).from('portal_users').update({
       ...(full_name !== undefined && { full_name: String(full_name).trim() }),
-      ...(email !== undefined && { email: String(email).trim().toLowerCase() || null }),
       ...(phone !== undefined && { phone: String(phone).trim() || null }),
       ...(school_name !== undefined && { school_name: String(school_name).trim() || null }),
       ...(section_class !== undefined && { section_class: String(section_class).trim() || null }),

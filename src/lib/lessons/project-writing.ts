@@ -9,7 +9,7 @@ export interface ProjectAsk {
 }
 
 export function projectWritingPrompt(ask: ProjectAsk): string {
-  return `Write one project for Rillcod Academy. A learner builds a real thing, step by step, and is proud to show it.
+  return `Write one project for Rillcod Technologies. A learner builds a real thing, step by step, and is proud to show it.
 Topic: "${ask.topic}"
 Class: ${ask.grade}
 Course: ${ask.course || 'Coding and Technology'}${ask.level ? `\nLevel: ${ask.level}` : ''}${ask.minutes ? `\nTime: about ${ask.minutes} minutes` : ''}

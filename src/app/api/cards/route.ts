@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getStaffContext } from '@/lib/cards/rbac';
 import { createCardForHolder } from '@/lib/cards/issue';
 import { logAudit } from '@/lib/audit/log';
+import { cardStatusNow, WORKING_CARD } from '@/lib/cards/status';
 
 export async function GET(request: Request) {
   const ctx = await getStaffContext();
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
     await (db as any)
       .from('identity_cards')
       .update({ status: 'expired', updated_at: new Date().toISOString() })
-      .eq('status', 'active')
+      .in('status', WORKING_CARD)
       .lt('expires_at', new Date().toISOString());
   } catch { /* non-fatal */ }
 
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
       .select(selectCols, { count: 'exact' })
       .order('created_at', { ascending: false });
     if (holderType) q = q.eq('holder_type', holderType);
-    if (status) q = q.eq('status', status);
+    if (status) q = status === 'active' ? q.in('status', WORKING_CARD) : q.eq('status', status);
     if (schoolId) q = q.eq('school_id', schoolId);
     if (holderId) q = q.eq('holder_id', holderId);
     if (ctx.role !== 'admin') {
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
     from += batch.length;
     if (total > 0 && all.length >= total) break;
   }
-  return NextResponse.json({ data: all, total });
+  return NextResponse.json({ data: all.map((card) => ({ ...card, status: cardStatusNow(card) })), total });
 }
 
 export async function POST(request: Request) {

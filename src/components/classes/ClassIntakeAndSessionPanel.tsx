@@ -967,7 +967,7 @@ export function ClassIntakeAndSessionPanel({
   const copyGroupWelcomeMessage = async () => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.rillcod.com';
     const msg =
-      `Welcome to the ${className} (${currentSession}) Rillcod Academy Parents WhatsApp Group! 🎓\n\n` +
+      `Welcome to the ${className} (${currentSession}) Rillcod Technologies Parents WhatsApp Group! 🎓\n\n` +
       `To verify your contact and check your child's progress reports & results anytime:\n` +
       `1. Visit ${origin}/result-check\n` +
       `2. Enter your child's RC Number (printed on their class card/sheet)\n` +
@@ -1311,7 +1311,7 @@ export function ClassIntakeAndSessionPanel({
           `FN:${label}`,
           `N:${label};;;;`,
           `TEL;TYPE=CELL,VOICE:+${digits}`,
-          `ORG:Rillcod Academy - ${className}`,
+          `ORG:Rillcod Technologies - ${className}`,
           `NOTE:Student: ${student.full_name} | Class: ${className} | Session: ${currentSession}`,
           'END:VCARD',
         ].join('\r\n');

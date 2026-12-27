@@ -1,5 +1,10 @@
 import { stillInside } from '@/lib/classes/still-inside';
 import { logAudit } from '@/lib/audit/log';
+import { makeMissingCards } from '@/lib/cards/missing-cards';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { goesNow } from '@/lib/communication/message-timing';
+import { joinFormFamilies, straightenForms } from '@/lib/parents/form-families';
+import { inviteParents, joinEmailsToPeople, loadParentSetup } from '@/lib/parents/parent-setup';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 import { carryClassOffering, FOLLOWS } from '@/lib/reports/class-offering';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -121,6 +126,8 @@ const DECISIONS: Array<[string, (n: number) => string]> = [
   ['families', (n) => `${some(n, 'child is', 'children are')} joined to more than one parent account`],
   ['noClass', (n) => `${some(n, 'learner has', 'learners have')} no class`],
   ['noCourse', (n) => `${some(n, 'class has', 'classes have')} no course`],
+  ['askFamilies', (n) => `${some(n, 'form names a child', 'forms name children')} we need you to confirm`],
+  ['callParents', (n) => `${some(n, 'parent needs', 'parents need')} a call to open their account`],
   ['tooMany', (n) => `${n} classes look empty, too many to put away without asking`],
 ];
 
@@ -142,6 +149,13 @@ async function count(query: any, what: string): Promise<number> {
   return n ?? 0;
 }
 
+/** Messages to families go in the morning, not with the night's tidying. */
+export async function inviteParentsIfOn(db: any, now = new Date()): Promise<number> {
+  const controls = await loadOfficeAutomationControls(db);
+  if (!controls.parent_invites_enabled || !(await goesNow(db, 'parent_invites', controls.timings.parent_invites, now))) return 0;
+  return inviteParents(db, now.getTime());
+}
+
 export async function runNightOffice(db: any, now = new Date()): Promise<{ note: string | null; errors: string[] }> {
   const today = schoolCalendarDate(now);
   const errors: string[] = [];
@@ -151,6 +165,12 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
 
   const { away, tooMany } = await attempt(() => putEmptyClassesAway(db, today), { away: [], tooMany: 0 });
   const mended = await attempt(() => mendProgrammeLinks(db), 0);
+  const cards = await attempt(() => makeMissingCards(db), 0);
+  // Straight first, so a child is never joined through somebody else's line.
+  await attempt(() => straightenForms(db), 0);
+  const { joined, ask } = await attempt(() => joinFormFamilies(db), { joined: 0, ask: 0 });
+  await attempt(() => joinEmailsToPeople(db), 0);
+  const callParents = await attempt(async () => (await loadParentSetup(db, now.getTime())).rows.filter((r) => r.step === 'call' || r.step === 'not_delivered').length, 0);
   // The tidy-up job has just run; its own count is used, but never an old one.
   const { data: tidy } = await db.from('cron_job_health').select('last_success_at, last_result').eq('job_name', 'integrity-sweep').maybeSingle();
   const tidied: Counts = tidy && now.getTime() - at(tidy.last_success_at) < DAY / 2 ? tidy.last_result ?? {} : {};
@@ -163,10 +183,12 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   const done = [
     away.length ? `put away ${some(away.length, 'empty class', 'empty classes')} (${away.slice(0, 3).join(', ')}${away.length > 3 ? ' and others' : ''})` : '',
     mended ? `corrected the programme on ${some(mended, 'record', 'records')}` : '',
+    cards ? `made ${some(cards, 'missing card', 'missing cards')}, ready to print` : '',
+    joined ? `joined ${some(joined, 'child', 'children')} to the parent who filled their form` : '',
     tidied.siblingsLinked ? `joined ${some(tidied.siblingsLinked, 'child', 'children')} to a parent already on file` : '',
     tidied.gradesRepaired ? `corrected ${some(tidied.gradesRepaired, 'learner’s grade', 'learners’ grades')}` : '',
   ].filter(Boolean);
-  const counts: Counts = { papers, noClass, noCourse, tooMany, families: Number(tidied.duplicateParentLinks ?? 0) };
+  const counts: Counts = { papers, noClass, noCourse, tooMany, askFamilies: ask, callParents, families: Number(tidied.duplicateParentLinks ?? 0) };
 
   const { data: saved } = await db.from('app_settings').select('value').eq('key', LAST_NOTE).maybeSingle();
   const before: Counts = await attempt(async () => JSON.parse(saved?.value || '{}'), {});

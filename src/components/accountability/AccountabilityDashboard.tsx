@@ -17,9 +17,10 @@ import { RoleBadge } from '@/components/accountability/RoleBadge';
 import ParentReachOutModal, { ReachOutPersonTarget } from '@/components/accountability/ParentReachOutModal';
 import QuickClassPlacementModal from '@/components/accountability/QuickClassPlacementModal';
 import TeacherAccountabilityPanel from '@/components/accountability/TeacherAccountabilityPanel';
+import { BarList } from '@/components/charts/BarList';
 import { AtRiskList } from '@/components/analytics/AtRiskList';
 import {
-  AccountabilityTab, Backlog, ClassRow, Coverage, FLAG_LABEL, Person,
+  AccountabilityTab, Backlog, ClassRow, Coverage, FLAG_LABEL, LearnerRecords, Person,
   SchoolAccountabilityRow, fmtDate, isStudent, isTeacher, normalizeRole, roleMeta,
 } from '@/lib/accountability/types';
 import { computeAccountabilityMetrics, downloadPeopleCsv, generateAccountabilityPdf } from '@/lib/accountability/report';
@@ -31,11 +32,11 @@ const CARD = 'bg-card shadow-sm border border-border rounded-2xl';
 const LABEL = 'text-[10px] font-black uppercase tracking-[0.15em] text-muted-foreground';
 
 const TABS: { id: AccountabilityTab; label: string; hint: string }[] = [
-  { id: 'overview', label: 'Overview', hint: 'Health & action queue' },
-  { id: 'schools', label: 'Schools', hint: 'Scorecards & rollover' },
-  { id: 'teachers', label: 'Teachers & Classes', hint: 'Delivery & report backlog' },
-  { id: 'people', label: 'Directory', hint: 'Accounts, flags & placement' },
-  { id: 'comms', label: 'Reach & Exports', hint: 'Parent comms, PDF & CSV' },
+  { id: 'overview', label: 'Overview', hint: 'How things stand, and what to do' },
+  { id: 'schools', label: 'Schools', hint: 'Each school, and moving up a class' },
+  { id: 'teachers', label: 'Teachers & Classes', hint: 'Reports still waiting' },
+  { id: 'people', label: 'Directory', hint: 'Find anyone, and what is missing' },
+  { id: 'comms', label: 'Parents & downloads', hint: 'Message parents, PDF and CSV' },
 ];
 
 function Tile({
@@ -86,6 +87,7 @@ type Props = {
   people: Person[];
   schoolsSummary?: SchoolAccountabilityRow[];
   backlog: Backlog | null;
+  records?: LearnerRecords | null;
   census?: {
     total: number;
     by_role: Record<string, number>;
@@ -116,6 +118,7 @@ export default function AccountabilityDashboard({
   schoolsSummary = [],
   backlog,
   census,
+  records,
   exceptionTotals,
   loading,
   refreshing,
@@ -651,7 +654,7 @@ export default function AccountabilityDashboard({
       )}
       {dataQualityWarnings.length > 0 && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200" role="alert">
-          <p className="flex items-center gap-2 font-black"><ExclamationTriangleIcon className="h-4 w-4" /> Data quality needs attention</p>
+          <p className="flex items-center gap-2 font-black"><ExclamationTriangleIcon className="h-4 w-4" /> Some records could not be read</p>
           <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs">
             {dataQualityWarnings.map((warning) => <li key={warning}>{warning}</li>)}
           </ul>
@@ -664,13 +667,13 @@ export default function AccountabilityDashboard({
       )}
       {census?.live_total != null && census.live_total !== people.length && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
-          <span>Snapshot has {people.length.toLocaleString()} accounts, while live database has {census.live_total.toLocaleString()}.</span>
+          <span>This page shows {people.length.toLocaleString()} accounts. There are {census.live_total.toLocaleString()} now.</span>
           <button type="button" onClick={() => onRefresh(true)} className="underline font-black shrink-0">Refresh now</button>
         </div>
       )}
 
-      {/* 1-Tap Urgent Attention Strip — visible on mobile & desktop across all tabs */}
-      {actionQueueItems.length > 0 && (
+      {/* The same list is written out in full on the first tab. */}
+      {tab !== 'overview' && actionQueueItems.length > 0 && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <ExclamationTriangleIcon className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -740,10 +743,10 @@ export default function AccountabilityDashboard({
             className="min-h-9 rounded-xl border border-border bg-background px-2.5 text-xs font-bold text-foreground"
             aria-label="Auto-refresh interval"
           >
-            <option value={0}>Live Sync: Off</option>
-            <option value={15000}>Live Sync: 15s</option>
-            <option value={30000}>Live Sync: 30s</option>
-            <option value={60000}>Live Sync: 60s</option>
+            <option value={0}>Refresh by itself: off</option>
+            <option value={15000}>Every 15 seconds</option>
+            <option value={30000}>Every 30 seconds</option>
+            <option value={60000}>Every minute</option>
           </select>
           <button
             type="button"
@@ -752,7 +755,7 @@ export default function AccountabilityDashboard({
             className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
           >
             <ShieldCheckIcon className={`h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 ${integrityBusy ? 'animate-pulse' : ''}`} />
-            {integrityBusy ? 'Scanning…' : 'Check Integrity'}
+            {integrityBusy ? 'Scanning…' : 'Check class lists'}
           </button>
           <button
             type="button"
@@ -807,7 +810,7 @@ export default function AccountabilityDashboard({
 
       {loading && people.length === 0 ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
-          <ArrowPathIcon className="w-5 h-5 animate-spin text-primary" /> Loading accountability snapshot…
+          <ArrowPathIcon className="w-5 h-5 animate-spin text-primary" /> Loading…
         </div>
       ) : (
         <div className={`space-y-6 transition-opacity ${refreshing ? 'opacity-50 pointer-events-none' : ''}`}>
@@ -819,7 +822,7 @@ export default function AccountabilityDashboard({
                 <div className={`${CARD} p-5 sm:p-6 lg:col-span-4 flex flex-col justify-between`}>
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className={LABEL}>Operational Health</span>
+                      <span className={LABEL}>How things stand</span>
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                         analytics.healthScore >= 85
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -837,7 +840,7 @@ export default function AccountabilityDashboard({
                       <span className="text-xs font-bold text-muted-foreground">/ 100</span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
-                      Weighted across class placement (30%), reports published vs placed students (30%), and parent contact reachability (40%).
+                      Made from learners in a class (30%), reports published (30%) and parents we can reach (40%).
                     </p>
                   </div>
                   <div className="w-full bg-muted h-2.5 rounded-full overflow-hidden mt-4">
@@ -880,7 +883,7 @@ export default function AccountabilityDashboard({
               </div>
 
               <Section
-                title={`Action Queue (${actionQueueItems.length} active)`}
+                title={`To do (${actionQueueItems.length})`}
                 icon={<ExclamationTriangleIcon className="w-3.5 h-3.5 text-primary" />}
                 action={
                   <Link
@@ -895,7 +898,7 @@ export default function AccountabilityDashboard({
                   <div className={`${CARD} p-5 flex items-center gap-3 border-emerald-500/30 bg-emerald-500/5`}>
                     <CheckCircleIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                      All clear — zero urgent accountability lapses for this term.
+                      Nothing is waiting for you this term.
                     </p>
                   </div>
                 ) : (
@@ -936,6 +939,17 @@ export default function AccountabilityDashboard({
                   </div>
                 )}
               </Section>
+
+              {records && records.learners > 0 && (
+                <div className={`${CARD} p-5`}>
+                  <h3 className="font-bold text-foreground">Learner records filled in</h3>
+                  <p className="mb-3 text-sm text-muted-foreground">Teachers fill these in their class, families on their own page. Each is asked once.</p>
+                  <BarList label="How many learners have each detail" rows={([['gender', 'Gender'], ['birthday', 'Birthday'], ['contact', 'Parent phone or email']] as const).map(([key, label]) => {
+                    const have = records.learners - records.blank[key];
+                    return { key, label, value: have, of: records.learners, says: `${have} of ${records.learners}` };
+                  })} />
+                </div>
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className={`${CARD} p-5 space-y-4`}>
@@ -978,7 +992,7 @@ export default function AccountabilityDashboard({
                 <div className={`${CARD} p-5 space-y-4`}>
                   <div className="flex items-center justify-between">
                     <h3 className={`${LABEL} flex items-center gap-1.5`}>
-                      <BuildingOfficeIcon className="w-3.5 h-3.5 text-primary" /> Schools Watchlist
+                      <BuildingOfficeIcon className="w-3.5 h-3.5 text-primary" /> Schools to look at first
                     </h3>
                     <button
                       type="button"

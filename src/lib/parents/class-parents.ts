@@ -39,9 +39,9 @@ export function confirmParentHref(row: ParentRow, className: string, origin: str
   const ready = row.has_published_report;
   const message = row.parent_verified
     ? ready
-      ? `Hello from Rillcod Academy. ${row.full_name}'s result (${className}) is ready. Open it here: ${link}`
-      : `Hello from Rillcod Academy. ${row.full_name}'s results (${className}) are always here: ${link}`
-    : `Hello from Rillcod Academy. ${ready ? `${row.full_name}'s result (${className}) is ready. We were` : `${row.full_name} is in ${className} and we were`} given this number for you. `
+      ? `Hello from Rillcod Technologies. ${row.full_name}'s result (${className}) is ready. Open it here: ${link}`
+      : `Hello from Rillcod Technologies. ${row.full_name}'s results (${className}) are always here: ${link}`
+    : `Hello from Rillcod Technologies. ${ready ? `${row.full_name}'s result (${className}) is ready. We were` : `${row.full_name} is in ${className} and we were`} given this number for you. `
       + `Please open this link once to confirm it and add your email: ${link} `
       + 'After that, the same link always opens the results.';
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;

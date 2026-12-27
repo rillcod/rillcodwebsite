@@ -264,7 +264,7 @@ export default function PriorityMaterialsPanel({
             <p className="text-[11px] text-muted-foreground mt-0.5">
               {canManage
                 ? 'Upload notes, PDFs, or images early — students see them pinned at the top (view-only, no downloads) and they auto-lock during live exams.'
-                : 'Pinned by your teacher for this lesson. View inside Rillcod Academy — downloading and sharing are disabled.'}
+                : 'Pinned by your teacher for this lesson. View inside Rillcod Technologies — downloading and sharing are disabled.'}
             </p>
           </div>
         </div>

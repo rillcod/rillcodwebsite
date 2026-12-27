@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { addAlsoSaid, addChild, fillBlanks } from '@/lib/crm/first-answer';
 import {
   normalizeLegacyPipelineStages,
   repointCrmContactIds,
@@ -21,32 +22,31 @@ type ContactRow = {
   id: string;
   email: string | null;
   phone: string | null;
+  user_id: string | null;
+  full_name: string | null;
+  school_name: string | null;
+  class_name: string | null;
   metadata: unknown;
-  updated_at: string;
+  created_at: string;
 };
 
-type ChildEntry = { name?: string; [key: string]: unknown };
-
-function mergeChildren(survivorMeta: unknown, ...dupesMeta: unknown[]): unknown {
-  const base = (survivorMeta && typeof survivorMeta === 'object' ? survivorMeta : {}) as Record<string, unknown>;
-  const survivorChildren: ChildEntry[] = Array.isArray(base.children) ? (base.children as ChildEntry[]) : [];
-  const seen = new Set(survivorChildren.map((c) => (c.name ?? '').trim().toLowerCase()));
-  const merged = [...survivorChildren];
-
-  for (const meta of dupesMeta) {
-    if (!meta || typeof meta !== 'object') continue;
-    const metaObj = meta as Record<string, unknown>;
-    const children: ChildEntry[] = Array.isArray(metaObj.children) ? (metaObj.children as ChildEntry[]) : [];
-    for (const child of children) {
-      const key = (child.name ?? '').trim().toLowerCase();
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        merged.push(child);
-      }
-    }
+/** The first record stays. The later ones fill its gaps, and what they say differently is kept beside it. */
+function foldInto(first: ContactRow, later: ContactRow[]) {
+  const now = new Date().toISOString();
+  let row = { ...first };
+  let meta = { ...((first.metadata ?? {}) as Record<string, any>) };
+  const patch: Record<string, unknown> = {};
+  for (const other of later) {
+    const theirs = (other.metadata ?? {}) as Record<string, any>;
+    const { fill, differs } = fillBlanks(row as any, { user_id: other.user_id, full_name: other.full_name, email: other.email, phone: other.phone, school_name: other.school_name, class_name: other.class_name });
+    Object.assign(patch, fill);
+    row = { ...row, ...fill };
+    const { user_id: _account, ...said } = differs;
+    const children = (Array.isArray(theirs.children) ? theirs.children : []).reduce((list: any[], c: any) => addChild(list, c), meta.children ?? []);
+    const forms = [...new Set([...(meta.form_leads ?? []), ...(theirs.form_leads ?? [])])];
+    meta = { ...theirs, ...meta, children, form_leads: forms, also_said: [...addAlsoSaid(meta.also_said, said, now), ...(theirs.also_said ?? [])] };
   }
-
-  return { ...base, children: merged };
+  return { ...patch, metadata: meta, updated_at: now };
 }
 
 /**
@@ -68,8 +68,8 @@ export async function POST(_req: NextRequest) {
 
   const { data: allContacts, error: fetchErr } = await db
     .from('customer_contact_book')
-    .select('id, email, phone, metadata, updated_at')
-    .order('updated_at', { ascending: false });
+    .select('id, user_id, full_name, email, phone, school_name, class_name, metadata, created_at')
+    .order('created_at', { ascending: true });
 
   if (fetchErr) {
     return NextResponse.json({ error: fetchErr.message }, { status: 500 });
@@ -107,22 +107,20 @@ export async function POST(_req: NextRequest) {
     if (group.length < 2) return;
 
     const sorted = [...group].sort((a, b) =>
-      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
     );
 
     const survivor = sorted[0];
     const dupes = sorted.slice(1);
     const effectiveDupes = dupes.filter((d) => !survivorMap.has(d.id) || survivorMap.get(d.id) === survivor.id);
     if (effectiveDupes.length === 0) return;
+    // Two accounts on one phone are two people, such as a mother and a father.
+    if (new Set(sorted.map((r) => r.user_id).filter(Boolean)).size > 1) return;
 
     try {
-      const mergedMeta = mergeChildren(survivor.metadata, ...effectiveDupes.map((d) => d.metadata));
-
-      const { error: updateErr } = await db
-        .from('customer_contact_book')
-        .update({ metadata: mergedMeta as any, updated_at: new Date().toISOString() })
-        .eq('id', survivor.id);
-
+      const merged = foldInto(survivor, effectiveDupes);
+      // Kept safe first, because an email or phone cannot be on two records at once.
+      const { error: updateErr } = await db.from('customer_contact_book').update({ metadata: merged.metadata as any }).eq('id', survivor.id);
       if (updateErr) {
         stats.errors.push({ ids: [survivor.id, ...effectiveDupes.map((d) => d.id)], error: updateErr.message });
         return;
@@ -149,6 +147,8 @@ export async function POST(_req: NextRequest) {
         }
       }
 
+      const { error: fillErr } = await db.from('customer_contact_book').update(merged as any).eq('id', survivor.id);
+      if (fillErr) stats.errors.push({ ids: [survivor.id], error: fillErr.message });
       stats.merged++;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);

@@ -1,3 +1,6 @@
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { assertDispatched } from '@/lib/communication/flood-guard';
+import { buildWeekDoneEmail } from '@/lib/email/rillcod-transactional-email';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { partName } from '@/lib/academic/course-part';
 import { notificationsService } from '@/services/notifications.service';
@@ -27,6 +30,13 @@ export async function triggerWeeklyMilestoneDigest(opts: MilestoneDigestInput): 
 }> {
   const admin = createAdminClient() as any;
   const channels = opts.channels ?? ['email', 'whatsapp', 'in_app'];
+
+  // The week that was taught decides, so ticking several old weeks at once cannot flood a family.
+  const controls = await loadOfficeAutomationControls(admin);
+  const { weeks } = controls.timings.week_done;
+  if (!controls.week_done_enabled || (weeks.length && !weeks.includes(opts.weekNumber))) {
+    return { success: true, notifiedParentsCount: 0, whatsappQueuedCount: 0, emailsSentCount: 0 };
+  }
 
   // 1. Resolve student parent details either by classId or schoolId
   // A learner's class is portal_users.class_id. `students` has no class_id and
@@ -113,26 +123,16 @@ export async function triggerWeeklyMilestoneDigest(opts: MilestoneDigestInput): 
     // B. Email Notification
     if (channels.includes('email') && parentEmail) {
       const subject = `🎉 ${studentName} completed Week ${opts.weekNumber} — ${courseName}`;
-      const htmlBody = `
-        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; max-width:600px; margin:0 auto; padding:24px; border:1px solid #e2e8f0; rounded-3xl:16px;">
-          <h2 style="color:#e11d48; margin-top:0;">Rillcod Technologies Progress Digest</h2>
-          <p>Dear ${parentName},</p>
-          <p>We are excited to share that <b>${studentName}</b> has successfully completed <b>${termLabel} Week ${opts.weekNumber}</b> in <b>${courseName}</b>.</p>
-          ${opts.weekTopic ? `<blockquote style="background:#f8fafc; padding:12px 16px; border-left:4px solid #e11d48; margin:16px 0; font-style:italic;">Topic: ${opts.weekTopic}</blockquote>` : ''}
-          <p>Thank you for supporting your child's tech journey!</p>
-          <hr style="border:none; border-top:1px solid #e2e8f0; margin:24px 0;" />
-          <p style="font-size:12px; color:#64748b;">— Rillcod Technologies Academic Team</p>
-        </div>
-      `;
+      const htmlBody = buildWeekDoneEmail({ parentName: studentInfo?.parent_name, childName: student.full_name, part: termLabel, week: opts.weekNumber, topic: opts.weekTopic, course: courseName });
 
       try {
-        await notificationsService.sendExternalEmail({
+        assertDispatched(await notificationsService.sendExternalEmail({
           to: parentEmail,
           subject,
           html: htmlBody,
           fromName: 'Rillcod Technologies',
           fromEmail: SMTP_FROM_EMAIL,
-        });
+        }));
         emailsSent++;
       } catch (err) {
         console.error('[milestone-digest] email send failed:', err);

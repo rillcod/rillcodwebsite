@@ -128,26 +128,64 @@ export function compareSessions(a: AcademicSession, b: AcademicSession): number 
 
 // ── Live calendar ────────────────────────────────────────────────────────────
 
-/** Current positional term from calendar month: Sept–Dec → First, May–Aug → Third, else Second. */
+/**
+ * The day each term starts, as in `academic_terms`. A term runs until the next one
+ * starts, holidays included, which is the same rule the database uses
+ * (`live_academic_term_id`). Turning by the month put the screens on Second Term
+ * from 1 January while the database refused its results until the 8th.
+ */
+const TERM_STARTS: ReadonlyArray<[number, PositionalTermLabel]> = [
+  [901, 'First Term'],
+  [430, 'Third Term'],
+  [108, 'Second Term'],
+];
+
+export type TermStart = { term_label: string; academic_year: string; start_date: string | null };
+/** One copy for the whole process: the server is built in separate bundles. */
+const shared = globalThis as typeof globalThis & { __rillcodTermStarts?: Map<string, string> };
+
+/** The dates saved in Settings. Read when the server starts and when a page opens. */
+export function rememberTermStarts(rows: readonly TermStart[]): void {
+  const starts = new Map(rows.flatMap((r) => (r.start_date ? [[`${r.academic_year}|${r.term_label}`, String(r.start_date).slice(0, 10)] as const] : [])));
+  if (starts.size) shared.__rillcodTermStarts = starts;
+}
+
+/** The usual dates give the term; the saved dates then move it by one if they differ. */
+export function liveAcademicSession(now = new Date()): AcademicSession {
+  const month = now.getMonth() + 1;
+  const day = month * 100 + now.getDate();
+  // Before the first start of the calendar year it is still last September's term.
+  const termLabel = TERM_STARTS.find(([start]) => day >= start)?.[1] ?? 'First Term';
+  const first = month >= 9 ? now.getFullYear() : now.getFullYear() - 1;
+  const usual: AcademicSession = { termLabel, periodLabel: `${first}/${first + 1}` };
+
+  const starts = shared.__rillcodTermStarts;
+  if (!starts) return usual;
+  const today = `${now.getFullYear()}-${String(month).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const startOf = (s: AcademicSession) => starts.get(`${s.periodLabel}|${s.termLabel}`);
+  const own = startOf(usual);
+  if (own && own > today) return priorAcademicSession(usual);
+  const next = nextAcademicSession(usual);
+  const nextStart = startOf(next);
+  return nextStart && nextStart <= today ? next : usual;
+}
+
 export function getCurrentTermLabel(now = new Date()): PositionalTermLabel {
-  const m = now.getMonth() + 1;
-  if (m >= 9) return 'First Term';
-  if (m >= 5) return 'Third Term';
-  return 'Second Term';
+  return liveAcademicSession(now).termLabel as PositionalTermLabel;
 }
 
 /** Current academic session string on the Sept–Aug calendar (e.g. "2025/2026"). */
 export function getCurrentAcademicYear(now = new Date()): string {
-  return now.getMonth() + 1 >= 9
-    ? `${now.getFullYear()}/${now.getFullYear() + 1}`
-    : `${now.getFullYear() - 1}/${now.getFullYear()}`;
+  return liveAcademicSession(now).periodLabel;
 }
 
-export function liveAcademicSession(now = new Date()): AcademicSession {
-  return {
-    termLabel: getCurrentTermLabel(now),
-    periodLabel: getCurrentAcademicYear(now),
-  };
+/**
+ * The academic year in force. A year typed into Settings long ago never holds the
+ * platform back: once a new session starts, the calendar wins.
+ */
+export function academicYearInForce(saved: string | null | undefined, now = new Date()): string {
+  const live = getCurrentAcademicYear(now);
+  return academicYearStart(saved) > academicYearStart(live) ? normalizePeriodLabel(saved) : live;
 }
 
 export function academicYearOptions(now = new Date()): string[] {

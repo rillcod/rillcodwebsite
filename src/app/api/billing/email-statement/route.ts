@@ -86,7 +86,8 @@ export async function POST(req: Request) {
       footerNote: `Sent by ${escapeHtml(caller.full_name)} · Rillcod Technologies`,
     });
 
-    await notificationsService.sendEmail(caller.id, {
+    const sent = await notificationsService.sendEmail(caller.id, {
+      automated: false, // A member of staff pressed send.
       to: toEmail,
       subject: `Billing Statement ${ref} — Rillcod Technologies`,
       html,
@@ -94,6 +95,7 @@ export async function POST(req: Request) {
       fromEmail: SMTP_FROM_EMAIL,
       replyTo: SMTP_FROM_EMAIL,
     });
+    if (!sent) return NextResponse.json({ error: 'It was not sent. Check the email address.' }, { status: 409 });
 
     // Persist email to billing_contacts so it pre-fills next time
     const { data: existing } = await (supabase as any)

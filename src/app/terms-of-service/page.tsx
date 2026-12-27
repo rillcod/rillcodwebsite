@@ -269,7 +269,7 @@ export default function TermsOfService() {
                 For questions about these Terms of Service, please contact us:
               </p>
               <div className="space-y-2 text-blue-800 dark:text-blue-200">
-                <p><strong>Email:</strong> legal@rillcodacademy.com</p>
+                <p><strong>Email:</strong> support@rillcod.com</p>
                 <p><strong>Phone:</strong> {brandContact.phone}</p>
                 <p><strong>Address:</strong> {brandContact.addressShort}, Nigeria</p>
               </div>

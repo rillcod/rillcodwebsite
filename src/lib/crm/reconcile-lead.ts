@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { upsertBookParent, resolveCanonicalCrmContactId, promoteBookLeadToPortalIfLinked } from '@/lib/crm/contact-book';
 import { insertCrmInteraction, upsertCrmPipeline } from '@/lib/crm/pipeline';
 import { crmContactTypeFromRole, normalizeCrmStage } from '@/lib/crm/stages';
+import { sameChild } from '@/lib/consent/child-on-form';
+import { fillBlanks } from '@/lib/crm/first-answer';
 import { resolveParentCrmStatus } from '@/lib/crm/resolve-parent-stage';
 
 type AnySupabase = SupabaseClient<any>;
@@ -24,6 +26,28 @@ export interface ReconcileLeadParams {
   priorCoding?: string; priorPlatform?: string; devices?: string[];
   learningGoal?: string; specialNotes?: string;
   stage?: string;
+  /** The learner this child is, when we already know */
+  learnerId?: string;
+}
+
+/** One enquiry for each child of a parent. A second form fills gaps and never replaces the first. */
+export async function saveEnquiryChild(sb: AnySupabase, child: Record<string, unknown> & { full_name: string; parent_email: string | null; school_id: string | null }): Promise<string | null> {
+  const now = new Date().toISOString();
+  if (child.parent_email && child.full_name.trim()) {
+    const { data } = await sb.from('prospective_students').select('*').eq('parent_email', child.parent_email).order('created_at', { ascending: true });
+    const known = ((data ?? []) as Record<string, any>[]).filter((p) => !child.school_id || !p.school_id || p.school_id === child.school_id);
+    const exact = known.filter((p) => String(p.full_name ?? '').trim().toLowerCase() === child.full_name.trim().toLowerCase());
+    const like = exact.length ? exact : known.filter((p) => sameChild(child.full_name, p.full_name));
+    // The oldest exact one was first. Two children who only look alike are left apart.
+    const first = exact[0] ?? (like.length === 1 ? like[0] : null);
+    if (first) {
+      const { fill } = fillBlanks(first, child);
+      await sb.from('prospective_students').update({ ...fill, updated_at: now }).eq('id', first.id);
+      return first.id;
+    }
+  }
+  const { data } = await sb.from('prospective_students').insert({ ...child, updated_at: now, created_at: now, is_active: true, is_deleted: false }).select('id').single();
+  return data?.id ?? null;
 }
 
 /**
@@ -41,7 +65,6 @@ export async function reconcileLeadWithCrm(sb: AnySupabase, params: ReconcileLea
     stage,
   } = params;
 
-  const now = new Date().toISOString();
   const courseLabel =
     programCategory === 'young_innovators' ? 'Young Innovators (PRY · Ages 5–10)' :
     programCategory === 'teen_developers'  ? 'Teen Developers (SEC · Ages 11–19)' :
@@ -70,7 +93,7 @@ export async function reconcileLeadWithCrm(sb: AnySupabase, params: ReconcileLea
       formId,
       formTitle,
       childEntry: {
-        name: childName, age: childAge, class: childClass, program: courseLabel, school: currentSchool,
+        name: childName, learner_id: params.learnerId, age: childAge, class: childClass, program: courseLabel, school: currentSchool,
         gender: childGender || undefined, date_of_birth: childDob || undefined,
       },
       extraMeta: {
@@ -99,17 +122,6 @@ export async function reconcileLeadWithCrm(sb: AnySupabase, params: ReconcileLea
   try {
     const email = parentEmail?.trim() || null;
     const phone = parentWhatsapp?.replace(/\D/g, '') || null;
-    let existingProspect: { id: string } | null = null;
-    if (email && childName.trim()) {
-      const q = sb
-        .from('prospective_students')
-        .select('id')
-        .eq('parent_email', email)
-        .ilike('full_name', childName.trim());
-      const prospectSchoolId = matchedSchoolId ?? schoolId;
-      const { data } = await (prospectSchoolId ? q.eq('school_id', prospectSchoolId) : q).limit(1).maybeSingle();
-      existingProspect = data;
-    }
     const assessmentLines: string[] = [];
     if (priorCoding)    assessmentLines.push(`Prior coding: ${priorCoding}${priorPlatform ? ` (${priorPlatform})` : ''}`);
     if (devices?.length) assessmentLines.push(`Devices: ${devices.join(', ')}`);
@@ -129,17 +141,9 @@ export async function reconcileLeadWithCrm(sb: AnySupabase, params: ReconcileLea
       hear_about_us: hearAboutUs ?? referralSource ?? null,
       preferred_schedule: preferredSchedule ?? null,
       notes: notesText,
-      status: 'enquiry', updated_at: now,
+      status: 'enquiry',
     };
-    if (existingProspect) {
-      await sb.from('prospective_students').update(prospectPayload).eq('id', existingProspect.id);
-      prospectId = existingProspect.id;
-    } else {
-      const { data: newP } = await sb.from('prospective_students').insert({
-        ...prospectPayload, created_at: now, is_active: true, is_deleted: false,
-      }).select('id').single();
-      prospectId = newP?.id ?? null;
-    }
+    prospectId = await saveEnquiryChild(sb, prospectPayload);
   } catch { /* non-fatal */ }
 
   // ── 4. Pipeline + interaction on ONE canonical contact ────────────────────

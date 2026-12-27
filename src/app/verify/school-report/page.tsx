@@ -69,7 +69,7 @@ export default function SchoolReportVerifyLandingPage() {
               Verify School Performance Report
             </h1>
             <p className="text-muted-foreground text-sm sm:text-base max-w-lg mx-auto leading-relaxed">
-              Enter the 20-character verification code printed on the official Rillcod Academy School Performance Report or found below the QR code.
+              Enter the 20-character verification code printed on the official Rillcod Technologies School Performance Report or found below the QR code.
             </p>
           </div>
 

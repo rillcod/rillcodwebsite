@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { publishBlocked } from '@/lib/config/platform-rules';
 import { publishProgressReport } from '@/lib/reports/publish-service';
 import { queueProgressReportPublicationDelivery } from '@/lib/reports/publication-delivery';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
@@ -33,6 +34,9 @@ export async function POST(request: NextRequest) {
     if (!caller || !['admin', 'teacher'].includes(caller.role)) {
       return NextResponse.json({ error: 'Only admins and teachers can publish reports' }, { status: 403 });
     }
+
+    const blocked = await publishBlocked(admin, caller.role, 'report');
+    if (blocked) return NextResponse.json({ error: blocked, code: 'ADMIN_PUBLISHES' }, { status: 403 });
 
     const body = await request.json().catch(() => ({}));
     const term = typeof body.term === 'string' && body.term.trim() ? body.term.trim() : null;

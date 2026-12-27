@@ -77,8 +77,8 @@ const BRAND = {
   cardAlt:    '#1c1e22',
   border:     '#2a2d33',
   text:       '#d4d4d8',
-  textMuted:  '#71717a',
-  textFaint:  '#52525b',
+  textMuted: '#b4b4bd',
+  textFaint: '#a1a1aa',
   white:      '#ffffff',
   supportEmail: brandContact.email,
   siteUrl:    brandContact.siteUrl,
@@ -188,7 +188,7 @@ export function buildRillcodTransactionalEmailHtml(args: RillcodTransactionalEma
 
       <!-- Card -->
       <table width="600" cellpadding="0" cellspacing="0" border="0"
-             style="max-width:600px;background:${BRAND.card};border:1px solid ${BRAND.border};border-radius:8px;overflow:hidden;">
+             style="width:100%;max-width:600px;background:${BRAND.card};border:1px solid ${BRAND.border};border-radius:8px;overflow:hidden;">
 
         <!-- Accent bar -->
         <tr><td style="background:${accent};height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>
@@ -284,6 +284,35 @@ export function buildRillcodTransactionalEmailHtml(args: RillcodTransactionalEma
 
 </body>
 </html>`;
+}
+
+/** Tells a family that their child finished a week. One wording for the class page and the digest. */
+export function buildWeekDoneEmail(week: { parentName?: string | null; childName?: string | null; part: string; week: number; topic?: string | null; course?: string | null }): string {
+  const child = week.childName?.trim() || 'Your child';
+  return buildRillcodTransactionalEmailHtml({
+    title: `${child} finished week ${week.week}`,
+    bodyHtml: `<p style="margin:0 0 14px;">Hello ${escapeHtml(week.parentName?.trim() || 'Parent')}, ${escapeHtml(child)} has finished another week of learning. Ask them to show you what they made.</p>`,
+    summaryRows: [
+      ...(week.course ? [{ label: 'Course', value: week.course }] : []), { label: 'Week', value: `${week.part}, week ${week.week}` },
+      ...(week.topic ? [{ label: 'Topic', value: week.topic }] : []),
+    ],
+  });
+}
+
+/**
+ * The last step before any email leaves. A bare piece of text gets our design around it, and the
+ * automatic-message line goes inside the page, because mail apps drop what comes after its end.
+ */
+export function finishEmailHtml(html: string, email: { subject: string; automated: boolean }): string {
+  const whole = /<html[\s>]/i.test(html) ? html : buildRillcodTransactionalEmailHtml({
+    title: email.subject,
+    // Loose text was written for a white page, so it keeps one.
+    bodyHtml: `<div style="background:#ffffff;color:#111827;border-radius:6px;padding:18px 20px;margin:0 0 16px;">${html}</div>`,
+  });
+  if (!email.automated || /automated service message/i.test(whole)) return whole;
+  const notice = `<p style="margin:0;padding:12px 16px 24px;text-align:center;color:${BRAND.textMuted};font-size:11px;line-height:1.5;font-family:Arial,Helvetica,sans-serif;">This is an automated service message from Rillcod Technologies. Reply to reach the team handling your request.</p>`;
+  const end = whole.toLowerCase().lastIndexOf('</body>');
+  return end < 0 ? `${whole}${notice}` : `${whole.slice(0, end)}${notice}${whole.slice(end)}`;
 }
 
 // ── Specific template builders ───────────────────────────────────────────────

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useAuth } from './auth-context';
-import { academicYearOptions, getCurrentAcademicYear } from '@/lib/reports/academic-period';
+import { academicYearOptions, getCurrentAcademicYear, rememberTermStarts } from '@/lib/reports/academic-period';
 
 /** term_calendar shape: { "1": { start: "2025-09-01", end: "2025-12-15" }, "2": {...}, "3": {...} } */
 export type TermCalendar = Record<string, { start?: string; end?: string }>;
@@ -52,6 +52,7 @@ export function AcademicYearProvider({ children }: { children: ReactNode }) {
       const res = await fetch(`/api/settings/academic-year${qs}`, { cache: 'no-store' });
       if (res.ok) {
         const j = await res.json();
+        if (Array.isArray(j.terms)) rememberTermStarts(j.terms);
         setPlatformYear(j.platform ?? defaultYear());
         setSchoolYear(j.school ?? null);
         if (j.term_calendar && typeof j.term_calendar === 'object') {

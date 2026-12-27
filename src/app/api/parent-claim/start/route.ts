@@ -8,7 +8,9 @@ import { generateOtp, hashOtp, otpExpiry, OTP_TTL_MINUTES } from '@/lib/parent-c
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 import { RateLimitError } from '@/lib/errors';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
+import { buildRillcodTransactionalEmailHtml, escapeHtml, isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
+import { keepClaimInContacts } from '@/lib/parent-claim/stopped';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
 
   if (!code) return NextResponse.json({ error: 'Missing code' }, { status: 400 });
   if (!fullName) return NextResponse.json({ error: 'Your full name is required' }, { status: 400 });
+  if (isInAppEmail(email)) return NextResponse.json({ error: 'That is a school login, not an email you can open. Please type your own email.' }, { status: 400 });
   if (!EMAIL_RE.test(email)) return NextResponse.json({ error: 'A valid email address is required' }, { status: 400 });
   if (!phone || phone.replace(/\D/g, '').length < 10) {
     return NextResponse.json({ error: 'A valid phone number is required' }, { status: 400 });
@@ -115,12 +118,13 @@ export async function POST(request: Request) {
     await notificationsService.sendExternalEmail({
       to: email,
       subject: 'Your Rillcod verification code',
-      html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#111;line-height:1.6">
-        <p>Hello ${fullName},</p>
-        <p>Your code to view <strong>${scannedChildName}</strong>'s results and link your parent account is:</p>
-        <p style="font-size:28px;font-weight:800;letter-spacing:6px;margin:16px 0">${otp}</p>
-        <p style="color:#666;font-size:13px">It expires in ${OTP_TTL_MINUTES} minutes. If you didn't request it, ignore this email.</p>
-      </div>`,
+      html: buildRillcodTransactionalEmailHtml({
+        title: 'Your verification code',
+        bodyHtml: `<p style="margin:0 0 12px;">Hello ${escapeHtml(fullName)},</p>
+          <p style="margin:0 0 12px;">Type this code to see <strong style="color:#fff;">${escapeHtml(scannedChildName)}</strong>'s results and join your parent account:</p>
+          <p style="margin:18px 0;font-size:32px;font-weight:800;letter-spacing:8px;color:#fff;">${otp}</p>
+          <p style="margin:0 0 8px;">It works for ${OTP_TTL_MINUTES} minutes. If you did not ask for it, ignore this email.</p>`,
+      }),
       fromName: 'Rillcod Technologies', fromEmail: SMTP_FROM_EMAIL,
     });
     emailSent = true;
@@ -149,6 +153,11 @@ export async function POST(request: Request) {
     ip: getClientIp(request as any),
     note: `Parent claim started — ${fullName} (${relationship ?? 'Guardian'}) — code sent via ${sentChannels}`,
   });
+
+  // Kept now, because many parents stop here and would be lost with the expired code.
+  await keepClaimInContacts(admin, guard.studentId, {
+    fullName, email, phone, relationship, childName, childGender, childAge: Number.isFinite(childAge) ? childAge : null, childDob,
+  }).catch((e) => console.error('[parent-claim/start] contact not kept:', e));
 
   return NextResponse.json({
     claimId: claim.id,

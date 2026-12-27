@@ -43,6 +43,7 @@ import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
 import { ClassParents } from '@/components/classes/ClassParents';
+import { ClassMissingDetails } from '@/components/classes/ClassMissingDetails';
 import { AddLearnersWindow } from '@/components/classes/AddLearnersWindow';
 import type { CarryOver } from '@/components/classes/AddLearners';
 import { ClassworkMarks } from '@/components/classes/ClassworkMarks';
@@ -2709,6 +2710,7 @@ export default function ClassDetailPage() {
                         onRefresh={() => fetchData({ silent: true })}
                       />
                     )}
+                    {rosterOpen && isStaff && !selectedHistoryTermId && cls && <ClassMissingDetails students={currentTermStudents as any[]} />}
 
                     {rosterOpen && isStaff && (
                       <IssuedCredentialsCard

@@ -204,6 +204,7 @@ export async function POST(req: NextRequest) {
     });
 
     await notificationsService.sendExternalEmail({
+      automated: false, // A member of staff pressed send.
       to: emailNorm,
       subject: `Payment Receipt — ${programmeLabel} | Rillcod Technologies`,
       html: receiptHtml,

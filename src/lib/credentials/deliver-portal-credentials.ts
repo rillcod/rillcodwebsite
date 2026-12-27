@@ -4,6 +4,7 @@ import { sendWhatsApp } from '@/lib/whatsapp/send';
 import { notificationsService } from '@/services/notifications.service';
 import { buildRillcodTransactionalEmailHtml } from '@/lib/email/rillcod-transactional-email';
 import { SMTP_FROM_EMAIL, brandContact } from '@/config/brand';
+import { assertDispatched } from '@/lib/communication/flood-guard';
 import { portalAppUrl } from '@/lib/credentials/app-url';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
 
@@ -46,6 +47,10 @@ export type DeliverPortalCredentialsInput = {
   emailAttachments?: Array<{ filename: string; content: string }>;
   /** Mark registration_results row sent/failed after email attempt. */
   registrationResultId?: string | null;
+  /** True when no person pressed send, so the daily limits apply. */
+  automated?: boolean;
+  eventType?: string;
+  referenceId?: string;
 };
 
 export type ResolvedPortalLogin = {
@@ -259,16 +264,18 @@ export async function deliverPortalCredentials(
   if (!input.skipDelivery) {
     try {
       if (input.emailChannel === 'system') {
-        await notificationsService.sendEmail('system', { to: parent.email, subject, html });
+        if (!await notificationsService.sendEmail('system', { to: parent.email, subject, html, automated: input.automated, eventType: input.eventType, referenceId: input.referenceId })) throw new Error('Not sent: held or not a real inbox.');
       } else {
-        await notificationsService.sendExternalEmail({
+        // A held message comes back without an error, and must not be counted as sent.
+        assertDispatched(await notificationsService.sendExternalEmail({
           to: parent.email,
           subject,
           html,
           fromName: input.schoolName ? `${input.schoolName} via Rillcod Technologies` : 'Rillcod Technologies',
           fromEmail: SMTP_FROM_EMAIL,
           ...(input.emailAttachments?.length ? { attachments: input.emailAttachments } : {}),
-        });
+          automated: input.automated, eventType: input.eventType, referenceId: input.referenceId,
+        }));
       }
       emailSent = true;
       channels.push('email');

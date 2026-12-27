@@ -90,7 +90,8 @@ function normalizeEvent(item: Record<string, any>, fallbackProvider: string): No
     providerMessageId,
     status,
     rawStatus: rawStatus.toLowerCase().replace(/^email\./, ''),
-    error: String(item.error || item.reason || item.data?.reason || item.data?.error || '').slice(0, 1000) || null,
+    // Resend puts the reason inside bounce or failed; without it the log only said "reported failure".
+    error: String(item.error || item.reason || item.data?.bounce?.message || item.data?.failed?.reason || item.data?.suppressed?.message || item.data?.reason || item.data?.error || '').slice(0, 1000) || null,
   };
 }
 

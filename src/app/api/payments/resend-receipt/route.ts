@@ -141,6 +141,7 @@ export async function POST(req: NextRequest) {
 
       const { notificationsService } = await import('@/services/notifications.service');
       await notificationsService.sendExternalEmail({
+        automated: false, // A member of staff pressed send.
         to: toEmail,
         subject: `Payment Receipt #${docRef} — ₦${amt.toLocaleString('en-NG')} | Rillcod Technologies`,
         html,
@@ -274,6 +275,7 @@ export async function POST(req: NextRequest) {
 
     const { notificationsService } = await import('@/services/notifications.service');
     await notificationsService.sendExternalEmail({
+      automated: false, // A member of staff pressed send.
       to: toEmail,
       subject: `Payment Receipt (Resent) — ₦${amt.toLocaleString('en-NG')} | Rillcod Technologies`,
       html,

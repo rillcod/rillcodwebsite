@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { PeopleTools, MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { NewLogin } from '@/components/people/AccountWindows';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import type { ListStudent } from '@/lib/classes/class-list';
 import { useAuth } from '@/contexts/auth-context';
-import { PlusIcon, XMarkIcon, PencilSquareIcon, ClipboardIcon, KeyIcon, ArrowUpTrayIcon, TrashIcon } from '@/lib/icons';
+import { PlusIcon, XMarkIcon, PencilSquareIcon, ClipboardIcon, ArrowUpTrayIcon, TrashIcon } from '@/lib/icons';
 
 import {
   Parent,
@@ -514,7 +515,7 @@ export default function ParentsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Parent | null>(null);
   const [kind, setKind] = useState('all');
   const [shown, setShown] = useState(30);
-  const [resetResult, setResetResult] = useState<{ email: string; password: string } | null>(null);
+  const [resetResult, setResetResult] = useState<{ name: string; email: string; password: string; phone?: string | null } | null>(null);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerLoaded, setPickerLoaded] = useState(false);
   const [cleaning, setCleaning] = useState(false);
@@ -719,7 +720,7 @@ export default function ParentsPage() {
   };
 
   const handleResetPassword = async (parent: Parent) => {
-    if (!confirm(`Reset password for ${parent.full_name}? A new temporary password will be generated.`)) return;
+    if (!confirm(`Make a new password for ${parent.full_name}? The old one stops working.`)) return;
     setResetting(parent.id);
     try {
       const res = await fetch('/api/parents/manage', {
@@ -729,7 +730,7 @@ export default function ParentsPage() {
       });
       const j = await res.json();
       if (!res.ok) { alert(j.error || 'Failed to reset password'); return; }
-      setResetResult({ email: parent.email, password: j.new_password });
+      setResetResult({ name: parent.full_name, email: parent.email, password: j.new_password, phone: parent.phone });
     } catch { alert('Failed to reset password'); } finally { setResetting(null); }
   };
 
@@ -802,7 +803,7 @@ export default function ParentsPage() {
             <div className="flex flex-wrap gap-2">
               <Link href="/dashboard/card-studio?type=parent" className={PLAIN_BUTTON}>Parent cards</Link>
               <Link href="/dashboard/parent-feedback" className={PLAIN_BUTTON}>What parents wrote</Link>
-              {isAdmin && <Link href="/dashboard/parent-claims" className={PLAIN_BUTTON}>Parents who asked to join a child</Link>}
+              {isAdmin && <Link href="/dashboard/parent-claims" className={PLAIN_BUTTON}>Who has opened their page</Link>}
               {isAdmin && <button type="button" onClick={handleCleanup} disabled={cleaning} className={PLAIN_BUTTON}>{cleaning ? 'Tidying…' : 'Tidy old links'}</button>}
             </div>
           </details>
@@ -913,44 +914,7 @@ export default function ParentsPage() {
           onDone={load}
         />
       )}
-      {resetResult && (
-        <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="w-full max-w-sm bg-card border border-border shadow-2xl">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-              <div className="flex items-center gap-2">
-                <KeyIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <h2 className="text-sm font-black uppercase tracking-widest text-foreground">Password Reset</h2>
-              </div>
-              <button onClick={() => setResetResult(null)} className="text-muted-foreground hover:text-foreground">
-                <XMarkIcon className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-muted-foreground">Share these new credentials with the parent. They should change their password on next login.</p>
-              <div className="bg-background border border-border p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Email</p>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-bold text-foreground font-mono break-all">{resetResult.email}</span>
-                  <CopyButton value={resetResult.email} />
-                </div>
-              </div>
-              <div className="bg-background border border-amber-500/30 p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-2 flex items-center gap-1">
-                  <KeyIcon className="w-3 h-3" /> New Temporary Password
-                </p>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-bold text-amber-700 dark:text-amber-300 font-mono tracking-wider">{resetResult.password}</span>
-                  <CopyButton value={resetResult.password} />
-                </div>
-              </div>
-              <button onClick={() => setResetResult(null)}
-                className="w-full px-4 py-2.5 bg-primary hover:bg-primary text-primary-foreground text-xs font-black uppercase tracking-widest transition-all">
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {resetResult && <NewLogin login={resetResult} onClose={() => setResetResult(null)} />}
       {/* ── Slide-over drawer: Add / Edit parent ─────────────────────────── */}
       {showSlide && (
         <>

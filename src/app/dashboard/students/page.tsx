@@ -14,6 +14,7 @@ import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, holderCode, type
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { PeopleTools, PLAIN_BUTTON, MAIN_BUTTON } from '@/components/people/PeopleList';
+import { ChoosePassword, NewLogin } from '@/components/people/AccountWindows';
 import { matchesPerson } from '@/lib/people/search';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
@@ -367,10 +368,7 @@ export default function StudentsPage() {
   const [editEnrolledStudent, setEditEnrolledStudent] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [linkParentTarget, setLinkParentTarget] = useState<any | null>(null); // student for inline link-parent form
-  const [resetPwTarget, setResetPwTarget] = useState<{ id: string; name: string } | null>(null);
-  const [resetPwValue, setResetPwValue] = useState('');
-  const [resettingPw, setResettingPw] = useState(false);
-  const [resetPwMsg, setResetPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [resetPwTarget, setResetPwTarget] = useState<{ id: string; name: string; email: string } | null>(null);
 
   // Enrolled portal students (portal_users role=student)
   const [sourceFilter, setSourceFilter] = useState<'all' | 'applications' | 'enrolled' | 'special'>('all');
@@ -795,25 +793,6 @@ export default function StudentsPage() {
     }
   };
 
-  const handleResetStudentPw = async () => {
-    if (!resetPwTarget || resetPwValue.length < 8) return;
-    setResettingPw(true); setResetPwMsg(null);
-    try {
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: resetPwTarget.id, newPassword: resetPwValue }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? 'Failed');
-      setResetPwMsg({ ok: true, text: `Password updated for ${resetPwTarget.name}` });
-      setResetPwValue('');
-      setTimeout(() => { setResetPwTarget(null); setResetPwMsg(null); }, 2500);
-    } catch (err: any) {
-      setResetPwMsg({ ok: false, text: err.message });
-    } finally { setResettingPw(false); }
-  };
-
   const startEdit = (s: any) => {
     setEditingStudent(s);
     setShowAdd(true);
@@ -1035,35 +1014,8 @@ export default function StudentsPage() {
         );
       })()}
 
-      {/* ── Reset Password Modal ── */}
-      {resetPwTarget && (
-        <div className={BOX}>
-          <div role="dialog" aria-modal="true" aria-label="New password" className={BOX_CARD}>
-            <h2 className="text-lg font-bold text-foreground">New password for {resetPwTarget.name}</h2>
-            <input type="text" autoComplete="off" aria-label="New password" placeholder="At least 8 letters or numbers" value={resetPwValue} onChange={(e) => setResetPwValue(e.target.value)} className={FIELD} />
-            {resetPwMsg && <p role="status" className={`text-sm font-semibold ${resetPwMsg.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>{resetPwMsg.text}</p>}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setResetPwTarget(null); setResetPwMsg(null); }} className={PLAIN_BUTTON}>Cancel</button>
-              <button type="button" onClick={handleResetStudentPw} disabled={resettingPw || resetPwValue.length < 8} className={MAIN_BUTTON}>{resettingPw ? 'Saving…' : 'Save'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Credentials Modal ── */}
-      {credentials && (
-        <div className={BOX}>
-          <div role="dialog" aria-modal="true" aria-label="New login" className={BOX_CARD}>
-            <h2 className="text-lg font-bold text-foreground">Login for {credentials.name}</h2>
-            <p className="break-all text-sm text-foreground">Email: <strong>{credentials.email}</strong><br />Password: <strong>{credentials.tempPassword}</strong></p>
-            <p className="text-sm text-muted-foreground">Copy it now. They choose their own password when they first log in.</p>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { void navigator.clipboard.writeText(`Email: ${credentials.email}\nPassword: ${credentials.tempPassword}`).then(() => toast.success('Copied'), () => toast.error('Could not copy')); }} className={PLAIN_BUTTON}>Copy</button>
-              <button type="button" onClick={() => { setCredentials(null); load(); }} className={MAIN_BUTTON}>Done</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {resetPwTarget && <ChoosePassword person={{ ...resetPwTarget, type: 'Student' }} onClose={() => setResetPwTarget(null)} onSaved={() => {}} />}
+      {credentials && <NewLogin login={{ name: credentials.name, email: credentials.email, password: credentials.tempPassword }} onClose={() => { setCredentials(null); load(); }} />}
 
       <div className="min-h-screen space-y-4 bg-background text-foreground mobile-page-root">
         <PeopleTabs />
@@ -1073,7 +1025,7 @@ export default function StudentsPage() {
             <p className="text-sm text-muted-foreground">Tap a name to see everything and act on it.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {canManage && <Link href="/dashboard/students/bulk-register" className={PLAIN_BUTTON}>Add many</Link>}
+            {canManage && <Link href="/dashboard/classes" className={PLAIN_BUTTON}>Add many in a class</Link>}
             <button type="button" onClick={() => { setEditingStudent(null); setShowAdd(true); }} className={MAIN_BUTTON}>Add a student</button>
           </div>
         </div>
@@ -1222,8 +1174,9 @@ export default function StudentsPage() {
                           {(!enrolled || canManage) && <button type="button" onClick={() => enrolled ? setEditEnrolledStudent(s) : startEdit(s)} className={PLAIN_BUTTON}>Edit</button>}
                           {canManage && <button type="button" onClick={() => setLinkParentTarget(s)} className={PLAIN_BUTTON}>{s.parent_email ? 'Edit parent' : 'Add parent'}</button>}
                           {account && <button type="button" onClick={() => void handlePrintLoginSlip(s)} className={PLAIN_BUTTON}>Print card</button>}
+                          {account && profile?.role === 'admin' && <Link href={`/dashboard/records?type=Student&q=${encodeURIComponent(s.email || s.student_email || s.full_name || '')}`} className={PLAIN_BUTTON}>Login and password</Link>}
                           {enrolled && s.class_id && <Link href={`/dashboard/classes/${s.class_id}?operation=roster`} className={PLAIN_BUTTON}>Open class</Link>}
-                          {enrolled && canManage && <button type="button" onClick={() => { setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student' }); setResetPwValue(''); setResetPwMsg(null); }} className={PLAIN_BUTTON}>New password</button>}
+                          {enrolled && canManage && <button type="button" onClick={() => { setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student', email: s.email ?? '' }); }} className={PLAIN_BUTTON}>New password</button>}
                           {!enrolled && <Link href={`/dashboard/students/${s.id}/report`} className={PLAIN_BUTTON}>Report</Link>}
                           {(s.parent_email || (enrolled && s.email)) && <a href={`mailto:${s.parent_email || s.email}`} className={PLAIN_BUTTON}>{s.parent_email ? 'Email parent' : 'Email learner'}</a>}
                           {(!enrolled || canManage) && <button type="button" disabled={deleting === s.id} onClick={() => enrolled ? handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student') : handleDeleteStudent(s.id)} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === s.id ? 'Deleting…' : 'Delete'}</button>}

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { getCurrentAcademicYear, liveAcademicSession } from '@/lib/reports/academic-period';
+import { academicYearInForce, getCurrentAcademicYear, liveAcademicSession } from '@/lib/reports/academic-period';
+import { readTermStarts } from '@/lib/server/term-starts';
 import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
@@ -25,20 +26,36 @@ function normalizeTermCalendar(raw: any) {
   };
 }
 
+/** A date box left empty keeps the date on record: a term with no start never begins. */
 async function upsertCanonicalTerms(admin: any, academicYear: string, termCalendar?: Record<string, any> | null) {
+  const { data: saved, error: readError } = await admin
+    .from('academic_terms').select('term_number, start_date, end_date').eq('academic_year', academicYear);
+  if (readError) return { error: readError };
+  const first = Number(academicYear.slice(0, 4));
+  const usual: Record<number, [string, string]> = {
+    1: [`${first}-09-01`, `${first}-12-20`],
+    2: [`${first + 1}-01-08`, `${first + 1}-04-15`],
+    3: [`${first + 1}-04-30`, `${first + 1}-08-05`],
+  };
   const rows = [1, 2, 3].map((termNumber) => {
-    const key = `term${termNumber}`;
-    const dates = termCalendar?.[key] ?? {};
+    const dates = termCalendar?.[`term${termNumber}`] ?? {};
+    const before = (saved ?? []).find((row: any) => row.term_number === termNumber);
     return {
       academic_year: academicYear,
       term_number: termNumber,
       term_label: TERM_LABELS[termNumber],
-      start_date: dates.start || null,
-      end_date: dates.end || null,
+      start_date: dates.start || before?.start_date || usual[termNumber][0],
+      end_date: dates.end || before?.end_date || usual[termNumber][1],
       updated_at: new Date().toISOString(),
     };
   });
-  await admin.from('academic_terms').upsert(rows, { onConflict: 'academic_year,term_number' });
+  return admin.from('academic_terms').upsert(rows, { onConflict: 'academic_year,term_number' });
+}
+
+/** The settings table keeps text, so a saved calendar comes back as a string. */
+function readCalendar(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object') return value as Record<string, unknown>;
+  try { return value ? JSON.parse(String(value)) : null; } catch { return null; }
 }
 
 // GET /api/settings/academic-year?school_id=uuid (optional)
@@ -58,7 +75,7 @@ export async function GET(req: NextRequest) {
     .select('value')
     .eq('key', 'academic_year')
     .maybeSingle();
-  const platform = platformRow?.value ?? defaultAcademicYear();
+  const platform = academicYearInForce(platformRow?.value);
 
   // School override academic year
   let school: string | null = null;
@@ -68,7 +85,7 @@ export async function GET(req: NextRequest) {
       .select('value')
       .eq('key', `academic_year_school_${schoolId}`)
       .maybeSingle();
-    school = schoolRow?.value ?? null;
+    school = schoolRow?.value ? academicYearInForce(schoolRow.value) : null;
   }
 
   // Term calendar — school override first, then platform default
@@ -79,17 +96,8 @@ export async function GET(req: NextRequest) {
       .select('value')
       .eq('key', `term_calendar_school_${schoolId}`)
       .maybeSingle();
-    if (tcRow?.value && typeof tcRow.value === 'object') termCalendar = tcRow.value;
+    termCalendar = readCalendar(tcRow?.value);
   }
-  if (!termCalendar) {
-    const { data: tcPlatRow } = await admin
-      .from('app_settings')
-      .select('value')
-      .eq('key', 'term_calendar')
-      .maybeSingle();
-    if (tcPlatRow?.value && typeof tcPlatRow.value === 'object') termCalendar = tcPlatRow.value;
-  }
-
   const effective = school ?? platform;
   // Self-heal: keep is_current aligned with calendar live session (year + term).
   // The query builder is a thenable, not a Promise, so it has no .catch — the
@@ -114,6 +122,13 @@ export async function GET(req: NextRequest) {
     ?? (terms ?? []).find((term: any) => term.is_current)
     ?? null;
 
+  // The dates on record are the platform's calendar; there is no second copy.
+  if (!termCalendar) {
+    termCalendar = Object.fromEntries((terms ?? [])
+      .filter((term: any) => term.academic_year === effective)
+      .map((term: any) => [`term${term.term_number}`, { start: term.start_date, end: term.end_date }]));
+  }
+
   return NextResponse.json({
     platform,
     school,
@@ -125,7 +140,8 @@ export async function GET(req: NextRequest) {
 }
 
 // PATCH /api/settings/academic-year
-// Body: { year?: "2025/2026", term_calendar?: {...}, school_id?: "uuid", current_term_id?: "uuid" }
+// Body: { year?: "2025/2026", term_calendar?: {...}, school_id?: "uuid" }
+// The term in force follows the start dates, so there is no "set the current term".
 export async function PATCH(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -143,7 +159,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { year, school_id, term_calendar, current_term_id } = body;
+  const { year, school_id, term_calendar } = body;
 
   const isSchoolLevel = !!school_id;
 
@@ -167,56 +183,45 @@ export async function PATCH(req: NextRequest) {
     if (!/^\d{4}\/\d{4}$/.test(year)) {
       return NextResponse.json({ error: 'year must be in format YYYY/YYYY' }, { status: 400 });
     }
-    const yearKey = isSchoolLevel ? `academic_year_school_${school_id}` : 'academic_year';
-    ops.push(admin.from('app_settings').upsert({ key: yearKey, value: year, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    // Writing next year's dates must not start next year today.
+    if (!term_calendar) {
+      const yearKey = isSchoolLevel ? `academic_year_school_${school_id}` : 'academic_year';
+      ops.push(admin.from('app_settings').upsert({ key: yearKey, value: year, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    }
   }
 
   // Save term calendar
   if (term_calendar && typeof term_calendar === 'object') {
     const normalized = normalizeTermCalendar(term_calendar);
-    const tcKey = isSchoolLevel ? `term_calendar_school_${school_id}` : 'term_calendar';
-    ops.push(admin.from('app_settings').upsert({ key: tcKey, value: normalized, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    if (isSchoolLevel) {
+      ops.push(admin.from('app_settings').upsert({ key: `term_calendar_school_${school_id}`, value: JSON.stringify(normalized), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    }
     if (year) {
-      ops.push(upsertCanonicalTerms(admin, year, normalized));
+      // One school's own dates never move the term for every other school.
+      ops.push(upsertCanonicalTerms(admin, year, isSchoolLevel ? null : normalized));
     }
   } else if (year) {
     ops.push(upsertCanonicalTerms(admin, year, null));
   }
 
-  if (current_term_id) {
-    if (profile.role !== 'admin') {
-      return NextResponse.json({ error: 'Only admins can set the platform current term' }, { status: 403 });
-    }
-    const { data: term } = await admin
-      .from('academic_terms')
-      .select('id, academic_year')
-      .eq('id', current_term_id)
-      .maybeSingle();
-    if (!term) return NextResponse.json({ error: 'Selected academic term was not found' }, { status: 404 });
-    ops.push(admin.from('academic_terms').update({ is_current: false, updated_at: new Date().toISOString() }).neq('id', current_term_id));
-    ops.push(admin.from('academic_terms').update({ is_current: true, updated_at: new Date().toISOString() }).eq('id', current_term_id));
-    const yearKey = isSchoolLevel ? `academic_year_school_${school_id}` : 'academic_year';
-    ops.push(admin.from('app_settings').upsert({ key: yearKey, value: term.academic_year, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
-  }
-
   if (ops.length === 0) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 });
 
   const results = await Promise.all(ops);
-  const err = results.find((r: any) => r.error);
+  const err = results.find((r: any) => r?.error);
   if (err) return NextResponse.json({ error: (err as any).error.message }, { status: 500 });
 
+  await readTermStarts();
   await logAudit(admin, {
     action: 'academic_year_updated',
     actorId: user.id,
     resourceType: 'academic_settings',
     resourceId: school_id ? String(school_id) : 'platform',
     tableName: 'app_settings',
-    newValue: [year ? `Year ${year}` : null, current_term_id ? 'Updated active term' : null, term_calendar ? 'Updated term calendar' : null].filter(Boolean).join(' · ') || 'Updated academic settings',
+    newValue: [year ? `Year ${year}` : null, term_calendar ? 'Updated term calendar' : null].filter(Boolean).join(' · ') || 'Updated academic settings',
     newValues: {
       summary: `Updated ${isSchoolLevel ? 'school' : 'platform'} academic year/term settings${year ? ` (${year})` : ''}`,
       scope: isSchoolLevel ? 'school' : 'platform',
       year: year ?? null,
-      current_term_id: current_term_id ?? null,
       updated_calendar: Boolean(term_calendar),
     },
     request: req,

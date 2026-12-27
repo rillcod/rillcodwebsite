@@ -5,7 +5,9 @@ import {
   academicSessionDrift,
   isFutureAcademicSession,
   isStaleAcademicSession,
+  academicYearInForce,
   liveAcademicSession,
+  rememberTermStarts,
   nextAcademicSession,
   priorAcademicSession,
   recentSelectableSessions,
@@ -116,6 +118,40 @@ describe('academic session identity isolation', () => {
     expect(next).toEqual({ termLabel: 'First Term', periodLabel: '2026/2027' });
     const mid = nextAcademicSession({ termLabel: 'Second Term', periodLabel: '2025/2026' });
     expect(mid).toEqual({ termLabel: 'Third Term', periodLabel: '2025/2026' });
+  });
+
+  it('a term runs until the next one starts, as in the database', () => {
+    const on = (day: string) => { const s = liveAcademicSession(new Date(`${day}T12:00:00`)); return `${s.termLabel} ${s.periodLabel}`; };
+    expect(on('2026-12-27')).toBe('First Term 2026/2027');
+    expect(on('2027-01-07')).toBe('First Term 2026/2027');
+    expect(on('2027-01-08')).toBe('Second Term 2026/2027');
+    expect(on('2027-04-29')).toBe('Second Term 2026/2027');
+    expect(on('2027-04-30')).toBe('Third Term 2026/2027');
+    expect(on('2027-08-31')).toBe('Third Term 2026/2027');
+    expect(on('2027-09-01')).toBe('First Term 2027/2028');
+  });
+
+  it('follows the start dates saved in Settings', () => {
+    const on = (day: string) => liveAcademicSession(new Date(`${day}T12:00:00`)).termLabel;
+    try {
+      rememberTermStarts([
+        { term_label: 'First Term', academic_year: '2026/2027', start_date: '2026-09-14' },
+        { term_label: 'Second Term', academic_year: '2026/2027', start_date: '2027-01-11' },
+        { term_label: 'Third Term', academic_year: '2026/2027', start_date: '2027-04-26' },
+      ]);
+      expect(on('2027-01-10')).toBe('First Term');
+      expect(on('2027-01-11')).toBe('Second Term');
+      expect(on('2027-04-26')).toBe('Third Term');
+      expect(liveAcademicSession(new Date('2026-09-05T12:00:00'))).toEqual({ termLabel: 'Third Term', periodLabel: '2025/2026' });
+    } finally {
+      delete (globalThis as any).__rillcodTermStarts;
+    }
+  });
+
+  it('a year saved long ago never holds the platform back', () => {
+    const today = new Date('2026-12-27T12:00:00');
+    expect(academicYearInForce('2025/2026', today)).toBe('2026/2027');
+    expect(academicYearInForce(null, today)).toBe('2026/2027');
   });
 
   it('liveAcademicSession stays a pure (term, year) pair', () => {
