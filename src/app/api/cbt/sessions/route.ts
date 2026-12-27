@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
-  cbtExamVisibleToStudent,
   loadCbtStudentProfile,
-  resolveStudentCbtScope,
+  cbtExamOpenTo,
+  cbtViews,
 } from '@/lib/cbt/visibility';
+import { learnerInClass } from '@/lib/programmes/places';
 import { gradeCbtSubmission } from '@/lib/cbt/grading';
 import { cbtDeadlineMs, finalizeExpiredSession, GRACE_MS, hasAnswers, passScoreToResult } from '@/lib/cbt/finish-sitting';
 import { logAudit } from '@/lib/audit/log';
@@ -172,7 +173,7 @@ async function recordPaperScores(
     if (!student || student.role !== 'student') {
       return NextResponse.json({ error: 'Hall marks can only be recorded for students' }, { status: 400 });
     }
-    if (targetClassId && student.class_id !== targetClassId) {
+    if (targetClassId && !await learnerInClass(admin, student as any, targetClassId)) {
       return NextResponse.json({ error: 'That student is not on this class roster' }, { status: 403 });
     }
     if (!targetClassId && examRow.school_id && student.school_id !== examRow.school_id) {
@@ -369,8 +370,7 @@ export async function POST(request: NextRequest) {
     // Students must be allowed to take this exam (class / programme / school scope).
     const student = await loadCbtStudentProfile(admin, caller.id);
     if (!student) return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-    const scope = await resolveStudentCbtScope(admin, caller.id, student.class_id);
-    if (!cbtExamVisibleToStudent(examRow, student, scope)) {
+    if (!cbtExamOpenTo(examRow, await cbtViews(admin, student))) {
       return NextResponse.json({ error: 'You do not have access to this exam' }, { status: 403 });
     }
 

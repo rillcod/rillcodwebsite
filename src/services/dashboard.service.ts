@@ -128,9 +128,15 @@ export async function fetchStudentAssignments(portalUserId: string) {
         .select('class_id, school_id, school_name, section_class')
         .eq('id', portalUserId)
         .maybeSingle();
-    const { resolveStudentCbtScope, cbtExamVisibleToStudent } = await import('@/lib/cbt/visibility');
-    const cbtScope = await resolveStudentCbtScope(client, portalUserId, studentProfile?.class_id ?? null);
-    const programIds = Array.from(cbtScope.programIds);
+    const { cbtViews, cbtExamOpenTo } = await import('@/lib/cbt/visibility');
+    const examViews = await cbtViews(client, {
+        id: portalUserId,
+        school_id: studentProfile?.school_id ?? null,
+        school_name: studentProfile?.school_name ?? null,
+        class_id: studentProfile?.class_id ?? null,
+        section_class: studentProfile?.section_class ?? null,
+    });
+    const programIds = [...new Set(examViews.flatMap((view) => [...view.scope.programIds]))];
 
     // 3. Find course IDs for those programs — exclude locked courses, EXCEPT
     // for our always-public flagship programmes (Young Innovator, Teen Developer)
@@ -191,21 +197,15 @@ export async function fetchStudentAssignments(portalUserId: string) {
         .eq('is_active', true)
         .or(`start_date.is.null,start_date.lte.${now}`)
         .or(`end_date.is.null,end_date.gte.${now}`);
-    if (studentProfile?.school_id) {
-        cbtQuery = cbtQuery.eq('school_id', studentProfile.school_id);
+    const examSchools = [...new Set(examViews.map((view) => view.student.school_id).filter((id): id is string => !!id))];
+    if (examSchools.length) {
+        cbtQuery = cbtQuery.in('school_id', examSchools);
     } else {
         cbtQuery = cbtQuery.is('school_id', null);
     }
     const { data: rawCbtExams } = await cbtQuery;
-    const studentScope = {
-        id: portalUserId,
-        school_id: studentProfile?.school_id ?? null,
-        school_name: studentProfile?.school_name ?? null,
-        class_id: studentProfile?.class_id ?? null,
-        section_class: studentProfile?.section_class ?? null,
-    };
     const cbtExams = (rawCbtExams ?? []).filter((exam: any) =>
-        cbtExamVisibleToStudent(exam, studentScope, cbtScope) &&
+        cbtExamOpenTo(exam, examViews) &&
         matchesCbtSession(
             { end_time: exam.end_date ?? null, cbt_exams: { metadata: exam.metadata } },
             liveTermId,

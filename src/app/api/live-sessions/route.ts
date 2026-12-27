@@ -6,7 +6,7 @@ import {
   getStudentProgramIds,
   getTeacherSchoolIds,
   requireLiveSessionUser as requireAuth,
-  resolveStudentSchoolId,
+  getStudentSchoolIds,
 } from '@/lib/live-sessions/authz';
 import { notifySessionLive, notifySessionScheduled } from '@/lib/live-sessions/notify';
 import { ensureLiveKitRoom } from '@/lib/live-sessions/livekit-server';
@@ -39,8 +39,8 @@ export async function GET(_request: NextRequest) {
     // School first (profile → class fallback), then programmes. Blank profile school
     // used to hide every school-scoped class from the list.
     const filters: string[] = ['school_id.is.null'];
-    const schoolId = await resolveStudentSchoolId(admin as any, caller.id, caller.school_id);
-    if (schoolId) filters.push(`school_id.eq.${schoolId}`);
+    const schoolIds = await getStudentSchoolIds(admin as any, caller.id, caller.school_id);
+    if (schoolIds.length) filters.push(`school_id.in.(${schoolIds.join(',')})`);
     const programIds = await getStudentProgramIds(admin as any, caller.id);
     if (programIds.length > 0) filters.push(`program_id.in.(${programIds.join(',')})`);
     query = query.or(filters.join(','));

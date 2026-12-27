@@ -1,3 +1,4 @@
+import { openTaughtWork } from "@/lib/academic/open-taught-week";
 import { normalizeMeetingSession } from "@/lib/academic/session-identity";
 
 type DbClient = {
@@ -122,5 +123,6 @@ export async function recordCompletedLiveTeaching(input: {
     p_session_number: link.session,
   });
   if (error) return { status: "failed", error: error.message };
+  await openTaughtWork(input.db, link.lessonPlanId, [{ week: link.week, session: link.session }]);
   return { status: "recorded", delivery: data };
 }

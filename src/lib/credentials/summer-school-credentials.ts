@@ -17,7 +17,7 @@ type ProspectLike = {
   course_interest?: string | null;
 };
 
-function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappStep: string): string {
+function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappStep: string, startsOn: string | null): string {
   return `
 <div style="margin:22px 0 6px;">
   <p style="margin:0 0 12px;font-size:13px;color:#10b981;text-transform:uppercase;letter-spacing:1.2px;font-weight:800;">Your Next Steps</p>
@@ -42,7 +42,7 @@ function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappSte
     <tr>
       <td valign="top" style="width:34px;font-size:20px;">3️⃣</td>
       <td style="font-size:14px;color:#d4d4d8;line-height:1.6;">
-        <strong style="color:#fff;">Attend classes</strong> — cohort starts <strong>28 June 2026</strong>.
+        <strong style="color:#fff;">Attend classes</strong>${startsOn ? ` — starts <strong>${startsOn}</strong>.` : '. We will send the start date and time.'}
       </td>
     </tr>
   </table>
@@ -55,6 +55,13 @@ function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappSte
     </tr>
   </table>
 </div>`;
+}
+
+async function programmeStart(admin: AnySupabase, notes: string | null | undefined): Promise<string | null> {
+  const page = String(notes ?? '').match(/\[SpecialPage:\s*([0-9a-f-]{36})\]/i)?.[1];
+  if (!page) return null;
+  const { data } = await admin.from('special_program_pages').select('starts_on').eq('id', page).maybeSingle();
+  return data?.starts_on ? new Date(`${data.starts_on}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
 }
 
 /** Summer school onboarding credentials — unified delivery with cohort next-steps. */
@@ -103,11 +110,11 @@ export async function deliverSummerSchoolCredentials(
 
   const whatsappStep = waGroupLink
     ? `<a href="${waGroupLink}" style="display:inline-block;margin-top:6px;padding:10px 22px;background:#25D366;color:#fff;font-size:13px;font-weight:800;text-decoration:none;border-radius:8px;">Join the Class WhatsApp Group →</a>`
-    : `<span style="font-size:12px;color:#71717a;">We'll share the class WhatsApp group link with you shortly.</span>`;
+    : `<span style="font-size:12px;color:#b4b4bd;">We'll share the class WhatsApp group link with you shortly.</span>`;
 
   const receiptExtras = await buildReceiptEmailExtras(admin, result.student.id, prospect.full_name || 'Student');
   const summerWaBlock = await buildSummerWhatsAppBlock();
-  const nextSteps = buildSummerNextStepsHtml(firstName, appUrl, whatsappStep);
+  const nextSteps = buildSummerNextStepsHtml(firstName, appUrl, whatsappStep, await programmeStart(admin, prospect.notes));
 
   const parentUserId = hasParentAccount && result.parent?.id
     ? result.parent.id
@@ -127,6 +134,7 @@ export async function deliverSummerSchoolCredentials(
       displayName: prospect.full_name || 'Student',
       role: 'student',
       storedPassword: activation ? null : result.student.password,
+      keepPassword: result.student.keptHome,
     }],
     parentPhone: result.parentPhone ?? null,
     parentName,
@@ -142,7 +150,9 @@ export async function deliverSummerSchoolCredentials(
     title: activation
       ? `Your ${programmeLabel} account is active! 🚀`
       : `Welcome to ${programmeLabel}! 🚀`,
-    bodyIntro: activation
+    bodyIntro: result.student.keptHome
+      ? `Dear ${parentName}, ${firstName} has joined ${programmeLabel}. ${firstName} keeps the same login and stays in the same class at school. After signing in, choose the class to open at the top of the page.`
+      : activation
       ? `Dear ${parentName}, payment is confirmed and ${firstName}'s portal access is ready. Use the login details below — temporary passwords are included for accounts that have not signed in yet.`
       : `Dear ${parentName}, ${firstName} is enrolled! Below are the portal login details.`,
     appendBodyHtml: `${nextSteps}${receiptExtras.appendHtml}${summerWaBlock}`,

@@ -51,7 +51,7 @@ function PartnershipTermsModal({ isOpen, onClose }: { isOpen: boolean; onClose: 
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={onClose} />
             <div className="relative w-full max-w-2xl bg-card border border-border/80 shadow-2xl rounded-3xl overflow-hidden animate-in fade-in zoom-in duration-300 border-t-4 border-t-brand-red-600">
-                <div className="p-6 sm:p-10 max-h-[85vh] overflow-y-auto custom-scrollbar">
+                <div className="p-6 sm:p-10 max-h-[85dvh] overflow-y-auto custom-scrollbar">
                     <div className="flex items-center gap-4 mb-8 pb-4 border-b border-border/80">
                         <div className="w-12 h-12 rounded-2xl bg-brand-red-600/10 border border-brand-red-500/20 flex items-center justify-center text-brand-red-500">
                             <Scale className="w-6 h-6" />

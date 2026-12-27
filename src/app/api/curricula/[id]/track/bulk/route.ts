@@ -1,3 +1,4 @@
+import { openTaughtWork } from '@/lib/academic/open-taught-week';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -164,6 +165,14 @@ export async function POST(
       }).catch((err) => console.error('[track/bulk] milestone digest trigger error:', err));
     }
   }
+
+  const taught = new Map<string, Array<{ week: number; session: number }>>();
+  for (const w of weeks) {
+    if (w.status !== 'completed') continue;
+    const plan = String(w.lesson_plan_id);
+    taught.set(plan, [...(taught.get(plan) ?? []), { week: Number(w.week_number), session: parseRequestSession(w as Record<string, unknown>) ?? 1 }]);
+  }
+  for (const [plan, slots] of taught) await openTaughtWork(admin, plan, slots);
 
   return NextResponse.json({ data: results, count: results.length });
 }

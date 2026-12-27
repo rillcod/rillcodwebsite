@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { extraPlaces, learnerClassIds } from '@/lib/programmes/places';
 import { JOIN_EARLY_MS } from './join-window';
 import { getTeacherSchoolIds as resolveTeacherSchoolIds } from '@/lib/auth-utils';
 
@@ -56,14 +57,10 @@ export async function getStudentProgramIds(admin: SupabaseClient, userId: string
     .select('class_id')
     .eq('id', userId)
     .maybeSingle();
-  const classId = (profile as any)?.class_id ?? null;
-  if (classId) {
-    const { data: klass } = await admin
-      .from('classes')
-      .select('program_id')
-      .eq('id', classId)
-      .maybeSingle();
-    if ((klass as any)?.program_id) ids.add((klass as any).program_id);
+  const classIds = await learnerClassIds(admin, { id: userId, class_id: (profile as any)?.class_id ?? null });
+  if (classIds.length) {
+    const { data: rooms } = await admin.from('classes').select('program_id').in('id', classIds);
+    for (const room of rooms ?? []) if ((room as any).program_id) ids.add((room as any).program_id);
   }
 
   return [...ids];
@@ -98,14 +95,15 @@ export async function resolveStudentSchoolId(
   return (klass as any)?.school_id ?? null;
 }
 
-/** @deprecated Prefer resolveStudentSchoolId — school first, then class. */
+/** Every school a learner has classes in: home first, then any programme they attend beside it. */
 export async function getStudentSchoolIds(
   admin: SupabaseClient,
   userId: string,
   primarySchoolId?: string | null,
 ) {
   const id = await resolveStudentSchoolId(admin, userId, primarySchoolId);
-  return id ? [id] : [];
+  const beside = (await extraPlaces(admin, userId, null).catch(() => [])).map((place) => place.school_id);
+  return [...new Set([id, ...beside].filter((school): school is string => !!school))];
 }
 
 export async function canAccessLiveSession(
@@ -131,8 +129,7 @@ export async function canAccessLiveSession(
 
     // School first (profile school, else class school) — never class-over-school.
     if (session.school_id) {
-      const schoolId = await resolveStudentSchoolId(admin, caller.id, caller.school_id);
-      if (schoolId && schoolId === session.school_id) return true;
+      if ((await getStudentSchoolIds(admin, caller.id, caller.school_id)).includes(session.school_id)) return true;
     }
 
     if (session.program_id) {

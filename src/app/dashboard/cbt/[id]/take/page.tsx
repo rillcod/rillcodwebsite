@@ -1343,7 +1343,7 @@ export default function TakeExamPage() {
       {/* Full-Size Image Preview Lightbox */}
       {previewImageUrl && (
         <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={() => setPreviewImageUrl(null)}>
-          <div className="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="relative max-h-[90dvh] max-w-4xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setPreviewImageUrl(null)}
@@ -1352,7 +1352,7 @@ export default function TakeExamPage() {
             >
               <XMarkIcon className="h-5 w-5" />
             </button>
-            <img src={previewImageUrl} alt="Attached work preview" className="max-h-[85vh] w-auto object-contain" />
+            <img src={previewImageUrl} alt="Attached work preview" className="max-h-[85dvh] w-auto object-contain" />
           </div>
         </div>
       )}

@@ -167,18 +167,8 @@ export default function DashboardNavigation() {
     if (isMinimal || !profile) return;
     const db = createClient();
 
-    const isStaff = ["admin", "teacher", "school"].includes(profile.role);
-    let waQuery = db.from("whatsapp_conversations").select("unread_count");
-    if (isStaff) {
-      if (profile.role === "teacher") {
-        waQuery = waQuery.eq("assigned_staff_id", profile.id);
-      }
-    } else {
-      waQuery = waQuery.eq("portal_user_id", profile.id);
-    }
-
     Promise.all([
-      waQuery,
+      fetch("/api/inbox?count=1", { cache: "no-store" }).then((res) => (res.ok ? res.json() : { unread: 0 })).catch(() => ({ unread: 0 })),
       db
         .from("newsletter_delivery" as any)
         .select("id", { count: "exact", head: true })
@@ -191,10 +181,7 @@ export default function DashboardNavigation() {
         .eq("is_read", false),
       db.from("app_settings").select("key, value"),
     ]).then(([waRes, nwlRes, notifRes, settingsRes]) => {
-      const waCount = (waRes.data ?? []).reduce(
-        (sum: number, c: any) => sum + (c.unread_count || 0),
-        0
-      );
+      const waCount = Number(waRes?.unread) || 0;
       const nc = notifRes.count ?? 0;
       const total = waCount + (nwlRes.count ?? 0) + nc;
       setUnreadCount(total);
@@ -1054,7 +1041,7 @@ export default function DashboardNavigation() {
   const activeMobileItem = [...navItems]
     .filter((item) => isNavActive(pathname, item.href, profile?.role === "admin"))
     .sort((a, b) => b.href.split('?')[0].length - a.href.split('?')[0].length)[0];
-  const mobileTitle = resolveMobileScreenTitle(pathname, activeMobileItem?.name);
+  const mobileTitle = resolveMobileScreenTitle(pathname, activeMobileItem?.name, profile?.role);
   const menuActive = !bottomNavItems.some((item) => isNavActive(pathname, item.href, profile?.role === "admin"));
 
   const handleLogout = () => {

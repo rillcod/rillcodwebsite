@@ -23,7 +23,7 @@ interface ChildSummary {
   grade_level: string | null;
   status: string;
   stats?: {
-    whatsappGroupLink?: string | null;
+    whatsappGroups?: Array<{ name: string; link: string }>;
   } | null;
 }
 
@@ -45,7 +45,7 @@ interface DashStats {
 const QUICK_ACTIONS = [
   { name: 'My Children',    href: '/dashboard/my-children',        icon: UserGroupIcon,              desc: 'View all linked children',      bg: 'from-primary to-primary',   ring: 'border-primary/30 bg-primary/5 hover:bg-primary/10' },
   { name: 'Report Cards',   href: '/dashboard/parent-results',     icon: DocumentChartBarIcon,       desc: 'View academic progress',        bg: 'from-primary to-primary',   ring: 'border-primary/30 bg-primary/5 hover:bg-primary/10' },
-  { name: 'Path Progress',  href: '/dashboard/parent-path-progress',icon: BookOpenIcon,                desc: 'See current week and path',     bg: 'from-fuchsia-600 to-fuchsia-400', ring: 'border-fuchsia-500/30 bg-fuchsia-500/5 hover:bg-fuchsia-500/10' },
+  { name: 'Scheme of Work', href: '/dashboard/scheme-of-work',      icon: BookOpenIcon,                desc: 'What is taught, week by week',     bg: 'from-fuchsia-600 to-fuchsia-400', ring: 'border-fuchsia-500/30 bg-fuchsia-500/5 hover:bg-fuchsia-500/10' },
   { name: 'Attendance',     href: '/dashboard/parent-attendance',  icon: ClipboardDocumentCheckIcon, desc: 'Check attendance records',      bg: 'from-emerald-600 to-emerald-400', ring: 'border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10' },
   { name: 'Grades',         href: '/dashboard/parent-grades',      icon: ClipboardDocumentListIcon,  desc: 'View grades & assignments',     bg: 'from-primary to-primary',       ring: 'border-primary/30 bg-primary/5 hover:bg-primary/10' },
   { name: 'Certificates',   href: '/dashboard/parent-certificates',icon: TrophyIcon,                 desc: "View child's certificates",     bg: 'from-amber-600 to-amber-400',     ring: 'border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/10' },
@@ -338,9 +338,16 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
                 {parentEnrollmentLabel(selectedChild.status)}
               </span>
             </div>
+            {(selectedChild.stats?.whatsappGroups ?? []).map((group, _, all) => (
+              <a key={group.link} href={group.link} target="_blank" rel="noopener noreferrer"
+                className="mt-3 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-foreground">
+                <span className="min-w-0 break-words">{all.length > 1 ? `Join the WhatsApp group: ${group.name}` : 'Join the class WhatsApp group'}</span>
+                <span className="shrink-0 text-emerald-700 dark:text-emerald-300">Join</span>
+              </a>
+            ))}
             {childCourse && childCourse.weeks_total > 0 && (
               <Link
-                href="/dashboard/parent-path-progress"
+                href={`/dashboard/scheme-of-work?child=${selectedChildId}`}
                 className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-border/80 bg-card/60 px-3 py-2.5 transition-colors hover:border-primary/30"
               >
                 <div className="min-w-0">
@@ -516,7 +523,7 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
                     {[
                       { label: 'Attendance', href: `/dashboard/parent-attendance?student=${selectedChildId}`, icon: ClipboardDocumentCheckIcon },
                       { label: 'Grades', href: `/dashboard/parent-grades?student=${selectedChildId}`, icon: ClipboardDocumentListIcon },
-                      { label: 'Path', href: `/dashboard/parent-path-progress?student=${selectedChildId}`, icon: BookOpenIcon },
+                      { label: 'Topics', href: `/dashboard/scheme-of-work?child=${selectedChildId}`, icon: BookOpenIcon },
                     ].map(({ label, href, icon: Icon }) => (
                       <Link
                         key={label}

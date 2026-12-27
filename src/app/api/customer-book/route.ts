@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Tables } from '@/types/supabase';
 import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
@@ -61,8 +62,7 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from('customer_contact_book')
       .select('*')
-      .order('confirmed_at', { ascending: false })
-      .limit(500);
+      .order('confirmed_at', { ascending: false });
 
     if (role !== 'all') query = query.eq('role', role);
     if (source !== 'all') query = query.eq('source', source);
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest) {
     if (className.trim()) query = query.ilike('class_name', `%${className.trim()}%`);
     if (q.trim()) query = query.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%`);
 
-    const { data, error } = await query;
+    const { data, error } = await allRows(query);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     let rows = data ?? [];
     if (scope !== 'all') {

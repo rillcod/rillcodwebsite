@@ -7,7 +7,6 @@ import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import OpenAI from "openai";
 import { getTeacherSchoolIds } from "@/lib/auth-utils";
-import { getParentLinkScope } from "@/lib/parents/links";
 import { geminiGenerateText } from "@/lib/gemini/client";
 import { modelQueueFor } from "@/lib/ai/model-policy";
 import {
@@ -581,7 +580,7 @@ export async function GET(req: NextRequest) {
     .single();
   const role = profile?.role ?? "";
 
-  if (!["admin", "teacher", "school", "student", "parent"].includes(role)) {
+  if (!["admin", "teacher", "school"].includes(role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -589,155 +588,12 @@ export async function GET(req: NextRequest) {
   const courseId = url.searchParams.get("course_id");
   const admin = adminClient();
 
-  // ─── Learner & School scope: resolve allowed school_ids and course_ids ───
-  // Students, parents, and partner schools should see BOTH:
-  //   1. School-visible syllabi (`is_visible_to_school = true`), AND
-  //   2. Official curricula adopted for their school or published by the Academic Office
-  //      (`academic_curriculum_adoptions` / `academic_curriculum_releases`).
-  let learnerCourseIds: string[] | null = null;
-  let learnerSchoolIds: string[] = [];
+  // The curriculum is for administration and teachers. Learners and parents read their scheme of work,
+  // which comes from the class's own plan (/api/curricula/term-scheme).
 
-  if (role === "student") {
-    const { data: studentProfile } = await admin
-      .from("portal_users")
-      .select("school_id, class_id")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    const sid = studentProfile?.school_id ?? profile?.school_id ?? null;
-    if (sid) learnerSchoolIds = [sid];
-
-    const courseSet = new Set<string>();
-    const { data: progs } = await admin
-      .from("student_level_enrollments")
-      .select("course_id")
-      .eq("student_id", user.id);
-    for (const r of progs ?? []) {
-      if (r?.course_id) courseSet.add(String(r.course_id));
-    }
-
-    if (studentProfile?.class_id) {
-      const [{ data: cls }, { data: classPlans }] = await Promise.all([
-        admin
-          .from("classes")
-          .select("current_course_id, program_id, school_id")
-          .eq("id", studentProfile.class_id)
-          .maybeSingle(),
-        admin
-          .from("lesson_plans")
-          .select("course_id")
-          .eq("class_id", studentProfile.class_id),
-      ]);
-      if (cls?.school_id && !learnerSchoolIds.includes(cls.school_id)) {
-        learnerSchoolIds.push(cls.school_id);
-      }
-      if (cls?.current_course_id) courseSet.add(String(cls.current_course_id));
-      for (const p of classPlans ?? []) {
-        if (p?.course_id) courseSet.add(String(p.course_id));
-      }
-      if (cls?.program_id) {
-        const { data: progCourses } = await admin
-          .from("courses")
-          .select("id")
-          .eq("program_id", cls.program_id)
-          .eq("is_active", true);
-        for (const c of progCourses ?? []) {
-          if (c?.id) courseSet.add(String(c.id));
-        }
-      }
-    }
-
-    if (learnerSchoolIds.length > 0) {
-      const { data: schoolAdoptions } = await admin
-        .from("academic_curriculum_adoptions")
-        .select("course_id")
-        .in("school_id", learnerSchoolIds)
-        .eq("status", "active");
-      for (const a of schoolAdoptions ?? []) {
-        if (a?.course_id) courseSet.add(String(a.course_id));
-      }
-    }
-
-    if (courseSet.size > 0) learnerCourseIds = Array.from(courseSet);
-  } else if (role === "parent") {
-    const { studentUserIds: childIds } = await getParentLinkScope(admin, {
-      id: user.id,
-      email: user.email,
-    });
-    if (childIds.length > 0) {
-      const { data: children } = await allRows(admin
-        .from("portal_users")
-        .select("school_id, class_id")
-        .in("id", childIds));
-      learnerSchoolIds = Array.from(
-        new Set(
-          (children ?? []).map((row: any) => row.school_id).filter(Boolean)
-        )
-      );
-      const childClassIds = Array.from(
-        new Set(
-          (children ?? []).map((row: any) => row.class_id).filter(Boolean)
-        )
-      ) as string[];
-
-      const courseSet = new Set<string>();
-      const { data: progs } = await admin
-        .from("student_level_enrollments")
-        .select("course_id")
-        .in("student_id", childIds);
-      for (const r of progs ?? []) {
-        if (r?.course_id) courseSet.add(String(r.course_id));
-      }
-
-      if (childClassIds.length > 0) {
-        const [{ data: childClasses }, { data: childPlans }] = await Promise.all([
-          admin
-            .from("classes")
-            .select("current_course_id, program_id, school_id")
-            .in("id", childClassIds),
-          admin
-            .from("lesson_plans")
-            .select("course_id")
-            .in("class_id", childClassIds),
-        ]);
-        const programIds = new Set<string>();
-        for (const cls of childClasses ?? []) {
-          if (cls?.school_id && !learnerSchoolIds.includes(cls.school_id)) {
-            learnerSchoolIds.push(cls.school_id);
-          }
-          if (cls?.current_course_id) courseSet.add(String(cls.current_course_id));
-          if (cls?.program_id) programIds.add(String(cls.program_id));
-        }
-        for (const p of childPlans ?? []) {
-          if (p?.course_id) courseSet.add(String(p.course_id));
-        }
-        if (programIds.size > 0) {
-          const { data: progCourses } = await admin
-            .from("courses")
-            .select("id")
-            .in("program_id", Array.from(programIds))
-            .eq("is_active", true);
-          for (const c of progCourses ?? []) {
-            if (c?.id) courseSet.add(String(c.id));
-          }
-        }
-      }
-
-      if (learnerSchoolIds.length > 0) {
-        const { data: schoolAdoptions } = await admin
-          .from("academic_curriculum_adoptions")
-          .select("course_id")
-          .in("school_id", learnerSchoolIds)
-          .eq("status", "active");
-        for (const a of schoolAdoptions ?? []) {
-          if (a?.course_id) courseSet.add(String(a.course_id));
-        }
-      }
-
-      if (courseSet.size > 0) learnerCourseIds = Array.from(courseSet);
-    }
-  } else if (role === "school" && profile?.school_id) {
-    learnerSchoolIds = [profile.school_id];
+  if (role === "admin" && url.searchParams.get("fields") === "list") {
+    const { data: list, error: listError } = await admin.from("course_curricula").select("id, course_id, school_id, version, updated_at").order("created_at", { ascending: false });
+    return listError ? NextResponse.json({ error: listError.message }, { status: 500 }) : NextResponse.json({ data: list });
   }
 
   let query = admin
@@ -747,28 +603,22 @@ export async function GET(req: NextRequest) {
     )
     .order("created_at", { ascending: false });
 
+  let schoolIds: string[] | null = null;
   if (role === "teacher") {
     const sids = await getTeacherSchoolIds(user.id, profile?.school_id ?? null);
+    schoolIds = sids;
     if (sids.length > 0) {
       query = query.or(`school_id.is.null,school_id.in.(${sids.join(",")})`);
     } else {
       query = query.is("school_id", null);
     }
   } else if (role === "school") {
+    schoolIds = profile?.school_id ? [profile.school_id] : [];
     if (profile?.school_id) {
       query = query.or(`school_id.is.null,school_id.eq.${profile.school_id}`);
     } else {
       query = query.is("school_id", null);
     }
-  } else if (role === "student" || role === "parent") {
-    if (learnerCourseIds && learnerCourseIds.length > 0) {
-      query = query.in("course_id", learnerCourseIds);
-    }
-    const schoolFilters = [
-      "school_id.is.null",
-      ...learnerSchoolIds.map((sid) => `school_id.eq.${sid}`),
-    ];
-    query = query.or(schoolFilters.join(",")) as typeof query;
   }
 
   if (courseId) query = query.eq("course_id", courseId);
@@ -778,9 +628,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
 
   let data = rawRows ?? [];
-  if (role === "school" || role === "student" || role === "parent") {
-    // They read what was released to them, never the copy the office is still working on.
+  // Teachers and schools read what was released to them, never the copy the office is still working on.
+  // The office works on that copy in the builder, and asks for the released one to see what classes have.
+  if (schoolIds || url.searchParams.get("copy") === "released") {
     const sources = data.filter((row: any) => !row.school_id).map((row: any) => row.id);
+    const inSchools = (rows: any) => (schoolIds ? rows.in("school_id", schoolIds) : rows);
     const [releases, adoptions] = await Promise.all([
       sources.length
         ? admin
@@ -789,12 +641,11 @@ export async function GET(req: NextRequest) {
             .in("source_curriculum_id", sources)
             .eq("status", "published")
         : { data: [], error: null },
-      learnerSchoolIds.length
-        ? admin
+      !schoolIds || schoolIds.length
+        ? inSchools(admin
             .from("academic_curriculum_adoptions")
             .select("release_id, effective_term_number")
-            .in("school_id", learnerSchoolIds)
-            .eq("status", "active")
+            .eq("status", "active"))
         : { data: [], error: null },
     ]);
     if (releases.error || adoptions.error)
@@ -812,16 +663,6 @@ export async function GET(req: NextRequest) {
       const content = contentOf.get(releaseFor.get(row.id));
       return content ? [{ ...row, content }] : [];
     });
-  }
-
-  if (role === "student" || role === "parent") {
-    const { sanitizeCurriculumForLearner } = await import(
-      "@/lib/curriculum/school-calendar-alignment"
-    );
-    data = data.map((row: any) => ({
-      ...row,
-      content: sanitizeCurriculumForLearner(row.content),
-    }));
   }
 
   return NextResponse.json({ data });

@@ -310,13 +310,16 @@ export async function syncStudentAccessAndAllocation(
   if (!isSpecializedDest) {
     const { data: otherActive } = await (admin as any)
       .from('class_term_rosters')
-      .select('id, class_id, classes:class_id(name)')
+      .select('id, class_id, classes:class_id(name, academic_offerings(enrollment_type))')
       .in('student_id', validIds)
       .neq('class_id', cls.id)
       .eq('status', 'active');
 
     const staleRosterIds = ((otherActive ?? []) as any[])
-      .filter((r) => !isSpecializedContext(null, Array.isArray(r.classes) ? r.classes[0]?.name : r.classes?.name))
+      .filter((r) => {
+        const room = Array.isArray(r.classes) ? r.classes[0] : r.classes;
+        return !isSpecializedContext([room?.academic_offerings].flat()[0]?.enrollment_type, room?.name);
+      })
       .map((r) => r.id)
       .filter(Boolean);
 

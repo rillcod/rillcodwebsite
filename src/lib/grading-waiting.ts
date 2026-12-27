@@ -2,7 +2,8 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 /** Marking is owed whatever term it belongs to, so nothing here looks at the calendar. */
-export const TO_MARK = ['submitted', 'late', 'pending_review'];
+/** Work a learner corrected and sent back waits for its teacher just like new work. */
+export const TO_MARK = ['submitted', 'late', 'resubmitted', 'pending_review', 'under_review'];
 
 export type SetWork = { created_by?: string | null; class_id?: string | null; school_id?: string | null; metadata?: any };
 export type Marker = { id: string; classIds: Set<string>; schoolIds: Set<string> };

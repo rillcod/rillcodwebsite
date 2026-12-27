@@ -453,6 +453,7 @@ export async function GET() {
       siblingNames,
       familyChildren,
       sessionStatus,
+      startingPoint: role === 'student' ? (u.metadata as { starting_point?: { level: number; tips?: string[] } } | null)?.starting_point ?? null : null,
     });
   }
 

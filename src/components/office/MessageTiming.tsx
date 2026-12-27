@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
-import { DAYS, MAX_TERM_WEEKS, nextDay, termWeekOn, TIMED_MESSAGES, type TermDates, type TimedMessage, type Timing } from '@/lib/communication/message-timing';
+import { DAYS, MAX_TERM_WEEKS, MOST_WEEKS, nextDay, termWeekOn, TIMED_MESSAGES, type TermDates, type TimedMessage, type Timing } from '@/lib/communication/message-timing';
 import { watToday } from '@/lib/notifications/term-window';
 
 const sayDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -15,7 +15,9 @@ export function MessageTiming({ message, timing, terms, on, saving, onSave }: {
   const [draft, setDraft] = useState<Timing | null>(null);
   const kind = TIMED_MESSAGES[message];
   const today = watToday();
-  const byLesson = message === 'week_done';
+  // These two are not counted from our own term dates, so no dates are shown.
+  const ownWeeks = message === 'week_done' || message === 'school_fees';
+  const most = MOST_WEEKS[message];
   const now = termWeekOn(terms, today);
   // In the holidays the dates shown are those of the term that comes next.
   const term = now?.term ?? terms.filter((t) => t.start_date && t.start_date > today).sort((a, b) => a.start_date!.localeCompare(b.start_date!))[0] ?? null;
@@ -23,7 +25,7 @@ export function MessageTiming({ message, timing, terms, on, saving, onSave }: {
   const length = start && term?.end_date ? Math.ceil((new Date(`${term.end_date.slice(0, 10)}T12:00:00Z`).getTime() - start + DAY_MS) / (7 * DAY_MS)) : 13;
   const shown = draft ?? timing;
   const count = Math.min(MAX_TERM_WEEKS, Math.max(length, ...shown.weeks));
-  const next = on && !byLesson && (timing.weeks.length > 0 || timing.day !== null) ? nextDay(message, timing, terms, today) : null;
+  const next = on && !ownWeeks && (timing.weeks.length > 0 || timing.day !== null) ? nextDay(message, timing, terms, today) : null;
 
   const weeksSaid = timing.weeks.length ? `Only ${timing.weeks.length === 1 ? 'week' : 'weeks'} ${timing.weeks.join(', ')} of the term` : kind.when;
   const daySaid = timing.day === null ? '' : `, ${kind.day === 'from' ? 'from' : 'on'} ${DAYS[timing.day]}`;
@@ -37,15 +39,15 @@ export function MessageTiming({ message, timing, terms, on, saving, onSave }: {
       </div>
       {draft && (
         <div className="mt-2 rounded-xl border border-border p-3">
-          <p className="text-sm font-semibold text-foreground">{byLesson ? 'After which weeks of lessons?' : `Which weeks${term?.term_label ? `? Dates are for ${term.term_label}` : ' of the term?'}`}</p>
-          <p className="text-sm text-muted-foreground">{draft.weeks.length ? 'The same weeks every term. Nothing goes in the holidays.' : 'None picked, so it is not limited to any week.'}</p>
+          <p className="text-sm font-semibold text-foreground">{message === 'week_done' ? 'After which weeks of lessons?' : message === 'school_fees' ? 'Which weeks of that school’s term?' : `Which weeks${term?.term_label ? `? Dates are for ${term.term_label}` : ' of the term?'}`}</p>
+          <p className="text-sm text-muted-foreground">{draft.weeks.length ? 'The same weeks every term. Nothing goes in other weeks.' : message === 'school_fees' ? `None picked: ${kind.when}.` : 'None picked, so it is not limited to any week.'}</p>
           <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
             {Array.from({ length: count }, (_, i) => i + 1).map((week) => {
               const picked = draft.weeks.includes(week);
               return (
-                <button key={week} type="button" aria-pressed={picked} onClick={() => toggle(week)} className={`min-h-11 rounded-xl border px-1 py-1 text-sm font-bold ${picked ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground'}`}>
+                <button key={week} type="button" aria-pressed={picked} disabled={!picked && Boolean(most) && draft.weeks.length >= most!} onClick={() => toggle(week)} className={`min-h-11 rounded-xl border px-1 py-1 text-sm font-bold disabled:opacity-50 ${picked ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground'}`}>
                   Week {week}
-                  {!byLesson && start !== null && <span className="block text-xs font-normal">{new Date(start + (week - 1) * 7 * DAY_MS).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>}
+                  {!ownWeeks && start !== null && <span className="block text-xs font-normal">{new Date(start + (week - 1) * 7 * DAY_MS).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>}
                 </button>
               );
             })}

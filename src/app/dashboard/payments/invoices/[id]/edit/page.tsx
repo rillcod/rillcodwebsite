@@ -516,7 +516,7 @@ export default function EditInvoicePage() {
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Live Preview</p>
                 <span className="text-[9px] text-primary/60 font-bold ml-1">— updates as you type</span>
               </div>
-              <div className="bg-card border border-border p-4 overflow-auto max-h-[80vh]">
+              <div className="bg-card border border-border p-4 overflow-auto max-h-[80dvh]">
                 <SmartDocument type="invoice" data={previewData} />
               </div>
             </div>

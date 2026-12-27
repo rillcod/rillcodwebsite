@@ -142,7 +142,7 @@ export async function sendRegistrationPaymentEmail(
             Once confirmed, we email your <strong style="color:#fff;">parent and student portal login details</strong>.
           </p>
           ${renderBalanceDueHtml(input)}
-          <p style="margin:0;color:#71717a;font-size:12px;line-height:1.6;">
+          <p style="margin:0;color:#b4b4bd;font-size:12px;line-height:1.6;">
             Need help? Reply to this email or WhatsApp us with your learner's name.
           </p>
         `,

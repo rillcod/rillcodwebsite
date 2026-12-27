@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -127,10 +128,13 @@ export async function GET(
         { status: 403 },
       );
     }
+    // The learner as a member of the class this lesson was made for, when they are in more than one.
+    const views = isStaff ? [] : await learnerViews(db, { id: user.id, class_id: (prof as any)?.class_id ?? null, school_id: (prof as any)?.school_id ?? null });
+    const view = views.find((item) => item.class_id === lesson.class_id) ?? views[0];
     if (
       !learnerMatchesLessonClass({
         role,
-        learnerClassId: (prof as any)?.class_id ?? null,
+        learnerClassId: view?.class_id ?? null,
         lessonClassId: lesson.class_id,
       })
     ) {
@@ -144,7 +148,7 @@ export async function GET(
     // the released lesson's programme or course.
     if (!isStaff) {
       const lessonSchoolId = lesson.school_id ?? null;
-      const studentSchoolId = (prof as any)?.school_id ?? null;
+      const studentSchoolId = view?.school_id ?? null;
       if (studentSchoolId && lessonSchoolId && lessonSchoolId !== studentSchoolId) {
         return NextResponse.json({ error: 'Slide is outside your school scope' }, { status: 403 });
       }
@@ -153,7 +157,7 @@ export async function GET(
         ? await db.from('courses').select('program_id').eq('id', courseId).maybeSingle()
         : { data: null as any };
       const programId = (course as any)?.program_id ?? null;
-      const scope = await resolveStudentProgramScope(db as any, user.id, (prof as any)?.class_id ?? null);
+      const scope = await resolveStudentProgramScope(db as any, user.id, view?.class_id ?? null);
       const allowed = (programId && scope.programIds.has(programId)) || (courseId && scope.courseIds.has(courseId));
       if (!allowed) return NextResponse.json({ error: 'You are not enrolled in this programme' }, { status: 403 });
     }

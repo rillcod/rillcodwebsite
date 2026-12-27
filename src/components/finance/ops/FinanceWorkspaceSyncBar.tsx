@@ -239,7 +239,7 @@ function WorkspaceHistoryModal({
     <FinanceModalPortal onEscape={onClose}>
       <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4" onClick={onClose}>
         <div
-          className="w-full sm:max-w-2xl max-h-[92vh] overflow-hidden flex flex-col rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-2xl"
+          className="w-full sm:max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-2xl"
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"

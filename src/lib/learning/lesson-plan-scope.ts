@@ -9,7 +9,21 @@ import {
 
 type LessonScopeDb = {
   from: (table: string) => any;
+  rpc?: any;
 };
+
+const PLAN_SELECT =
+  'id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, term_start, courses(id, title, program_id, programs(name))';
+
+/** A class's plans. Learners and parents may not open the plan itself, so the database hands them only what their screens need. */
+async function readClassPlans(db: LessonScopeDb, classId: string): Promise<any[]> {
+  const { data, error } = await db.from('lesson_plans').select(PLAN_SELECT).eq('class_id', classId);
+  if (error) throw error;
+  if (data?.length || !db.rpc) return data ?? [];
+  const own = await db.rpc('class_plans_for_learner', { p_class: classId });
+  if (own.error) throw own.error;
+  return own.data ?? [];
+}
 
 export type ClassPlanScopeOpts = {
   classId: string;
@@ -288,11 +302,8 @@ export async function filterLessonsForClassPlans(
   if (!cid) return lessons;
   if (lessons.length === 0) return [];
 
-  const [{ data: plans }, { data: klass }] = await Promise.all([
-    db
-      .from('lesson_plans')
-      .select('id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, term_start')
-      .eq('class_id', cid),
+  const [plans, { data: klass }] = await Promise.all([
+    readClassPlans(db, cid),
     db
       .from('classes')
       .select(
@@ -302,7 +313,7 @@ export async function filterLessonsForClassPlans(
       .maybeSingle(),
   ]);
 
-  const scoped = selectClassPlansForScope(plans ?? [], {
+  const scoped = selectClassPlansForScope(plans, {
     classId: cid,
     termId: termId ?? klass?.term_id,
     offeringPeriodId: opts?.offeringPeriodId ?? klass?.offering_period_id,
@@ -340,15 +351,9 @@ export async function loadLearnerClassWeek(
     .maybeSingle();
   if (classError) throw classError;
 
-  const { data: planRows, error: planError } = await db
-    .from('lesson_plans')
-    .select(
-      'id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, term_start, courses(id, title, program_id, programs(name))',
-    )
-    .eq('class_id', cid);
-  if (planError) throw planError;
+  const planRows = await readClassPlans(db, cid);
 
-  const plans = selectClassPlansForScope(planRows ?? [], {
+  const plans = selectClassPlansForScope(planRows, {
     classId: cid,
     termId: klass?.term_id,
     offeringPeriodId: klass?.offering_period_id,

@@ -342,7 +342,7 @@ export default function SignUpPage() {
 
             {/* Email */}
             <div>
-              <label className="block text-xs font-semibold text-white/40 uppercase tracking-widest mb-1.5">Email Address</label>
+              <label className="block text-xs font-semibold text-white/40 uppercase tracking-widest mb-1.5">{selectedRole === 'parent' ? 'Your own email (parent)' : 'Your email'}</label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25" />
                 <input type="email" required value={email} onChange={e => setEmail(e.target.value)}

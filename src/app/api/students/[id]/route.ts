@@ -99,7 +99,7 @@ export async function PATCH(
     // Whitelist updatable fields. students has current_class/section (not section_class).
     const allowed: Record<string, any> = {};
     const fields = ['full_name', 'name', 'parent_name', 'parent_email', 'parent_phone',
-        'grade_level', 'city', 'state',
+        'grade_level', 'class_arm', 'city', 'state',
         'gender', 'date_of_birth', 'enrollment_type', 'status'];
     fields.forEach(f => { if (f in body) allowed[f] = body[f]; });
     if (selectedSchool) {

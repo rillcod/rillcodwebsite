@@ -81,6 +81,8 @@ export async function releasePreparedWeek(input: {
   /** Class meeting within the week (1-based). Required when 2+ meetings exist. */
   session?: number | null;
   now?: string;
+  /** False when several weeks open together, so learners get one lot of alerts. */
+  notify?: boolean;
 }): Promise<WeekReleaseResult> {
   const db = createAdminClient();
   const now = input.now ?? new Date().toISOString();
@@ -215,7 +217,7 @@ export async function releasePreparedWeek(input: {
     WeekReleaseResult,
     "notification_status" | "notifications_created" | "notification_recovery_id" | "warning"
   > = {};
-  if (assignmentIds.length > 0) {
+  if (assignmentIds.length > 0 && input.notify !== false) {
     const { triggerAssignmentReleaseNotifications } = await import(
       "@/lib/assignments/notifications"
     );

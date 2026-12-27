@@ -2403,7 +2403,7 @@ function ResultsPageInner() {
                                     <button type="button" onClick={() => setRefreshTick(n => n + 1)} className="min-h-11 rounded-md border border-border bg-card px-3 font-medium">Retry grades</button>
                                 </div>
                             )}
-                            <div className="space-y-1.5 lg:max-h-[calc(100vh-280px)] lg:overflow-y-auto lg:pr-0.5">
+                            <div className="space-y-1.5 lg:max-h-[calc(100dvh-280px)] lg:overflow-y-auto lg:pr-0.5">
                                 {filtered.length === 0 && !termLoadError && (
                                     <p className="py-8 text-center text-sm text-muted-foreground">
                                         {anyFilterActive
@@ -2902,7 +2902,7 @@ function ResultsPageInner() {
                                     {/* Bulk email summary modal */}
                                     {showBulkEmailSummary && bulkEmailResults.length > 0 && (
                                         <div className="mobile-native-dialog fixed inset-0 z-[300] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                                            <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4 max-h-[80vh] flex flex-col">
+                                            <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4 max-h-[80dvh] flex flex-col">
                                                 <div className="flex items-center justify-between">
                                                     <p className="text-sm font-black text-foreground">Bulk Email Results</p>
                                                     <button onClick={() => setShowBulkEmailSummary(false)} className="text-muted-foreground hover:text-foreground">

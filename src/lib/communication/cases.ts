@@ -29,6 +29,8 @@ export interface RecordCaseEventInput {
   providerMessageId?: string | null;
   deliveryStatus?: 'recorded' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'suppressed';
   automated?: boolean;
+  /** False when the inbox already told them. An urgent message is always told. */
+  tellAssignee?: boolean;
   templateKey?: string | null;
   externalThreadId?: string | null;
 }
@@ -157,8 +159,8 @@ export async function recordCommunicationCaseEvent(
     await admin.from('notifications').insert({
       user_id: requesterId,
       type: 'info',
-      title: receipt?.subject || `We received your request ${reference}`,
-      message: receipt?.body || `Your request has been recorded as ${reference}. Our team will keep you updated.`,
+      title: receipt?.subject || 'We have your message',
+      message: receipt?.body || `Somebody from Rillcod will reply to you. If you call us about it, the number is ${reference}.`,
       action_url: `/dashboard/cases?id=${caseId}`,
       is_read: false,
       created_at: now.toISOString(),
@@ -166,17 +168,18 @@ export async function recordCommunicationCaseEvent(
     });
   }
 
-  if (input.direction === 'inbound' && assignedTo && assignedTo !== input.actorId) {
+  if (input.direction === 'inbound' && assignedTo && assignedTo !== input.actorId && (input.tellAssignee !== false || restricted)) {
     const { data: assignee } = await admin.from('portal_users').select('role').eq('id', assignedTo).maybeSingle();
     const assigneeIsAdmin = assignee?.role === 'admin';
-    await admin.from('notifications').insert({
+    const link = assigneeIsAdmin ? `/dashboard/office?workspace=cases&id=${caseId}` : `/dashboard/cases?id=${caseId}`;
+    // While an earlier line about this request is unread, a second one adds nothing. Urgent ones always show.
+    const { data: waiting } = restricted ? { data: [] } : await admin.from('notifications').select('id').eq('user_id', assignedTo).eq('action_url', link).eq('is_read', false).limit(1);
+    if (!waiting?.length) await admin.from('notifications').insert({
       user_id: assignedTo,
       type: restricted ? 'warning' : 'info',
-      title: `${restricted ? 'Priority case' : 'New assigned case'} - CASE-${caseId.slice(0, 8)}`,
-      message: `${input.requesterName || 'A customer'}: ${input.subject.slice(0, 160)}`,
-      action_url: assigneeIsAdmin
-        ? `/dashboard/office?workspace=cases&id=${caseId}`
-        : `/dashboard/cases?id=${caseId}`,
+      title: restricted ? `Urgent message from ${input.requesterName || 'a customer'}` : `New message from ${input.requesterName || 'a customer'}`,
+      message: restricted ? 'Please read this one now.' : input.body.slice(0, 160),
+      action_url: link,
       is_read: false,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),

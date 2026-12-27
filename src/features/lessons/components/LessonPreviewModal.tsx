@@ -84,7 +84,7 @@ export default function LessonPreviewModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 20 }}
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="bg-background border border-border w-full sm:max-w-4xl sm:rounded-2xl rounded-none shadow-2xl flex flex-col max-h-screen sm:max-h-[94vh] overflow-hidden pb-[env(safe-area-inset-bottom)]"
+        className="bg-background border border-border w-full sm:max-w-4xl sm:rounded-2xl rounded-none shadow-2xl flex flex-col max-h-screen sm:max-h-[94dvh] overflow-hidden pb-[env(safe-area-inset-bottom)]"
       >
         {/* Sticky header */}
         <div className="shrink-0 bg-card/95 backdrop-blur-md border-b border-border">
@@ -700,7 +700,7 @@ function LessonPreviewBlock({ index, block, showType }: { index: number; block: 
     return (
       <section className="rounded-xl border border-border bg-card overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={block.src} alt={block.alt || title || ''} className="w-full max-h-[60vh] object-contain bg-black/30" />
+        <img src={block.src} alt={block.alt || title || ''} className="w-full max-h-[60dvh] object-contain bg-black/30" />
         {(title || block.caption) && (
           <div className="p-3 sm:p-4 text-[12px] text-muted-foreground">
             {title && <span className="font-bold text-foreground">{title}. </span>}

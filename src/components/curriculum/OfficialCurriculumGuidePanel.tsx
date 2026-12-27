@@ -79,7 +79,7 @@ export default function OfficialCurriculumGuidePanel({
       fetch('/api/programs?is_active=true', { cache: 'no-store' })
         .then((r) => r.json())
         .catch(() => ({ data: [] })),
-      fetch('/api/curricula', { cache: 'no-store' })
+      fetch('/api/curricula?copy=released', { cache: 'no-store' })
         .then((r) => r.json())
         .catch(() => ({ data: [] })),
       fetch('/api/classes', { cache: 'no-store' })
@@ -269,7 +269,7 @@ export default function OfficialCurriculumGuidePanel({
               {activeCourse?.title || 'Select a course'}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Aligned to each partner school&apos;s term dates, entry point, and weekly classroom delivery.
+              This is the released copy, the one classes are taught from.{isAdmin ? ' Changes you make in the builder show here after you release them.' : ''}
             </p>
           </div>
 

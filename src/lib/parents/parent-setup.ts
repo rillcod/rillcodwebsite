@@ -133,17 +133,24 @@ const list = (names: string[]) => {
   return first.length < 2 ? first[0] ?? 'your child' : `${first.slice(0, -1).join(', ')} and ${first.at(-1)}`;
 };
 
+/** The words of the invitation, apart from sending it, so the office can see a sample first. */
+export function inviteWords(row: Pick<ParentSetupRow, 'name' | 'children' | 'invites' | 'formAt'>) {
+  const child = list(row.children);
+  return {
+    emailSubject: row.invites ? `${child}’s page is still waiting for you` : `${child}’s page at Rillcod is ready for you`,
+    title: `Follow ${child} at Rillcod`,
+    bodyIntro: `Dear ${row.name}, ${row.formAt ? `thank you for filling the form for ${child}. ` : ''}Your page is ready. You can see ${child}’s results, class work and messages from the teacher in one place. Press the button, then use the details below the first time.`,
+  };
+}
+
 /** The one invitation. The subject avoids the words that let codes and logins skip the daily limit. */
 export async function sendParentInvite(db: any, row: ParentSetupRow, automated: boolean): Promise<boolean> {
-  const child = list(row.children);
   const sent = await deliverPortalCredentials(db, {
     parent: { userId: row.id, email: row.email, displayName: row.name, role: 'parent' },
     parentName: row.name, schoolName: row.school || null, schoolId: row.schoolIds[0] ?? null,
     resetPolicy: 'if-never-signed-in', archiveToRegistrationResults: true, emailChannel: 'external', showParentCredentials: true,
     automated, eventType: INVITE, referenceId: `${row.id}:${row.invites + 1}`,
-    emailSubject: row.invites ? `${child}’s page is still waiting for you` : `${child}’s page at Rillcod is ready for you`,
-    title: `Follow ${child} at Rillcod`,
-    bodyIntro: `Dear ${row.name}, ${row.formAt ? `thank you for filling the form for ${child}. ` : ''}Your page is ready. You can see ${child}’s results, class work and messages from the teacher in one place. Press the button, then use the details below the first time.`,
+    ...inviteWords(row),
   });
   return sent.email;
 }

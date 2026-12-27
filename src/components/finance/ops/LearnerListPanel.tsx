@@ -625,7 +625,7 @@ export function LearnerListPanel(props: Props) {
       ) : shown.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-foreground">Nobody matches what you chose above.</p>
       ) : (
-        <div className="max-h-[65vh] divide-y divide-border overflow-y-auto rounded-xl border border-border">
+        <div className="max-h-[65dvh] divide-y divide-border overflow-y-auto rounded-xl border border-border">
           {shown.map((r, i) => (
             <LearnerListRow key={r.uid} row={r} number={i + 1} others={others} shared={shared.has(r.receipt_no.trim().toLowerCase())} onChange={change} onRemove={remove} onCopy={copy} />
           ))}

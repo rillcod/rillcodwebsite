@@ -75,6 +75,7 @@ export function PersonPanel({ person, admin, self, seesPasswords, password, does
       </Part>
 
       <Part title="Record">
+        {person.startingPoint && <p className="font-semibold text-foreground">Starts at Level {person.startingPoint.level}.{person.startingPoint.tips?.length ? ` ${person.startingPoint.tips.join(' ')}` : ''}</p>}
         <p className="text-muted-foreground">{[
           person.login ? null : person.status, person.source && person.source !== '—' ? `Came from: ${person.source}` : null, `Registered ${registeredOn}`, person.program,
           person.sessionStatus === 'confirmed_current' ? 'In class this term' : person.sessionStatus === 'carryover_unconfirmed' ? 'Not confirmed this term' : null,

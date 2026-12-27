@@ -1,4 +1,4 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -11,6 +11,7 @@ import {
 } from '@/lib/parents/links';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
 import { syncParentContactAcrossStores } from '@/lib/sync/student-parent-identity';
+import { isInAppEmail } from '@/lib/email/in-app-email';
 import { generateTempPassword } from '@/lib/utils/password';
 
 type PortalUserUpdate = Database['public']['Tables']['portal_users']['Update'];
@@ -246,6 +247,9 @@ export async function PATCH(req: Request) {
 
     // 2. Handle email correction if changed
     if (cleanEmail && cleanEmail !== oldEmail) {
+      if (isInAppEmail(cleanEmail)) {
+        return NextResponse.json({ error: 'Parents use their own email, such as Gmail. A @rillcod.com login has no inbox.' }, { status: 400 });
+      }
       const { data: existingEmailUser } = await admin
         .from('portal_users')
         .select('id')
@@ -569,11 +573,10 @@ export async function GET(req: Request) {
           .map((s: any) => s.id);
       }
       if (schoolStudentIds.length > 0) {
-        const { data: junctionLinks } = await admin
-          .from('parent_student_links')
-          .select('parent_id')
-          .in('student_id', schoolStudentIds);
-        allowedParentIds = [...new Set((junctionLinks ?? []).map((l: any) => l.parent_id).filter(Boolean))];
+        const { data: junctionLinks, error: junctionError } = await fetchRowsByIds<{ parent_id: string | null }>(schoolStudentIds, (batch) =>
+          admin.from('parent_student_links').select('parent_id').in('student_id', batch));
+        if (junctionError) throw junctionError;
+        allowedParentIds = [...new Set(junctionLinks.map((l) => l.parent_id).filter((id): id is string => Boolean(id)))];
       } else {
         allowedParentIds = [];
       }
@@ -603,7 +606,7 @@ export async function GET(req: Request) {
             .neq('is_deleted', true)
             .order('created_at', { ascending: false }),
         );
-        const { data: parentsData, error } = await query.limit(200);
+        const { data: parentsData, error } = await allRows(query);
         if (error) throw error;
         for (const p of parentsData ?? []) byId.set(p.id, p);
       } else {
@@ -643,8 +646,7 @@ export async function GET(req: Request) {
       }
 
       parents = [...byId.values()]
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
-        .slice(0, 200);
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     }
 
     // Fetch linked children for each parent — from BOTH the explicit junction table
@@ -656,16 +658,14 @@ export async function GET(req: Request) {
     const studentCols = 'id, full_name, school_name, status, parent_email, user_id, current_class, grade_level, section';
 
     // Email-based (legacy) children
-    let childrenQuery = emails.length > 0
-      ? admin.from('students').select(studentCols).in('parent_email', emails)
-      : null;
-    if (childrenQuery && effectiveSchool) {
-      childrenQuery = childrenQuery.ilike('school_name', effectiveSchool);
-    }
-    const { data: linkedStudents } = childrenQuery ? await allRows(childrenQuery) : { data: [] };
+    const { data: linkedStudents, error: linkedError } = await fetchRowsByIds<any>(emails.filter(Boolean), (batch) => {
+      const query = admin.from('students').select(studentCols).in('parent_email', batch);
+      return effectiveSchool ? query.ilike('school_name', effectiveSchool) : query;
+    });
+    if (linkedError) throw linkedError;
 
     const childrenByEmail: Record<string, any[]> = {};
-    for (const s of linkedStudents ?? []) {
+    for (const s of linkedStudents) {
       if (!s.parent_email) continue;
       (childrenByEmail[s.parent_email] ||= []).push(s);
     }
@@ -673,10 +673,10 @@ export async function GET(req: Request) {
     // Explicit junction children (keyed by parent id, school-scoped for teachers).
     const childrenByParentId: Record<string, any[]> = {};
     if (parentIds.length > 0) {
-      const { data: links, error: linkErr } = await admin
+      const { data: links, error: linkErr } = await fetchRowsByIds<any>(parentIds, (batch) => admin
         .from('parent_student_links')
         .select(`parent_id, students!parent_student_links_student_id_fkey(${studentCols})`)
-        .in('parent_id', parentIds);
+        .in('parent_id', batch));
       if (linkErr && (linkErr as any).code !== '42P01') throw linkErr; // ignore missing table only
       for (const l of (links ?? []) as any[]) {
         const stu = Array.isArray(l.students) ? l.students[0] : l.students;
@@ -706,8 +706,7 @@ export async function GET(req: Request) {
       .from('portal_users')
       .select('id, full_name, school_name, school_id, section_class, grade, classes!portal_users_class_id_fkey(name)')
       .eq('role', 'student')
-      .order('full_name')
-      .limit(2000);
+      .order('full_name');
     if (effectiveSchool) {
       portalStudentsQuery = portalStudentsQuery.ilike('school_name', effectiveSchool);
     }

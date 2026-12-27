@@ -1,71 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
+import { inboxCaller } from '@/lib/inbox/people';
+import { chatPhone } from '@/lib/inbox/types';
 
-const ALLOWED_ROLES = ['parent', 'student', 'teacher', 'school', 'admin'];
-
-export async function PATCH(request: NextRequest) {
+// PATCH /api/inbox/profile { phone }: a first WhatsApp number for somebody who has none. A number already there is changed on the profile page.
+export async function PATCH(req: NextRequest) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-    const admin = createAdminClient() as any;
-    const { data: profile } = await admin
-      .from('portal_users')
-      .select('id, role, school_id, school_name, section_class')
-      .eq('id', user.id)
-      .single();
-    if (!profile || !ALLOWED_ROLES.includes(profile.role)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const signedIn = await inboxCaller();
+    if (!signedIn) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+    const { db, caller } = signedIn;
+    if (caller.role === 'student') return NextResponse.json({ error: 'Your parent or teacher can add a number for you.' }, { status: 403 });
+    const phone = chatPhone((await req.json().catch(() => ({}))).phone);
+    if (!phone) return NextResponse.json({ error: 'Check the number. It should look like 0803 123 4567.' }, { status: 400 });
+    if (caller.phone?.trim()) return NextResponse.json({ error: 'You already have a number. Change it on your profile page.' }, { status: 409 });
+    const { error } = await db.from('portal_users').update({ phone, updated_at: new Date().toISOString() }).eq('id', caller.id);
+    if (error) throw error;
+    if (caller.role === 'parent') {
+      const { upsertBookParent } = await import('@/lib/crm/contact-book');
+      await upsertBookParent(db, { fullName: caller.full_name ?? '', email: caller.email ?? '', phone, source: 'self_confirm', lastChannel: 'inbox', role: 'parent', userId: caller.id })
+        .catch((cause: unknown) => console.error('[inbox/profile] contact book:', cause));
     }
-
-    const body = await request.json();
-    const { full_name, phone, school_name, section_class } = body;
-
-    // Validate and sanitise inputs
-    const updates: Record<string, string> = {};
-    if (full_name !== undefined) {
-      const name = String(full_name).trim().slice(0, 100);
-      if (!name) return NextResponse.json({ error: 'full_name cannot be empty' }, { status: 400 });
-      updates.full_name = name;
-    }
-    if (phone !== undefined) {
-      const cleanPhone = String(phone).replace(/\D/g, '');
-      if (cleanPhone && (cleanPhone.length < 7 || cleanPhone.length > 15)) {
-        return NextResponse.json({ error: 'Invalid phone number' }, { status: 400 });
-      }
-      updates.phone = cleanPhone || '';
-    }
-    if (school_name !== undefined) {
-      if (profile.school_id) {
-        const { data: school } = await admin.from('schools').select('name').eq('id', profile.school_id).maybeSingle();
-        if (school?.name) updates.school_name = school.name;
-      } else if (!['parent', 'student'].includes(profile.role)) {
-        updates.school_name = String(school_name).trim().slice(0, 100);
-      }
-    }
-    if (section_class !== undefined && !['parent', 'student'].includes(profile.role)) {
-      updates.section_class = String(section_class).trim().slice(0, 50);
-    }
-
-    if (Object.keys(updates).length === 0) {
-      return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
-    }
-
-    const { error: updateErr } = await admin
-      .from('portal_users')
-      .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq('id', user.id);
-
-    if (updateErr) {
-      console.error('[inbox/profile] update error:', updateErr.message);
-      return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
-    }
-
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    console.error('[inbox/profile]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  } catch (cause) {
+    console.error('[inbox/profile]', cause);
+    return NextResponse.json({ error: 'The number could not be saved. Please try again.' }, { status: 500 });
   }
 }

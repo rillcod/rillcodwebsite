@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { NextResponse } from 'next/server';
 import { withApiProxy, type ApiContext } from '@/lib/api-wrapper';
 import { analyticsService } from '@/services/analytics.service';
@@ -52,13 +53,14 @@ async function getStudentReportHandler(_req: Request, ctx: ApiContext) {
           ? [actor.school_id]
           : [];
 
-    if (!student.school_id || !schoolIds.includes(student.school_id)) {
+    const places = await learnerViews<{ id: string; class_id: string | null; school_id: string | null }>(admin, student);
+    if (!places.some((place) => place.school_id && schoolIds.includes(place.school_id))) {
       return NextResponse.json({ error: 'You cannot view this student report.' }, { status: 403 });
     }
 
     if (role === 'teacher') {
       const classScope = await getTeacherClassScope(admin, actorId, actor?.school_id ?? null);
-      if (!student.class_id || !classScope.classIds.includes(student.class_id)) {
+      if (!places.some((place) => place.class_id && classScope.classIds.includes(place.class_id))) {
         return NextResponse.json({ error: 'You can only view students in classes you own.' }, { status: 403 });
       }
     }

@@ -4,10 +4,11 @@ import {
   parentPortalContactGaps,
 } from '@/lib/parents/contact';
 import { googleDisplayName } from '@/lib/auth/google-identity';
+import { isEmptySignUp } from '@/lib/auth/empty-sign-up';
 
 export type ParentGoogleResolveResult =
   | { ok: true; redirectTo: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; /** Nobody here yet: they join first with the child's card. */ joinFirst?: true };
 
 type GoogleAuthUser = {
   id: string;
@@ -33,30 +34,34 @@ export async function resolveParentGoogleLogin(
   // Prefer exact auth id match (auto-linked identities), then email.
   let { data: portal } = await admin
     .from('portal_users')
-    .select('id, role, school_id, is_active, is_deleted, email, full_name, phone')
+    .select('id, role, school_id, class_id, is_active, is_deleted, email, full_name, phone')
     .eq('id', authUser.id)
     .maybeSingle();
 
   if (!portal) {
     const byEmail = await admin
       .from('portal_users')
-      .select('id, role, school_id, is_active, is_deleted, email, full_name, phone')
+      .select('id, role, school_id, class_id, is_active, is_deleted, email, full_name, phone')
       .eq('email', email)
       .maybeSingle();
     portal = byEmail.data;
   }
 
-  if (!portal || portal.is_deleted) {
+  // Google used to leave an empty, switched-off learner record behind. That is nobody yet.
+  if (!portal || portal.is_deleted || isEmptySignUp(portal)) {
     return {
       ok: false,
-      error: 'No Rillcod parent account for this Google email. Ask your school to invite this email first.',
+      joinFirst: true,
+      error: 'We do not know this Google email yet. Join once with the number on your child\'s card. After that, Google will sign you in.',
     };
   }
 
   if (portal.role !== 'parent') {
     return {
       ok: false,
-      error: `This email is registered as a ${portal.role} account, not a parent. Sign in with the correct role.`,
+      error: portal.role === 'student'
+        ? 'Google is for parents only. Learners sign in with their Rillcod login and password.'
+        : 'Google is for parents only. Please sign in with your email and password.',
     };
   }
 
@@ -65,21 +70,21 @@ export async function resolveParentGoogleLogin(
     return {
       ok: false,
       error:
-        'This Google email matches a parent account created with a password. Sign in once with your email and temporary password from your school, then try Google again.',
+        'This email already has a parent account. Please sign in with your email and password.',
     };
   }
 
   if (!portal.school_id) {
     return {
       ok: false,
-      error: 'Your parent account is pending school placement. Ask your school or admin to assign your school.',
+      error: 'Your account is not joined to a school yet. Please ask the office to finish it.',
     };
   }
 
   if (!portal.is_active) {
     return {
       ok: false,
-      error: 'Your parent account is inactive. Please contact support.',
+      error: 'Your account is switched off. Please contact the office.',
     };
   }
 

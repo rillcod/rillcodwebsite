@@ -359,7 +359,7 @@ function AuditInspectorModal({
         initial={{ scale: 0.98, opacity: 0, y: 24 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.98, opacity: 0, y: 24 }}
-        className="bg-card border border-border rounded-t-3xl sm:rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 flex flex-col max-h-[92vh] sm:max-h-[85vh] mobile-page-root"
+        className="bg-card border border-border rounded-t-3xl sm:rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 flex flex-col max-h-[92dvh] sm:max-h-[85dvh] mobile-page-root"
       >
         <div className="flex items-start justify-between border-b border-border pb-4 shrink-0 gap-3">
           <div className="flex items-start gap-3 min-w-0">

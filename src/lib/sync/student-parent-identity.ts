@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveOrCreateStudentRowId } from '@/lib/parents/links';
-import { childOnForm, correctedName, sameChild } from '@/lib/consent/child-on-form';
+import { childOnForm, childToday, correctedName, sameChild } from '@/lib/consent/child-on-form';
+import { startingPoint, type StartAnswers } from '@/lib/consent/starting-point';
 import { askForChange } from '@/lib/students/change-requests';
 import { nameWords } from '@/lib/students/learner-match';
 import { fillBlanks } from '@/lib/crm/first-answer';
@@ -354,8 +355,22 @@ export async function correctChildFromForm(
   };
   if (earlier.name && !addsWords) await ask('full_name', learner.full_name, name);
   if (earlier.gender) await ask('gender', normaliseChildGender(learner.gender), normaliseChildGender(child.gender));
-  await syncStudentIdentityAcrossStores(admin, studentUserId, { age: child.age, date_of_birth: child.dob }, 'fill-only');
+  // An age written last year is a year out by now.
+  const { data: form } = leadId ? await admin.from('form_leads').select('submitted_at').eq('id', leadId).maybeSingle() : { data: null };
+  await syncStudentIdentityAcrossStores(admin, studentUserId, { age: childToday(child, form?.submitted_at).age, date_of_birth: child.dob }, 'fill-only');
+  await saveStartingPoint(admin, studentUserId, responseData, childIndex);
   return true;
+}
+
+/** The parent's assessment follows the child, so the teacher sees where to start. */
+async function saveStartingPoint(admin: AnySupabase, learnerId: string, responseData: Record<string, unknown>, childIndex: number) {
+  const line = (Array.isArray(responseData.children) ? responseData.children[childIndex] : null) as StartAnswers | null;
+  const devices = Array.isArray(responseData.devices) ? responseData.devices : [];
+  const start = line ? startingPoint(line, !devices.includes('none')) : null;
+  if (!start) return;
+  const { data } = await admin.from('portal_users').select('metadata').eq('id', learnerId).maybeSingle();
+  const metadata = data?.metadata && typeof data.metadata === 'object' ? data.metadata as Record<string, unknown> : {};
+  await admin.from('portal_users').update({ metadata: { ...metadata, starting_point: { level: start.level, tips: start.tips, on: new Date().toISOString().slice(0, 10) } } }).eq('id', learnerId);
 }
 
 /** After any student/parent identity change, push canonical values to leads + return CRM fields. */

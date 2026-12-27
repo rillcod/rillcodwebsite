@@ -10,6 +10,7 @@ import {
   loadLearnerClassWeek,
   nextLessonInClassOrder,
 } from '@/lib/learning/lesson-plan-scope';
+import { ClassSwitch, useLearnerClass } from '@/components/learning/ClassSwitch';
 import ClassReplays from '@/components/live-session/ClassReplays';
 import Link from 'next/link';
 import {
@@ -84,6 +85,8 @@ export default function StudentLearningPage() {
     ? KID_GREETINGS[Math.floor(greetingSeed * KID_GREETINGS.length)]
     : GREETINGS[Math.floor(greetingSeed * GREETINGS.length)];
 
+  const { classId, places, choose } = useLearnerClass(profile?.class_id);
+
   const loadData = useCallback(async () => {
     if (!profile) return;
     setLoading(true);
@@ -97,7 +100,7 @@ export default function StudentLearningPage() {
       const [liveTermId, pack] = await Promise.all([
         resolveAssignmentTermId(db as any, {}),
         withTimeoutOrThrow(
-          loadLearnerClassWeek(db, profile.class_id),
+          loadLearnerClassWeek(db, classId),
           'Your class package is taking longer than expected. Please retry.',
           20_000,
         ),
@@ -194,7 +197,7 @@ export default function StudentLearningPage() {
     } finally {
       setLoading(false);
     }
-  }, [profile]);
+  }, [profile, classId]);
 
   useEffect(() => {
     if (authLoading || profileLoading) return;
@@ -278,6 +281,8 @@ export default function StudentLearningPage() {
     <div className="min-h-screen bg-background text-foreground mobile-page-root">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
+        <ClassSwitch places={places} classId={classId} choose={choose} />
+
         {/* Error banner */}
         {loadError && (
           <div className="bg-destructive/10 border border-destructive/30 p-4 flex items-center justify-between gap-4">
@@ -349,10 +354,10 @@ export default function StudentLearningPage() {
                     <ArrowRightIcon className="w-3.5 h-3.5 shrink-0" />
                   </Link>
                 )}
-                <Link href="/dashboard/path-progress"
+                <Link href="/dashboard/scheme-of-work"
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/15 px-4 py-2.5 text-xs font-black text-primary transition-colors">
                   <BookOpenIcon className="w-4 h-4 shrink-0" />
-                  Full Curriculum &amp; Calendar
+                  Scheme of work
                 </Link>
                 <Link href="/dashboard/cbt"
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-background hover:border-primary/40 px-4 py-2.5 text-xs font-black text-foreground transition-colors">

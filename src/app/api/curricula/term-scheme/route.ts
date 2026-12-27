@@ -1,3 +1,4 @@
+import { learnerClassIds, learnerViews } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -42,16 +43,24 @@ export async function GET(req: NextRequest) {
     let schoolIds: string[] = [];
     let classIds: string[] = [];
     const learners = new Map<string, string[]>();
+    const learnerIds = new Map<string, string[]>();
     if (me.role === 'student') {
-      if (me.class_id) classIds = [me.class_id];
+      const views = await learnerViews(admin, me) as any[];
+      classIds = views.map((view) => view.class_id).filter(Boolean);
       if (me.school_id) schoolIds = [me.school_id];
     } else if (me.role === 'parent') {
       const scope = await getParentLinkScope(admin, { id: me.id, email: me.email });
       const { data: children, error } = await fetchRowsByIds<any>(scope.studentUserIds, (ids) =>
         admin.from('portal_users').select('id, full_name, class_id, school_id').in('id', ids));
       if (error) throw error;
+      const { data: records } = scope.studentUserIds.length ? await admin.from('students').select('id, user_id').in('user_id', scope.studentUserIds) : { data: [] };
       for (const child of children) {
-        if (child.class_id) learners.set(child.class_id, [...(learners.get(child.class_id) ?? []), child.full_name]);
+        // Links to one child carry either their login or their record.
+        const ids = [child.id, ...(records ?? []).filter((row: any) => row.user_id === child.id).map((row: any) => row.id)];
+        for (const id of await learnerClassIds(admin, child)) {
+          learners.set(id, [...(learners.get(id) ?? []), child.full_name]);
+          learnerIds.set(id, [...(learnerIds.get(id) ?? []), ...ids]);
+        }
       }
       classIds = [...learners.keys()];
       schoolIds = [...new Set(children.map((child) => child.school_id).filter(Boolean))] as string[];
@@ -158,7 +167,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
         ...(part && { part }),
         id: row.id, classId: plan.class_id, className: row.classes?.name ?? 'Class', schoolName: row.schools?.name ?? '',
         courseTitle: row.courses?.title ?? '', termLabel: labelOf(keyOf(plan)), weeks,
-        ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [],
+        ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [], ...(learnerIds.has(plan.class_id) && { learnerIds: learnerIds.get(plan.class_id) }),
         dates: schemeDates(row.plan_data, weeks), carriedIn: left.carriedIn,
 };
       if (!teaches) return { ...scheme, weeks: weeks.map(({ task: _task, page: _page, ...week }) => week), carriedIn: left.carriedIn?.map(({ page: _page, ...item }) => item) };

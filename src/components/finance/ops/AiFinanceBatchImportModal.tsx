@@ -324,10 +324,6 @@ export function AiFinanceBatchImportModal({
     () => rows.filter((r) => !excludedTermYearKeys.includes(`${r.academic_year}|${r.term_number}`)),
     [rows, excludedTermYearKeys],
   );
-  const selectedTermCount = useMemo(
-    () => termYearTabs.filter((t) => !excludedTermYearKeys.includes(t.key)).length,
-    [termYearTabs, excludedTermYearKeys],
-  );
 
   const toggleSaveTermKey = (key: string) => {
     setExcludedTermYearKeys((prev) =>

@@ -45,7 +45,7 @@ export async function gatherMarkedWork(db: any, { studentId, classId, termId, co
   };
   const submissions = db.from('assignment_submissions')
     .select(courseId ? 'id, grade, status, assignments!inner(course_id, max_points, term_id)' : 'id, grade, status, assignments(max_points, term_id)')
-    .eq('portal_user_id', studentId).in('status', ['submitted', 'late', 'graded']);
+    .eq('portal_user_id', studentId).in('status', ['submitted', 'late', 'resubmitted', 'graded', 'moderated', 'published']);
   const assignments = courseId ? db.from('assignments').select('id, term_id, class_id').eq('course_id', courseId).eq('is_active', true) : null;
   const exams = classId || courseId ? db.from('cbt_exams').select('id, title, metadata, class_id, course_id, program_id, term_id, created_at') : null;
   // The server can read papers this browser may not. Its marks only fill papers the report does not hold yet.

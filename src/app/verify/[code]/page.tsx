@@ -11,7 +11,6 @@ import {
   ShieldCheckIcon, XCircleIcon,
   ArrowLeftIcon, CheckBadgeIcon,
   AcademicCapIcon, CalendarIcon, DocumentTextIcon,
-  ArrowDownTrayIcon,
 } from '@/lib/icons';
 
 export default function VerifyCodePage() {
@@ -184,18 +183,6 @@ export default function VerifyCodePage() {
                       ))}
                     </div>
 
-                    {certificate.pdf_url && (
-                      <div className="flex justify-center pt-4">
-                        <a
-                          href={`/api/files/${certificate.pdf_url}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-2 text-violet-400 hover:text-white transition-colors text-xs font-black uppercase tracking-widest"
-                        >
-                          <ArrowDownTrayIcon className="w-4 h-4" /> Download Official PDF
-                        </a>
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex flex-col md:flex-row items-center justify-center gap-4">

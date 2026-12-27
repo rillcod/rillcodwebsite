@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { notificationsService } from '@/services/notifications.service';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
+import { assertCrmContactAccess } from '@/lib/crm/scope';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 
 export const dynamic = 'force-dynamic';
@@ -57,6 +59,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please enter the email message.' }, { status: 400 });
     }
 
+    if (contactId) {
+      const { caller: staff, db } = await requireCrmStaff();
+      const access = await assertCrmContactAccess(db, staff, contactId);
+      if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+      if ((access.row as any)?.metadata?.quiet === true) {
+        return NextResponse.json({ error: 'This family asked us not to write to them.' }, { status: 409 });
+      }
+    }
+
     const paragraphs = message
       .split(/\n{2,}/)
       .map((p) => p.trim())
@@ -65,7 +76,7 @@ export async function POST(request: NextRequest) {
       .join('');
 
     const html = buildRillcodTransactionalEmailHtml({
-      eyebrow: 'Rillcod Technologies · Direct Outreach',
+      eyebrow: 'Rillcod Technologies',
       title: subject,
       bodyHtml: paragraphs,
       footerNote: `Sent by ${caller.full_name || 'Rillcod Technologies Team'} · www.rillcod.com`,

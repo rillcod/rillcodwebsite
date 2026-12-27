@@ -139,29 +139,16 @@ export async function deliverConsentStaffLeadNotification(input: ConsentStaffLea
   const rd = input.responseData;
   const childCountNote = input.childrenArr ? ` (${input.childrenArr.length} children)` : '';
 
-  const matchInfo = input.needsReview && input.matchCandidateName
-    ? `\n\n⚠️ POSSIBLE EXISTING STUDENT MATCH (${(input.matchConfidence || 'medium').toUpperCase()} confidence): "${input.matchCandidateName}" — ${input.matchCandidateClass ?? 'no class'}. Please review in dashboard.`
-    : input.autoMatched && input.matchCandidateName
-      ? `\n\n✅ Auto-linked to existing student "${input.matchCandidateName}" — consent spelling applied (no new account).`
-      : '';
+  const looksLike = input.needsReview && input.matchCandidateName
+    ? `They may be ${input.matchCandidateName}${input.matchCandidateClass ? ` in ${input.matchCandidateClass}` : ''}.` : '';
+  const matchInfo = looksLike ? `\n\n${looksLike} Please check on the Consent forms page.`
+    : input.autoMatched ? '\n\nAlready in the school. The parent is now joined to the child.' : '';
 
-  const notifTitle = input.needsReview
-    ? `⚠️ Match Needed: ${input.childDisplay}`
-    : input.isExistingParent
-      ? `↩️ Returning Family: ${input.childDisplay}`
-      : `🔔 New Enquiry: ${input.childDisplay}`;
-
-  const notifMessage = input.needsReview
-    ? `"${input.childDisplay}" (${input.matchConfidence} confidence) may be an existing student. Review & approve in Consent Forms.`
-    : input.isExistingParent
-      ? `${rd.parent_name} (existing parent) submitted ${input.formTitle} for ${input.childDisplay}${childCountNote}.`
-      : `New enquiry from ${rd.parent_name} via "${input.formTitle}". Children: ${input.childDisplay}${childCountNote}.`;
-
-  const emailSubject = input.needsReview
-    ? `🔔⚠️ Match Needed: ${input.childDisplay} — ${input.formTitle}`
-    : input.isExistingParent
-      ? `↩️ Returning Family: ${input.childDisplay} — ${input.formTitle}`
-      : `🔔 New Enquiry: ${input.childDisplay}${childCountNote} — ${input.formTitle}`;
+  // One line says who, one says what is left to do.
+  const notifTitle = `Form received: ${input.childDisplay}`;
+  const notifMessage = `${rd.parent_name || 'A parent'} filled "${input.formTitle}" for ${input.childDisplay}${childCountNote}. ${
+    input.autoMatched ? 'The child is already in place. Nothing to do.' : looksLike ? `${looksLike} Check on Consent forms.` : 'Open Consent forms to put them in a class.'}`;
+  const emailSubject = `${notifTitle} (${input.formTitle})`;
 
   if (input.staffEmail?.includes('@')) {
     const extraChildrenNote = input.childrenArr && input.childrenArr.length > 1

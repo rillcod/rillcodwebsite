@@ -35,7 +35,7 @@ export function PortalAccessBar({
   async function resendLogins() {
     const email = parentEmailForResend ?? localAccess.parentEmail;
     if (!email) {
-      setResendError('Enter your email on the link form first.');
+      setResendError('Please type your email first.');
       return;
     }
     setResending(true);
@@ -51,7 +51,7 @@ export function PortalAccessBar({
         },
       );
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not resend logins');
+      if (!res.ok) throw new Error(json.error || 'The login was not sent. Please try again.');
       const creds = json.credentials;
       if (creds?.parentLoginUrl || creds?.studentLoginUrl) {
         const next = {
@@ -67,7 +67,7 @@ export function PortalAccessBar({
         json.credentials?.email && 'email',
         json.credentials?.whatsapp && 'WhatsApp',
       ].filter(Boolean).join(' and ');
-      setResendNote(via ? `Login details sent by ${via}.` : 'Request sent — check your email or WhatsApp.');
+      setResendNote(via ? `Sent by ${via}.` : 'Sent. Please look in your email or WhatsApp.');
     } catch (e) {
       setResendError(e instanceof Error ? e.message : 'Could not resend logins');
     } finally {
@@ -77,25 +77,19 @@ export function PortalAccessBar({
 
   return (
     <div className={`rounded-2xl border border-border bg-card ${compact ? 'p-4 space-y-3' : 'p-5 space-y-4'}`}>
-      {!compact && (
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Portal access</p>
-          <p className="text-xs text-muted-foreground mt-1">Open your parent or student portal — future scans remember you.</p>
-        </div>
-      )}
       <div className="flex flex-col sm:flex-row gap-2">
         <a
           href={localAccess.parentLoginUrl}
-          className="flex-1 text-center px-5 py-2.5 bg-primary text-primary-foreground rounded-xl text-xs font-black uppercase tracking-widest hover:bg-primary/90 transition-all"
+          className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted"
         >
-          Open parent portal
+          Parent login
         </a>
         {localAccess.studentLoginUrl && (
           <a
             href={localAccess.studentLoginUrl}
-            className="flex-1 text-center px-5 py-2.5 border border-primary/40 bg-primary/5 text-primary rounded-xl text-xs font-black uppercase tracking-widest hover:bg-primary/10 transition-all"
+            className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted"
           >
-            Open student portal
+            Child login
           </a>
         )}
       </div>
@@ -105,12 +99,12 @@ export function PortalAccessBar({
             type="button"
             onClick={() => void resendLogins()}
             disabled={resending}
-            className="text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary disabled:opacity-50"
+            className="min-h-11 text-left text-sm font-semibold text-primary underline disabled:opacity-50"
           >
-            {resending ? 'Sending…' : "Didn't get logins? Resend by email / WhatsApp"}
+            {resending ? 'Sending…' : 'Login did not come? Send it again'}
           </button>
-          {resendNote && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">{resendNote}</p>}
-          {resendError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">{resendError}</p>}
+          {resendNote && <p className="text-sm text-foreground">{resendNote}</p>}
+          {resendError && <p className="text-sm text-destructive">{resendError}</p>}
         </div>
       )}
     </div>

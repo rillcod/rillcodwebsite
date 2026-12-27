@@ -180,7 +180,6 @@ const STUDENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/scheme-of-work",
   "/dashboard/attendance",
   "/dashboard/grades",
-  "/dashboard/path-progress",
   "/dashboard/results",
   "/dashboard/certificates",
   "/dashboard/portfolio",
@@ -277,7 +276,6 @@ const PARENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/parent-grades",
   "/dashboard/parent-attendance",
   "/dashboard/parent-certificates",
-  "/dashboard/parent-path-progress",
   "/dashboard/scheme-of-work",
   // Reached from the report card ("What do these grades mean?"), not the sidebar —
   // a reference page does not belong beside the screens a parent visits daily.
@@ -386,7 +384,6 @@ const TEACHER_ALLOWED_PREFIXES: string[] = [
   "/dashboard/support",
   "/dashboard/consent-forms",
   "/dashboard/newsletters",
-  "/dashboard/path-progress",
   "/dashboard/certificates",
 ];
 

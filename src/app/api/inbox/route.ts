@@ -1,222 +1,64 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createClient as createServerClient } from '@/lib/supabase/server';
+import { inboxCaller } from '@/lib/inbox/people';
+import { loadInbox, mayOpenOffice } from '@/lib/inbox/list';
+import { officeChatOf } from '@/lib/inbox/threads';
+import type { ChatMessage } from '@/lib/inbox/types';
+import { getWhatsAppCloudApiMode } from '@/lib/whatsapp/approval';
 
-function adminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
+const trouble = (cause: unknown) => {
+  console.error('[inbox]', cause);
+  return NextResponse.json({ error: 'The inbox could not be loaded. Please try again.' }, { status: 500 });
+};
 
-async function requireInboxUser(req: NextRequest) {
-  const supabase = await createServerClient();
-  const { data: { user }, error: authErr } = await supabase.auth.getUser();
-
-  if (authErr || !user) {
-    throw new Error('Unauthorized');
-  }
-
-  const admin = adminClient();
-  const { data: profile } = await admin
-    .from('portal_users')
-    .select('id, role, school_id')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile || !['admin', 'teacher', 'school', 'parent', 'student'].includes(profile.role)) {
-    throw new Error('Forbidden: Inbox access denied');
-  }
-
-  return profile;
-}
-
-async function teacherSchoolIds(callerId: string, primarySchoolId: string | null): Promise<string[]> {
-  const ids: string[] = [];
-  if (primarySchoolId) ids.push(primarySchoolId);
-  const admin = adminClient();
-  const { data: ts } = await admin
-    .from('teacher_schools')
-    .select('school_id')
-    .eq('teacher_id', callerId);
-  (ts ?? []).forEach((r: any) => {
-    if (r.school_id && !ids.includes(r.school_id)) ids.push(r.school_id);
-  });
-  return ids;
-}
-
-// GET /api/inbox — list WhatsApp conversations for role-scoped users
+// GET /api/inbox: every chat this person has. ?count=1: only how many messages are new.
+// GET /api/inbox?conversation_id=…: the messages of one office chat.
 export async function GET(req: NextRequest) {
   try {
-    const caller = await requireInboxUser(req);
-    const admin = adminClient();
+    const signedIn = await inboxCaller();
+    if (!signedIn) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+    const { db, caller } = signedIn;
+    const params = new URL(req.url).searchParams;
+    const id = params.get('conversation_id');
 
-    const { searchParams } = new URL(req.url);
-    const conversationId = searchParams.get('conversation_id');
-
-    // If conversation_id is provided, return messages for that conversation
-    if (conversationId) {
-      const rawLimit = parseInt(searchParams.get('limit') || '100', 10);
-      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 100;
-
-      // Verify conversation exists and is in scope for caller
-      let convScope = admin
-        .from('whatsapp_conversations')
-        .select('id, portal_user_id, assigned_staff_id')
-        .eq('id', conversationId);
-
-      if (caller.role === 'parent' || caller.role === 'student') {
-        convScope = convScope.eq('portal_user_id', caller.id);
-      } else if (caller.role === 'teacher') {
-        const schoolIds = await teacherSchoolIds(caller.id, caller.school_id);
-        if (schoolIds.length === 0) return NextResponse.json({ error: 'Teacher school not assigned' }, { status: 403 });
-
-        // Use a subquery to verify the student's school is in the teacher's schools
-        const { data: validStudent } = await admin
-          .from('whatsapp_conversations')
-          .select('id, portal_users!whatsapp_conversations_portal_user_id_fkey!inner(school_id)')
-          .eq('id', conversationId)
-          .in('portal_users.school_id', schoolIds)
-          .maybeSingle();
-
-        if (!validStudent) {
-          return NextResponse.json({ error: 'Access denied: student not in your school' }, { status: 403 });
-        }
-      }
-
-      const { data: conversation, error: convErr } = await convScope.single();
-
-      if (convErr || !conversation) {
-        return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-      }
-
-      // Fetch messages for the conversation
-      const messageSelect = ['admin', 'teacher', 'school'].includes(caller.role) 
-        ? '*' 
-        : 'id, conversation_id, direction, body, status, created_at, is_read';
-
-      const { data: messages, error } = await admin
-        .from('whatsapp_messages')
-        .select(messageSelect)
-        .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true })
-        .limit(limit);
-
-      if (error) {
-        console.error('[inbox] database query failed:', error.message);
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-      }
-
-      // Mark conversation as read
-      const isOwnerOrAdmin = caller.role === 'parent' || caller.role === 'student' || caller.role === 'admin' || conversation?.assigned_staff_id === caller.id;
-      if (isOwnerOrAdmin) {
-        await admin
-          .from('whatsapp_conversations')
-          .update({ unread_count: 0, updated_at: new Date().toISOString() })
-          .eq('id', conversationId);
-      }
-
-      return NextResponse.json({ data: messages });
+    if (!id) {
+      const chats = await loadInbox(db, caller);
+      const unread = chats.reduce((sum, chat) => sum + chat.unread, 0);
+      return NextResponse.json(params.get('count') ? { unread } : { data: chats, unread, whatsapp_ready: getWhatsAppCloudApiMode() === 'approved' });
     }
 
-    // Otherwise, fetch role-scoped conversation list.
-    // Left join portal_users so external contacts (no portal_user_id) are included.
-    const rawListLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
-    const listLimit = Number.isFinite(rawListLimit) && rawListLimit > 0 ? Math.min(rawListLimit, 50) : 50;
-    let convQuery = admin
-      .from('whatsapp_conversations')
-      .select(`
-        id, phone_number, contact_name, portal_user_id, assigned_staff_id,
-        last_message_at, last_message_preview, unread_count, opted_out, created_at,
-        portal_users!whatsapp_conversations_portal_user_id_fkey(id, full_name, email, phone, school_id, school_name, role)
-      `)
-      .order('last_message_at', { ascending: false })
-      .limit(listLimit);
-    if (caller.role === 'parent' || caller.role === 'student') {
-      convQuery = convQuery.eq('portal_user_id', caller.id);
-    } else if (caller.role === 'teacher') {
-      // Teachers see only conversations assigned to them.
-      convQuery = convQuery.eq('assigned_staff_id', caller.id);
-    } else if (caller.role === 'school') {
-      // School admins see conversations for their own school's users only.
-      if (caller.school_id) {
-        const { data: schoolUsers } = await allRows(admin
-          .from('portal_users')
-          .select('id')
-          .eq('school_id', caller.school_id));
-        const userIds = (schoolUsers ?? []).map((u: any) => u.id);
-        if (userIds.length === 0) return NextResponse.json({ data: [] });
-        convQuery = convQuery.in('portal_user_id', userIds);
-      } else {
-        return NextResponse.json({ data: [] });
-      }
-    }
-    // admin: no additional filter — sees all conversations
+    const { data: chat, error } = await db.from('whatsapp_conversations')
+      .select('id, portal_user_id, assigned_staff_id, person:portal_users!whatsapp_conversations_portal_user_id_fkey(school_id)').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!chat || !mayOpenOffice(caller, chat, chat.person?.school_id ?? null)) return NextResponse.json({ error: 'This chat could not be found.' }, { status: 404 });
 
-    const { data: conversations, error } = await convQuery;
+    // The newest messages, not the first ones ever written.
+    const { data: rows, error: readError } = await db.from('whatsapp_messages')
+      .select('id, direction, body, status, created_at, metadata').eq('conversation_id', id).order('created_at', { ascending: false }).limit(200);
+    if (readError) throw readError;
 
-    if (error) {
-      console.error('[inbox] database query failed:', error.message);
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    const own = chat.portal_user_id === caller.id;
+    // Each side clears only its own new messages. A look by staff who are not answering clears nothing.
+    if (own) await db.from('whatsapp_conversations').update({ user_seen_at: new Date().toISOString() }).eq('id', id);
+    else if (caller.role === 'admin' || chat.assigned_staff_id === caller.id || !chat.assigned_staff_id) {
+      await db.from('whatsapp_conversations').update({ unread_count: 0 }).eq('id', id).gt('unread_count', 0);
     }
 
-    return NextResponse.json({ data: conversations });
-  } catch (err: any) {
-    const isAuthError = ['Unauthorized', 'Forbidden: Inbox access denied'].includes(err?.message);
-    const safeMessage = isAuthError ? err.message : 'Internal server error';
-    const status = err?.message === 'Unauthorized' ? 401 : err?.message === 'Forbidden: Inbox access denied' ? 403 : 500;
-    return NextResponse.json({ error: safeMessage }, { status });
-  }
+    const data: ChatMessage[] = (rows ?? []).reverse().map((row: any) => ({
+      id: row.id, mine: own ? row.direction === 'inbound' : row.direction === 'outbound',
+      from: row.direction === 'outbound' ? row.metadata?.sent_by_name ?? null : null,
+      body: row.body ?? '', at: row.created_at,
+      state: row.status === 'read' ? 'seen' : own ? 'app' : row.status === 'pending' ? (chat.portal_user_id ? 'app' : 'waiting') : 'sent',
+    }));
+    return NextResponse.json({ data });
+  } catch (cause) { return trouble(cause); }
 }
 
-// POST /api/inbox — Start or retrieve a conversation for parent/student
-export async function POST(req: NextRequest) {
+// POST /api/inbox: opens this person's own chat with the Rillcod office.
+export async function POST() {
   try {
-    const caller = await requireInboxUser(req);
-    const admin = adminClient();
-
-    if (caller.role !== 'parent' && caller.role !== 'student') {
-      return NextResponse.json({ error: 'Only parents and students can use this endpoint' }, { status: 403 });
-    }
-
-    const { data: fullProfile } = await admin.from('portal_users')
-      .select('full_name, phone').eq('id', caller.id).single();
-    const { data: result, error } = await (admin as any).rpc('get_or_create_inbox_conversation', {
-      p_portal_user_id: caller.id,
-      p_contact_name: fullProfile?.full_name || 'User',
-      p_phone_number: fullProfile?.phone || '',
-    });
-    if (error || !result?.conversation) {
-      console.error('[inbox] atomic conversation creation failed:', error?.message);
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-    }
-    const newConv = result.conversation;
-    if (!result.created) return NextResponse.json({ data: newConv });
-    // Add initial welcome message
-    await admin
-      .from('whatsapp_messages')
-      .insert({
-        conversation_id: newConv.id,
-        direction: 'outbound',
-        body: `Hello ${fullProfile?.full_name || 'there'}! 👋 Welcome to Rillcod Support. How can we help you with your learning journey today?`,
-        status: 'delivered',
-      });
-
-    // Update last message preview
-    await admin
-      .from('whatsapp_conversations')
-      .update({ 
-        last_message_preview: 'Welcome to Rillcod Support!',
-        last_message_at: new Date().toISOString()
-      })
-      .eq('id', newConv.id);
-
-    return NextResponse.json({ data: newConv });
-  } catch (err: any) {
-    const isAuthError = ['Unauthorized', 'Forbidden: Inbox access denied'].includes(err?.message);
-    const safeMessage = isAuthError ? err.message : 'Internal server error';
-    const status = err?.message === 'Unauthorized' ? 401 : err?.message === 'Forbidden: Inbox access denied' ? 403 : 500;
-    return NextResponse.json({ error: safeMessage }, { status });
-  }
+    const signedIn = await inboxCaller();
+    if (!signedIn) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+    if (signedIn.caller.role === 'admin') return NextResponse.json({ error: 'You are the office.' }, { status: 400 });
+    return NextResponse.json({ data: { kind: 'office', id: await officeChatOf(signedIn.db, signedIn.caller) } });
+  } catch (cause) { return trouble(cause); }
 }

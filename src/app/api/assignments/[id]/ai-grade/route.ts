@@ -140,7 +140,7 @@ export async function POST(
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
     const DEADLINE = Date.now() + 50_000; // stay under the 60s cap; re-run to continue
-    const results: Array<{ submission_id: string; status: string; score?: number; feedback?: string }> = [];
+    const results: Array<{ submission_id: string; status: string; score?: number; feedback?: string; version?: number }> = [];
     let graded = 0;
 
     for (const sub of subs ?? []) {
@@ -181,7 +181,7 @@ export async function POST(
       }
 
       graded += 1;
-      results.push({ submission_id: sub.id, status: 'suggested', score: ai.score, feedback: ai.feedback });
+      results.push({ submission_id: sub.id, status: 'suggested', score: ai.score, feedback: ai.feedback, version: savedSuggestion.version });
     }
 
     await logAudit(admin as any, {

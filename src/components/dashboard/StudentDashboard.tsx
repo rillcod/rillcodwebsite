@@ -13,6 +13,7 @@ import { fetchActionJson } from '@/lib/async-timeout';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { motion } from 'framer-motion';
+import { ClassSwitch, useLearnerClass } from '@/components/learning/ClassSwitch';
 import StudentEngagementCard from '@/components/dashboard/StudentEngagementCard';
 import { RadialRing, GaugeBar, CHART_COLORS } from '@/components/charts';
 import {
@@ -34,7 +35,7 @@ const NEXT_LEVEL: Record<string, string> = { Bronze: 'Silver', Silver: 'Gold', G
 export default function StudentDashboard() {
   const { profile } = useAuth();
   const studentId = profile?.id;
-  const classId = profile?.class_id;
+  const { classId, places, choose } = useLearnerClass(profile?.class_id);
   const [data, setData] = useState<{
     xp: number; streak: number; level: string; lessonsDone: number; avgScore: number;
     nextLesson: any; thisWeekNumber: number | null; pendingAssignments: number; badges: any[]; leaderboardRank: number | null;
@@ -307,6 +308,7 @@ export default function StudentDashboard() {
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
+      <ClassSwitch places={places} classId={classId} choose={choose} />
 
       {/* ── DIRECT ACCESS: ACTIVE EXAMINATIONS (1-CLICK START / RESUME) ── */}
       {data.cbtExams.length > 0 && (

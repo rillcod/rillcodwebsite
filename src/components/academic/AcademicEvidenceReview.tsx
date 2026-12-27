@@ -32,7 +32,7 @@ export default function AcademicEvidenceReview({ classId }: { classId: string })
     <p className="mt-1 text-sm text-muted-foreground">Check the original assessment and how its marks are used. Confirmed marks can still be used while other records are reviewed.</p>
     {error ? <div role="alert" className="mt-3 space-y-2"><p>{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)} className="min-h-11 rounded-xl border border-border px-4">Retry assessment review</button></div>
       : !data ? <p role="status" className="mt-3 text-sm">Checking assessment links…</p>
-      : <div className="mt-4 max-h-[65vh] space-y-3 overflow-y-auto">
+      : <div className="mt-4 max-h-[65dvh] space-y-3 overflow-y-auto">
         {data.items.length === 0 && <p className="text-sm">No incomplete assessment links were found in this scope.</p>}
         {data.items.map(item => <article key={item.id} className="rounded-xl border border-border p-4">
           <h3 className="font-semibold">{item.title}</h3><p className="mt-1 text-sm text-muted-foreground">{item.detail}</p>

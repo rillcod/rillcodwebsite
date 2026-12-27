@@ -1,5 +1,5 @@
 import { correctChildFromForm } from '@/lib/sync/student-parent-identity';
-import { childOnForm, slotsForChildren } from '@/lib/consent/child-on-form';
+import { childOnForm, childToday, gradesAgree, slotsForChildren } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
 import { logAudit } from '@/lib/audit/log';
 import { isParentLinkConflict, syncExplicitParentStudentLink } from '@/lib/parents/links';
@@ -13,15 +13,15 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
  * The form page is open to anyone. A child is joined on its own only when the name is that
  * of one learner in that school, nobody else holds the child, and one more thing proves the
  * parent: staff made the account from this form, or we already had their number or email for
- * the child. Everything else is a question for staff, never a guess.
+ * the child. A name with an extra name in it counts too, when the class agrees as well. Everything else is a question for staff, never a guess.
  */
 export type Lead = {
   id: string; email: string | null; school_id: string | null; matched_school_id: string | null;
-  matched_parent_id: string | null; response_data: Record<string, unknown> | null;
+  matched_parent_id: string | null; response_data: Record<string, unknown> | null; submitted_at?: string | null;
 };
 export type Learner = {
   id: string; rowId: string; full_name: string | null; school_id: string | null;
-  parent_phone: string | null; parent_email: string | null;
+  parent_phone: string | null; parent_email: string | null; grade?: string | null;
 };
 export type Parent = { id: string; full_name: string | null; email: string | null; phone: string | null };
 export type FormFamily = {
@@ -34,6 +34,8 @@ const mail = (value: unknown) => String(value ?? '').trim().toLowerCase();
 export function formFamilies(input: {
   leads: readonly Lead[]; learners: readonly Learner[]; parents: readonly Parent[];
   /** learner row id -> parent id */ heldBy: ReadonlyMap<string, string>;
+  /** `${form id}:${learner id}` that staff said is a different child. */ refused?: ReadonlySet<string>;
+  /** Forms where the system itself joined a child. The account on them came from that, not from staff. */ joinedAlone?: ReadonlySet<string>;
 }): FormFamily[] {
   const byMail = new Map(input.parents.filter((p) => mail(p.email)).map((p) => [mail(p.email), p]));
   const bySchool = new Map<string, Learner[]>();
@@ -49,15 +51,19 @@ export function formFamilies(input: {
     for (let i = 0; i < lines; i++) {
       const formName = childOnForm(rd, i).name;
       const phone = String(rd.parent_whatsapp ?? '');
-      const good = rankLearners(formName, pool, { phone }).filter((m) => m.level !== 'maybe');
+      const good = rankLearners(formName, pool.filter((l) => !input.refused?.has(`${lead.id}:${l.id}`)), { phone }).filter((m) => m.level !== 'maybe');
       if (good.length !== 1) continue;
-      const { learner, level } = good[0];
+      const { learner, sameWords } = good[0];
+      const child = childOnForm(rd, i);
+      const level = good[0].level === 'likely' && sameWords && gradesAgree(childToday(child, lead.submitted_at), learner.grade) ? 'sure' : good[0].level;
       if (input.heldBy.has(learner.rowId)) continue;
-      const known = (phoneKey(learner.parent_phone) && [phoneKey(phone), phoneKey(parent.phone)].includes(phoneKey(learner.parent_phone)))
+      // The number typed on an open form proves nothing: a neighbour knows it too. The account's own number does.
+      const known = (phoneKey(learner.parent_phone) && phoneKey(parent.phone) === phoneKey(learner.parent_phone))
         || (mail(learner.parent_email) && mail(learner.parent_email) === mail(parent.email));
-      const contradicts = !known && Boolean(phoneKey(learner.parent_phone) || mail(learner.parent_email));
+      const samePhone = Boolean(phoneKey(learner.parent_phone)) && phoneKey(phone) === phoneKey(learner.parent_phone);
+      const contradicts = !known && !samePhone && Boolean(phoneKey(learner.parent_phone) || mail(learner.parent_email));
       const proof = known ? 'We already had this parent’s contact for the child.'
-        : rd.portal_created_by || lead.matched_parent_id === parent.id ? 'Staff made this parent’s account from the form.' : '';
+        : rd.portal_created_by || (lead.matched_parent_id === parent.id && !input.joinedAlone?.has(lead.id)) ? 'Staff made this parent’s account from the form.' : '';
       found.push({
         leadId: lead.id, childIndex: i, formName, learner, parent,
         sure: level === 'sure' && Boolean(proof) && !contradicts,
@@ -78,37 +84,83 @@ export function formFamilies(input: {
   });
 }
 
+/**
+ * Children the parent already has, whose line on the form was never closed. Nobody gains
+ * anything here; the form only stops asking.
+ */
+export function linesToClose(input: {
+  leads: readonly Lead[]; learners: readonly Learner[]; parents: readonly Parent[]; heldBy: ReadonlyMap<string, string>;
+  /** `${form id}:${line}` and `${form id}:${learner id}` already closed. */ closed: ReadonlySet<string>;
+}): Array<{ leadId: string; childIndex: number; formName: string; learnerId: string; parentId: string }> {
+  const parentOf = new Map(input.parents.map((p) => [p.id, p]));
+  const done = new Set(input.closed);
+  const out: Array<{ leadId: string; childIndex: number; formName: string; learnerId: string; parentId: string }> = [];
+  for (const lead of input.leads) {
+    const rd = lead.response_data ?? {};
+    const theirs = input.learners.filter((l) => {
+      const parent = parentOf.get(input.heldBy.get(l.rowId) ?? '');
+      return parent && (parent.id === lead.matched_parent_id
+        || (mail(parent.email) && [mail(rd.parent_email), mail(lead.email)].includes(mail(parent.email)))
+        || (phoneKey(parent.phone) && phoneKey(parent.phone) === phoneKey(String(rd.parent_whatsapp ?? ''))));
+    });
+    const lines = Array.isArray(rd.children) && rd.children.length ? rd.children.length : 1;
+    for (let i = 0; i < lines && theirs.length; i++) {
+      if (done.has(`${lead.id}:${i}`)) continue;
+      const { name } = childOnForm(rd, i);
+      const [best, next] = rankLearners(name, theirs).filter((m) => m.level !== 'maybe');
+      if (!best || next || done.has(`${lead.id}:${best.learner.id}`)) continue;
+      done.add(`${lead.id}:${best.learner.id}`);
+      out.push({ leadId: lead.id, childIndex: i, formName: name, learnerId: best.learner.id, parentId: input.heldBy.get(best.learner.rowId)! });
+    }
+  }
+  return out;
+}
+
 async function read<T = any>(query: any, what: string): Promise<T[]> {
   const { data, error } = await allRows<any>(query);
   if (error) throw new Error(`${what}: ${error.message}`);
   return (data ?? []) as T[];
 }
 
-export async function loadFormFamilies(db: any, only: { schoolIds?: readonly string[]; leadId?: string } = {}): Promise<FormFamily[]> {
+export type Only = { schoolIds?: readonly string[]; leadId?: string };
+const CLOSED = ['approved', 'onboarded'];
+
+/** Everything that says which child on a form is which learner. */
+export async function readForms(db: any, only: Only = {}) {
   const { schoolIds, leadId } = only;
-  let leadQuery = db.from('form_leads').select('id, email, school_id, matched_school_id, matched_parent_id, response_data');
+  let leadQuery = db.from('form_leads').select('id, email, school_id, matched_school_id, matched_parent_id, matched_student_id, response_data, form_id, status, submitted_at, consent_forms ( title )');
+  if (schoolIds) leadQuery = leadQuery.in('school_id', schoolIds);
   if (leadId) leadQuery = leadQuery.eq('id', leadId);
-  let learnerQuery = db.from('portal_users').select('id, full_name, school_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
+  let learnerQuery = db.from('portal_users').select('id, full_name, school_id, grade, class_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
   if (schoolIds) learnerQuery = learnerQuery.in('school_id', schoolIds);
-  const [leads, people, rows, parents, links] = await Promise.all([
-    read<Lead>(leadQuery.order('id'), 'forms'),
+  const [leads, people, rows, parents, links, lines] = await Promise.all([
+    read<Lead & { matched_student_id: string | null; form_id: string | null; status: string; submitted_at: string; consent_forms: { title: string } | null }>(leadQuery.order('id'), 'forms'),
     read(learnerQuery.order('id'), 'learners'),
     read(db.from('students').select('id, user_id, parent_phone, parent_email').not('user_id', 'is', null).order('id'), 'learner records'),
     read<Parent>(db.from('portal_users').select('id, full_name, email, phone').eq('role', 'parent').eq('is_active', true).not('is_deleted', 'is', true).order('id'), 'parents'),
     read(db.from('parent_student_links').select('id, student_id, parent_id').order('id'), 'family links'),
+    read(db.from('form_lead_child_links').select('id, lead_id, child_index, student_portal_user_id, status, linked_by, metadata').order('id'), 'form lines'),
   ]);
   const record = new Map(rows.map((r) => [r.user_id, r]));
-  const learners: Learner[] = people.flatMap((p) => {
+  const learners: Array<Learner & { class_id: string | null }> = people.flatMap((p) => {
     const r = record.get(p.id);
-    return r ? [{ id: p.id, full_name: p.full_name, school_id: p.school_id, rowId: r.id, parent_phone: r.parent_phone, parent_email: r.parent_email }] : [];
+    return r ? [{ id: p.id, full_name: p.full_name, school_id: p.school_id, rowId: r.id, parent_phone: r.parent_phone, parent_email: r.parent_email, grade: p.grade, class_id: p.class_id }] : [];
   });
-  return formFamilies({ leads, learners, parents, heldBy: new Map(links.map((l) => [l.student_id, l.parent_id])) });
+  const closed = new Set(lines.filter((l) => CLOSED.includes(l.status) || l.metadata?.settled).flatMap((l) => [`${l.lead_id}:${l.child_index}`, `${l.lead_id}:${l.student_portal_user_id}`]));
+  const refused = new Set(lines.filter((l) => l.status === 'unlinked').flatMap((l) => [l.student_portal_user_id, ...(l.metadata?.not_these ?? [])].map((who) => `${l.lead_id}:${who}`)));
+  // Without this, a parent could name their own child and then somebody else's on one form.
+  const joinedAlone = new Set(lines.filter((l) => CLOSED.includes(l.status) && !l.linked_by).map((l) => l.lead_id));
+  return { leads, learners, parents, heldBy: new Map<string, string>(links.map((l) => [l.student_id, l.parent_id])), closed, refused, joinedAlone };
+}
+
+export async function loadFormFamilies(db: any, only: Only = {}): Promise<FormFamily[]> {
+  return formFamilies(await readForms(db, only));
 }
 
 export async function joinFormFamily(db: any, family: FormFamily, actorId: string | null = null): Promise<boolean> {
   const { leadId, childIndex, formName, learner, parent } = family;
   try {
-    await syncExplicitParentStudentLink(db, parent.id, learner.rowId, { actorId, source: actorId ? 'consent-form.staff' : 'consent-form.night' });
+    await syncExplicitParentStudentLink(db, parent.id, learner.rowId, { actorId, source: actorId ? 'consent-form.staff' : 'consent-form.alone' });
   } catch (cause) {
     if (isParentLinkConflict(cause)) return false;
     throw cause;
@@ -129,10 +181,18 @@ export async function joinFormFamily(db: any, family: FormFamily, actorId: strin
 }
 
 /** Joins every sure family. The rest are counted so the office can be asked once. */
-export async function joinFormFamilies(db: any, leadId?: string): Promise<{ joined: number; ask: number }> {
-  const families = await loadFormFamilies(db, { leadId });
+export async function joinFormFamilies(db: any, only: string | Only = {}): Promise<{ joined: number; ask: number }> {
+  const world = await readForms(db, typeof only === 'string' ? { leadId: only } : only);
+  const families = formFamilies(world);
   let joined = 0;
   for (const family of families) if (family.sure && await joinFormFamily(db, family)) joined += 1;
+  for (const line of linesToClose(world)) {
+    await upsertLeadChildLink(db, {
+      lead_id: line.leadId, child_index: line.childIndex, student_portal_user_id: line.learnerId, student_name: line.formName, student_class: null,
+      link_status: 'approved', source: 'parent_ownership_sync', linked_by: null,
+    });
+    await db.from('form_leads').update({ match_status: 'approved', matched_parent_id: line.parentId, ...(line.childIndex === 0 ? { matched_student_id: line.learnerId } : {}), updated_at: new Date().toISOString() }).eq('id', line.leadId);
+  }
   return { joined, ask: families.filter((f) => !f.sure).length };
 }
 

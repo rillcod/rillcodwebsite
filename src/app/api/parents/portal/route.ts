@@ -1,3 +1,4 @@
+import { groupsForChild } from '@/lib/whatsapp/group-link';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -99,7 +100,7 @@ export async function GET(req: Request) {
 
       // Pre-load WhatsApp groups for these schools to enable automated class chat onboarding
       const { data: waGroups, error: waGroupsError } = uniqueSchools.length > 0
-        ? await admin.from('whatsapp_groups').select('class_name, link, school_name, name').eq('status', 'active')
+        ? await allRows<any>(admin.from('whatsapp_groups').select('id, class_id, class_name, group_type, link, school_name, name').eq('status', 'active').order('id'))
         : { data: [], error: null };
       if (waGroupsError) throw waGroupsError;
 
@@ -111,6 +112,11 @@ export async function GET(req: Request) {
           .in('id', userIds)
         : { data: [], error: null };
       if (learnerProfilesError) throw learnerProfilesError;
+      // A child may be in a school class and a special class at once. Each has its own parents' group.
+      const { data: insideNow, error: insideError } = userIds.length > 0 && (waGroups ?? []).length > 0
+        ? await allRows<any>(admin.from('class_term_rosters').select('id, student_id, class_id').in('student_id', userIds).eq('status', 'active').order('id'))
+        : { data: [], error: null };
+      if (insideError) throw insideError;
       const learnerProfileById = new Map((learnerProfiles ?? []).map((item: any) => [item.id, item]));
       const { liveAcademicSession } = await import('@/lib/reports/academic-period');
       const { resolveAssignmentTermId } = await import('@/lib/assignments/session');
@@ -179,9 +185,10 @@ export async function GET(req: Request) {
             }) ?? null
           : null;
 
-        const matchedGroup = (waGroups ?? []).find((g: any) => {
-          const gc = (g.class_name || '').toLowerCase().replace(/\s+/g, '');
-          return gc && (gc === childClass || gc.startsWith(childClass) || childClass.startsWith(gc));
+        const classGroups = groupsForChild((waGroups ?? []) as any[], {
+          classIds: [(learnerProfileById.get(child.user_id) as any)?.class_id, ...(insideNow ?? []).filter((row: any) => row.student_id === child.user_id).map((row: any) => row.class_id)].filter(Boolean),
+          schoolName: child.school_name ?? null,
+          className: child.current_class || child.section || child.grade_level || null,
         });
 
         const latestGrade = (gradeRes.data ?? []).find((g: any) => g.student_id === child.user_id)?.overall_grade
@@ -239,7 +246,7 @@ export async function GET(req: Request) {
             certificates: (certRes.data ?? []).filter((c: any) => c.portal_user_id === child.user_id).length,
             teacherName: matchedTeacher?.full_name ?? null,
             teacherPhone: matchedTeacher?.phone ?? null,
-            whatsappGroupLink: matchedGroup?.link ?? null,
+            whatsappGroups: classGroups,
           },
         };
       }));

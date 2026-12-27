@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { partOfPlan } from '@/lib/academic/course-part';
 import { planProgress, schemePosition, schemeWeeks, taughtWeeks } from '@/lib/academic/term-scheme';
 import { isFinalCbtScore } from '@/lib/cbt/final-score';
@@ -9,7 +10,9 @@ export type LearnerCourse = LearningPathCardItem & { student_id: string };
 /** Each learner's course this term, read from their class's own plan. Results are shown only once they are published. */
 export async function learnerCourses(admin: any, studentIds: string[]): Promise<LearnerCourse[]> {
   const must = <T,>(read: { data: T; error: any }): T => { if (read.error) throw read.error; return read.data; };
-  const learners = must(await fetchRowsByIds<any>(studentIds, (ids) => admin.from('portal_users').select('id, class_id').in('id', ids)));
+  const homes = must(await fetchRowsByIds<any>(studentIds, (ids) => admin.from('portal_users').select('id, class_id').in('id', ids)));
+  // One line for each class a learner is in, so a programme beside school shows as its own course.
+  const learners: { id: string; class_id: string | null }[] = (await Promise.all(homes.map((home) => learnerViews<{ id: string; class_id: string | null }>(admin, home)))).flat();
   const classIds = [...new Set(learners.map((row) => row.class_id).filter(Boolean))] as string[];
   if (!classIds.length) return [];
 
@@ -48,7 +51,7 @@ export async function learnerCourses(admin: any, studentIds: string[]): Promise<
   ];
   const results = must(reports);
 
-  return learners.flatMap((learner) => (byClass.get(learner.class_id) ?? []).map((plan): LearnerCourse => {
+  return learners.flatMap((learner) => (byClass.get(learner.class_id ?? '') ?? []).map((plan): LearnerCourse => {
     const term = termOf.get(plan.term_id);
     const start = plan.term_start ?? term?.start_date ?? null;
     const weeks = schemeWeeks(plan.plan_data, start, taughtWeeks(lessons.filter((row) => row.lesson_plan_id === plan.id), plan.sessions_per_week));

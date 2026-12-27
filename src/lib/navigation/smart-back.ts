@@ -14,8 +14,7 @@
  */
 
 import {
-  PATH_LABELS,
-  STUDENT_PATH_LABELS,
+  pathLabelFor,
   humanizePathLabel,
 } from '@/components/layout/DesktopTopNavbar';
 
@@ -180,15 +179,9 @@ export function resolveMobileScreenTitle(
 ): string {
   const clean = pathname.split('?')[0].replace(/\/$/, '') || '/';
 
-  // Role-specific student overrides from existing system
-  if (role === 'student' && STUDENT_PATH_LABELS[clean]) {
-    return STUDENT_PATH_LABELS[clean];
-  }
-
-  // Canonical paths from existing system
-  if (PATH_LABELS[clean]) {
-    return PATH_LABELS[clean];
-  }
+  // The page's name as this person knows it: a learner's "My Grades" is a teacher's "Mark work".
+  const named = pathLabelFor(role, clean);
+  if (named) return named;
 
   // Known sub-path overrides
   if (clean === '/dashboard/settings') return 'Settings';

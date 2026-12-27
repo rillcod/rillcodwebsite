@@ -1,4 +1,4 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
 import { isParentCaptured } from '@/lib/parent-claim/captured';
@@ -124,34 +124,34 @@ export type UnlinkedStudentRow = {
 /** Students with a portal account but no verified parent_student_links row. */
 export async function listUnlinkedStudents(
   admin: AnySupabase,
-  opts: { schoolId?: string | null; schoolName?: string | null; limit?: number },
+  opts: { schoolId?: string | null; schoolIds?: string[] | null; schoolName?: string | null },
 ): Promise<UnlinkedStudentRow[]> {
-  const limit = Math.min(500, opts.limit ?? 200);
   let query = admin
     .from('students')
     .select('id, user_id, full_name, school_name, school_id, current_class, section_class:section, grade_level, parent_email, parent_phone')
     .not('user_id', 'is', null)
-    .order('full_name')
-    .limit(limit * 3);
+    .neq('is_deleted', true)
+    .order('full_name');
 
-  if (opts.schoolId) query = query.eq('school_id', opts.schoolId);
+  if (opts.schoolIds) query = query.in('school_id', opts.schoolIds);
+  else if (opts.schoolId) query = query.eq('school_id', opts.schoolId);
   else if (opts.schoolName) query = query.ilike('school_name', opts.schoolName);
 
-  const { data: students } = await allRows(query);
+  const { data: students, error } = await allRows(query);
+  if (error) throw new Error(error.message);
   if (!students?.length) return [];
 
   const studentRowIds = students.map(s => s.id);
-  const { data: links } = await admin
-    .from('parent_student_links')
-    .select('student_id')
-    .in('student_id', studentRowIds);
+  // Asked in parts: one long list of ids is refused, and everybody then looked unjoined.
+  const { data: links, error: linkError } = await fetchRowsByIds<{ student_id: string }>(studentRowIds, (batch) =>
+    admin.from('parent_student_links').select('student_id').in('student_id', batch));
+  if (linkError) throw new Error(linkError.message);
 
-  const linked = new Set((links ?? []).map(l => l.student_id));
+  const linked = new Set(links.map(l => l.student_id));
   const appUrl = appBaseUrl();
 
   return students
     .filter(s => s.user_id && !linked.has(s.id))
-    .slice(0, limit)
     .map(s => {
       const code = accessCardCodeForStudent(s.user_id!);
       return {

@@ -91,7 +91,8 @@ export async function PATCH(req: NextRequest) {
   if (typeof body.priority === 'string' && ['low', 'medium', 'high'].includes(body.priority)) updates.priority = body.priority;
   if (typeof body.status === 'string' && ['open', 'closed', 'pending'].includes(body.status)) updates.status = body.status;
   if (typeof body.notes === 'string') updates.notes = body.notes.trim().slice(0, 2000);
-  if (typeof body.sla_due_at === 'string' && body.sla_due_at.trim()) updates.sla_due_at = body.sla_due_at;
+  if (body.sla_due_at === null) updates.sla_due_at = null;
+  else if (typeof body.sla_due_at === 'string' && !Number.isNaN(Date.parse(body.sla_due_at))) updates.sla_due_at = new Date(body.sla_due_at).toISOString();
 
   const { error } = await admin
     .from('communication_conversation_meta')

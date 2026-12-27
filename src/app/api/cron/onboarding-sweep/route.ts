@@ -18,6 +18,7 @@ import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
+import { taggedLearner } from '@/lib/programmes/own-learner';
 import { onboardSummerStudent, sendSpecialProgramActivation } from '@/lib/summer-school/onboard';
 import { fanoutCrons, fanoutFailures } from '@/lib/server/cron-fanout';
 import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
@@ -235,7 +236,7 @@ async function handle(req: NextRequest) {
   for (const prospect of (activeOnes ?? []) as any[]) {
     const email = (prospect.parent_email || prospect.email || '').trim().toLowerCase();
     const name = (prospect.full_name || '').trim();
-    if (!email || !name) continue;
+    if (!email || !name || taggedLearner(prospect.notes)) continue;
 
     // Already has a real student account? (students row carrying a portal user_id.)
     // Match the name whitespace/case-insensitively in JS — a stored trailing space made

@@ -105,6 +105,8 @@ const AUDIENCE_CHOICES: Array<{ value: string; label: string }> = [
   { value: 'SS 1-3', label: 'SS 1–3 (senior secondary)' },
 ];
 
+type AutoState = { held: boolean; canHold: boolean; words: string | null };
+
 export type ReleaseStart = 'release' | 'schools' | 'timing';
 
 export function ReleaseWorkspace({ curriculumId, courseId, courseTitle, isAdmin, start = 'release', onOpenTopics, onReleased, onTopicsChanged }: {
@@ -123,13 +125,14 @@ export function ReleaseWorkspace({ curriculumId, courseId, courseTitle, isAdmin,
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  const [plan, setPlan] = useState<{ overview: ReleaseOverview; quality: QualityReport } | null>(null);
+  const [plan, setPlan] = useState<{ overview: ReleaseOverview; quality: QualityReport; auto?: AutoState } | null>(null);
   const [planError, setPlanError] = useState('');
   /** What a person chose instead of the suggested session and term. */
   const [choice, setChoice] = useState<{ session: string; term: number } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const planRequest = useRef(0);
   const [publishing, setPublishing] = useState(false);
+  const [holding, setHolding] = useState(false);
   const [repairing, setRepairing] = useState(false);
   const [repairNote, setRepairNote] = useState('');
   const [assigningCourse, setAssigningCourse] = useState(false);
@@ -397,6 +400,20 @@ export function ReleaseWorkspace({ curriculumId, courseId, courseTitle, isAdmin,
     } finally { setPublishing(false); }
   }
 
+  async function hold(held: boolean) {
+    setHolding(true); setError('');
+    try {
+      const response = await fetch('/api/curriculum-studio/official-directions', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ curriculum_id: curriculumId, held }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'This could not be saved.');
+      await loadPlan();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'This could not be saved.');
+    } finally { setHolding(false); }
+  }
+
   /** The same released copy, for schools that do not have it yet. */
   async function shareWithSchools() {
     const release = plan?.overview.inUse;
@@ -627,6 +644,17 @@ export function ReleaseWorkspace({ curriculumId, courseId, courseTitle, isAdmin,
               <p className="text-sm text-muted-foreground">The Academic Office releases the curriculum. Your classes receive it by themselves.</p>
             )}
           </section>
+
+          {isAdmin && plan?.auto?.words && !choice && (
+            <section aria-label="Release by itself" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <p className="leading-6 text-foreground">{plan.auto.words}</p>
+              {plan.auto.canHold && (
+                <button type="button" disabled={holding} onClick={() => void hold(!plan.auto!.held)} className="min-h-11 shrink-0 rounded-xl border border-border px-4 font-bold text-foreground disabled:opacity-50">
+                  {holding ? 'Saving…' : plan.auto.held ? 'Let it go out by itself' : 'Hold it back'}
+                </button>
+              )}
+            </section>
+          )}
 
           {isAdmin && plan && plan.overview.classes.noCourse.length > 0 && (
             <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">

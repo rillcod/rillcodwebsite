@@ -221,8 +221,8 @@ headers: {
 - `POST /api/inbox/send` - Send WhatsApp message
 - `POST /api/inbox/opt-out` - Opt out of WhatsApp
 - `PUT /api/inbox/opt-out` - Opt in to WhatsApp
-- `GET /api/school-teacher/conversations` - School-teacher chats
-- `POST /api/school-teacher/conversations` - Start conversation
+- `GET /api/inbox` - Every chat this person has
+- `POST /api/inbox/threads` - Open the chat with one person (`person_id`)
 
 **Announcements:**
 - `GET /api/announcements` - List announcements

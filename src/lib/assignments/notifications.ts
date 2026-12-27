@@ -1,3 +1,4 @@
+import { learnerInClass } from '@/lib/programmes/places';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sendPushNotification } from '@/lib/push';
@@ -80,9 +81,10 @@ export async function triggerAssignmentReleaseNotifications(
   }
 
   const metadata = (assignment.metadata as any) || {};
-  const typeLabel = assignment.assignment_type === 'project' ? 'Project' : 'Assignment';
-  const title = `New ${typeLabel} Released`;
-  const message = `A new ${typeLabel.toLowerCase()} "${assignment.title}" has been released.`;
+  const isProject = assignment.assignment_type === 'project';
+  const href = `/dashboard/${isProject ? 'projects' : 'assignments'}/${assignment.id}`;
+  const title = isProject ? 'You have a new project' : 'You have new work to do';
+  const message = `"${assignment.title}" is ready. Open it, do it, then send a photo or type your answer.`;
   const now = new Date().toISOString();
   const releaseVersion = assignment.updated_at || now;
   const deadLetterJobId = `assignment-release:${assignment.id}:${releaseVersion}`;
@@ -110,7 +112,7 @@ export async function triggerAssignmentReleaseNotifications(
       message,
       type: 'info',
       is_read: false,
-      action_url: `/dashboard/assignments/${assignment.id}`,
+      action_url: href,
       notification_channel: 'in_app',
       delivery_status: 'sent',
       sent_at: now,
@@ -133,7 +135,7 @@ export async function triggerAssignmentReleaseNotifications(
       insertedUserIds.map((userId) => sendPushNotification(userId, {
         title,
         body: message,
-        url: `/dashboard/assignments/${assignment.id}`,
+        url: href,
       }))
     );
     const pushSent = pushResults.reduce((total, result) => (
@@ -262,7 +264,15 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
     if (error) {
       throw error;
     }
-    return filterStudentsByAssignmentProgram(db, assignment, data ?? []);
+    // Learners who attend this class beside their home class get the same notice.
+    const { data: beside, error: besideError } = await db.from('class_term_rosters').select('student_id').eq('class_id', targetClassId).eq('status', 'active');
+    if (besideError) throw besideError;
+    const here = new Set((data ?? []).map((student) => student.id));
+    const visitors: any[] = [];
+    for (const student of await activeStudentsByIds(db, (beside ?? []).map((row: any) => row.student_id).filter((id: string) => id && !here.has(id)))) {
+      if (await learnerInClass(db, student, targetClassId)) visitors.push({ ...student, class_id: targetClassId });
+    }
+    return filterStudentsByAssignmentProgram(db, assignment, [...(data ?? []), ...visitors]);
   }
 
   if (assignment.school_id || assignment.school_name) {

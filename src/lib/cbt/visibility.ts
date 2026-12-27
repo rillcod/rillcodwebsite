@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { learnerViews } from '@/lib/programmes/places';
 import { resolveStudentProgramScope } from '@/lib/assignments/visibility';
 import {
   assessmentVisibleToStudent,
@@ -33,6 +34,18 @@ export function cbtExamVisibleToStudent(
 ): boolean {
   return assessmentVisibleToStudent(exam, student, scope);
 }
+
+/** One view for each class the learner is in, with what that class may sit. */
+export async function cbtViews(admin: SupabaseClient, student: CbtStudentScope) {
+  return Promise.all((await learnerViews(admin, student)).map(async (view) => ({
+    student: view,
+    scope: await resolveStudentCbtScope(admin, view.id, view.class_id),
+  })));
+}
+
+/** May this learner sit this exam in any of their classes? */
+export const cbtExamOpenTo = (exam: any, views: Awaited<ReturnType<typeof cbtViews>>) =>
+  views.some((view) => cbtExamVisibleToStudent(exam, view.student, view.scope));
 
 /** Load a student's portal profile fields needed for CBT visibility checks. */
 export async function loadCbtStudentProfile(

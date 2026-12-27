@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
-  cbtExamVisibleToStudent,
   loadCbtStudentProfile,
-  resolveStudentCbtScope,
+  cbtExamOpenTo,
+  cbtViews,
 } from '@/lib/cbt/visibility';
 import { hasCbtAttemptEvidence } from '@/lib/academic/record-retention';
 import { hasMixedOrder, mixForLearner } from '@/lib/cbt/mixed-order';
@@ -135,12 +135,11 @@ export async function GET(
     if (!student) {
       return NextResponse.json({ error: 'Student profile not found' }, { status: 403 });
     }
-    const scope = await resolveStudentCbtScope(admin, caller.id, student.class_id);
     const { isPriorSessionUntaggedCbtExam } = await import('@/lib/cbt/session');
     const { getSessionBoundary } = await import('@/lib/academic/session-scope');
     if (
       isPriorSessionUntaggedCbtExam(examMeta, getSessionBoundary().sessionStartMs)
-      || !cbtExamVisibleToStudent(examMeta, student, scope)
+      || !cbtExamOpenTo(examMeta, await cbtViews(admin, student))
     ) {
       return NextResponse.json({ error: 'You do not have access to this exam' }, { status: 403 });
     }

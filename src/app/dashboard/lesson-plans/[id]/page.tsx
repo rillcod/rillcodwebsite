@@ -4872,7 +4872,7 @@ export default function LessonPlanDetailPage() {
             onClick={() => setViewWeek(null)}
           />
           <div
-            className={`relative w-full md:h-full flex flex-col max-h-[92vh] md:max-h-none bg-card md:border-l border-t md:border-t-0 border-white/10 shadow-2xl rounded-t-2xl md:rounded-none overflow-hidden transition-all duration-300 ${
+            className={`relative w-full md:h-full flex flex-col max-h-[92dvh] md:max-h-none bg-card md:border-l border-t md:border-t-0 border-white/10 shadow-2xl rounded-t-2xl md:rounded-none overflow-hidden transition-all duration-300 ${
               activePreviewTab === "plan" ? "md:max-w-md" : "md:max-w-2xl"
             }`}
           >
@@ -5539,7 +5539,7 @@ export default function LessonPlanDetailPage() {
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={cancelEdit}
           />
-          <div className="relative w-full md:max-w-2xl md:h-full flex flex-col max-h-[92vh] md:max-h-none bg-card md:border-l border-t md:border-t-0 border-white/10 shadow-2xl rounded-t-2xl md:rounded-none overflow-hidden">
+          <div className="relative w-full md:max-w-2xl md:h-full flex flex-col max-h-[92dvh] md:max-h-none bg-card md:border-l border-t md:border-t-0 border-white/10 shadow-2xl rounded-t-2xl md:rounded-none overflow-hidden">
             {/* Mobile drag handle */}
             <div className="md:hidden flex justify-center pt-2.5 pb-1 shrink-0">
               <div className="w-10 h-1 rounded-full bg-white/20" />

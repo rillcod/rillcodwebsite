@@ -1,3 +1,6 @@
+import { canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
+import { nextPromotionGrade } from '@/lib/classes/class-promotion';
+import { academicYearStart, liveAcademicSession } from '@/lib/reports/academic-period';
 import { cleanStudentName } from '@/lib/students/clean-name';
 import { nameWords, oneSlip, rankLearners } from '@/lib/students/learner-match';
 
@@ -8,14 +11,83 @@ import { nameWords, oneSlip, rankLearners } from '@/lib/students/learner-match';
  * Class and grade are ours: a form can be a year old and the learner has moved up since.
  * Nothing is taken from a line that names a different child, so a brother is never renamed.
  */
-export type ChildOnForm = { name: string; gender: string; age: string; dob: string; className: string };
+export type ChildOnForm = { name: string; gender: string; age: string; dob: string; className: string;
+  /** The day staff corrected this line. The class and age are true from then, not from the day the form was sent. */ correctedOn?: string };
 
 export function childOnForm(responseData: Record<string, unknown> | null | undefined, index: number): ChildOnForm {
   const rd = responseData ?? {};
   const row = (Array.isArray(rd.children) ? (rd.children as Array<Record<string, unknown>>)[index] : null) ?? {};
   // The single-child answers describe the first child only, never a brother or sister.
   const say = (key: string) => String(row[key] ?? '').trim() || (index === 0 ? String(rd[`child_${key}`] ?? '').trim() : '');
-  return { name: say('name'), gender: say('gender'), age: say('age'), dob: say('dob'), className: say('class') };
+  return { name: say('name'), gender: say('gender'), age: say('age'), dob: say('dob'), className: say('class'), ...(row.corrected_on ? { correctedOn: String(row.corrected_on) } : {}) };
+}
+
+const GRADE_WORDS = ['basic', 'primary', 'grade', 'class', 'year'];
+
+/**
+ * The class in school a parent typed. "Year 3" and a bare "4" say no level, so the child's age
+ * tells primary from secondary. With no age, primary is taken only when the number allows nothing else.
+ */
+export function gradeOnForm(typed: string | null | undefined, age?: string | number | null): string | null {
+  const text = String(typed ?? '').trim().toLowerCase();
+  const loose = text.match(/^([a-z]*)\.?\s*0*(\d{1,2})\b/);
+  if (loose) {
+    const [, word, digits] = loose;
+    const n = Number(digits);
+    const years = Number.parseInt(String(age ?? ''), 10);
+    if (!word || word === 'year' || word === 'yr' || word === 'class') {
+      if (n >= 7 && n <= 12) return n <= 9 ? `JSS ${n - 6}` : `SS ${n - 9}`;
+      if (n >= 1 && n <= 6) return n > 3 || (years > 0 && years < 11) ? `Basic ${n}` : years >= 11 ? `JSS ${n}` : null;
+      return null;
+    }
+    if (n >= 1 && n <= 6 && GRADE_WORDS.some((w) => oneSlip(w, word))) return `Basic ${n}`;
+  }
+  const grade = canonicalGrade(typed);
+  return grade && (SINGLE_GRADES as readonly string[]).includes(grade) ? grade : null;
+}
+
+export type ChildToday = {
+  /** The class on the form, on the day it was sent. */ gradeThen: string | null;
+  /** The class they should be in now. Null after SS 3, or when the form does not say. */ grade: string | null;
+  /** A close guess: the form gives an age, not a birthday. */ age: number | null;
+  /** School years that have begun since. */ sessions: number;
+};
+
+const ladder = SINGLE_GRADES as readonly string[];
+
+/** A form stays as it was sent, but the child grows and moves up. This is the child today. */
+export function childToday(child: Pick<ChildOnForm, 'className' | 'age' | 'correctedOn'>, formSentOn: string | Date | null | undefined, now = new Date()): ChildToday {
+  const sentOn = child.correctedOn || formSentOn;
+  const sent = sentOn ? new Date(sentOn) : now;
+  const from = Number.isNaN(sent.getTime()) || sent > now ? now : sent;
+  const year = (d: Date) => academicYearStart(liveAcademicSession(d).periodLabel);
+  const sessions = Math.max(0, year(now) - year(from));
+  const gradeThen = gradeOnForm(child.className, child.age);
+  const age = Number.parseInt(child.age, 10);
+  return {
+    gradeThen,
+    grade: gradeThen ? ladder[ladder.indexOf(gradeThen) + sessions] ?? null : null,
+    age: age > 0 ? age + Math.round((now.getTime() - from.getTime()) / (365.25 * 86_400_000)) : null,
+    sessions,
+  };
+}
+
+/** Our class fits the form when it is the one then, the one now, or a step between. Some schools go from Basic 5 to JSS 1. */
+export function gradesAgree(form: ChildToday, ours: string | null | undefined): boolean {
+  const mine = canonicalGrade(ours);
+  if (!form.gradeThen || !mine) return false;
+  let skip: string | null = form.gradeThen;
+  for (let i = 0; i <= form.sessions; i++) {
+    if (mine === ladder[ladder.indexOf(form.gradeThen) + i] || mine === skip) return true;
+    skip = nextPromotionGrade(skip);
+  }
+  return false;
+}
+
+/** Our class is still behind where the form puts the child now: they may not have been moved up. */
+export function isBehind(form: ChildToday, ours: string | null | undefined): boolean {
+  const mine = ladder.indexOf(canonicalGrade(ours) ?? '');
+  return Boolean(form.grade) && mine >= 0 && mine < ladder.indexOf(form.grade!);
 }
 
 /** Every word of the shorter name is in the longer one, allowing one slip in spelling. */

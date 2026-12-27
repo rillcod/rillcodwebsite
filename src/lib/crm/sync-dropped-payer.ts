@@ -3,6 +3,7 @@
  * customer_contact_book as external prospects — easy outreach + delete from Directory.
  */
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeCrmEmail, normalizeCrmPhone } from '@/lib/crm/contact-book';
 import { upsertBookAndCrmPipeline } from '@/lib/crm/upsert-book-crm';
@@ -213,12 +214,11 @@ export async function backfillDroppedPayers(sb: AnySupabase): Promise<{
   let skipped = 0;
   const errors: string[] = [];
 
-  const { data: prospects } = await sb
+  const { data: prospects } = await allRows(sb
     .from('prospective_students')
     .select('*')
     .in('status', ['unpaid', 'pending_verification', 'partially_paid'])
-    .eq('is_deleted', false)
-    .limit(500);
+    .eq('is_deleted', false));
 
   for (const p of prospects ?? []) {
     try {
@@ -230,12 +230,11 @@ export async function backfillDroppedPayers(sb: AnySupabase): Promise<{
     }
   }
 
-  const { data: students } = await sb
+  const { data: students } = await allRows(sb
     .from('students')
     .select('*')
     .eq('status', 'pending')
-    .is('registration_payment_at', null)
-    .limit(500);
+    .is('registration_payment_at', null));
 
   for (const s of students ?? []) {
     try {

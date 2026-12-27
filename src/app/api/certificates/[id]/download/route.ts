@@ -5,8 +5,13 @@ import { filesService } from '@/services/files.service';
 
 async function downloadHandler(req: Request, ctx: ApiContext) {
     const certId = ctx.params!.id;
+    const { user } = ctx;
+    // Learners and parents read through their own permission, so they reach only their own
+    // certificates. Staff are read here and then checked against their schools below.
+    const family = user?.role === 'student' || user?.role === 'parent';
     const { createClient } = await import('@/lib/supabase/server');
-    const supabase = await createClient();
+    const { createAdminClient } = await import('@/lib/supabase/admin');
+    const supabase = (family ? await createClient() : createAdminClient()) as Awaited<ReturnType<typeof createClient>>;
 
     // 1. Fetch certificate to get pdf_url (storage_path)
     const { data: cert, error } = await supabase
@@ -19,12 +24,11 @@ async function downloadHandler(req: Request, ctx: ApiContext) {
     if (!cert.pdf_url) throw new AppError('PDF not yet generated', 400);
 
     // 2. Authorization check
-    const { user } = ctx;
     if (user?.role === 'student' && cert.portal_user_id !== user.id) {
         throw new AppError('Unauthorized', 403);
     }
     // Staff must be scoped to the certificate's school (same pattern as GET handler)
-    if (user?.role && !['student', 'admin'].includes(user.role)) {
+    if (user?.role && !['student', 'parent', 'admin'].includes(user.role)) {
         const certSchool = ((cert.metadata as Record<string, unknown> | null)?.school_id as string | undefined) || null;
         if (certSchool) {
             const scopedIds = new Set<string>();
@@ -47,6 +51,7 @@ async function downloadHandler(req: Request, ctx: ApiContext) {
     const fullName = cert.portal_users?.full_name || 'Certificate';
     const signedUrl = await r2SignedUrl(cert.pdf_url, 3600, `Certificate_${fullName.replace(/\s+/g, '_')}.pdf`);
 
+    if (new URL(req.url).searchParams.get('open')) return NextResponse.redirect(signedUrl);
     return NextResponse.json({ success: true, url: signedUrl });
 }
 

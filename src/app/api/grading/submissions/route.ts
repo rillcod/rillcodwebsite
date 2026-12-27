@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { TO_MARK } from '@/lib/grading-waiting';
 
 export const dynamic = 'force-dynamic';
+
+/** One piece of work is opened whole, with the marked papers beside the waiting ones. */
+const WHOLE_CLASS = 1000;
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient();
@@ -32,14 +36,14 @@ export async function GET(req: NextRequest) {
       portal_users!assignment_submissions_portal_user_id_fkey(full_name, email, section_class, school_id, school_name),
       assignments!assignment_id(
         title, grading_mode, assignment_type, max_points, class_id, school_id, created_by, term_id, course_id,
-        description, instructions, metadata,
+        description, instructions, metadata, questions,
         classes!assignments_class_id_fkey(id, name, term_id),
         courses!assignments_course_id_fkey(id, title)
       )
     `)
     .order('submitted_at', { ascending: false })
     .order('id', { ascending: false })
-    .limit(40);
+    .limit(assignmentId ? WHOLE_CLASS : 40);
 
   // SQL-first isolation: never fetch a global page then hope post-filter keeps enough rows.
   if (role !== 'admin') {
@@ -64,7 +68,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  if (status === 'actionable') query = query.in('status', ['submitted', 'late', 'pending_review']);
+  if (status === 'actionable') query = query.in('status', TO_MARK);
   else if (status !== 'all') query = query.eq('status', status);
   if (assignmentId) query = query.eq('assignment_id', assignmentId);
   if (cursor) {
@@ -122,7 +126,9 @@ export async function GET(req: NextRequest) {
     rows = rows.filter((row: any) => row.assignments?.class_id === classIdParam);
   }
   const eligibleRows = rows;
-  const cursorRow = eligibleRows.length > 20
+  const cursorRow = assignmentId
+    ? null
+    : eligibleRows.length > 20
     ? eligibleRows[19]
     : rawRows.length === 40
       ? rawRows[rawRows.length - 1]
@@ -130,7 +136,7 @@ export async function GET(req: NextRequest) {
   const nextCursor = cursorRow?.submitted_at && cursorRow?.id
     ? `${cursorRow.submitted_at}|${cursorRow.id}`
     : null;
-  rows = eligibleRows.slice(0, 20);
+  rows = assignmentId ? eligibleRows : eligibleRows.slice(0, 20);
 
   let scopeLabel: string | null = null;
   if (resolvedTermId) {

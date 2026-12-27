@@ -229,7 +229,7 @@ export default function SchoolReportPreviewPage({ params }: { params: Promise<{ 
           <iframe
             title="PDF preview"
             src={`/api/school-performance-reports/${id}/pdf`}
-            className="h-[80vh] w-full bg-muted/30"
+            className="h-[80dvh] w-full bg-muted/30"
           />
         </div>
       )}

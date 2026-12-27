@@ -1,5 +1,6 @@
 'use client';
 
+import { ReplyFamilies } from '@/components/consent/ReplyFamilies';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HdQrCode } from '@/components/qr/HdQrCode';
 import { downloadQrCard } from '@/lib/qr-card';
@@ -1620,7 +1621,7 @@ export default function ResponsesPage() {
               </button>
               <div className="flex-1 min-w-0">
                 <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[10px] font-semibold tracking-wide rounded-full shadow-sm mb-2">
-                  Form response workspace
+                  Form replies
                 </span>
                 {loading ? (
                   <div className="h-7 w-48 sm:w-64 bg-muted animate-pulse rounded-md" />
@@ -1721,6 +1722,8 @@ export default function ResponsesPage() {
           </div>
         )}
 
+        {isStaff && <ReplyFamilies formId={id} onChanged={load} />}
+
         {/* Stats + Funnel */}
         {!loading && leads.length > 0 && (() => {
           const total     = leads.length;
@@ -1728,20 +1731,18 @@ export default function ResponsesPage() {
           const contacted2 = leads.filter(l => l.status === 'contacted').length;
           const enrolled2  = leads.filter(l => l.status === 'enrolled').length;
           const lost2      = leads.filter(l => l.status === 'lost').length;
-          const convRate   = total > 0 ? Math.round((enrolled2 / total) * 100) : 0;
           const hasPortal  = leads.filter(l => l.matched_parent_id).length;
           return (
             <div className="space-y-3">
               {/* Stat tiles */}
-              <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3">
+              <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
                 {[
-                  { label: 'Total',     value: total,      cls: 'text-foreground', action: () => openLeadQueue('all'), active: activeTab === 'leads' && statusFilter === 'all' },
+                  { label: 'All',     value: total,      cls: 'text-foreground', action: () => openLeadQueue('all'), active: activeTab === 'leads' && statusFilter === 'all' },
                   { label: 'New',       value: newCount,   cls: 'text-amber-600 dark:text-amber-400', action: () => openLeadQueue('new'), active: activeTab === 'leads' && statusFilter === 'new' },
                   { label: 'Contacted', value: contacted2, cls: 'text-blue-600 dark:text-blue-400', action: () => openLeadQueue('contacted'), active: activeTab === 'leads' && statusFilter === 'contacted' },
-                  { label: 'Enrolled',  value: enrolled2,  cls: 'text-emerald-600 dark:text-emerald-400', action: () => openLeadQueue('enrolled'), active: activeTab === 'leads' && statusFilter === 'enrolled' },
-                  { label: 'Lost',      value: lost2,      cls: 'text-muted-foreground', action: () => openLeadQueue('lost'), active: activeTab === 'leads' && statusFilter === 'lost' },
-                  { label: 'Portals',   value: hasPortal,  cls: 'text-primary', action: openPortalLog, active: activeTab === 'portal-log' },
-                  { label: 'Conv. %',   value: `${convRate}%`, cls: convRate >= 30 ? 'text-emerald-600 dark:text-emerald-400' : convRate >= 10 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400', action: () => openLeadQueue('enrolled'), active: false },
+                  { label: 'In class',  value: enrolled2,  cls: 'text-emerald-600 dark:text-emerald-400', action: () => openLeadQueue('enrolled'), active: activeTab === 'leads' && statusFilter === 'enrolled' },
+                  { label: 'Not coming', value: lost2,      cls: 'text-muted-foreground', action: () => openLeadQueue('lost'), active: activeTab === 'leads' && statusFilter === 'lost' },
+                  { label: 'Have login', value: hasPortal,  cls: 'text-primary', action: openPortalLog, active: activeTab === 'portal-log' },
                 ].map(s => (
                   <button
                     type="button"
@@ -1751,30 +1752,9 @@ export default function ResponsesPage() {
                     className={`bg-card border rounded-lg sm:rounded-xl px-2 py-2.5 sm:p-3 text-center transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${s.active ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border'}`}
                   >
                     <p className={`text-lg sm:text-xl font-semibold tabular-nums ${s.cls}`}>{s.value}</p>
-                    <p className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider mt-0.5 leading-tight">{s.label}</p>
+                    <p className="mt-0.5 text-xs font-medium leading-tight text-muted-foreground">{s.label}</p>
                   </button>
                 ))}
-              </div>
-              {/* Conversion funnel — desktop only */}
-              <div className="hidden sm:block bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-                <p className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider mb-3">Conversion funnel</p>
-                <div className="flex items-end gap-1 h-10">
-                  {[
-                    { label: 'New',       n: newCount,   color: 'bg-amber-500' },
-                    { label: 'Contacted', n: contacted2, color: 'bg-blue-500' },
-                    { label: 'Enrolled',  n: enrolled2,  color: 'bg-emerald-500' },
-                    { label: 'Lost',      n: lost2,      color: 'bg-zinc-500' },
-                  ].map(({ label, n, color }) => (
-                    <div key={label} className="flex-1 flex flex-col items-center gap-1">
-                      <span className="text-[9px] font-medium text-muted-foreground tabular-nums">{n}</span>
-                      <div
-                        className={`w-full rounded-t ${color}`}
-                        style={{ height: total > 0 ? `${Math.max(4, Math.round((n / total) * 36))}px` : '4px' }}
-                      />
-                      <span className="text-[8px] text-muted-foreground">{label}</span>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           );
@@ -1783,7 +1763,7 @@ export default function ResponsesPage() {
         {/* Bulk portal result banner */}
         {bulkPortalResult && (
           <div className="flex items-center gap-3 px-4 py-2.5 bg-muted/40 border border-border rounded-md text-sm">
-            <span className="font-medium text-foreground">Portal accounts</span>
+            <span className="font-medium text-foreground">Parent logins</span>
             <span className="text-muted-foreground">
               {bulkPortalResult.created} created · {bulkPortalResult.skipped} skipped · {bulkPortalResult.no_email} no email · {bulkPortalResult.errors} errors
             </span>
@@ -1800,7 +1780,7 @@ export default function ResponsesPage() {
                 onClick={() => setActiveTab('leads')}
                 className={`flex-1 sm:flex-none px-3 py-2.5 min-h-11 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${activeTab === 'leads' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                Registrations ({leads.length})
+                All replies ({leads.length})
               </button>
               <button
                 onClick={() => setActiveTab('signed')}
@@ -1812,7 +1792,7 @@ export default function ResponsesPage() {
                 onClick={() => setActiveTab('portal-log')}
                 className={`flex-1 sm:flex-none px-3 py-2.5 min-h-11 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${activeTab === 'portal-log' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                Portal log{portalLogLeads.length > 0 ? ` (${portalLogLeads.length})` : ''}
+                Logins sent{portalLogLeads.length > 0 ? ` (${portalLogLeads.length})` : ''}
               </button>
             </div>
           );
@@ -2627,7 +2607,7 @@ export default function ResponsesPage() {
       {/* ── Class picker (before creating portal accounts) ─────────────────── */}
       {classModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm" onClick={() => !creatingPortalId && setClassModal(null)}>
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div>
               <h3 className="text-lg font-semibold text-foreground">Create portal accounts</h3>
               <p className="text-xs text-muted-foreground mt-1">
@@ -2875,7 +2855,7 @@ export default function ResponsesPage() {
 
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+            <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto">
               <div className="sticky top-0 z-10 bg-card border-b border-border/50 px-5 pt-5 pb-4">
                 <p className="text-sm font-semibold text-foreground">Account credentials</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">For {credsModal.parentName} — copy or share below</p>
@@ -2988,7 +2968,7 @@ export default function ResponsesPage() {
         const isMulti      = (childArr?.length ?? 1) > 1;
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
+            <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto">
               <div className="flex items-center gap-3 px-5 pt-5 pb-4 border-b border-border/50">
                 <div>
                   <p className="text-sm font-semibold text-foreground">

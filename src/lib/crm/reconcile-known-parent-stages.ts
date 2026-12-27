@@ -40,11 +40,10 @@ export async function reconcileKnownParentStages(sb: AnySupabase): Promise<Recon
     if (result.wasProspect && result.stage && result.stage !== 'prospect') pipelinePromoted++;
   }
 
-  const { data: externalRows } = await sb
+  const { data: externalRows } = await allRows(sb
     .from('customer_contact_book')
     .select('id, full_name, email, phone, role, source, last_channel')
-    .eq('role', 'external')
-    .limit(500);
+    .eq('role', 'external'));
 
   for (const row of externalRows ?? []) {
     const status = await resolveParentCrmStatus(sb, { email: row.email, phone: row.phone });

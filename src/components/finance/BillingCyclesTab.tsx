@@ -514,7 +514,7 @@ export function BillingCyclesTab({ profile }: { profile: any }) {
                         <p><span className="text-muted-foreground">Owner type:</span> <span className="font-bold text-foreground">{row.owner_type}</span></p>
                         <p><span className="text-muted-foreground">Reminders:</span>{' '}
                           <span className="text-foreground">
-                            W6 {row.reminder_week6_sent_at ? '✓' : '—'} · W7 {row.reminder_week7_sent_at ? '✓' : '—'} · W8 {row.reminder_week8_sent_at ? '✓' : '—'}
+                            1st {row.reminder_week6_sent_at ? '✓' : '—'} · 2nd {row.reminder_week7_sent_at ? '✓' : '—'} · 3rd {row.reminder_week8_sent_at ? '✓' : '—'}
                           </span>
                         </p>
                         {row.invoices?.id && (

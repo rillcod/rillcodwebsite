@@ -16,6 +16,7 @@ export const TIMED_MESSAGES = {
   parent_update: { label: 'How your child is doing', when: 'On the 1st of each month', day: 'from' },
   week_done: { label: 'Your child finished a week', when: 'When the teacher marks a week as taught', day: false },
   family_fees: { label: 'Fee reminders to families', when: 'When a fee is due', day: 'on' },
+  school_fees: { label: 'Fee reminders to schools', when: 'Weeks 6, 7 and 8 of that school’s term', day: false },
   assignment_reminders: { label: 'Assignment reminders', when: 'The day before it is due', day: false },
   streaks: { label: 'Learning streak reminders', when: 'Daily in term time', day: 'on' },
   parent_invites: { label: 'Invitations to parents', when: 'Each morning', day: 'on' },
@@ -25,6 +26,8 @@ export const TIMED_MESSAGES = {
 
 export const TIMED_KEYS = Object.keys(TIMED_MESSAGES) as TimedMessage[];
 export const MAX_TERM_WEEKS = 16;
+/** Each school term has room to record three fee reminders, so no more than three weeks. */
+export const MOST_WEEKS: Partial<Record<TimedMessage, number>> = { school_fees: 3 };
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 export const ANY_TIME: Timing = { weeks: [], day: null };
 
@@ -50,6 +53,8 @@ export function parseTimings(raw: unknown): Record<TimedMessage, Timing> {
     const weeks = said?.weeks;
     const day = said?.day ?? null;
     if (!Array.isArray(weeks) || weeks.some((w) => !Number.isInteger(w) || w < 1 || w > MAX_TERM_WEEKS)) throw new Error(`${TIMED_MESSAGES[key].label}: choose weeks from 1 to ${MAX_TERM_WEEKS}.`);
+    const most = MOST_WEEKS[key];
+    if (most && new Set(weeks).size > most) throw new Error(`${TIMED_MESSAGES[key].label}: choose at most ${most} weeks.`);
     if (day !== null && (!TIMED_MESSAGES[key].day || !Number.isInteger(day) || day < 0 || day > 6)) throw new Error(`${TIMED_MESSAGES[key].label}: choose a day from the list.`);
     return [key, { weeks: [...new Set(weeks as number[])].sort((a, b) => a - b), day }];
   })) as Record<TimedMessage, Timing>;
@@ -88,6 +93,12 @@ export async function loadTermDates(db: SupabaseClient<any>): Promise<TermDates[
 export async function goesNow(db: SupabaseClient<any>, key: TimedMessage, timing: Timing, now = new Date()): Promise<boolean> {
   if (!timing.weeks.length && timing.day === null) return true;
   return goesOn(key, timing, timing.weeks.length ? await loadTermDates(db) : [], watToday(now));
+}
+
+/** Is this week of the school's own term one for a fee reminder, and is it the first, second or third? */
+export function schoolFeeTurn(timing: Timing, week: number): 1 | 2 | 3 | null {
+  const turn = (timing.weeks.length ? timing.weeks : [6, 7, 8]).indexOf(week) + 1;
+  return turn === 1 || turn === 2 || turn === 3 ? turn : null;
 }
 
 /** What a job answers when today is not one of its days. */

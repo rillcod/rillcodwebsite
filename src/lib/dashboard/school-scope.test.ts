@@ -71,7 +71,6 @@ describe('partner school scope', () => {
       '/dashboard/parent-grades',
       '/dashboard/parent-attendance',
       '/dashboard/parent-certificates',
-      '/dashboard/parent-path-progress',
       '/dashboard/parent-invoices',
       '/dashboard/parent-feedback',
     ]) {

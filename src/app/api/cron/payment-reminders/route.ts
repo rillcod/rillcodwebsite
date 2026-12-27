@@ -13,7 +13,7 @@ import { assertDispatched } from '@/lib/communication/flood-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
-import { getSummerBalanceDue, getSummerTotalTuition } from '@/lib/summer-school/pricing';
+import { computeBalanceSnapshot } from '@/lib/summer-school/balance-prospect';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { SPECIAL_BALANCE_PATH } from '@/lib/registration/enrollment-types';
 import { resolveApprovedTemplate } from '@/lib/communication/template-registry';
@@ -176,18 +176,8 @@ async function handle(req: NextRequest) {
     const to = (p.parent_email || p.email || '').trim().toLowerCase();
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(to)) { report.skipped++; continue; }
 
-    // Resolve the outstanding balance from completed transactions, not stale
-    // balance_due JSON on an old deposit transaction.
-    const { data: txs, error: transactionsError } = await admin
-      .from('payment_transactions')
-      .select('amount')
-      .contains('payment_gateway_response', { prospect_id: p.id })
-      .in('payment_status', ['completed', 'success', 'paid']);
-    if (transactionsError) throw new Error(`Could not calculate balance for ${p.id}: ${transactionsError.message}`);
-    const amountPaid = (txs ?? []).reduce((sum: number, tx: any) => sum + (Number(tx.amount) || 0), 0);
-    const preferredMode = p.preferred_schedule || 'Online';
-    const totalTuition = getSummerTotalTuition(preferredMode);
-    const balanceDue = getSummerBalanceDue(preferredMode, amountPaid);
+    // The same answer the payment page gives when the parent opens the link.
+    const { totalTuition, balanceDue } = await computeBalanceSnapshot(p);
     if (balanceDue <= 0) {
       const { data: paidProspect, error: paidStatusError } = await admin.from('prospective_students')
         .update({ status: 'paid', updated_at: new Date().toISOString() })

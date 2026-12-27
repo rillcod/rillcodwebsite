@@ -328,7 +328,7 @@ export default function RecordsPage() {
   }, [filtered.length]);
 
   if (authLoading || (loading && rows.length === 0)) {
-    return <div className="flex h-[60vh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" /></div>;
+    return <div className="flex h-[60dvh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" /></div>;
   }
   if (!mayOpen) return <div className="p-8 text-center text-muted-foreground">You cannot open this page.</div>;
 

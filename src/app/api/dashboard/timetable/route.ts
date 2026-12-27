@@ -1,3 +1,4 @@
+import { learnerClassIds } from '@/lib/programmes/places';
 import { createClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -103,8 +104,9 @@ export async function GET(req: NextRequest) {
           .limit(20);
 
         const allToday = data || [];
-        const classSpecific = role === 'student' && (profile as any).class_id
-          ? allToday.filter((s: any) => !s.class_id || s.class_id === (profile as any).class_id)
+        const classIds = role === 'student' ? await learnerClassIds(supabase, profile) : [];
+        const classSpecific = classIds.length
+          ? allToday.filter((s: any) => !s.class_id || classIds.includes(s.class_id))
           : allToday;
         const picked = (classSpecific.length > 0 ? classSpecific : allToday).slice(0, 5);
 

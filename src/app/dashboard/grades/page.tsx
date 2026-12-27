@@ -8,26 +8,21 @@ import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { fetchSubmissionsForGrading, fetchStudentGrades } from '@/services/dashboard.service';
 import {
-    ClipboardDocumentCheckIcon, CheckCircleIcon, ClockIcon, ChartBarIcon,
-    ExclamationTriangleIcon, MagnifyingGlassIcon, PencilSquareIcon,
-    ArrowPathIcon, CheckIcon, XMarkIcon, CalendarIcon,
-    DocumentTextIcon, StarIcon, AcademicCapIcon,
-    TrophyIcon, BoltIcon, FireIcon, ChevronDownIcon, ChevronUpIcon,
-    ArrowsUpDownIcon, SparklesIcon,
-    TrashIcon, 
-    ArrowRightIcon,
+    ClipboardDocumentCheckIcon, CheckCircleIcon, ClockIcon, ChartBarIcon, ExclamationTriangleIcon,
+    MagnifyingGlassIcon, PencilSquareIcon, CalendarIcon, DocumentTextIcon, StarIcon,
+    AcademicCapIcon, TrophyIcon, BoltIcon, FireIcon, ChevronDownIcon, ChevronUpIcon,
+    ArrowsUpDownIcon, SparklesIcon
 } from '@/lib/icons';
-import { toast } from 'sonner';
 import { MarkingDesk } from '@/components/grading/MarkingDesk';
 import { LearnerReportFlowStrip } from '@/components/reports/LearnerReportFlowStrip';
 import { withTimeoutOrThrow } from '@/lib/async-timeout';
-import BodyPortal, { useOverlayScrollLock } from '@/components/ui/BodyPortal';
 import { liveAcademicSession } from '@/lib/reports/academic-period';
 import { AcademicSessionScopeStrip, formatClassRowOptionLabel } from '@/components/reports/ReportSessionContextBanner';
 import {
   classSessionFromTerms,
   liveSessionLike,
 } from '@/lib/reports/session-scope';
+import { learnerSubmissionLabel, learnerSubmissionState, staffSubmissionLabel } from '@/lib/assignments/learner-state';
 import { getWAECGrade } from '@/lib/grading';
 import { openOfficialOfficePrintable } from '@/lib/reports/office-printables';
 import { SubmissionAttachmentCard } from '@/components/submissions/SubmissionAttachmentCard';
@@ -42,15 +37,6 @@ function pctInfo(grade: number, max: number) {
 }
 
 // WAEC-aligned quick grades (A1 → F9)
-const QUICK_GRADES = [
-    { label: 'A1', pct: 85, color: 'emerald' },
-    { label: 'B2', pct: 72, color: 'emerald' },
-    { label: 'C4', pct: 62, color: 'blue' },
-    { label: 'C6', pct: 52, color: 'amber' },
-    { label: 'D7', pct: 47, color: 'orange' },
-    { label: 'F9', pct: 25, color: 'rose' },
-];
-
 function colorClass(color: string, variant: 'text' | 'bg' | 'border' | 'ring') {
     const map: Record<string, Record<string, string>> = {
         emerald: { text: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500', border: 'border-emerald-500', ring: 'ring-emerald-500' },
@@ -63,7 +49,7 @@ function colorClass(color: string, variant: 'text' | 'bg' | 'border' | 'ring') {
 }
 
 // ─── Status badge ─────────────────────────────────────────────
-function Badge({ status }: { status: string }) {
+function Badge({ status, learner = false }: { status: string; learner?: boolean }) {
     const map: Record<string, string> = {
         graded: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
         submitted: 'bg-primary/20    text-primary    border-primary/30',
@@ -71,8 +57,8 @@ function Badge({ status }: { status: string }) {
         missing: 'bg-rose-500/20    text-rose-600 dark:text-rose-400    border-rose-500/30',
     };
     return (
-        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border capitalize whitespace-nowrap ${map[status] ?? 'bg-muted text-muted-foreground border-border'}`}>
-            {status}
+        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${map[status] ?? 'bg-muted text-muted-foreground border-border'}`}>
+            {learner ? learnerSubmissionLabel(status) : staffSubmissionLabel(status)}
         </span>
     );
 }
@@ -100,331 +86,6 @@ function GradeRing({ pct, letter, color, size = 'md' }: { pct: number; letter: s
 }
 
 // ─── Grade Modal ──────────────────────────────────────────────
-function GradeModal({ sub, onClose, onSaved, onSaveAndNext, nextUngradedCount = 0 }: {
-    sub: any;
-    onClose: () => void;
-    onSaved: () => void;
-    onSaveAndNext?: () => void;
-    nextUngradedCount?: number;
-}) {
-    useOverlayScrollLock(true);
-    const { profile } = useAuth();
-    const max = sub.assignments?.max_points ?? 100;
-    const [grade, setGrade] = useState<string>(sub.grade?.toString() ?? '');
-    const [feedback, setFb] = useState<string>(sub.feedback ?? '');
-    const [status, setStatus] = useState(sub.status === 'submitted' || sub.status === 'late' ? 'graded' : sub.status);
-    const [saving, setSaving] = useState(false);
-    const [deleting, setDeleting] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const [err, setErr] = useState('');
-    const [showContent, setShowContent] = useState(true);
-    const [isAIThinking, setIsAIThinking] = useState(false);
-
-    useEffect(() => {
-        setGrade(sub.grade?.toString() ?? '');
-        setFb(sub.feedback ?? '');
-        setStatus(sub.status === 'submitted' || sub.status === 'late' ? 'graded' : sub.status);
-        setErr('');
-        setConfirmDelete(false);
-        setShowContent(true);
-    }, [sub.id]);
-
-    const generateAIFeedback = async () => {
-        if (isAIThinking) return;
-        setIsAIThinking(true);
-        setErr('');
-        try {
-            const res = await fetch('/api/ai/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    type: 'report-feedback',
-                    studentName: sub.portal_users?.full_name,
-                    topic: sub.assignments?.title,
-                    gradeLevel: sub.assignments?.grade_level || 'the unit',
-                    subject: sub.assignments?.courses?.title || 'Coding',
-                    attendance: '100%', // Placeholder or from sub
-                    assignments: `${grade}/${max} score achieved`,
-                    currentContent: sub.submission_text || 'Standard submission'
-                })
-            });
-            const d = await res.json();
-            if (res.ok && d.data) {
-                const combined = `${d.data.key_strengths}\n\n${d.data.areas_for_growth}`;
-                setFb(combined);
-                toast.success('AI Feedback Generated');
-            } else {
-                throw new Error(d.error || 'Failed to generate AI feedback');
-            }
-        } catch (e: any) {
-            setErr(e.message);
-            toast.error('AI Feedback Failed');
-        } finally {
-            setIsAIThinking(false);
-        }
-    };
-
-    const info = grade !== '' && !isNaN(Number(grade)) ? pctInfo(Number(grade), max) : null;
-
-    const applyQuick = (pct: number) => {
-        setGrade(Math.round((pct / 100) * max).toString());
-        setErr('');
-    };
-
-    const save = async (advanceToNext = false) => {
-        const g = Number(grade);
-        if (grade !== '' && (isNaN(g) || g < 0 || g > max)) { setErr(`Enter a score between 0 and ${max}`); return; }
-        setSaving(true); setErr('');
-        try {
-            const nextStatus = grade !== '' && (status === 'submitted' || status === 'late') ? 'graded' : status;
-            const payload: any = {
-                grade: grade === '' ? null : g,
-                feedback,
-                status: nextStatus,
-                expected_version: sub.version,
-            };
-            if (nextStatus === 'graded') payload.graded_at = new Date().toISOString();
-
-            const res = await fetch(`/api/assignment-submissions/${sub.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json.error ?? 'Failed to save grade');
-            onSaved();
-            if (advanceToNext && onSaveAndNext) {
-                onSaveAndNext();
-            } else {
-                onClose();
-            }
-        } catch (e: any) {
-            setErr(e.message ?? 'Failed to save grade');
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleDelete = async () => {
-        setDeleting(true); setErr('');
-        try {
-            const res = await fetch(`/api/assignment-submissions/${sub.id}`, { method: 'DELETE' });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json.error ?? 'Failed to delete submission');
-            onSaved();
-            onClose();
-        } catch (e: any) {
-            setErr(e.message ?? 'Failed to delete submission');
-            setConfirmDelete(false);
-        } finally {
-            setDeleting(false);
-        }
-    };
-
-    return (
-        <BodyPortal>
-        <div className="fixed inset-0 z-[250] bg-foreground/35 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-            <div role="dialog" aria-modal="true" className="bg-card text-card-foreground border border-border rounded-t-[32px] sm:rounded-xl w-full sm:max-w-lg shadow-2xl max-h-[92dvh] flex flex-col"
-                onClick={e => e.stopPropagation()}>
-
-                {/* Drag handle (mobile) */}
-                <div className="flex justify-center pt-3 pb-1 sm:hidden">
-                    <div className="w-10 h-1.5 bg-muted rounded-full" />
-                </div>
-
-                {/* Header */}
-                <div className="p-5 border-b border-border flex items-start justify-between flex-shrink-0">
-                    <div className="flex-1 min-w-0 pr-4">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-primary mb-1 block">Edit Saved Grade in Master Gradebook</span>
-                        <h3 className="font-bold text-foreground text-base leading-tight">{sub.assignments?.title ?? 'Grade Submission'}</h3>
-                        <div className="flex items-center gap-2 mt-2">
-                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-primary from-primary to-primary flex items-center justify-center text-xs font-black text-foreground flex-shrink-0">
-                                {(sub.portal_users?.full_name ?? '?')[0]}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <p className="text-sm font-semibold text-foreground truncate">{sub.portal_users?.full_name ?? 'Student'}</p>
-                                <div className="flex items-center gap-2 mt-1">
-                                    <select aria-label="Submission status" value={status} onChange={e => setStatus(e.target.value)}
-                                        className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border appearance-none cursor-pointer ${
-                                            status === 'graded' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
-                                            status === 'submitted' ? 'bg-primary/20 text-primary border-primary/30' :
-                                            status === 'late' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30' :
-                                            'bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                                        }`}>
-                                        <option value="submitted">Submitted</option>
-                                        <option value="graded">Graded</option>
-                                        <option value="late">Late</option>
-                                        <option value="missing">Missing</option>
-                                    </select>
-                                    <p className="text-[10px] text-muted-foreground truncate">{sub.portal_users?.email}</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <button aria-label="Close grading modal" onClick={onClose} className="p-2 hover:bg-muted rounded-xl transition-colors flex-shrink-0">
-                        <XMarkIcon className="w-5 h-5 text-muted-foreground" />
-                    </button>
-                </div>
-
-                <div className="overflow-y-auto flex-1">
-                    <div className="p-5 space-y-5">
-                        {/* Quick grade buttons */}
-                        <div>
-                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Quick Grade</p>
-                            <div className="grid grid-cols-6 gap-1.5">
-                                {QUICK_GRADES.map(q => (
-                                    <button key={q.label}
-                                        onClick={() => applyQuick(q.pct)}
-                                        className={`py-2.5 rounded-xl text-xs font-black transition-all border ${info?.letter === q.label
-                                                ? `${colorClass(q.color, 'bg')} text-foreground border-transparent`
-                                                : 'bg-card shadow-sm border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-                                            }`}>
-                                        {q.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Score input + ring */}
-                        <div className="flex items-center gap-5 bg-card shadow-sm border border-border rounded-xl p-4">
-                            {info ? (
-                                <GradeRing pct={info.pct} letter={info.letter} color={info.color} size="md" />
-                            ) : (
-                                <div className="w-20 h-20 rounded-full border-4 border-border flex items-center justify-center flex-shrink-0">
-                                    <span className="text-muted-foreground text-xs font-bold">—</span>
-                                </div>
-                            )}
-                            <div className="flex-1">
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                                    Score (max {max} pts)
-                                </label>
-                                <div className="flex items-center gap-3">
-                                    <input aria-label={`Score out of ${max}`} type="number" min={0} max={max} value={grade}
-                                        onChange={e => { setGrade(e.target.value); setErr(''); }}
-                                        className="w-24 px-3 py-2.5 bg-muted border border-border rounded-xl text-foreground text-xl font-black text-center focus:outline-none focus:border-primary transition-colors"
-                                        placeholder="0"
-                                    />
-                                    <span className="text-muted-foreground text-sm font-bold">/ {max}</span>
-                                </div>
-                                {info && (
-                                    <div className="mt-2 flex items-center gap-2">
-                                        <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                                            <div className={`h-full rounded-full transition-all duration-500 ${colorClass(info.color, 'bg')}`} style={{ width: `${info.pct}%` }} />
-                                        </div>
-                                        <span className={`text-xs font-bold ${colorClass(info.color, 'text')}`}>{info.pct}% · {info.label}</span>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Submission content toggle */}
-                        {(sub.submission_text || sub.file_url) && (
-                            <div>
-                                <button
-                                    onClick={() => setShowContent(v => !v)}
-                                    className="w-full flex items-center justify-between px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-muted-foreground hover:text-foreground transition-colors">
-                                    <span className="font-semibold">View Student Work</span>
-                                    {showContent ? <ChevronUpIcon className="w-4 h-4" /> : <ChevronDownIcon className="w-4 h-4" />}
-                                </button>
-                                {showContent && (
-                                    <div className="mt-2 space-y-3">
-                                        <div className="bg-card shadow-sm border border-border rounded-xl p-3">
-                                            <p className="block text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">Student text · read-only evidence</p>
-                                            <div className="max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                                                {sub.submission_text}
-                                            </div>
-                                        </div>
-                                        {sub.file_url && (
-                                            <SubmissionAttachmentCard url={sub.file_url} compact />
-                                        )}
-                                        {confirmDelete ? (
-                                            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-rose-500/10 border border-rose-500/30">
-                                                <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">Delete submission?</span>
-                                                <div className="flex items-center gap-2">
-                                                    <button
-                                                        onClick={handleDelete}
-                                                        disabled={deleting}
-                                                        className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-foreground text-[10px] font-black uppercase tracking-widest transition-all">
-                                                        {deleting ? 'Deleting…' : 'Yes, delete'}
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setConfirmDelete(false)}
-                                                        disabled={deleting}
-                                                        className="text-[10px] font-bold text-muted-foreground hover:text-foreground transition-colors px-2">
-                                                        Cancel
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <button onClick={() => setConfirmDelete(true)}
-                                                className="w-full py-2 text-[10px] font-black uppercase tracking-widest text-rose-600/40 dark:text-rose-400/40 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-400/10 rounded-xl transition-all flex items-center justify-center gap-2 border border-transparent hover:border-rose-400/20">
-                                                <TrashIcon className="w-3 h-3" />
-                                                Delete Submission
-                                            </button>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {!sub.submission_text && !sub.file_url && sub.status !== 'missing' && (
-                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-sm text-amber-600 dark:text-amber-400 flex items-center gap-2">
-                                <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />
-                                No text or file — grade based on verbal/in-person work if applicable.
-                            </div>
-                        )}
-
-                        {/* Feedback */}
-                        <div>
-                            <div className="flex items-center justify-between mb-2">
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                                    Feedback <span className="text-muted-foreground font-normal normal-case">(shown to student)</span>
-                                </label>
-                                <button
-                                    onClick={generateAIFeedback}
-                                    disabled={isAIThinking}
-                                    className="flex items-center gap-1.5 px-3 py-1 bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded-xl text-[10px] font-black uppercase tracking-widest text-brand-red-600 transition-all disabled:opacity-50"
-                                >
-                                    {isAIThinking ? <ArrowPathIcon className="w-3 h-3 animate-spin" /> : <SparklesIcon className="w-3 h-3" />}
-                                    {isAIThinking ? 'Analyzing...' : 'AI Assistant'}
-                                </button>
-                            </div>
-                            <textarea aria-label="Teacher feedback for student" value={feedback} rows={3}
-                                onChange={e => setFb(e.target.value)}
-                                placeholder="Write specific, constructive feedback for the student…"
-                                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors resize-none min-h-[100px]"
-                            />
-                        </div>
-
-                        {err && <p className="text-sm text-rose-600 dark:text-rose-400 flex items-center gap-1.5"><ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />{err}</p>}
-                    </div>
-                </div>
-
-                {/* Footer */}
-                <div className="p-5 border-t border-border flex flex-wrap gap-2.5 flex-shrink-0 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-                    <button onClick={onClose}
-                        className="px-4 py-3 text-sm font-semibold text-muted-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-colors">
-                        Cancel
-                    </button>
-                    <button onClick={() => save(false)} disabled={saving}
-                        className="flex-1 flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl transition-all disabled:opacity-60">
-                        {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-                        {saving ? 'Saving…' : 'Submit Grade'}
-                    </button>
-                    {nextUngradedCount > 0 && onSaveAndNext && (
-                        <button onClick={() => save(true)} disabled={saving}
-                            className="flex-1 flex items-center justify-center gap-2 py-3 px-4 text-sm font-black bg-primary hover:bg-primary/90 text-white rounded-xl transition-all disabled:opacity-60">
-                            {saving ? 'Saving…' : `Save & Next (${nextUngradedCount})`}
-                            <ArrowRightIcon className="w-4 h-4" />
-                        </button>
-                    )}
-                </div>
-            </div>
-        </div>
-        </BodyPortal>
-    );
-}
-
 // ─── Distribution Bar ─────────────────────────────────────────
 function DistBar({ items }: { items: any[] }) {
     const graded = items.filter(s => s.grade != null && s.assignments?.max_points);
@@ -668,6 +329,8 @@ export default function GradesPage() {
     const searchParams = useSearchParams();
     const linkedClassId = searchParams.get('class_id') ?? '';
     const linkedCourseId = searchParams.get('course_id') ?? '';
+    // One paper to open in Mark work: from a link, or picked in All scores.
+    const [paper, setPaper] = useState({ assignmentId: searchParams.get('assignment_id') ?? '', submissionId: searchParams.get('submission_id') ?? '' });
 
     // Marking comes first; the record of scores is one tap away.
     const [view, setView] = useState<'mark' | 'scores'>(() => (searchParams.get('view') === 'scores' ? 'scores' : 'mark'));
@@ -683,7 +346,6 @@ export default function GradesPage() {
     const [teacherClasses, setTeacherClasses] = useState<any[]>([]);
     const [sortBy, setSortBy] = useState<'date' | 'name' | 'grade'>('date');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-    const [grading, setGrading] = useState<any | null>(null);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     const [refreshKey, setRefreshKey] = useState(0);
     const [academicTerms, setAcademicTerms] = useState<Array<{
@@ -703,6 +365,7 @@ export default function GradesPage() {
     const role = profile?.role ?? '';
     const isStaff = role === 'admin' || role === 'teacher' || role === 'school';
     const canGrade = role === 'admin' || role === 'teacher';
+    const marking = canGrade && view === 'mark';
     const filteredClassSession = useMemo(
       () => classSessionFromTerms(teacherClasses.find((c: any) => c.id === filterClass)?.academic_terms),
       [filterClass, teacherClasses],
@@ -717,7 +380,8 @@ export default function GradesPage() {
 
     // ── Fetch ──────────────────────────────────────────────────
     useEffect(() => {
-        if (authLoading || !profile) return;
+        // Mark work brings its own papers, so the record of scores waits until it is opened.
+        if (authLoading || !profile || marking) return;
         let cancelled = false;
         async function load() {
             setLoading(true); setError(null);
@@ -786,12 +450,8 @@ export default function GradesPage() {
         }
         load();
         return () => { cancelled = true; };
-    }, [profile?.id, isStaff, authLoading, refreshKey, sessionTermId]); // eslint-disable-line
+    }, [profile?.id, isStaff, authLoading, refreshKey, sessionTermId, marking]); // eslint-disable-line
 
-    // ── Optimistic update ──────────────────────────────────────
-    const handleGraded = () => {
-        setRefreshKey(prev => prev + 1);
-    };
 
     // ── Toggle expand ──────────────────────────────────────────
     const toggleExpand = (id: string) => {
@@ -859,8 +519,8 @@ export default function GradesPage() {
 
     // ── Stats ──────────────────────────────────────────────────
     const totalItems = items.length;
-    const graded = items.filter(s => s.status === 'graded').length;
-    const pending = items.filter(s => s.status === 'submitted').length;
+    const graded = items.filter(s => learnerSubmissionState(s.status) === 'complete').length;
+    const pending = items.filter(s => s.status !== 'late' && learnerSubmissionState(s.status) === 'review').length;
     const lateCount = items.filter(s => s.status === 'late').length;
     const missing = items.filter(s => s.status === 'missing').length;
     const avgPct = (() => {
@@ -874,18 +534,9 @@ export default function GradesPage() {
         else { setSortBy(col); setSortDir('desc'); }
     };
 
-    const ungradedInFiltered = useMemo(
-        () => filtered.filter((s: any) => s.status === 'submitted' || s.status === 'late'),
-        [filtered],
-    );
-    const nextUngradedSubmission = useMemo(() => {
-        if (!grading) return null;
-        const others = ungradedInFiltered.filter((s: any) => s.id !== grading.id);
-        return others[0] ?? null;
-    }, [grading, ungradedInFiltered]);
 
     // ── Loading skeleton ───────────────────────────────────────
-    if (authLoading || loading) return (
+    if (authLoading || (loading && !marking)) return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
                 <div className="animate-pulse space-y-2">
@@ -914,15 +565,6 @@ export default function GradesPage() {
 
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            {grading && (
-                <GradeModal
-                    sub={grading}
-                    onClose={() => setGrading(null)}
-                    onSaved={handleGraded}
-                    nextUngradedCount={ungradedInFiltered.filter((s: any) => s.id !== grading.id).length}
-                    onSaveAndNext={nextUngradedSubmission ? () => setGrading(nextUngradedSubmission) : undefined}
-                />
-            )}
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
                 {canGrade && (<>
@@ -931,13 +573,13 @@ export default function GradesPage() {
                         <h1 className="text-2xl font-extrabold sm:text-3xl">Mark work</h1>
                         <div role="group" aria-label="Show" className="grid grid-cols-2 rounded-xl border border-border bg-card p-1">
                             {([['mark', 'To mark'], ['scores', 'All scores']] as const).map(([key, label]) => (
-                                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+                                <button key={key} type="button" aria-pressed={view === key} onClick={() => { setPaper({ assignmentId: '', submissionId: '' }); setView(key); }}
                                     className={`min-h-11 rounded-lg px-5 text-sm font-bold ${view === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{label}</button>
                             ))}
                         </div>
                     </div>
                 </>)}
-                {canGrade && view === 'mark' ? <MarkingDesk classId={linkedClassId} /> : (<>
+                {marking ? <MarkingDesk key={paper.submissionId || paper.assignmentId} classId={linkedClassId} assignmentId={paper.assignmentId} submissionId={paper.submissionId} /> : (<>
 
                 {/* ── Header ────────────────────────────────────── */}
                 <div className="flex flex-col sm:flex-row sm:items-end gap-4">
@@ -1237,7 +879,7 @@ export default function GradesPage() {
                                 const info = s.grade != null ? pctInfo(s.grade, max) : null;
                                 const expanded = expandedIds.has(s.id);
                                 const rowClass = s.assignments?.class_id ? classById.get(s.assignments.class_id) : null;
-                                const needsReview = s.status === 'submitted' || s.status === 'late';
+                                const needsReview = learnerSubmissionState(s.status) === 'review';
 
                                 return (
                                     <div key={s.id} className={`group transition-colors ${needsReview ? 'bg-amber-500/[0.02] hover:bg-amber-500/[0.05]' : 'hover:bg-white/3'}`}>
@@ -1301,16 +943,16 @@ export default function GradesPage() {
                                             {canGrade ? (
                                                 <button
                                                     type="button"
-                                                    onClick={() => setGrading(s)}
+                                                    onClick={() => { setPaper({ assignmentId: s.assignment_id, submissionId: s.id }); setView('mark'); window.scrollTo({ top: 0 }); }}
                                                     className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition-all flex-shrink-0 ${
                                                         needsReview
                                                             ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'
                                                             : 'bg-card hover:bg-muted border border-border text-foreground'
                                                     }`}
-                                                    title={info ? 'Edit grade' : 'Grade now'}
+                                                    title={info ? 'Change the mark' : 'Mark this work'}
                                                 >
                                                     <PencilSquareIcon className="w-4 h-4" />
-                                                    <span>{needsReview ? 'Grade Now' : 'Edit Grade'}</span>
+                                                    <span>{needsReview ? 'Mark' : 'Change mark'}</span>
                                                 </button>
                                             ) : (
                                                 <div className="w-9" />
@@ -1378,7 +1020,7 @@ export default function GradesPage() {
                                                     <h4 className="font-bold text-foreground text-sm sm:text-base leading-tight">
                                                         {s.assignments?.title ?? 'Assignment'}
                                                     </h4>
-                                                    <Badge status={s.status} />
+                                                    <Badge status={s.status} learner />
                                                 </div>
                                                 <p className="text-xs text-muted-foreground truncate">
                                                     {s.assignments?.courses?.title}

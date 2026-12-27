@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import {
   resolveStudentProgramScope,
@@ -82,8 +83,11 @@ export async function filterReadableFlashcardDecks(
   }
 
   if (caller.role === 'student') {
-    const scope = await resolveStudentProgramScope(db, caller.id, caller.class_id ?? null);
-    return decks.filter((deck) => flashcardDeckVisibleToStudent(caller, deck, scope));
+    const views = await Promise.all((await learnerViews(db, caller)).map(async (view) => ({
+      view,
+      scope: await resolveStudentProgramScope(db, view.id, view.class_id ?? null),
+    })));
+    return decks.filter((deck) => views.some(({ view, scope }) => flashcardDeckVisibleToStudent(view, deck, scope)));
   }
 
   return [];

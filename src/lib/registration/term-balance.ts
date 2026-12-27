@@ -6,6 +6,12 @@ import { formatNairaAmount } from '@/lib/summer-school/bank-transfer-amount';
 import { isCompletedPaymentStatus } from '@/lib/registration/payment-state';
 import { TERM_REGISTRATION_BALANCE_PAYMENT_TYPE } from '@/lib/registration/term-registration-intake';
 
+/**
+ * Records that can still owe money. When one of our own learners joins online, the form's record is put
+ * away (joinOwnLearner), but a balance on that form is still owed.
+ */
+export const LIVE_OR_JOINED_FORM = 'is_deleted.eq.false,and(user_id.is.null,status.eq.approved,enrollment_type.eq.online)';
+
 export type TermBalanceStudentRow = {
   id: string;
   full_name: string | null;
@@ -105,7 +111,7 @@ export async function findStudentForTermBalancePayment(
     .from('students')
     .select('id, full_name, name, parent_email, enrollment_type, status, registration_payment_at')
     .eq('parent_email', email)
-    .neq('is_deleted', true)
+    .or(LIVE_OR_JOINED_FORM)
     .in('enrollment_type', ['online', 'school'])
     .order('created_at', { ascending: false })
     .limit(10);

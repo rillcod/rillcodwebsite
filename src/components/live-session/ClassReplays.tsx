@@ -198,7 +198,7 @@ export default function ClassReplays({ heading = 'Class Replays' }: { heading?: 
             </button>
           </div>
           <div className="w-full max-w-4xl px-0 sm:px-4" onClick={(e) => e.stopPropagation()}>
-            <video src={active.playback_url} controls autoPlay playsInline controlsList="nodownload" className="h-auto max-h-[75vh] w-full bg-black sm:rounded-xl" />
+            <video src={active.playback_url} controls autoPlay playsInline controlsList="nodownload" className="h-auto max-h-[75dvh] w-full bg-black sm:rounded-xl" />
           </div>
         </div>
       )}

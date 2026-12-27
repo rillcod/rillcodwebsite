@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { learnerViews } from '@/lib/programmes/places';
 
 /**
  * Assignment visibility — the SINGLE source of truth for "which assignments a
@@ -37,6 +38,16 @@ export interface StudentProgramScope {
  * Resolve, in one place, the programmes a student is enrolled in and the courses
  * that belong to those programmes. Used to evaluate the programme/course gate.
  */
+/** Everything a learner studies: their home class, and any programme beside it. */
+export async function learnerStudyScope(admin: SupabaseClient, learner: { id: string; class_id?: string | null }): Promise<StudentProgramScope> {
+  const views = await learnerViews(admin, learner);
+  const scopes = await Promise.all(views.map((view) => resolveStudentProgramScope(admin, view.id, view.class_id)));
+  return {
+    programIds: new Set(scopes.flatMap((scope) => [...scope.programIds])),
+    courseIds: new Set(scopes.flatMap((scope) => [...scope.courseIds])),
+  };
+}
+
 export async function resolveStudentProgramScope(
   admin: SupabaseClient,
   studentId: string,
@@ -186,6 +197,27 @@ export function assignmentVisibleToStudent(
   }
 
   return true;
+}
+
+/** Everything needed to judge work for a learner, once for each class they are in. */
+export async function assignmentViews(admin: SupabaseClient, learner: AssignmentStudentScope) {
+  return Promise.all((await learnerViews(admin, learner)).map(async (student) => {
+    const [scope, room] = await Promise.all([
+      resolveStudentProgramScope(admin, student.id, student.class_id),
+      student.class_id ? admin.from('classes').select('teacher_id').eq('id', student.class_id).maybeSingle() : { data: null },
+    ]);
+    return { student, scope, teacherId: (room.data as { teacher_id?: string | null } | null)?.teacher_id ?? null };
+  }));
+}
+
+/** May this learner open this piece of work, in any of their classes? List, open, hand in and mark all ask here. */
+export async function assignmentOpenToLearner(admin: SupabaseClient, assignment: any, learner: AssignmentStudentScope): Promise<boolean> {
+  const roles: Record<string, string> = {};
+  if (assignment.created_by) {
+    const { data } = await admin.from('portal_users').select('role').eq('id', assignment.created_by).maybeSingle();
+    if ((data as any)?.role) roles[assignment.created_by] = (data as any).role;
+  }
+  return (await assignmentViews(admin, learner)).some((view) => assignmentVisibleToStudent(assignment, view.student, view.scope, roles, view.teacherId));
 }
 
 /**

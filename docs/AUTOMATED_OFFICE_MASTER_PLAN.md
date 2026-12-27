@@ -967,15 +967,15 @@ including the invoice, billing and payment reminders that email parents.
 | `academic-readiness` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Prepare official teaching plans and notify teachers |
 | `term-scheduler` | Daily (fan-out) | 30 hours | onboarding-sweep | Release approved term content |
 | `receipt-sweep` | Every 30 minutes | 75 minutes | External scheduler | Missing receipt recovery |
-| `at-risk-students` | Daily (fan-out) | 30 hours | onboarding-sweep | Tells each class teacher which learners need help (when switched on) |
+| `at-risk-students` | Each morning after quiet hours (fan-out) | 30 hours | onboarding-sweep | Tells each class teacher which learners need help (when switched on) |
 | `invoice-reminders` | Daily 07:00 | 30 hours | External scheduler | Student invoice reminders |
 | `billing-reminders` | Daily 08:00 | 30 hours | External scheduler | Partner-school billing |
 | `payment-reminders` | Daily 09:00 | 30 hours | External scheduler | Outstanding registration balances |
 | `school-report-readiness` | Daily (fan-out) | 30 hours | onboarding-sweep | Partner-school reporting readiness |
 | `weekly-summary` | Monthly, 1st at 09:00 | 37.5 days | External scheduler | Parent summary |
-| `assignment-reminders` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Upcoming assignment reminders |
-| `form-followup` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Form and registration follow-up |
-| `lead-nurture` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | State-aware lead nurture |
+| `assignment-reminders` | Each morning after quiet hours (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Upcoming assignment reminders |
+| `form-followup` | Each morning after quiet hours (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Form and registration follow-up |
+| `lead-nurture` | Each morning after quiet hours (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | State-aware lead nurture |
 | `streak-reminder` | Every 15 minutes | 25 minutes | External scheduler | Engagement reminder |
 | `auto-generate-content` | Hourly (fan-out); also chained from academic-readiness | 75 minutes | Fan-out from `onboarding-sweep` | Approved academic plan generation |
 | `publish-newsletters` | Optional; the same work runs inside process-notifications | 15 minutes | Runs inside `process-notifications` | Scheduled newsletter publication |

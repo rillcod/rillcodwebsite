@@ -43,6 +43,10 @@ export type FeaturedSpecialCta = {
   onsiteFeeLabel: string;
   depositLabel: string;
   deadlineLabel: string | null;
+  startsLabel: string | null;
+  endsLabel: string | null;
+  /** What this programme costs, so a form never falls back on last year's price. */
+  fees: { online_fee: number; onsite_fee: number; deposit_percent: number } | null;
   /**
    * The programme's own season badge and duration, or null.
    *
@@ -71,6 +75,9 @@ const FALLBACK: FeaturedSpecialCta = {
   onsiteFeeLabel: formatNaira(SUMMER_ONSITE_FEE),
   depositLabel: formatNaira(getSummerDepositAmount('Online')),
   deadlineLabel: null,
+  startsLabel: null,
+  endsLabel: null,
+  fees: null,
   batchLabel: null,
   classDays: null,
   ageMin: 8,
@@ -148,6 +155,9 @@ export function useFeaturedSpecialProgram() {
           onsiteFeeLabel: formatNaira(totalOnsite),
           depositLabel: formatNaira(deposit),
           deadlineLabel: shortDeadline(j.data.registration_deadline),
+          startsLabel: shortDeadline(j.data.starts_on),
+          endsLabel: shortDeadline(j.data.ends_on),
+          fees: { online_fee: totalOnline, onsite_fee: totalOnsite, deposit_percent: depositPct },
           // From this programme's record, never from the summer constants.
           batchLabel: j.data.season_badge || dateRange(j.data.starts_on, j.data.ends_on),
           classDays: j.data.duration_label || null,

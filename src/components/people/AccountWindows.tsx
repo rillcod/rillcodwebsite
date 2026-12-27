@@ -103,6 +103,8 @@ export function ChoosePassword({ person, onClose, onSaved }: { person: AccountOf
   );
 }
 
+const EMAIL_LABEL: Record<string, string> = { parent: 'Parent’s own email', teacher: 'Teacher’s own email', school: 'School’s email', admin: 'Office person’s own email' };
+
 type School = { id: string; name: string };
 type Class = School & { school_id: string | null };
 
@@ -134,14 +136,14 @@ export function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded:
     return () => { gone = true; };
   }, []);
 
-  const missing = !form.name.trim() || !form.email.trim() || form.password.trim().length < 8 || !form.role || (form.role !== 'admin' && !form.school);
+  const missing = !form.name.trim() || (form.role !== 'student' && !form.email.trim()) || form.password.trim().length < 8 || !form.role || (form.role !== 'admin' && !form.school);
   async function save() {
     setBusy(true); setProblem('');
     try {
       const json = await send('/api/auth/signup', 'POST', {
-        email: form.email, password: form.password, fullName: form.name, role: form.role, school_id: form.school || null, class_id: form.class || null,
+        email: form.role === 'student' ? '' : form.email, password: form.password, fullName: form.name, role: form.role, school_id: form.school || null, class_id: form.class || null,
       }, 'The account could not be made.');
-      setMade({ name: form.name.trim(), email: form.email.trim().toLowerCase(), password: json.temporary_password_issued === false ? null : form.password });
+      setMade({ name: form.name.trim(), email: json.email || form.email.trim().toLowerCase(), password: json.temporary_password_issued === false ? null : form.password });
       onAdded();
     } catch (error) { setProblem(words(error)); } finally { setBusy(false); }
   }
@@ -156,7 +158,9 @@ export function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded:
         <p className="text-muted-foreground">Many learners? <Link className="font-semibold text-primary underline" href="/dashboard/classes">Add them inside their class</Link>, or use the <Link className="font-semibold text-primary underline" href="/dashboard/students/bulk-register">long form</Link> to set boy or girl, email and password for each.</p>
         <label className={LABEL}>Who is it for?<select className={FIELD} value={form.role} onChange={(e) => set({ role: e.target.value, school: '', class: '' })}><option value="">Choose</option>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className={LABEL}>Full name<input className={FIELD} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label className={LABEL}>Email<input type="email" className={FIELD} value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
+        {form.role === 'student'
+          ? <p className="text-muted-foreground">We make the learner’s Rillcod login from their name.</p>
+          : <label className={LABEL}>{EMAIL_LABEL[form.role] ?? 'Their own email'}<input type="email" className={FIELD} value={form.email} onChange={(e) => set({ email: e.target.value })} /><span className="font-normal text-muted-foreground">Use an email they open. Login details and messages go there.</span></label>}
         <label className={LABEL}>Password<input className={`${FIELD} font-mono`} autoComplete="off" value={form.password} onChange={(e) => set({ password: e.target.value })} /></label>
         <button type="button" className={PLAIN_BUTTON} onClick={() => set({ password: generateTempPassword() })}>Make another password</button>
         {form.role && form.role !== 'admin' && <label className={LABEL}>School<select className={FIELD} disabled={!schools} value={form.school} onChange={(e) => set({ school: e.target.value, class: '' })}><option value="">{schools ? 'Choose' : 'Loading…'}</option>{schools?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}

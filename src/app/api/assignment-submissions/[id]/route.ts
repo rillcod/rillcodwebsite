@@ -187,7 +187,13 @@ export async function PATCH(
     } else if ('grade' in body && body.grade == null) {
       gradingDetails = null;
     }
-    const gradeWasProvided = action === 'accept_ai' || 'grade' in body || 'rubric_scores' in body;
+    // Work sent back to correct carries no mark, or the learner could not hand it in again.
+    const sentBack = body.status === 'returned_for_revision' && requestedGrade == null;
+    if (sentBack) {
+      requestedGrade = null;
+      gradingDetails = null;
+    }
+    const gradeWasProvided = sentBack || action === 'accept_ai' || 'grade' in body || 'rubric_scores' in body;
     const gradeResult = normalizeGradeValueWithMax(requestedGrade, assignMax);
     if (gradeWasProvided && gradeResult.error) {
       return NextResponse.json({ error: gradeResult.error, field: 'grade' }, { status: 400 });
@@ -227,6 +233,7 @@ export async function PATCH(
       return NextResponse.json({ error: transition.error, field: 'grade' }, { status: 400 });
     }
     Object.assign(allowed, transition.fields);
+    if (transition.fields.grade === null) allowed.grading_mode = null;
     const normalizedReason = typeof body.change_reason === 'string' ? body.change_reason.trim().slice(0, 500) : '';
     const gradeChanged = gradeWasProvided && (gradeResult.value ?? null) !== (sub.grade ?? null);
     allowed.status_changed_by = caller.id;
@@ -310,8 +317,8 @@ export async function PATCH(
       console.warn('[assignment-grade] audit event needs reconciliation', { submissionId: id, auditError });
     }
 
-    // Send grade email when a submission is marked graded
-    if (transition.finalized && data?.portal_user_id) {
+    // The learner is told when work is marked, and when it comes back to be corrected.
+    if ((transition.finalized || statusResult.value === 'returned_for_revision') && data?.portal_user_id) {
       (async () => {
         const [{ data: student }, { data: asgn }] = await Promise.all([
           admin.from('portal_users').select('email, full_name').eq('id', data.portal_user_id!).single(),
@@ -322,10 +329,10 @@ export async function PATCH(
         const gradeVal = (data.grade ?? allowed.grade) as number | null;
         await admin.from('notifications').insert({
           user_id: data.portal_user_id,
-          title: transition.finalized ? 'Assignment graded' : 'Assignment review updated',
+          title: transition.finalized ? 'Assignment graded' : 'Please correct your work',
           message: transition.finalized
             ? `Your result for "${asgn.title || 'Assignment'}" is ready${gradeVal != null ? `: ${gradeVal}/${asgn.max_points ?? 100}` : ''}.`
-            : `Your teacher updated the review for "${asgn.title || 'Assignment'}".`,
+            : `Your teacher sent back "${asgn.title || 'Assignment'}". Read what to correct, then hand it in again.`,
           type: transition.finalized ? 'success' : 'info',
           is_read: false,
           created_at: new Date().toISOString(),
@@ -334,7 +341,7 @@ export async function PATCH(
           if (notificationError) console.error('[assignment-grade] in-app notification failed', notificationError.message);
         });
         // A whole class typed in from exercise books must not send every family an email.
-        if (!student.email || body.from_exercise_book === true) return;
+        if (!transition.finalized || !student.email || body.from_exercise_book === true) return;
         const html = buildRillcodTransactionalEmailHtml({
           title: 'Assignment Graded',
           bodyHtml: `<p>Hi ${escapeHtml(student.full_name?.split(' ')[0] || 'there')},</p>

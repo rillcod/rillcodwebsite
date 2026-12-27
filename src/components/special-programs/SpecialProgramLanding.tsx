@@ -19,7 +19,7 @@ import { SUMMER_CENTRE } from '@/lib/summer-school/venue';
 import type { SpecialProgramPage } from '@/lib/special-programs/types';
 import {
   formatSpecialDate,
-  isRegistrationOpen,
+  isPromotable,
   specialProgramPublicPath,
   specialTuitionLabels,
   resolveSpecialBonus,
@@ -62,7 +62,7 @@ export default function SpecialProgramLanding({ page }: Props) {
   const nextPathHeading = (content.next_path_heading || '').trim() || DEFAULT_NEXT_PATH_HEADING;
   const nextPathIntro = (content.next_path_intro || '').trim() || DEFAULT_NEXT_PATH_INTRO || AFTER_COHORT_BANNER.body;
   const lsKey = `rillcod_special_${page.slug}_draft`;
-  const registrationOpen = isRegistrationOpen(page);
+  const registrationOpen = isPromotable(page);
   const ageMin = content.age_min ?? 8;
   const ageMax = content.age_max ?? SPECIAL_LEARNER_AGE_MAX;
   const reg = useSummerSchoolRegistration({
@@ -172,7 +172,7 @@ if (isNativeApp) {
           <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
           <div className="relative z-10 space-y-6">
             <span className="inline-block px-4 py-1.5 bg-brand-red-accent text-white text-[10px] font-black uppercase tracking-widest rounded-full shadow-sm">
-              ☀️ {content.season_badge || page.title} · Batch B · 2nd cohort
+              {content.season_badge || page.title}
             </span>
             <h1 className="text-4xl sm:text-6xl md:text-7xl font-black uppercase tracking-tighter leading-none">
               {content.title_line1 || 'Rillcod'} <br />
@@ -184,20 +184,17 @@ if (isNativeApp) {
               {content.hero_blurb || page.title}
             </p>
 
-            {/* Conversion strip — Batch B · physical cheaper · class days */}
+            {/* Price and closing date, from this programme's own record */}
             <div className="flex flex-col items-center justify-center gap-2 max-w-2xl mx-auto pt-2">
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                Batch B · 2nd cohort
-              </p>
               <p className="text-xs sm:text-sm font-bold text-foreground text-center">
                 <span className="text-emerald-600 dark:text-emerald-400">In-person {onsiteLabels.total}</span>
                 <span className="text-muted-foreground"> · </span>
                 Online {onlineLabels.total}
               </p>
               <p className="text-[10px] sm:text-[11px] text-muted-foreground font-medium text-center">
-                Physical seats (₦40k) · Online (₦50k) · Classes tentatively Tue · Thu · Sat
-                {page.registration_deadline ? (
-                  <> · Closes <span className="text-rose-600 dark:text-rose-400 font-bold">{formatSpecialDate(page.registration_deadline)}</span></>
+                {content.duration_label}
+                {registrationOpen && page.registration_deadline ? (
+                  <>{content.duration_label ? ' · ' : ''}Closes <span className="text-rose-600 dark:text-rose-400 font-bold">{formatSpecialDate(page.registration_deadline)}</span></>
                 ) : null}
               </p>
             </div>
@@ -644,17 +641,11 @@ if (isNativeApp) {
                     <select name="preferredMode" required value={form.preferredMode} onChange={handleChange}
                       className={inputCls(attempted && !form.preferredMode) + " appearance-none cursor-pointer select-premium"}>
                       <option value="">Select Mode</option>
-                      <option value="Online">Online (Remote) — ₦50,000 · Batch B · Tue / Thu / Sat</option>
-                      <option value="Onsite">Onsite (In-Person centre) — ₦40,000 for the cohort</option>
-                      <option value="Hybrid">Hybrid (Once in 3 weeks check-up)</option>
+                      <option value="Online">Online, from home: {onlineLabels.total}</option>
+                      <option value="Onsite">At our centre: {onsiteLabels.total}</option>
+                      <option value="Hybrid">Online, with a visit to the centre every 3 weeks: {onlineLabels.total}</option>
                     </select>
                     {attempted && !form.preferredMode && <p className="text-rose-600 dark:text-rose-400 text-[10px] font-bold mt-1">Attendance mode is required</p>}
-                    {(form.preferredMode === 'Online' || form.preferredMode === 'Hybrid') && (
-                      <div className="bg-amber-500/5 border border-amber-500/20 p-2.5 rounded-lg text-[10px] text-foreground/80 mt-2 leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200">
-                        <strong className="text-amber-600 dark:text-amber-400">Batch B · 2nd cohort</strong>
-                        {' — '}Classes tentatively Tuesday, Thursday &amp; Saturday.
-                      </div>
-                    )}
                     {(form.preferredMode === 'Onsite' || form.preferredMode === 'Hybrid') && (
                       <div className="bg-emerald-500/5 border border-emerald-500/20 p-2.5 rounded-lg text-[10px] text-foreground/80 mt-2 leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 flex gap-2">
                         <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -992,12 +983,11 @@ if (isNativeApp) {
           <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="min-w-0 text-center sm:text-left">
               <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 truncate">
-                ☀️ {page.title} · Batch B
+                {page.title}
               </p>
               <p className="text-xs font-bold text-foreground">
                 In-person {onsiteLabels.total}
                 {' · '}Online {onlineLabels.total}
-                {' · '}Tue · Thu · Sat
                 {page.registration_deadline ? (
                   <span className="text-rose-600 dark:text-rose-400">
                     {' · '}Closes {formatSpecialDate(page.registration_deadline)}

@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -27,8 +28,9 @@ export async function GET() {
 
   // Scope inputs
   let teacherSchoolIds: string[] = [];
-  let enrolledProgramIds = new Set<string>();
-  let enrolledCourseIds = new Set<string>();
+  const enrolledProgramIds = new Set<string>();
+  const enrolledCourseIds = new Set<string>();
+  const learnerSchoolIds: string[] = [];
   if (role === 'teacher') {
     const ids = new Set<string>();
     if (schoolId) ids.add(schoolId);
@@ -36,9 +38,13 @@ export async function GET() {
     for (const r of ts ?? []) if ((r as any).school_id) ids.add((r as any).school_id);
     teacherSchoolIds = Array.from(ids);
   } else if (role === 'student' || role === 'parent') {
-    const scope = await resolveStudentProgramScope(db as any, user.id, (prof as any)?.class_id ?? null);
-    enrolledProgramIds = scope.programIds;
-    enrolledCourseIds = scope.courseIds;
+    const views = await learnerViews(db, { id: user.id, class_id: (prof as any)?.class_id ?? null, school_id: schoolId as string | null });
+    for (const view of views) {
+      const scope = await resolveStudentProgramScope(db as any, user.id, view.class_id);
+      scope.programIds.forEach((id) => enrolledProgramIds.add(id));
+      scope.courseIds.forEach((id) => enrolledCourseIds.add(id));
+      if (view.school_id) learnerSchoolIds.push(view.school_id);
+    }
   }
 
   const { data: rows, error } = await db
@@ -64,7 +70,7 @@ export async function GET() {
     else if (role === 'teacher') { if (!lessonSchoolId || !teacherSchoolIds.includes(lessonSchoolId)) continue; }
     else if (role === 'school') { if (!schoolId || lessonSchoolId !== schoolId) continue; }
     else {
-      if (schoolId && lessonSchoolId && lessonSchoolId !== schoolId) continue;
+      if (learnerSchoolIds.length && lessonSchoolId && !learnerSchoolIds.includes(lessonSchoolId)) continue;
       if (!programId && !course?.id) continue;
       if (programId && enrolledProgramIds.has(programId)) { /* allowed */ }
       else if (course?.id && enrolledCourseIds.has(course.id)) { /* allowed */ }

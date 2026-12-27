@@ -2214,7 +2214,7 @@ function CompletionCelebration({ onDismiss, lessonTitle, objectives, points, nex
         aria-label="Lesson finished"
         initial={{ opacity: 0, y: 40 }}
         animate={{ opacity: 1, y: 0 }}
-        className="max-h-[85vh] w-full max-w-md space-y-5 overflow-y-auto rounded-2xl border border-border bg-background p-6 text-center shadow-2xl"
+        className="max-h-[85dvh] w-full max-w-md space-y-5 overflow-y-auto rounded-2xl border border-border bg-background p-6 text-center shadow-2xl"
       >
         <TrophyIcon className="mx-auto h-14 w-14 text-amber-500" />
         <div>
@@ -4404,11 +4404,13 @@ export default function LessonDetailPage() {
       setHookError(null);
 
       // If the user is a student, check if their class has a course lock focus active
-      if (user.role === "student" && user.class_id) {
+      // A lesson is judged by the class it belongs to: a learner may be in a programme beside their home class.
+      const learnerClassId: string | null = lessonObj.class_id ?? user.class_id ?? null;
+      if (user.role === "student" && learnerClassId) {
         const { data: clsData } = await db
           .from("classes")
           .select("current_course_id, term_id, offering_period_id")
-          .eq("id", user.class_id)
+          .eq("id", learnerClassId)
           .maybeSingle();
         if (
           clsData?.current_course_id &&
@@ -4420,7 +4422,7 @@ export default function LessonDetailPage() {
         const visible = await filterLessonsForClassPlans(
           db,
           [lessonObj],
-          user.class_id,
+          learnerClassId,
           clsData?.term_id,
           {
             currentCourseId: clsData?.current_course_id,
@@ -4479,8 +4481,8 @@ export default function LessonDetailPage() {
         });
         const termBounds = await loadAcademicTermBounds(db as any, liveTermId);
         const siblingLessonsPromise =
-          user.role === "student" && user.class_id
-            ? loadLessonsForClassPlans(db, user.class_id)
+          user.role === "student" && learnerClassId
+            ? loadLessonsForClassPlans(db, learnerClassId)
             : db
                 .from("lessons")
                 .select("id, title, order_index, lesson_type")

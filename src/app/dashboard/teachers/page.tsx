@@ -16,7 +16,7 @@ import { TeacherSwapModal } from '@/components/teachers/TeacherSwapModal';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 
 type School = { id: string; name: string };
-const SPINNER = <div className="flex h-[60vh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" /></div>;
+const SPINNER = <div className="flex h-[60dvh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" /></div>;
 
 export default function TeachersPage() {
   const { profile, loading } = useAuth();

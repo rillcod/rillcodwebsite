@@ -105,11 +105,14 @@ export function repairMayJumpQueue(lastRunAt: number, now = Date.now()): boolean
 export function teachingIsOver(input: {
   classStatus?: string | null;
   termEnd?: string | null;
+  /** The last day of a special programme, which has no school term. */
+  periodEnd?: string | null;
   today?: string;
 }): boolean {
   if (isClosedClass({ status: input.classStatus })) return true;
   const today = input.today ?? new Date().toISOString().slice(0, 10);
-  return Boolean(input.termEnd && input.termEnd.slice(0, 10) < today);
+  const end = input.termEnd || input.periodEnd;
+  return Boolean(end && end.slice(0, 10) < today);
 }
 
 /**

@@ -7,6 +7,8 @@ import { generateUniqueStudentLoginEmail } from '@/lib/students/generate-login-e
 import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
 import { buildClassName, gradeBand, bandForGrade, bandCoversGrade, canonicalTier, classGradeRange, type BandGranularity } from '@/lib/classes/naming';
+import { askOffice, fillLearnerBlanks, findOwnLearner, sameNameElsewhere, tagLearner } from '@/lib/programmes/own-learner';
+import { joinBeside, keepsHome } from '@/lib/programmes/join';
 import { SPECIAL_SOURCE } from '@/lib/registration/enrollment-types';
 import { LEGACY_SUMMER_CLASS_NAME } from '@/lib/registration/programme-label';
 
@@ -63,7 +65,7 @@ export interface OnboardedAccount {
 
 export interface SummerOnboardResult {
   parent: OnboardedAccount | null;
-  student: OnboardedAccount & { studentRowId: string | null };
+  student: OnboardedAccount & { studentRowId: string | null; /** Already our learner: same login, and the class they had is kept. */ keptHome?: boolean };
   schoolId: string;
   schoolName: string;
   classId: string;
@@ -569,28 +571,31 @@ export async function onboardSummerStudent(
     }
   }
 
-  if (!priorRowId && normalizedParentEmail && fullNameTrimmed) {
-    // Fallback for rows created before prospect_id existed. Match the name in JS
-    // with whitespace/case normalisation — a stored trailing space made the old
-    // `.ilike('full_name', trimmed)` miss, so a 15-min cron minted a new account
-    // every run. Fetch this parent's rows (oldest first) and pick the matching child.
+  // One of our own learners, from any school: same family, same child. They join on the account they have.
+  const own = priorRowId ? null : await findOwnLearner(admin, { fullName: fullNameTrimmed, parentEmail: normalizedParentEmail, parentPhone: prospect.parent_phone, notes: prospect.notes });
+  if (own) {
+    studentPortalId = own.id;
+    priorRowId = own.recordId;
+    const { error: tagError } = await admin.from('prospective_students').update({ notes: tagLearner(prospect.notes, own.id) }).eq('id', prospect.id);
+    if (tagError) console.error('[onboardSummerStudent] learner tag:', tagError.message);
+  }
+  if (!priorRowId && !studentPortalId && normalizedParentEmail && fullNameTrimmed) {
+    // A record made before the child had an account: use it instead of making another.
     const { data } = await admin
       .from('students')
-      .select('id, user_id, student_email, full_name')
+      .select('id, full_name')
+      .is('user_id', null)
       .ilike('parent_email', normalizedParentEmail)
       .order('created_at', { ascending: true });
     const wantedName = fullNameTrimmed.toLowerCase();
-    const priorStudent = (data ?? []).find(
-      (s: { full_name: string | null }) => (s.full_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === wantedName,
-    );
-    if (priorStudent) {
-      priorRowId = priorStudent.id;
-      if (priorStudent.user_id) {
-        studentPortalId = priorStudent.user_id;
-        studentEmail = (priorStudent.student_email || '').trim().toLowerCase();
-      }
-    }
+    priorRowId = (data ?? []).find((s: { full_name: string | null }) => (s.full_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === wantedName)?.id ?? null;
   }
+  const keptHome = studentPortalId ? await keepsHome(admin, studentPortalId, classId) : false;
+  const known = Boolean(studentPortalId);
+  // Read before anything is filled in: whose child does our own record say this is?
+  const { data: recordNow } = known && priorRowId ? await admin.from('students').select('parent_email').eq('id', priorRowId).maybeSingle() : { data: null };
+  const recordParent = String((recordNow as { parent_email?: string | null } | null)?.parent_email ?? '').trim().toLowerCase();
+  const otherParent = Boolean(recordParent && normalizedParentEmail && recordParent !== normalizedParentEmail);
 
   if (studentPortalId) {
     // Reuse the existing student account — do NOT reset its password (passwordPolicy: keep).
@@ -602,6 +607,9 @@ export async function onboardSummerStudent(
     studentEmail = await generateUniqueStudentLoginEmail(admin, prospect.full_name);
   }
 
+  if (keptHome && studentPortalId) {
+    await joinBeside(admin, studentPortalId, classId, opts.approvedBy ?? null);
+  } else {
   const studentProvisioned = await findOrCreateStudentPortal(admin, {
     email: studentEmail,
     fullName: prospect.full_name,
@@ -625,6 +633,7 @@ export async function onboardSummerStudent(
   studentEmail = studentProvisioned.email || studentEmail;
   studentCreated = !!studentProvisioned.created;
   studentPw = studentProvisioned.password ?? null;
+  }
 
   // ── 4. students row ──
   const studentPayload: Record<string, unknown> = {
@@ -666,7 +675,18 @@ export async function onboardSummerStudent(
     const { data: byUser } = await admin.from('students').select('id').eq('user_id', studentPortalId).limit(1);
     studentRowId = (byUser ?? [])[0]?.id ?? null;
   }
-  if (studentRowId) {
+  const identity = {
+    prospect_id: prospect.id, parent_name: parentName, parent_email: normalizedParentEmail || null, parent_phone: parentPhone,
+    phone: studentPhone, gender: prospect.gender ?? null, age: prospect.age ?? null,
+  };
+  // A learner we already know: the first answer stays, and the form only fills what we did not have.
+  if (known) {
+    await fillLearnerBlanks(admin, studentRowId, identity);
+    for (const key of [...Object.keys(identity), 'full_name', 'name']) delete studentPayload[key];
+  }
+  if (keptHome) {
+    // Their school, class and grade are not this programme's to change.
+  } else if (studentRowId) {
     const { error: updateErr } = await admin.from('students').update(studentPayload).eq('id', studentRowId);
     if (updateErr) {
       console.error('[onboardSummerStudent] Failed to update students row:', updateErr.message);
@@ -686,7 +706,13 @@ export async function onboardSummerStudent(
   }
 
   // ── 5. Link parent ↔ student (multi-child model) ──
-  if (parent && studentRowId) {
+  if (otherParent) {
+    // Their record names another parent email. Staff decide who the parent is; the child joins all the same.
+    await askOffice(admin, {
+      key: `join-parent:${prospect.id}`, title: `Check the parent of ${fullNameTrimmed}`, url: '/dashboard/parents',
+      message: `${parentName} (${normalizedParentEmail}) registered ${fullNameTrimmed} for ${programmeLabel}. Our record has a different parent email. The child has joined; say if this person is also the parent.`,
+    });
+  } else if (parent && studentRowId) {
     try {
       await syncExplicitParentStudentLink(admin, parent.id, studentRowId, {
         source: 'summer-school.onboard',
@@ -694,7 +720,13 @@ export async function onboardSummerStudent(
     } catch (err) {
       console.error('[onboardSummerStudent] parent-student link failed:', err);
       // Conflict means another parent already owns this child — surface so staff can fix.
-      if (isParentLinkConflict(err)) throw err;
+      if (isParentLinkConflict(err) && !keptHome) throw err;
+      if (isParentLinkConflict(err)) {
+        await askOffice(admin, {
+          key: `join-parent:${prospect.id}`, title: `Check the parent of ${fullNameTrimmed}`, url: '/dashboard/parents',
+          message: `${parentName} (${normalizedParentEmail}) registered ${fullNameTrimmed} for ${programmeLabel}, but another parent account is already joined to this child. The child has joined; say if this person is also the parent.`,
+        });
+      }
     }
   }
 
@@ -726,6 +758,16 @@ export async function onboardSummerStudent(
       programmeEnrollment.reason || 'no matching programme',
     );
   }
+  if (studentCreated) {
+    const twins = await sameNameElsewhere(admin, fullNameTrimmed, studentPortalId).catch(() => []);
+    if (twins.length) {
+      await askOffice(admin, {
+        key: `join-same-name:${studentPortalId}`, title: `Is ${fullNameTrimmed} already our learner?`, url: '/dashboard/students',
+        message: `${fullNameTrimmed} just joined ${programmeLabel} with a new account. We also have ${twins.map((t) => `${t.full_name} at ${t.school_name ?? 'another school'}`).join(', ')}. If it is the same child, join the two accounts.`,
+      });
+    }
+  }
+
   // ── 7. Archive credentials for staff resend (only when freshly created) ──
   try {
     const batchLabel = `${programmeLabel} — Auto-Onboard`;
@@ -856,7 +898,7 @@ export async function onboardSummerStudent(
   }
   return {
     parent,
-    student: { id: studentPortalId, studentRowId, email: studentEmail, password: studentCreated ? studentPw : null, created: studentCreated },
+    student: { id: studentPortalId, studentRowId, email: studentEmail, password: studentCreated ? studentPw : null, created: studentCreated, keptHome },
     schoolId: school.id,
     schoolName: school.name,
     classId,

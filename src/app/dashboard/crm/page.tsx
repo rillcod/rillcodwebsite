@@ -3,12 +3,11 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
-import { createClient } from '@/lib/supabase/client';
 import {
   Users, Plus, Phone, Mail, MessageSquare,
   Loader2, Paperclip, Download, Trash2, X, Building2,
   CheckCircle, AlertCircle, Clock,
-  Send, StickyNote, Calendar, Edit3, Save, ChevronDown,
+  Send, Calendar, Edit3, Save, ChevronDown,
   Briefcase, Tag, UserPlus,
   ArrowLeft, CheckSquare, Circle, Sparkles,
 } from 'lucide-react';
@@ -21,6 +20,8 @@ import {
 import { computeCrmStageCounts, crmStageMeta, CRM_SOURCE_CFG, type CrmStats } from '@/lib/crm/ui';
 import { CrmListToolbar } from '@/components/crm/CrmListToolbar';
 import { CrmMergePanel } from '@/components/crm/CrmMergePanel';
+import { WriteToContacts } from '@/components/crm/WriteToContacts';
+import type { FamilyChild } from '@/lib/crm/family-message';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
@@ -43,16 +44,9 @@ type CRMContact = {
   created_at?: string;
   pipeline_stage?: string;
   metadata?: Record<string, any>;
-};
-
-type Interaction = {
-  id: string;
-  contact_id: string;
-  type: 'note' | 'call' | 'email' | 'meeting' | 'whatsapp';
-  direction: 'inbound' | 'outbound';
-  content: string;
-  staff_name?: string;
-  created_at: string;
+  family?: FamilyChild[];
+  /** None of this family's children is in a class now. */
+  past_family?: boolean;
 };
 
 type TimelineItem = {
@@ -182,7 +176,6 @@ export default function CRMPage() {
   const { profile } = useAuth();
   const office = useOfficeOptional();
   const redirecting = useOfficeAdminRedirect({ workspace: 'crm' });
-  const supabase = createClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ── Contact list state ─────────────────────────────────────────
@@ -244,13 +237,7 @@ export default function CRMPage() {
   // ── Edit contact ───────────────────────────────────────────────
   const [editMode, setEditMode]   = useState(false);
   const [editName, setEditName]   = useState('');
-  const [showEmailModal, setShowEmailModal] = useState(false);
-  const [emailSubject, setEmailSubject] = useState('');
-  const [emailMessage, setEmailMessage] = useState('');
-  const [emailFollowUpDays, setEmailFollowUpDays] = useState<number>(3);
-  const [sendingEmail, setSendingEmail] = useState(false);
-  const [emailNotice, setEmailNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [broadcastMode, setBroadcastMode] = useState(false);
+  const [writing, setWriting] = useState<{ people: CRMContact[]; start: string } | null>(null);
   const [crmSessionOnly, setCrmSessionOnly] = useState(true);
   const crmSessionBoundary = useMemo(() => getSessionBoundary(), []);
 
@@ -264,129 +251,18 @@ export default function CRMPage() {
     });
   }, [contacts, crmSessionOnly, crmSessionBoundary]);
 
-  const realEmailContacts = useMemo(
-    () =>
-      scopedContacts.filter((c) => {
-        const em = String(c.email || '').trim().toLowerCase();
-        if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return false;
-        if (em.endsWith('@rillcod.com') && em !== 'support@rillcod.com') return false;
-        return true;
-      }),
-    [scopedContacts],
-  );
-
-  const openEmailComposer = (
-    preset?: 'partnership' | 'parent' | 'invoice' | 'reengage',
-    isBroadcast = false,
-  ) => {
-    if (!isBroadcast && !selected?.email) return;
-    setBroadcastMode(isBroadcast);
-    const firstName = isBroadcast ? 'there' : selected?.full_name.split(' ')[0] || 'there';
-    const schoolLabel = isBroadcast ? 'your school' : selected?.school_name || selected?.full_name || 'your school';
-    if (preset === 'partnership') {
-      setEmailSubject(`STEM & Robotics Partnership Next Steps — ${schoolLabel}`);
-      setEmailMessage(
-        `Hello ${firstName},\n\nThank you for connecting with Rillcod Technologies regarding STEM, Coding & Robotics education for ${schoolLabel}.\n\nWe would love to confirm our onboarding schedule and share the curriculum plan for this term. Please reply with a convenient time for a brief call or school visit.\n\nWarm regards,\nRillcod Technologies Team`,
-      );
-      setEmailFollowUpDays(3);
-    } else if (preset === 'parent') {
-      setEmailSubject(`Rillcod Technologies — Parent Portal & Term Progress Access`);
-      setEmailMessage(
-        `Hello ${firstName},\n\nThank you for partnering with Rillcod Technologies for your child's STEM & Coding journey.\n\nYou can verify your parent contact and check your child's progress reports anytime at https://www.rillcod.com/result-check using their student RC number.\n\nPlease reply if you need any assistance.\n\nWarm regards,\nRillcod Technologies Team`,
-      );
-      setEmailFollowUpDays(5);
-    } else if (preset === 'invoice') {
-      setEmailSubject(`Friendly Term Billing & Invoice Check-In — ${schoolLabel}`);
-      setEmailMessage(
-        `Hello ${firstName},\n\nThis is a friendly check-in regarding your current term invoice with Rillcod Technologies. Please let us know if you need a fresh copy of the invoice or payment confirmation receipt.\n\nThank you for your continued partnership.\n\nBest regards,\nRillcod Finance & Partnerships`,
-      );
-      setEmailFollowUpDays(3);
-    } else if (preset === 'reengage') {
-      setEmailSubject(`New Session STEM & Coding Enrollment — Rillcod Technologies`);
-      setEmailMessage(
-        `Hello ${firstName},\n\nEnrollment for the new session at Rillcod Technologies is now open! Our hands-on Robotics, Web Development, and Coding tracks are ready for learners across Basic, JSS, and SS levels.\n\nReply to this email or message us on WhatsApp and we'll reserve a spot right away.\n\nWarm regards,\nRillcod Technologies Team`,
-      );
-      setEmailFollowUpDays(5);
-    } else {
-      setEmailSubject(`Following up from Rillcod Technologies`);
-      setEmailMessage(`Hello ${firstName},\n\n`);
-      setEmailFollowUpDays(3);
-    }
-    setEmailNotice(null);
-    setShowEmailModal(true);
+  const hasRealEmail = (c: { email?: string }) => {
+    const em = String(c.email || '').trim().toLowerCase();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) && !(em.endsWith('@rillcod.com') && em !== 'support@rillcod.com');
   };
-
-  const handleSendCrmEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (broadcastMode) {
-      const batch = realEmailContacts.slice(0, 25);
-      if (batch.length === 0) return;
-      if (!confirm(`Send this branded email to ${batch.length} real-mailbox contact${batch.length === 1 ? '' : 's'} now?`)) return;
-      setSendingEmail(true);
-      setEmailNotice(null);
-      let sent = 0;
-      let failed = 0;
-      try {
-        for (const recipient of batch) {
-          try {
-            const res = await fetch('/api/crm/email', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                to: recipient.email,
-                subject: emailSubject.trim(),
-                message: emailMessage.trim(),
-                contact_id: recipient.id,
-                contact_name: recipient.full_name,
-                contact_type: crmContactTypeFromRole(recipient.role),
-                follow_up_days: emailFollowUpDays,
-              }),
-            });
-            if (res.ok) sent += 1;
-            else failed += 1;
-          } catch {
-            failed += 1;
-          }
-        }
-        setEmailNotice({
-          type: sent > 0 ? 'success' : 'error',
-          text: `Sent ${sent}/${batch.length} branded email${sent === 1 ? '' : 's'}${failed ? ` (${failed} undeliverable)` : ''}.`,
-        });
-      } finally {
-        setSendingEmail(false);
-      }
-      return;
-    }
-
-    if (!selected?.email) return;
-    setSendingEmail(true);
-    setEmailNotice(null);
-    try {
-      const res = await fetch('/api/crm/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: selected.email,
-          subject: emailSubject.trim(),
-          message: emailMessage.trim(),
-          contact_id: selected.id,
-          contact_name: selected.full_name,
-          contact_type: crmContactTypeFromRole(selected.role),
-          follow_up_days: emailFollowUpDays,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not send email.');
-      setEmailNotice({ type: 'success', text: json.message || 'Email sent!' });
-      setTimeout(() => {
-        setShowEmailModal(false);
-        setEmailNotice(null);
-      }, 1100);
-    } catch (err: any) {
-      setEmailNotice({ type: 'error', text: err?.message || 'Failed to send email.' });
-    } finally {
-      setSendingEmail(false);
-    }
+  // Everybody shown whom we can reach, except those who asked us to stop.
+  const reachable = scopedContacts.filter((c) => (hasRealEmail(c) || c.phone || c.phone_number) && c.metadata?.quiet !== true && c.role !== 'student');
+  const setQuiet = async (contact: CRMContact, quiet: boolean) => {
+    const res = await fetch('/api/crm/contacts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contact_id: contact.id, quiet }) }).catch(() => null);
+    if (!res?.ok) { alert('That was not saved. Please try again.'); return; }
+    const change = (c: CRMContact) => (c.id === contact.id ? { ...c, metadata: { ...c.metadata, quiet } } : c);
+    setContacts((now) => now.map(change));
+    setSelected((now) => (now ? change(now) : now));
   };
 
   const [editEmail, setEditEmail] = useState('');
@@ -669,7 +545,7 @@ export default function CRMPage() {
       const list = (json.students ?? []) as { id: string; full_name: string; section_class: string | null }[];
       setAllStudents(list);
       setStudentOptions(list.slice(0, 40));
-    } catch (err: any) {
+    } catch {
       setLinkError('Failed to load students list');
     } finally {
       setStudentsLoading(false);
@@ -1107,11 +983,11 @@ export default function CRMPage() {
         )}
 
         {/* Which session, and one email to everybody shown */}
-        <div className="px-3 sm:px-4 pb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        <div className="px-3 sm:px-4 pb-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setCrmSessionOnly((v) => !v)}
-            className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-black border transition-colors ${
+            className={`min-h-11 shrink-0 rounded-xl border px-3 text-sm font-semibold transition-colors ${
               crmSessionOnly
                 ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
                 : 'bg-background border-border text-muted-foreground hover:text-foreground'
@@ -1119,14 +995,14 @@ export default function CRMPage() {
           >
             {crmSessionOnly ? `Only this session (${crmSessionBoundary.periodLabel})` : 'Every session'}
           </button>
-          {realEmailContacts.length > 0 && (
+          {reachable.length > 0 && (
             <button
               type="button"
-              onClick={() => openEmailComposer('reengage', true)}
-              className="shrink-0 ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black transition-colors"
+              onClick={() => setWriting({ people: reachable, start: stageFilter === 'churned' ? 'come-back' : 'reengage' })}
+              className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
-              <Mail size={11} />
-              Email the people shown ({Math.min(realEmailContacts.length, 25)}{realEmailContacts.length > 25 ? `/${realEmailContacts.length}` : ''})
+              <Mail size={14} />
+              Write to {reachable.length} {reachable.length === 1 ? 'person' : 'people'}
             </button>
           )}
         </div>
@@ -1247,6 +1123,7 @@ export default function CRMPage() {
                                   )}
                                 </div>
                                 <div className="space-y-0.5">
+                                  {c.family?.length ? <p className="break-words text-xs text-foreground">{c.family.map((child) => child.name).join(', ')}{c.metadata?.quiet === true ? ' · asked us to stop writing' : ''}</p> : null}
                                   {(c.phone || c.phone_number) && (
                                     <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
                                       <Phone size={8} className="shrink-0 text-emerald-600/70 dark:text-emerald-400/70" />
@@ -1313,30 +1190,12 @@ export default function CRMPage() {
                     </div>
                   </div>
                   <div className="flex w-full flex-wrap items-center gap-1.5 md:w-auto md:shrink-0">
-                    {selected.email && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openEmailComposer(
-                            selected.role === 'school'
-                              ? 'partnership'
-                              : selected.role === 'parent'
-                              ? 'parent'
-                              : 'reengage',
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary/10 border border-primary/25 text-primary text-[11px] font-bold hover:bg-primary/20 transition-colors"
-                        title="Send branded email & schedule follow-up"
-                      >
-                        <Mail size={12} /> Email
+                    {(hasRealEmail(selected) || selected.phone || selected.phone_number) && selected.metadata?.quiet !== true && (
+                      <button type="button"
+                        onClick={() => setWriting({ people: [selected], start: selected.past_family ? 'come-back' : selected.role === 'school' ? 'partnership' : selected.role === 'parent' ? 'parent' : 'reengage' })}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                        <MessageSquare size={14} /> Write
                       </button>
-                    )}
-                    {(selected.phone || selected.phone_number) && (
-                      <a href={`https://wa.me/${normalizeWaPhone(selected.phone || selected.phone_number)}`}
-                        target="_blank" rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/20 transition-colors" title="WhatsApp">
-                        <MessageSquare size={12} /> WhatsApp
-                      </a>
                     )}
                     <button
                       type="button"
@@ -1375,6 +1234,12 @@ export default function CRMPage() {
                   </div>
                 </div>
 
+                {selected.past_family && <p className="mt-2 text-sm text-foreground">Past family. {selected.family!.map((child) => [child.name, child.school, child.className].filter(Boolean).join(', ')).join('; ')}. This changes by itself if a child comes back.</p>}
+                {['parent', 'lead'].includes(selected.role) && (
+                  <button type="button" onClick={() => void setQuiet(selected, selected.metadata?.quiet !== true)} className="mt-1 min-h-11 text-sm font-semibold text-primary underline">
+                    {selected.metadata?.quiet === true ? 'They asked us to stop writing. Allow messages again' : 'They asked us to stop writing'}
+                  </button>
+                )}
                 {/* Tags */}
                 {(selected.metadata?.tags || []).length > 0 && (
                   <div className="flex gap-1 mt-2 flex-wrap">
@@ -1417,7 +1282,7 @@ export default function CRMPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {[
                             ['Full name *', editName, setEditName, 'text'],
-                            ['Email', editEmail, setEditEmail, 'email'],
+                            ['Their own email', editEmail, setEditEmail, 'email'],
                             ['Phone / WhatsApp', editPhone, setEditPhone, 'tel'],
                             ['School', editSchool, setEditSchool, 'text'],
                             ['Class', editClass, setEditClass, 'text'],
@@ -1866,7 +1731,7 @@ export default function CRMPage() {
               <div className="grid grid-cols-1 gap-3">
                 {([
                   ['Full name *', newName, setNewName, 'text', true],
-                  ['Email', newEmail, setNewEmail, 'email', false],
+                  ['Their own email', newEmail, setNewEmail, 'email', false],
                   ['Phone / WhatsApp', newPhone, setNewPhone, 'tel', false],
                   ['Class / Year (hint)', newClass, setNewClass, 'text', false],
                 ] as [string, string, (v: string) => void, string, boolean][]).map(([label, val, setter, type]) => (
@@ -2017,138 +1882,7 @@ export default function CRMPage() {
           </div>
         </div>
       )}
-      {/* Quick Branded Email & Auto-Follow-Up Composer Modal (Single or Filtered Broadcast) */}
-      {showEmailModal && (broadcastMode || selected?.email) && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={broadcastMode ? 'Send broadcast email to filtered contacts' : `Send email to ${selected?.full_name || 'contact'}`}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-        >
-          <div className="w-full max-w-xl rounded-2xl border border-border bg-card shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
-            <div className="px-5 py-3.5 border-b border-border bg-primary/5 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-black uppercase tracking-widest text-primary">
-                  {broadcastMode ? 'Rillcod Stage / Filtered Broadcast Email' : 'Rillcod Branded Email & Follow-Up'}
-                </p>
-                <p className="text-sm font-black text-foreground truncate">
-                  {broadcastMode
-                    ? `To: ${Math.min(realEmailContacts.length, 25)} real-mailbox contact${Math.min(realEmailContacts.length, 25) === 1 ? '' : 's'} (internal IDs auto-skipped)`
-                    : `To: ${selected?.full_name} (${selected?.email})`}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close email composer"
-                onClick={() => setShowEmailModal(false)}
-                className="p-1.5 rounded-lg border border-border bg-background text-muted-foreground hover:text-foreground"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSendCrmEmail} className="p-5 space-y-4 overflow-y-auto">
-              {/* 1-Tap Marketing & Follow-Up Templates */}
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-                  Quick Templates
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'partnership', label: 'School Partnership' },
-                    { id: 'parent', label: 'Parent Result Check' },
-                    { id: 'invoice', label: 'Billing Follow-Up' },
-                    { id: 'reengage', label: 'Re-Engage Lead' },
-                  ].map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => openEmailComposer(tpl.id as any, broadcastMode)}
-                      className="px-2.5 py-1 rounded-full border border-border bg-muted/50 hover:bg-primary/10 hover:border-primary/40 text-[11px] font-bold text-foreground transition-colors"
-                    >
-                      {tpl.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-                  Subject *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-                  Message *
-                </label>
-                <textarea
-                  rows={6}
-                  required
-                  value={emailMessage}
-                  onChange={(e) => setEmailMessage(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground focus:outline-none focus:border-primary resize-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5">
-                <span className="text-xs font-bold text-foreground">
-                  Auto-schedule follow-up reminder:
-                </span>
-                <select
-                  aria-label="Follow-up reminder schedule"
-                  value={emailFollowUpDays}
-                  onChange={(e) => setEmailFollowUpDays(Number(e.target.value))}
-                  className="h-9 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground"
-                >
-                  <option value={0}>No follow-up task</option>
-                  <option value={2}>In 2 days</option>
-                  <option value={3}>In 3 days (Recommended)</option>
-                  <option value={5}>In 5 days</option>
-                  <option value={7}>In 7 days</option>
-                </select>
-              </div>
-
-              {emailNotice && (
-                <div
-                  className={`rounded-xl border px-3.5 py-2 text-xs font-bold ${
-                    emailNotice.type === 'success'
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-                      : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {emailNotice.text}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowEmailModal(false)}
-                  className="min-h-10 px-4 py-2 rounded-xl border border-border bg-card text-xs font-bold text-muted-foreground hover:text-foreground"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={sendingEmail}
-                  className="min-h-10 inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-black uppercase tracking-wider shadow-sm"
-                >
-                  <Send size={13} />
-                  {sendingEmail ? 'Sending…' : 'Send Branded Email'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {writing && <WriteToContacts {...writing} hasEmail={hasRealEmail} onClose={() => setWriting(null)} onSent={() => { if (selected) void selectContact(selected); }} />}
     </div>
   );
 }

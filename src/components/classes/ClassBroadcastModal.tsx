@@ -78,7 +78,7 @@ export function ClassBroadcastModal({
         </div>
 
         {/* Form & List */}
-        <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto custom-scrollbar">
+        <div className="p-6 space-y-4 max-h-[60dvh] overflow-y-auto custom-scrollbar">
           <div>
             <label className="block text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-1.5">
               Broadcast Message

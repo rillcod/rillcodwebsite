@@ -97,6 +97,27 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       });
     }
 
+    if (['check_finish', 'finish', 'reopen'].includes(body.action)) {
+      const { data: done, error: failed } = body.action === 'reopen'
+        ? await (sb as any).rpc('reopen_special_programme', { p_page: id, p_actor: admin.id })
+        : await (sb as any).rpc('finish_special_programme', { p_page: id, p_actor: admin.id, p_check: body.action === 'check_finish' });
+      if (failed) return NextResponse.json({ error: failed.message }, { status: 409 });
+      if (body.action === 'check_finish') return NextResponse.json({ data: done });
+      return NextResponse.json({ data: await enrichPageForAdmin(await getSpecialProgramById(id)), done });
+    }
+
+    // New dates or a fresh publish would take new families into classes that are closed.
+    if (body.ends_on || body.registration_deadline || body.launch_teaching === true || body.set_featured === true || body.is_featured === true) {
+      const { data: finished, error: finishedError } = await sb.from('academic_offerings').select('id')
+        .eq('special_program_page_id', id).eq('status', 'completed').maybeSingle();
+      if (finishedError) return NextResponse.json({ error: finishedError.message }, { status: 500 });
+      const today = new Date().toISOString().slice(0, 10);
+      const runsAgain = [body.ends_on, body.registration_deadline].some((day) => day && String(day) >= today);
+      if (finished && (runsAgain || body.launch_teaching === true || body.set_featured === true || body.is_featured === true)) {
+        return NextResponse.json({ error: 'This programme is finished. Open it again first, or make a new one for the next group.' }, { status: 409 });
+      }
+    }
+
     if (body.set_featured === true) {
       const { data: beforeFeature } = await sb
         .from('special_program_pages')

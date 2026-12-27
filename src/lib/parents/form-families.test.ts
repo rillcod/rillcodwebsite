@@ -4,7 +4,7 @@ vi.mock('@/lib/sync/student-parent-identity', () => ({ correctChildFromForm: vi.
 vi.mock('@/lib/parents/links', () => ({ isParentLinkConflict: () => false, syncExplicitParentStudentLink: vi.fn() }));
 vi.mock('@/lib/consent/lead-child-links', () => ({ upsertLeadChildLink: vi.fn() }));
 vi.mock('@/lib/audit/log', () => ({ logAudit: vi.fn() }));
-import { formFamilies, straightenLines, type Lead, type Learner, type Parent } from './form-families';
+import { formFamilies, linesToClose, straightenLines, type Lead, type Learner, type Parent } from './form-families';
 
 const mum: Parent = { id: 'mum', full_name: 'Mrs Obi', email: 'mum@x.test', phone: null };
 const ada: Learner = { id: 'ada', rowId: 'r-ada', full_name: 'Adaeze Chioma Obi', school_id: 's', parent_phone: null, parent_email: null };
@@ -15,7 +15,9 @@ describe('joining a parent to the child on their form', () => {
   it('joins on its own only with a second proof', () => {
     expect(find([form()])).toMatchObject([{ sure: false }]);
     expect(find([form({ matched_parent_id: 'mum' })])).toMatchObject([{ sure: true }]);
-    expect(find([form({}, { parent_whatsapp: '0803 123 4567' })], { ...ada, parent_phone: '+2348031234567' })).toMatchObject([{ sure: true }]);
+    expect(find([form()], { ...ada, parent_phone: '+2348031234567' }, [{ ...mum, phone: '0803 123 4567' }])).toMatchObject([{ sure: true }]);
+    // Anybody can type a number on an open form.
+    expect(find([form({}, { parent_whatsapp: '0803 123 4567' })], { ...ada, parent_phone: '+2348031234567' })).toMatchObject([{ sure: false }]);
   });
   it('asks when we hold another contact for the child, or two parents name them', () => {
     expect(find([form({ matched_parent_id: 'mum' })], { ...ada, parent_phone: '08099999999' })).toMatchObject([{ sure: false }]);
@@ -34,4 +36,19 @@ it('puts brothers back on their own lines', () => {
   const names = new Map([['a', 'Ada Obi'], ['i', 'Ikenna Obi']]);
   expect(straightenLines(['Ada Obi', 'Ikenna Obi'], [line('1', 0, 'i'), line('2', 1, 'a')], names).map((l) => [l.student_portal_user_id, l.child_index])).toEqual([['i', 1], ['a', 0]]);
   expect(straightenLines(['Ada Obi', 'Ikenna Obi'], [line('1', 0, 'a'), line('2', 1, 'i')], names)).toEqual([]);
+});
+
+it('does not trust an account the system joined by itself, so one form cannot collect other children', () => {
+  const lead = form({ matched_parent_id: 'mum' });
+  const world = { leads: [lead], learners: [ada], parents: [mum], heldBy: new Map<string, string>() };
+  expect(formFamilies(world)[0].sure).toBe(true);
+  expect(formFamilies({ ...world, joinedAlone: new Set(['f']) })[0].sure).toBe(false);
+  expect(formFamilies({ ...world, refused: new Set(['f:ada']) })).toEqual([]);
+});
+
+it('closes a line only when the same parent already has the child', () => {
+  const world = { leads: [form()], learners: [ada], parents: [mum], closed: new Set<string>() };
+  expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'mum']]) })).toMatchObject([{ leadId: 'f', childIndex: 0, learnerId: 'ada', parentId: 'mum' }]);
+  expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'other']]) })).toEqual([]);
+  expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'mum']]), closed: new Set(['f:0']) })).toEqual([]);
 });

@@ -95,7 +95,7 @@ async function handleRequest(req: NextRequest) {
   // every night instead of moving through the programme.
   const { data: plans, error } = await db
     .from('lesson_plans')
-    .select('id, term_start, term_end, class_id, status, metadata, plan_data, curriculum_release_id, sessions_per_week, academic_offering_periods:offering_period_id(starts_on)')
+    .select('id, term_start, term_end, class_id, status, metadata, plan_data, curriculum_release_id, sessions_per_week, academic_offering_periods:offering_period_id(starts_on, ends_on)')
     .in('status', ['draft', 'published']);
 
   if (error) {
@@ -206,6 +206,7 @@ async function handleRequest(req: NextRequest) {
   const duePlans = enabledPlans.filter((plan) => !teachingIsOver({
     classStatus: (classById.get(plan.class_id) as { status?: string } | undefined)?.status,
     termEnd: plan.term_end ?? null,
+    periodEnd: [(plan as any).academic_offering_periods].flat()[0]?.ends_on ?? null,
   }));
   const prepared = duePlans.map((plan) => {
     const meta = (plan.metadata ?? {}) as Record<string, unknown>;

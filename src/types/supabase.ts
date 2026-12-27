@@ -20614,11 +20614,12 @@ export type Database = {
           opted_in_at: string | null
           opted_out: boolean | null
           opted_out_at: string | null
-          phone_number: string
+          phone_number: string | null
           portal_user_id: string | null
           school_name: string | null
           unread_count: number | null
           updated_at: string | null
+          user_seen_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -20631,11 +20632,12 @@ export type Database = {
           opted_in_at?: string | null
           opted_out?: boolean | null
           opted_out_at?: string | null
-          phone_number: string
+          phone_number?: string | null
           portal_user_id?: string | null
           school_name?: string | null
           unread_count?: number | null
           updated_at?: string | null
+          user_seen_at?: string | null
         }
         Update: {
           assigned_staff_id?: string | null
@@ -20647,11 +20649,12 @@ export type Database = {
           opted_in_at?: string | null
           opted_out?: boolean | null
           opted_out_at?: string | null
-          phone_number?: string
+          phone_number?: string | null
           portal_user_id?: string | null
           school_name?: string | null
           unread_count?: number | null
           updated_at?: string | null
+          user_seen_at?: string | null
         }
         Relationships: [
           {

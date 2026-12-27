@@ -37,9 +37,12 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
     lsKey: `${LS_KEY}:${cta.slug || 'featured'}`,
     receiptInputId: "popup-receipt-upload",
     specialProgramSlug: cta.slug || undefined,
+    pricingPage: cta.fees ?? undefined,
     ageMin: cta.ageMin,
     ageMax: cta.ageMax,
   });
+  const onlineLabels = { total: cta.onlineFeeLabel };
+  const onsiteLabels = { total: cta.onsiteFeeLabel };
   const {
     form, setForm, loading, bankAccounts, isSuccess, setIsSuccess, successInfo,
     attempted, setAttempted, emailHint, setEmailHint, schoolsList, focusedSchoolIdx, setFocusedSchoolIdx,
@@ -190,7 +193,7 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
 
   return (
     <div className="fixed inset-0 bg-foreground/35 dark:bg-black/70 backdrop-blur-sm z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div role="dialog" aria-modal="true" className="bg-card text-card-foreground border border-border w-full max-w-3xl max-h-[92vh] overflow-y-auto relative shadow-2xl border-t-8 border-t-primary rounded-t-3xl sm:rounded-none">
+      <div role="dialog" aria-modal="true" className="bg-card text-card-foreground border border-border w-full max-w-3xl max-h-[92dvh] overflow-y-auto relative shadow-2xl border-t-8 border-t-primary rounded-t-3xl sm:rounded-none">
 
         <button
           onClick={handleClose}
@@ -214,8 +217,7 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-black text-foreground tracking-tighter leading-[0.9] mb-5 uppercase">
-            LEVEL UP <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary">THIS SUMMER.</span>
+            {cta.title}
           </h1>
 
           <p className="max-w-xl text-muted-foreground font-medium text-sm sm:text-base leading-relaxed">
@@ -224,11 +226,11 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-10">
             {[
-              { icon: Calendar, text: "June 28th, 2026", sub: "Cohort Start Date" },
-              { icon: Calendar, text: "July 1st, 2026", sub: "Registration Deadline" },
-              { icon: Calendar, text: "September 7th, 2026", sub: "Programme Ending Date" },
+              { icon: Calendar, text: cta.startsLabel, sub: "Starts" },
+              { icon: Calendar, text: cta.deadlineLabel, sub: "Register before" },
+              { icon: Calendar, text: cta.endsLabel, sub: "Ends" },
               { icon: MapPin, text: "Online & Onsite", sub: "Flexible Attendance" },
-            ].map((item, i) => (
+            ].filter((item) => item.text).map((item, i) => (
               <div key={i} className="p-5 bg-muted/30 border border-border">
                 <item.icon className="w-4 h-4 text-primary mb-3" />
                 <div className="text-[10px] font-black text-foreground uppercase tracking-widest">{item.text}</div>
@@ -505,17 +507,11 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
                           <select name="preferredMode" required value={form.preferredMode} onChange={handleChange}
                             className={inputCls(attempted && !form.preferredMode) + " appearance-none cursor-pointer select-premium"}>
                             <option value="">Select Mode</option>
-                            <option value="Online">Online (Remote) — ₦50,000 · Batch B · Tue / Thu / Sat</option>
-                            <option value="Onsite">Onsite (In-Person centre) — ₦40,000 for the cohort</option>
-                            <option value="Hybrid">Hybrid (Once in 3 weeks check-up)</option>
+                            <option value="Online">Online, from home: {onlineLabels.total}</option>
+                            <option value="Onsite">At our centre: {onsiteLabels.total}</option>
+                            <option value="Hybrid">Online, with a visit to the centre every 3 weeks: {onlineLabels.total}</option>
                           </select>
                           {attempted && !form.preferredMode && <p className="text-rose-600 dark:text-rose-400 text-[9px] font-bold mt-1">Mode is required</p>}
-                          {(form.preferredMode === 'Online' || form.preferredMode === 'Hybrid') && (
-                            <div className="bg-amber-500/5 border border-amber-500/20 p-2.5 rounded-lg text-[9px] text-foreground/80 mt-2 leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200">
-                              <strong className="text-amber-600 dark:text-amber-400">Batch B · 2nd cohort</strong>
-                              {' — '}Classes tentatively Tuesday, Thursday &amp; Saturday.
-                            </div>
-                          )}
                           {(form.preferredMode === 'Onsite' || form.preferredMode === 'Hybrid') && (
                             <div className="bg-emerald-500/5 border border-emerald-500/20 p-2.5 rounded-lg text-[9px] text-foreground/80 mt-2 leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 flex gap-2">
                               <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />

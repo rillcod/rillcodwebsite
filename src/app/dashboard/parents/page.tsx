@@ -117,7 +117,7 @@ function LinkStudentModal({
 
   return (
     <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="w-full max-w-sm bg-card border border-border shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" className="w-full max-w-sm bg-card border border-border shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
           <h2 className="text-sm font-black uppercase tracking-widest text-foreground">Link Student</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><XMarkIcon className="w-5 h-5" /></button>
@@ -295,7 +295,7 @@ function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () 
 
   return (
     <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="w-full max-w-2xl bg-card border border-border shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" className="w-full max-w-2xl bg-card border border-border shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border sticky top-0 bg-card z-10">
           <h2 className="text-sm font-black uppercase tracking-widest text-foreground">Bulk Import Parents</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
@@ -355,7 +355,7 @@ function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () 
                 <table className="w-full text-xs">
                   <thead className="bg-muted">
                     <tr>
-                      {['Name', 'Email', 'Phone', 'Student', 'Relationship'].map(h => (
+                      {['Name', 'Parent\u2019s email', 'Phone', 'Learner', 'Relationship'].map(h => (
                         <th key={h} className="text-left px-3 py-2 text-[9px] font-black uppercase tracking-widest text-muted-foreground">{h}</th>
                       ))}
                     </tr>
@@ -474,12 +474,11 @@ export default function ParentsPage() {
   const [opening, setOpening] = useState<string | null>(null);
   /** Opens this parent's own chat in the Inbox. */
   const openChat = async (parent: Parent) => {
-    if (!parent.phone) { alert(`${parent.full_name} has no phone number yet. Add one with Edit.`); return; }
     setOpening(parent.id);
     try {
-      const res = await fetch('/api/inbox/conversation', {
+      const res = await fetch('/api/inbox/threads', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: parent.phone, contact_name: parent.full_name, portal_user_id: parent.id }),
+        body: JSON.stringify({ person_id: parent.id }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.data?.id) { alert(json.error || 'The chat could not be opened. Try again.'); return; }
@@ -924,7 +923,7 @@ export default function ParentsPage() {
             onClick={() => setShowSlide(false)}
           />
           {/* Panel */}
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[92vh] w-full bg-background border-t border-border shadow-2xl flex flex-col overflow-hidden rounded-t-3xl sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:max-w-2xl sm:border-l sm:border-t-0 sm:rounded-none">
+          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] w-full bg-background border-t border-border shadow-2xl flex flex-col overflow-hidden rounded-t-3xl sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:max-w-2xl sm:border-l sm:border-t-0 sm:rounded-none">
             {/* Header */}
             <div className="flex items-start sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border bg-card flex-shrink-0">
               <div className="flex items-center gap-3">

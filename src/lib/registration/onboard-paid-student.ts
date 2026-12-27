@@ -11,6 +11,8 @@ import { cleanGrade } from '@/lib/classes/naming';
 import { logAudit } from '@/lib/audit/log';
 import { deliverActivationCredentials } from '@/lib/credentials/activation-credentials';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
+import { findOwnLearner } from '@/lib/programmes/own-learner';
+import { joinOwnLearner } from '@/lib/registration/join-own-learner';
 import { finalizeStudentOnboard } from '@/lib/students/finalize-student-onboard';
 import { ensureParentPortalForStudent } from '@/lib/parents/ensure-parent-portal-account';
 import { isSpecialEnrollment, normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
@@ -123,7 +125,7 @@ export async function onboardPaidRegistrationStudent(
 
   const { data: student, error: fetchErr } = await admin
     .from('students')
-    .select('id, name, full_name, student_email, parent_email, parent_name, parent_phone, user_id, status, school_id, school_name, enrollment_type, current_class, section, grade_level, course_interest, registration_payment_at, registration_paystack_reference, date_of_birth')
+    .select('id, name, full_name, student_email, parent_email, parent_name, parent_phone, user_id, status, school_id, school_name, enrollment_type, current_class, section, grade_level, course_interest, registration_payment_at, registration_paystack_reference, date_of_birth, is_deleted')
     .eq('id', studentId)
     .maybeSingle();
 
@@ -166,6 +168,16 @@ export async function onboardPaidRegistrationStudent(
       enrollmentType: student.enrollment_type || 'online',
       autoEnrolled: source === 'paystack_online_auto',
     };
+  }
+
+  const own = await findOwnLearner(admin, { fullName: student.full_name || student.name || '', parentEmail: student.parent_email, parentPhone: student.parent_phone });
+  const joinedAs = (id: string, loginEmail: string, schoolName: string | null) => ({
+    portalUserId: id, loginEmail, password: '', schoolName, enrollmentType: student.enrollment_type || 'online', autoEnrolled: source === 'paystack_online_auto',
+  });
+  // This form already joined its learner; the payment message can arrive more than once.
+  if (student.is_deleted) {
+    if (own) return joinedAs(own.id, '', student.school_name || null);
+    throw new Error('This registration was removed.');
   }
 
   const originalStudentEmail = student.student_email?.trim();
@@ -268,6 +280,14 @@ export async function onboardPaidRegistrationStudent(
     finalClassId = placed.classId;
     finalClassName = placed.className || finalClassName;
     finalSchoolName = placed.schoolName || finalSchoolName;
+  }
+
+  if (own && normalizeEnrollmentType(student.enrollment_type) === 'online' && finalClassId && finalSchoolId) {
+    const joined = await joinOwnLearner(admin, {
+      own, form: student, classId: finalClassId, className: finalClassName, schoolId: finalSchoolId, schoolName: finalSchoolName, actorId,
+      programme: student.course_interest || finalClassName || 'Online School',
+    });
+    return joinedAs(own.id, joined.loginEmail, finalSchoolName);
   }
 
   const effectiveEnrollmentType = isSummerStudent

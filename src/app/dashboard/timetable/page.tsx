@@ -4,6 +4,7 @@
 import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useLearnerClass } from '@/components/learning/ClassSwitch';
 import { useAuth } from '@/contexts/auth-context';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -293,6 +294,8 @@ export default function TimetablePage() {
     program_id: '',
   });
   const [studentClassOnly, setStudentClassOnly] = useState(true);
+  const { places: myPlaces } = useLearnerClass(profile?.role === 'student' ? profile.class_id : null);
+  const myClassIds = [profile?.class_id, ...myPlaces.map(place => place.class_id)].filter(Boolean) as string[];
 
   const [showTTForm, setShowTTForm] = useState(false);
   const [editingTT, setEditingTT] = useState<Timetable | null>(null);
@@ -752,10 +755,10 @@ export default function TimetablePage() {
       ?? visibleTimetables[0]
       ?? null)
     : (visibleTimetables.find(t => t.id === activeTimetable) ?? visibleTimetables[0] ?? null);
-  const studentHasClassTaggedSlots = isStudent && Boolean(profile?.class_id) && slots.some(s => s.class_id === profile?.class_id);
+  const studentHasClassTaggedSlots = isStudent && slots.some(s => s.class_id && myClassIds.includes(s.class_id));
   const visibleSlots = slots.filter(slot => {
-    if (isStudent && studentClassOnly && studentHasClassTaggedSlots && profile?.class_id) {
-      if (slot.class_id && slot.class_id !== profile.class_id) return false;
+    if (isStudent && studentClassOnly && studentHasClassTaggedSlots) {
+      if (slot.class_id && !myClassIds.includes(slot.class_id)) return false;
     }
     if (!isStudent && scope.program_id) {
       const course = slot.course_id ? courseById.get(slot.course_id) : null;
@@ -1340,7 +1343,7 @@ export default function TimetablePage() {
       {/* ── Timetable Form Modal ── */}
       {showTTForm && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-foreground/35 dark:bg-black/60 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-background border border-border rounded-t-3xl sm:rounded-xl p-6 space-y-5 shadow-2xl">
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-background border border-border rounded-t-3xl sm:rounded-xl p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="font-extrabold text-foreground">{editingTT ? 'Edit Timetable' : 'New Timetable'}</h2>
               <button onClick={() => setShowTTForm(false)} className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted">
@@ -1425,7 +1428,7 @@ export default function TimetablePage() {
       {/* ── Slot Form Modal ── */}
       {showSlotForm && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-foreground/35 dark:bg-black/60 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-background border border-border rounded-t-3xl sm:rounded-xl p-6 space-y-5 shadow-2xl">
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-background border border-border rounded-t-3xl sm:rounded-xl p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-extrabold text-foreground">{editingSlot ? 'Edit Slot' : 'Add Slot'}</h2>

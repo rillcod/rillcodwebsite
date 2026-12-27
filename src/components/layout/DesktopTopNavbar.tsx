@@ -34,7 +34,6 @@ export const PATH_LABELS: Record<string, string> = {
   '/dashboard/learning': 'Learning Center',
   '/dashboard/assignments': 'Assignments',
   '/dashboard/cbt': 'CBT Exams',
-  '/dashboard/path-progress': 'Path Progress',
   '/dashboard/announcements': 'Announcements',
   '/dashboard/office': 'Office Center',
   '/dashboard/reports/builder': 'Write',
@@ -50,6 +49,19 @@ export const STUDENT_PATH_LABELS: Record<string, string> = {
   '/dashboard/assignments': 'My Work',
 };
 
+/** Schools and families read scores; only teachers and the office mark. */
+const READ_ONLY_PATH_LABELS: Record<string, string> = {
+  '/dashboard/grades': 'Scores',
+  '/dashboard/results': 'Report cards',
+};
+
+/** The name of a page as this person knows it, or nothing when it has no special name. */
+export function pathLabelFor(role: string | null | undefined, path: string): string | undefined {
+  if (role === 'student' && STUDENT_PATH_LABELS[path]) return STUDENT_PATH_LABELS[path];
+  if (role !== 'admin' && role !== 'teacher' && READ_ONLY_PATH_LABELS[path]) return READ_ONLY_PATH_LABELS[path];
+  return PATH_LABELS[path];
+}
+
 export function humanizePathLabel(value: string): string {
   return decodeURIComponent(value)
     .replace(/[-_]+/g, ' ')
@@ -63,8 +75,7 @@ export default function DesktopTopNavbar() {
   const pathname = usePathname() || '/dashboard';
   const { profile } = useAuth();
   const currentLabel =
-    (profile?.role === 'student' && STUDENT_PATH_LABELS[pathname])
-    || PATH_LABELS[pathname]
+    pathLabelFor(profile?.role, pathname)
     || humanizePathLabel(pathname.split('/').pop() || '')
     || 'Dashboard';
 

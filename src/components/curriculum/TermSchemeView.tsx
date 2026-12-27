@@ -31,7 +31,7 @@ export interface SchemeStaff {
   programId?: string | null;
   notes: string[];
 }
-export type Scheme = TermScheme & { learners: string[]; staff?: SchemeStaff };
+export type Scheme = TermScheme & { learners: string[]; learnerIds?: string[]; staff?: SchemeStaff };
 
 /** Every change goes to the class plan itself, through the same doors the class pages use. */
 async function send(url: string, method: string, body: unknown): Promise<string | null> {
@@ -206,15 +206,15 @@ function CoverageList({ rows, title, chosen, showSchool, waiting, onOpen }: {
 function NextTermNotice({ next }: { next: { label: string; starts: string; gaps: NextTermGap[] } }) {
   return (
     <section className="space-y-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm sm:px-6">
-      <h2 className="font-bold">{next.label} starts {shortDay(next.starts)} and some topics are not released</h2>
+      <h2 className="font-bold">{next.label} starts {shortDay(next.starts)}. Some topics are not with the classes yet</h2>
       <ul className="list-disc space-y-1 pl-5 leading-6">
         {next.gaps.map((gap) => (
           <li key={gap.courseId}>
-            <Link href={buildReleaseHref({ courseId: gap.courseId })} className="font-bold text-primary hover:underline">{gap.courseTitle}</Link>: {gap.classes} {gap.classes === 1 ? 'class' : 'classes'}
+            <Link href={buildReleaseHref({ courseId: gap.courseId })} className="font-bold text-primary hover:underline">{gap.courseTitle}</Link>: {gap.classes} {gap.classes === 1 ? 'class has' : 'classes have'} {gap.newer ? `topics, but ${gap.newer} on the curriculum page ${gap.newer === 1 ? 'is' : 'are'} newer` : 'no topics at all'}
           </li>
         ))}
       </ul>
-      <p className="leading-6">Tap a course to release it. Until then, these classes will have no topics for {next.label}.</p>
+      <p className="leading-6">Tap a course to look and release. Classes only get what you release.</p>
     </section>
   );
 }
@@ -239,7 +239,7 @@ export function TermSchemeView() {
   const [sheet, setSheet] = useState<SchemeWeek | null>(null);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
-  const scheme = schemes.find((item) => item.id === picked) ?? schemes.find((item) => item.classId === follow) ?? schemes[0];
+  const scheme = schemes.find((item) => item.id === picked) ?? schemes.find((item) => item.classId === follow) ?? schemes.find((item) => item.learnerIds?.includes(asked.get('child') ?? '')) ?? schemes[0];
   const missing = !loading && schemes.length > 0 && !!follow && !schemes.some((item) => item.classId === follow || item.id === picked);
   const shownPlan = scheme?.id ?? '';
   const shownClass = scheme?.classId ?? '';

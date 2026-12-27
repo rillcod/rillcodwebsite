@@ -49,8 +49,8 @@ export async function sendSchoolPartnershipActivation(
     emailChannel: 'external',
     emailSubject: `Your Rillcod School Portal is active — ${input.schoolName}`,
     title: 'Welcome to the Rillcod School Portal',
-    bodyIntro: `Dear ${input.contactName}, <strong style="color:#fff;">${input.schoolName}</strong> is approved on Rillcod. Use the login below to manage your school dashboard, students, and billing.`,
-    appendBodyHtml: `<p style="margin:16px 0 0;font-size:12px;color:#71717a;">Sign in at <a href="${appUrl}/login" style="color:#7c3aed;">${appUrl}/login</a> with the School Administrator role.</p>`,
+    bodyIntro: `Dear ${input.contactName}, ${input.schoolName} is approved on Rillcod. Use the login below to manage your school dashboard, students, and billing.`,
+    appendBodyHtml: `<p style="margin:16px 0 0;font-size:12px;color:#b4b4bd;">Sign in at <a href="${appUrl}/login" style="color:#7c3aed;">${appUrl}/login</a> with the School Administrator role.</p>`,
   });
 
   if (delivery.email) {

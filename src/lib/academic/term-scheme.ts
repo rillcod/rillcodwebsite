@@ -419,18 +419,27 @@ export interface CoverageRow {
   progress?: PlanProgress;
 }
 /** A course whose released curriculum stops before the next term, and how many classes that holds up. */
-export interface NextTermGap { courseId: string; courseTitle: string; classes: number }
+export interface NextTermGap {
+  courseId: string; courseTitle: string; classes: number;
+  /** Topics are released, but this many on the curriculum page are newer. Without it, nothing is released at all. */
+  newer?: number;
+}
 
 /** Courses with nothing released for the part each class does next, worst first. A finished course is not a gap. */
-export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown; nextPart: number }[]): NextTermGap[] {
+export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown; nextPart: number; main?: unknown }[]): NextTermGap[] {
   const gaps = new Map<string, NextTermGap>();
   for (const row of classes) {
-    if (row.nextPart % 3 === 1 || editionWeeks({ terms: row.terms }, row.nextPart).length) continue;
-    const gap = gaps.get(row.courseId) ?? { courseId: row.courseId, courseTitle: row.courseTitle, classes: 0 };
+    if (row.nextPart % 3 === 1) continue;
+    const released = editionWeeks({ terms: row.terms }, row.nextPart);
+    const written = editionWeeks(row.main, row.nextPart);
+    const newer = released.length && written.length ? topicsThatDiffer(released, written) : 0;
+    if (released.length && !newer) continue;
+    const key = `${row.courseId}:${released.length ? 'newer' : 'none'}`;
+    const gap = gaps.get(key) ?? { courseId: row.courseId, courseTitle: row.courseTitle, classes: 0, ...(newer && { newer }) };
     gap.classes += 1;
-    gaps.set(row.courseId, gap);
+    gaps.set(key, gap);
   }
-  return [...gaps.values()].sort((a, b) => b.classes - a.classes);
+  return [...gaps.values()].sort((a, b) => Number(!!a.newer) - Number(!!b.newer) || b.classes - a.classes);
 }
 
 /** One lesson that was recorded as held. */

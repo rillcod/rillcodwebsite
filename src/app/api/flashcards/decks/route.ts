@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { learnerViews } from '@/lib/programmes/places';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import {
   filterReadableFlashcardDecks,
@@ -61,8 +62,9 @@ export async function GET(req: NextRequest) {
   } else {
     // Student candidates stay inside their school boundary. Programme/course
     // and exact class checks are then applied together by the shared helper.
-    query = profile.school_id
-      ? query.or(`school_id.eq.${profile.school_id},school_id.is.null`) as any
+    const schoolIds = [...new Set((await learnerViews(db, profile)).map((view) => view.school_id).filter(Boolean))];
+    query = schoolIds.length
+      ? query.or(`school_id.in.(${schoolIds.join(',')}),school_id.is.null`) as any
       : query.is('school_id', null) as any;
   }
   if (courseId) query = query.eq('course_id', courseId) as any;

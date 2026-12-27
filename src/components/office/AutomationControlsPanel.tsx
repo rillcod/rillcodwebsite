@@ -33,13 +33,14 @@ type SwitchKey = Exclude<keyof Controls, 'messages_per_person_per_day' | 'timing
 
 const GROUPS: Array<{ title: string; description: string; rows: Array<{ key?: SwitchKey; label: string; detail: string; timing?: TimedMessage }> }> = [
   {
-    title: 'News for families',
+    title: 'News and reminders',
     description: 'Choose what they get, in which weeks of the term, and on which day.',
     rows: [
       { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, homework and attendance of the last 30 days, by email.' },
       { key: 'week_done_enabled', timing: 'week_done', label: 'Your child finished a week', detail: 'Goes when the teacher marks that week as taught.' },
       { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment reminders', detail: 'To learners, the day before an assignment is due.' },
-      { timing: 'family_fees', label: 'Fee reminders', detail: 'Turned on or off, with the wording, under Finance controls. Here you choose when.' },
+      { timing: 'family_fees', label: 'Fee reminders to families', detail: 'Turned on or off under Finance controls. Here you choose when.' },
+      { timing: 'school_fees', label: 'Fee reminders to schools', detail: 'Turned on or off under Finance controls. Choose up to three weeks.' },
     ],
   },
   {

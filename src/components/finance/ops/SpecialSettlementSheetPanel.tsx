@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
-import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
+import { PrinterIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import { printHtml } from '@/lib/print/print-document';
 import { chip, PaperSteps, QUIET, SECTION_NAMES } from './term-papers-ui';
 import { ScaledIframePreview } from './ScaledIframePreview';
@@ -985,9 +985,6 @@ export function SpecialSettlementSheetPanel({
       setPullingCount(false);
     }
   };
-
-  const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean, embeddedPreview = false) =>
-    buildSettlementHtml(cfg, calc, editingRef, kind, autoPrint, embeddedPreview, startYr);
 
   const buildSettlementHtml = (
     cfg: SettlementConfig,

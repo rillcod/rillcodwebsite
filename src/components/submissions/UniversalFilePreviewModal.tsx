@@ -256,7 +256,7 @@ export default function UniversalFilePreviewModal({
             <img
               src={url}
               alt={fileName}
-              className="max-h-[80vh] max-w-[90vw] rounded-2xl border border-border object-contain shadow-2xl select-none cursor-grab active:cursor-grabbing bg-card"
+              className="max-h-[80dvh] max-w-[90vw] rounded-2xl border border-border object-contain shadow-2xl select-none cursor-grab active:cursor-grabbing bg-card"
               draggable={false}
             />
           </div>
@@ -285,7 +285,7 @@ export default function UniversalFilePreviewModal({
               src={url}
               controls
               autoPlay
-              className="w-full max-h-[80vh] rounded-xl bg-black"
+              className="w-full max-h-[80dvh] rounded-xl bg-black"
             />
           </div>
         )}

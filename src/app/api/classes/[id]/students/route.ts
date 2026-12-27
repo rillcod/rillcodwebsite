@@ -1,6 +1,6 @@
 import { familyOptionsFor } from '@/lib/parents/sibling-links';
 import { formParentOptionsFor } from '@/lib/parents/form-parents';
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -130,15 +130,6 @@ export async function GET(
             .eq('academic_year', academicPeriod.periodLabel)
             .maybeSingle(),
         );
-    const liveCountPromise = Promise.resolve(
-      admin
-        .from('portal_users')
-        .select('id', { count: 'exact', head: true })
-        .eq('class_id', classId)
-        .eq('role', 'student')
-        .neq('is_active', false)
-        .neq('is_deleted', true),
-    );
 
     // Resolve the most recent roster action per student in this class.
     // A newer 'withdrawn' row (with ended_at) MUST win over an older 3rd-term 'active' row!
@@ -161,6 +152,29 @@ export async function GET(
         is_current_term_active: (roster?.status ?? 'active') === 'active',
       };
     });
+
+    // A programme or online class also holds learners whose home is another class. They sit on its register only.
+    const kind = [(cls as any).academic_offerings].flat()[0]?.enrollment_type;
+    if (['special', 'online'].includes(kind)) {
+      const homeIds = new Set((directStudents ?? []).map((student: any) => student.id));
+      const besideIds = [...rosterByStudent.values()].filter((row: any) => row.status === 'active' && !homeIds.has(row.student_id)).map((row: any) => row.student_id);
+      const { data: beside, error: besideError } = await fetchRowsByIds<any>(besideIds, (ids) => admin
+        .from('portal_users')
+        .select('id, full_name, email, school_id, school_name, section_class, grade, gender, date_of_birth, class_id, enrollment_type, created_at, metadata')
+        .in('id', ids).eq('role', 'student').neq('is_active', false).neq('is_deleted', true));
+      if (besideError) return NextResponse.json({ error: besideError.message }, { status: 500 });
+      students = [...students, ...(beside ?? []).map((student: any) => {
+        const roster = rosterByStudent.get(student.id);
+        return {
+          ...student,
+          home_class: student.section_class ?? student.school_name ?? null,
+          roster_status: 'active',
+          roster_started_at: roster?.started_at ?? null,
+          roster_ended_at: null,
+          is_current_term_active: true,
+        };
+      })].sort((a: any, b: any) => String(a.full_name || '').localeCompare(String(b.full_name || '')));
+    }
 
     // Separate students whose latest roster row in this class is withdrawn/inactive
     // even if portal_users.class_id still points to this class.
@@ -215,8 +229,8 @@ export async function GET(
       ...students.map((s: any) => s.id),
       ...formerStudents.map((s: any) => s.id),
     ].filter(Boolean);
-    const [[reportIndicatorEnabled, pasteClaimEnabled], canonicalTermResult, liveCountResult] =
-      await Promise.all([rosterSettingsPromise, canonicalTermPromise, liveCountPromise]);
+    const [[reportIndicatorEnabled, pasteClaimEnabled], canonicalTermResult] =
+      await Promise.all([rosterSettingsPromise, canonicalTermPromise]);
 
     // ── Enrich with Parent Contact / Verification status & Canonical Session Isolation ──
     const canonicalTermId = (canonicalTermResult.data as { id?: string } | null)?.id ?? null;

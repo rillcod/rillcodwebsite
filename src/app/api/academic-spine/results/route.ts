@@ -1,3 +1,4 @@
+import { learnerInClass } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -251,7 +252,7 @@ export async function POST(req: NextRequest) {
     db.from('courses').select('id,title,program_id').eq('id', courseId).maybeSingle(),
   ]);
   if (!klass || !student || !course) return NextResponse.json({ error: 'The learner, class or course could not be found.' }, { status: 404 });
-  if (student.class_id !== klass.id) return NextResponse.json({ error: 'This learner is not in the selected class or cohort.' }, { status: 400 });
+  if (!await learnerInClass(db, student as any, klass.id)) return NextResponse.json({ error: 'This learner is not in the selected class or cohort.' }, { status: 400 });
   if (user.role === 'teacher' && klass.teacher_id !== user.id) return NextResponse.json({ error: 'You can only auto-fill reports for your assigned class.' }, { status: 403 });
   if (!klass.academic_offering_id || !klass.offering_period_id) return NextResponse.json({ error: 'Set the class programme and reporting period first.' }, { status: 409 });
   const offering = one<any>(klass.academic_offerings);

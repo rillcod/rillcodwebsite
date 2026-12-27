@@ -8,6 +8,7 @@ export type PersonRow = {
   parentLinked?: boolean; parentName?: string | null; siblingCount?: number; familyChildren?: string[];
   login?: 'on' | 'off' | 'none' | null; mail?: 'sent' | 'failed' | null;
   sessionStatus?: 'confirmed_current' | 'carryover_unconfirmed' | 'withdrawn' | null;
+  /** From the parent's assessment form. */ startingPoint?: { level: number; tips?: string[] } | null;
 };
 export type Choice = { value: string; label: string };
 /** One filter. `value` is 'all' when it is not in use. */

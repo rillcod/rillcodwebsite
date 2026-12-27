@@ -1,3 +1,6 @@
+import { normalizeCrmPhone, phonesMatch, upsertBookParent } from '@/lib/crm/contact-book';
+import { getAllowedSchoolIds } from '@/lib/auth/school-scope';
+import { isInAppEmail } from '@/lib/email/in-app-email';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -43,13 +46,14 @@ export async function POST(request: Request) {
     const fullName = cleanStudentName(rawName) || rawName; // canonical, noise-free name (matches bulk)
     const isForce = body.force === true;
 
-    // 1. Check for duplicate email (Global) — only when an email was actually supplied,
-    //    and limit(1) so a stray double-match never throws (maybeSingle errors on >1).
-    if (primaryEmail) {
+    // 1. A learner's own email belongs to one learner. A parent's email is shared by every
+    //    brother and sister, so it never stops one; the name check below finds true repeats.
+    const learnerEmail = String(body.student_email || body.studentEmail || '').trim().toLowerCase();
+    if (learnerEmail) {
       const { data: emailMatches } = await supabase
         .from('students')
         .select('id, full_name, school_name')
-        .or(`student_email.eq.${primaryEmail},parent_email.eq.${primaryEmail}`)
+        .eq('student_email', learnerEmail)
         .limit(1);
       const existingByEmail = (emailMatches ?? [])[0];
       if (existingByEmail) {
@@ -187,6 +191,7 @@ export async function POST(request: Request) {
       school_name: targetSchoolName,
       current_class: sectionLabel,
       section: sectionLabel,
+      class_arm: String(body.class_arm ?? '').trim() || null,
       grade_level: specificGrade,
       grade: specificGrade,
       city: body.city,
@@ -215,6 +220,21 @@ export async function POST(request: Request) {
     if (insertError) {
       console.error('Error creating student:', insertError);
       return NextResponse.json({ error: 'Failed to create student registration' }, { status: 500 });
+    }
+
+    // The parent goes into Contacts at once, so staff can reach them from the first day.
+    if (newStudent?.id && (newStudentData.parent_phone || newStudentData.parent_email)) {
+      try {
+        await upsertBookParent(supabase as any, {
+          fullName: String(newStudentData.parent_name || '').trim() || 'Parent', // Counts as blank, so the real name fills it later.
+          phone: newStudentData.parent_phone, email: newStudentData.parent_email,
+          schoolName: targetSchoolName, className: specificGrade,
+          source: 'manual', lastChannel: 'manual', role: 'parent',
+          childEntry: { name: fullName, class: specificGrade, school: targetSchoolName },
+        });
+      } catch (bookErr) {
+        console.error('[students POST] could not save the parent in Contacts:', bookErr);
+      }
     }
 
     // If a parent portal already exists for this email, establish the junction now.
@@ -252,27 +272,9 @@ export async function GET(request: Request) {
   const supabase = adminClient();
   try {
     const { searchParams } = new URL(request.url);
-    const parentEmail = searchParams.get('parentEmail');
+    const parentPhone = searchParams.get('parentPhone');
     const limitParam = Number(searchParams.get('limit') ?? 0);
     const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : null;
-
-    // ── Public single-student lookup by parentEmail (registration form) ──
-    if (parentEmail) {
-      const { data: student, error } = await supabase
-        .from('students')
-        .select('id, full_name, status, enrollment_type, created_at, school_name')
-        .eq('parent_email', parentEmail)
-        .single();
-
-      if (error) {
-        if (error.code === 'PGRST116') {
-          return NextResponse.json({ error: 'No student registration found with this email' }, { status: 404 });
-        }
-        console.error('Error fetching student:', error);
-        return NextResponse.json({ error: 'Failed to fetch student registration' }, { status: 500 });
-      }
-      return NextResponse.json({ student });
-    }
 
     // ── Staff dashboard listing — requires auth ──
     const serverClient = await createServerClient();
@@ -289,13 +291,32 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 
+    // A parent we already know, found by their number while staff type it.
+    if (parentPhone !== null) {
+      const digits = normalizeCrmPhone(parentPhone);
+      if (!digits || digits.length < 12) return NextResponse.json({ parent: null, children: [] });
+      let family = supabase.from('students').select('full_name, parent_name, parent_email, parent_phone, school_id')
+        .neq('is_deleted', true)
+        // Numbers were saved in many styles, so any mark may sit between two digits.
+        .ilike('parent_phone', `%${digits.slice(-10).split('').join('%')}%`).limit(20);
+      if (caller.role !== 'admin') family = family.in('school_id', [...await getAllowedSchoolIds(caller.id, caller)]);
+      const { data: found, error: findError } = await family;
+      if (findError) return NextResponse.json({ error: 'Could not look up this number.' }, { status: 500 });
+      const kids = (found ?? []).filter((s) => phonesMatch(s.parent_phone, digits));
+      const first = (key: 'parent_name' | 'parent_email') => kids.map((s) => s[key]?.trim()).find((v) => v && !(key === 'parent_email' && isInAppEmail(v))) ?? null;
+      return NextResponse.json({
+        parent: kids.length ? { name: first('parent_name'), email: first('parent_email') } : null,
+        children: kids.map((s) => s.full_name).filter(Boolean),
+      });
+    }
+
     let query = supabase
       .from('students')
       .select(`
         id, full_name, school_name, school_id, user_id,
         student_email, enrollment_type,
         parent_name, parent_email, parent_phone, parent_relationship,
-        grade_level, gender, date_of_birth, city, state,
+        grade_level, class_arm, gender, date_of_birth, city, state,
         interests, goals, heard_about_us,
         course_interest, preferred_schedule,
         status, created_at, approved_at, approved_by

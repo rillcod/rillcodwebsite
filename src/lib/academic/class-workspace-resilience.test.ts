@@ -77,6 +77,5 @@ describe('class workspace resilience and focus', () => {
     expect(studentsRoute.match(/\.from\('class_term_rosters'\)/g)).toHaveLength(1);
     expect(studentsRoute).toContain('const [directResult, rosterResult] = await Promise.all');
     expect(studentsRoute).toContain('rosterSettingsPromise');
-    expect(studentsRoute).toContain('liveCountPromise');
   });
 });

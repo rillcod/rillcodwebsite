@@ -176,7 +176,7 @@ function ParentCertificatesContent() {
 
                     {/* Download */}
                     {cert.pdf_url && (
-                      <a href={cert.pdf_url} target="_blank" rel="noopener noreferrer"
+                      <a href={`/api/certificates/${cert.id}/download?open=1`} target="_blank" rel="noopener noreferrer"
                         className="mt-4 flex items-center justify-center gap-2 w-full px-4 py-2 bg-gradient-to-r from-primary to-primary text-white text-[10px] font-black uppercase tracking-widest hover:from-primary hover:to-primary transition-all">
                         Download PDF
                       </a>

@@ -1,4 +1,5 @@
 import { buildWeekDoneEmail } from '@/lib/email/rillcod-transactional-email';
+import { openTaughtWork } from '@/lib/academic/open-taught-week';
 import { NextRequest, NextResponse } from 'next/server';
 import { partName } from '@/lib/academic/course-part';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -155,6 +156,7 @@ export async function POST(
     p_session_number: session,
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (deliveryStatus === 'delivered') await openTaughtWork(admin, lesson_plan_id, [{ week: Number(week_number), session }]);
   // Fire-and-forget: trigger automated Weekly Milestone Digest when a week is marked completed
   if (status === 'completed') {
     void triggerWeeklyMilestoneDigest({

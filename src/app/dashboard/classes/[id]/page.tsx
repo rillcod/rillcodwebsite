@@ -2349,7 +2349,7 @@ export default function ClassDetailPage() {
                                     className="fixed inset-0 z-[190] bg-black/55 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
                                     onClick={() => setShowRosterActions(false)}
                                   />
-                                  <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70vh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
+                                  <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70dvh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
                                     <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
                                       <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">More</span>
                                       <button
@@ -3177,7 +3177,7 @@ export default function ClassDetailPage() {
                               <button type="button" onClick={() => setCheckedEnrollIds(new Set())} className="min-h-11 px-3 text-sm font-bold text-primary">Clear</button>
                             </div>
                           )}
-                          <div className="grid gap-2 md:max-h-[min(70vh,40rem)] md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:pr-1">
+                          <div className="grid gap-2 md:max-h-[min(70dvh,40rem)] md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:pr-1">
                             {visibleCurrent.map((student: any) => {
                               const offBand = isOffBand(student);
                               if (editingStudentId === student.id) {
@@ -3530,7 +3530,7 @@ export default function ClassDetailPage() {
                                 <ChevronDownIcon className={`h-4 w-4 flex-shrink-0 text-amber-600 transition-transform dark:text-amber-400 ${showWithdrawnList || Boolean(rosterQ) || rosterFilter === 'withdrawn' ? 'rotate-180' : ''}`} />
                               </button>
                               {(showWithdrawnList || Boolean(rosterQ) || rosterFilter === 'withdrawn') && (
-                                <div className="space-y-2 border-t border-amber-500/20 p-2.5 md:max-h-[min(50vh,26rem)] md:overflow-y-auto md:overscroll-contain">
+                                <div className="space-y-2 border-t border-amber-500/20 p-2.5 md:max-h-[min(50dvh,26rem)] md:overflow-y-auto md:overscroll-contain">
                                   {isStaff && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-background/80 px-3 py-2">
                                       <label className="flex cursor-pointer select-none items-center gap-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">

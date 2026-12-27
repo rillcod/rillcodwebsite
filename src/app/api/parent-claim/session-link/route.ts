@@ -40,13 +40,13 @@ export async function GET(request: NextRequest) {
 
   const rawCode = request.nextUrl.searchParams.get('code')?.trim() ?? '';
   if (!rawCode) {
-    return NextResponse.json({ found: false, error: 'Missing student RC code.' }, { status: 400 });
+    return NextResponse.json({ found: false, error: 'Please type the number on the card.' }, { status: 400 });
   }
 
   const admin = createAdminClient();
   const studentId = await resolveStudentFromCode(admin, rawCode);
   if (!studentId) {
-    return NextResponse.json({ found: false, error: 'No student record matches this RC code. Check the card and try again.' }, { status: 404 });
+    return NextResponse.json({ found: false, error: 'We did not find that number. Please look at the card and type it again.' }, { status: 404 });
   }
 
   const [{ data: childPU }, recordGaps, studentRowId] = await Promise.all([
@@ -171,7 +171,7 @@ export async function POST(request: NextRequest) {
   const whatsappOptIn = body.whatsappOptIn !== false;
 
   if (!code) {
-    return NextResponse.json({ error: 'Enter the student RC code on the card.' }, { status: 400 });
+    return NextResponse.json({ error: 'Please type the number on the card.' }, { status: 400 });
   }
 
   const { isValidParentRelationship, PARENT_RELATIONSHIP_REQUIRED_MSG } = await import('@/lib/parents/contact');

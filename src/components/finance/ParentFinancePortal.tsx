@@ -158,9 +158,9 @@ function PaymentEvidenceForm({ invoiceId, studentName }: { invoiceId: string; st
             placeholder="Full name" className={inp} />
         </div>
         <div>
-          <label className={lbl}>Grade Level <span className="text-rose-600 dark:text-rose-400">*</span></label>
+          <label className={lbl}>Class in school <span className="text-rose-600 dark:text-rose-400">*</span></label>
           <select value={gradeLevel} onChange={e => setGradeLevel(e.target.value)} className={inp}>
-            <option value="">— Select grade —</option>
+            <option value="">Choose</option>
             {GRADE_LEVELS.map(g => <option key={g} value={g}>{g}</option>)}
           </select>
         </div>
@@ -261,7 +261,7 @@ function PayModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-border">
           <div>

@@ -1373,7 +1373,7 @@ function LessonPlansPageInner() {
               </button>
             </div>
 
-            <div className="p-5 space-y-5 max-h-[60vh] overflow-y-auto custom-scrollbar">
+            <div className="p-5 space-y-5 max-h-[60dvh] overflow-y-auto custom-scrollbar">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                   Course

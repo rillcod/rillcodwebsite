@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
-  assignmentVisibleToStudent,
-  resolveStudentProgramScope,
+  assignmentOpenToLearner,
   type AssignmentStudentScope,
 } from '@/lib/assignments/visibility';
 import { getParentLinkScope } from '@/lib/parents/links';
@@ -15,16 +14,6 @@ function adminClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
-}
-
-async function getStudentClassTeacherId(admin: ReturnType<typeof adminClient>, classId: string | null): Promise<string | null> {
-  if (!classId) return null;
-  const { data } = await admin
-    .from('classes')
-    .select('teacher_id')
-    .eq('id', classId)
-    .maybeSingle();
-  return data?.teacher_id ?? null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,22 +111,7 @@ export async function GET(
     if (!asgn.is_active) {
       return NextResponse.json({ error: 'This assignment is not currently active' }, { status: 403 });
     }
-    const scope = await resolveStudentProgramScope(admin, targetStudentId, targetStudent.class_id);
-    const classTeacherId = await getStudentClassTeacherId(admin, targetStudent.class_id);
-
-    const creatorRoles: Record<string, string> = {};
-    if (asgn.created_by) {
-      const { data: creatorUser } = await admin
-        .from('portal_users')
-        .select('role')
-        .eq('id', asgn.created_by)
-        .maybeSingle();
-      if (creatorUser?.role) {
-        creatorRoles[asgn.created_by] = creatorUser.role;
-      }
-    }
-
-    if (!assignmentVisibleToStudent(asgn, targetStudent as AssignmentStudentScope, scope, creatorRoles, classTeacherId)) {
+    if (!await assignmentOpenToLearner(admin as any, asgn, targetStudent as AssignmentStudentScope)) {
       return NextResponse.json({ error: 'You do not have access to this assignment' }, { status: 403 });
     }
 

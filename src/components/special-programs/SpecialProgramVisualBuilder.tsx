@@ -878,7 +878,7 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
         </div>
 
         {/* Inspector */}
-        <aside className="w-full lg:w-[380px] shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card overflow-y-auto max-h-[45vh] lg:max-h-none">
+        <aside className="w-full lg:w-[380px] shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card overflow-y-auto max-h-[45dvh] lg:max-h-none">
           <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-3 flex items-center justify-between">
             <h3 className="text-xs font-black uppercase tracking-widest">{inspectorTitle}</h3>
             <button

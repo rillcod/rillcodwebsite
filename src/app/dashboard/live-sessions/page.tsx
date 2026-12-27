@@ -132,7 +132,7 @@ function canManageSession(
 function Sheet({ title, note, onClose, children, footer }: { title: string; note?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-6">
           <div className="min-w-0">
             <h2 className="text-base font-bold">{title}</h2>
@@ -217,7 +217,7 @@ function RecordingModal({ session, onClose }: { session: LiveSession; onClose: (
               />
             </div>
           ) : type === 'video' ? (
-            <video src={url} controls className="w-full max-h-[60vh] bg-background" />
+            <video src={url} controls className="w-full max-h-[60dvh] bg-background" />
           ) : (
             <div className="flex flex-col items-center gap-4 py-10">
               <FilmIcon className="w-12 h-12 text-muted-foreground" />

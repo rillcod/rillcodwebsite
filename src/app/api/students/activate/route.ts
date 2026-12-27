@@ -235,13 +235,8 @@ export async function POST(req: NextRequest) {
     const originalStudentEmail = student.student_email?.trim();
     const originalParentEmail = student.parent_email?.trim();
 
-    // Determine destination email for credentials notification:
-    const destinationEmail = originalParentEmail || originalStudentEmail;
-    if (!destinationEmail) {
-      return NextResponse.json({
-        error: 'No email address on file for this student. Please add student_email or parent_email first.',
-      }, { status: 400 });
-    }
+    // Where the login details go. With no email they are shown on the screen for staff to hand over.
+    const destinationEmail = originalParentEmail || originalStudentEmail || '';
 
     // Generate login email in the canonical mike123@rillcod.com style. Reuse the
     // student's existing @rillcod.com login if one was already issued (idempotent).
@@ -374,7 +369,8 @@ export async function POST(req: NextRequest) {
       approved_at: new Date().toISOString(),
       approved_by: user.id,
       student_email: loginEmail,
-      parent_email: student.parent_email || originalStudentEmail || null,
+      // Never the learner's email: a parent is only reached at the parent's own address.
+      parent_email: student.parent_email || null,
       school_id: resolvedSchoolId,
       school_name: resolvedSchoolName,
       enrollment_type: normalizeEnrollmentType(student.enrollment_type),
@@ -415,7 +411,12 @@ export async function POST(req: NextRequest) {
 
     // Give the student a real learning path — enrol into a flagship programme
     // if they have none yet (non-blocking; the dashboard is empty without this).
+    // The class they join decides the programme; the grade is only used without one.
+    const { data: joined } = resolvedClassId
+      ? await supabaseAdmin.from('classes').select('program_id').eq('id', resolvedClassId).maybeSingle()
+      : { data: null };
     void ensureDefaultEnrollment(supabaseAdmin, portalUserId, {
+      preferredProgramId: joined?.program_id ?? null,
       grade: student.grade_level || student.current_class,
       enrollmentType: normalizeEnrollmentType(student.enrollment_type),
       courseInterest: student.course_interest,
@@ -460,7 +461,10 @@ export async function POST(req: NextRequest) {
     parentLogin = parentPortal.parentLogin;
     parentUserIdForDelivery = parentPortal.parentUserIdForDelivery;
 
+    let sent = { email: false, whatsapp: false };
     await deliverActivationCredentials(supabaseAdmin, {
+      automated: false, // Staff pressed the button.
+      onSent: (ways) => { sent = ways; },
       destinationEmail,
       studentUserId: portalUserId || student.user_id || '',
       studentEmail: loginEmail,
@@ -485,8 +489,12 @@ export async function POST(req: NextRequest) {
       portalUserId,
       cardIssued,
       cardId,
+      className: resolvedClassName,
+      sent,
       message: student.user_id
-        ? `Credentials successfully reset and resent to ${destinationEmail}.`
+        ? destinationEmail
+          ? sent.email ? `New login details were sent to ${destinationEmail}.` : `The password was changed, but the email to ${destinationEmail} did not go. Please hand it over yourself.`
+          : 'The password was changed. We have no parent email, so please hand it over yourself.'
         : `Portal account created for ${student.full_name}. Share the credentials with the student.`,
     });
 

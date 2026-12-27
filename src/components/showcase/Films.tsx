@@ -14,9 +14,9 @@ export function FilmPlayer({ film, clip, onClose }: Showing & { onClose: () => v
   return (
     <dialog ref={box} aria-label={clip?.kind === 'image' ? 'Photo' : 'Film'} onClose={onClose} className="m-auto w-[min(64rem,96vw)] rounded-xl bg-black p-0 backdrop:bg-black/80">
       {film && <iframe title="Film" src={`https://www.youtube-nocookie.com/embed/${film}?autoplay=1&rel=0`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="aspect-video w-full border-0" />}
-      {!film && clip?.kind === 'video' && <video src={clip.src} controls autoPlay playsInline className="max-h-[80vh] w-full" />}
+      {!film && clip?.kind === 'video' && <video src={clip.src} controls autoPlay playsInline className="max-h-[80dvh] w-full" />}
       {/* eslint-disable-next-line @next/next/no-img-element -- the address changes each time it is asked for */}
-      {!film && clip?.kind === 'image' && <img src={clip.src} alt="" className="max-h-[80vh] w-full object-contain" />}
+      {!film && clip?.kind === 'image' && <img src={clip.src} alt="" className="max-h-[80dvh] w-full object-contain" />}
       <div className="flex justify-end p-2"><button type="button" onClick={() => box.current?.close()} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold text-white">Close</button></div>
     </dialog>
   );

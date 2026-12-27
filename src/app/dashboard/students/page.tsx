@@ -104,7 +104,7 @@ function LinkParentModal({ student, onClose, onSaved }: {
             </p>
           )}
           <div>
-            <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1.5">Parent Email *</label>
+            <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1.5">Parent&apos;s own email *</label>
             <input type="email" required value={form.email}
               onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
               placeholder="parent@example.com"
@@ -235,7 +235,7 @@ function EditEnrolledModal({ student, schools, onClose, onSaved }: {
             <XMarkIcon className="w-5 h-5" />
           </button>
         </div>
-        <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+        <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[70dvh] overflow-y-auto pr-1">
           {error && <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-xl font-medium">⚠️ {error}</p>}
 
           <div>
@@ -247,7 +247,7 @@ function EditEnrolledModal({ student, schools, onClose, onSaved }: {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="relative">
-              <label className={labelCls}>Grade / Level</label>
+              <label className={labelCls}>Class in school</label>
               <select value={form.grade_level} onChange={e => setForm(f => ({ ...f, grade_level: e.target.value }))}
                 className={`${fieldCls} appearance-none cursor-pointer pr-10`}>
                 <option value="">Select…</option>
@@ -1126,7 +1126,7 @@ export default function StudentsPage() {
                         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
                           {([
                             ['Card code', account ? formatAccessCardCodeDisplay(accessCardCodeForStudent(account)) : null],
-                            ['Email', s.email || s.student_email], ['Grade', s.grade_level || s.grade], ['Gender', s.gender],
+                            ['Rillcod login', s.email || s.student_email], ['Grade', s.grade_level || s.grade], ['Gender', s.gender],
                             ['Age', calcAge(s.date_of_birth) ? `${calcAge(s.date_of_birth)} years` : null],
                             ['Parent', [s.parent_name, s.parent_relationship].filter(Boolean).join(', ')], ['Parent phone', s.parent_phone], ['Parent email', s.parent_email],
                             ['Lives in', [s.city, s.state].filter(Boolean).join(', ')],

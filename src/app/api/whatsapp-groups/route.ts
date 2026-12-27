@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { canChangeGroup, groupsICanUse } from '@/lib/whatsapp/group-access';
+import { groupLinkFrom } from '@/lib/whatsapp/group-link';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 function adminClient() {
   return createClient(
@@ -45,18 +48,11 @@ export async function GET(req: NextRequest) {
   if (statusFilter !== 'all') q = q.eq('status', statusFilter);
   if (typeFilter)              q = q.eq('group_type', typeFilter);
 
-  // Scope by role
-  if (caller.role === 'admin') {
-    if (schoolFilter) q = q.eq('school_id', schoolFilter);
-  } else if (caller.role === 'teacher') {
-    const schoolIds = await getTeacherSchoolIds(caller.id, caller.school_id ?? '');
-    q = schoolIds.length > 0 ? q.in('school_id', schoolIds) : q.eq('school_id', 'none');
-  } else {
-    // school role
-    q = q.eq('school_id', caller.school_id ?? 'none');
-  }
+  if (caller.role === 'admin' && schoolFilter) q = q.eq('school_id', schoolFilter);
+  // A school's own groups only, asked of the database itself. A teacher's are chosen below.
+  if (caller.role === 'school') q = q.eq('school_id', caller.school_id ?? '00000000-0000-0000-0000-000000000000');
 
-  const { data, error } = await q;
+  const { data, error } = await allRows<any>(q.order('id'));
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // Also return schools list for admin filter UI
@@ -66,10 +62,12 @@ export async function GET(req: NextRequest) {
     schools = (sc ?? []) as { id: string; name: string }[];
   }
 
-  const visible = caller.role === 'teacher'
-    ? (data ?? []).filter((group: any) => !group.class_id || group.owner_teacher_id === caller.id)
-    : (data ?? []);
-  return NextResponse.json({ data: visible, schools, caller_role: caller.role });
+  const visible = await groupsICanUse(admin, caller, data ?? []);
+  return NextResponse.json({
+    // Whoever may use a teacher's group list may also change it; a school only reads and writes messages.
+    data: visible.map((group: any) => ({ ...group, can_change: caller.role === 'admin' || (caller.role === 'teacher' && (!!group.class_id || group.created_by === caller.id)) })),
+    schools, caller_role: caller.role, caller_id: caller.id,
+  });
 }
 
 // ── POST /api/whatsapp-groups ────────────────────────────────────────────────
@@ -79,13 +77,11 @@ export async function POST(req: NextRequest) {
   if (caller.role === 'school') return NextResponse.json({ error: 'Only teachers and admins can create groups' }, { status: 403 });
 
   const body = await req.json();
-  const { name, link, description, group_type, class_name, class_id, term, member_count, school_id } = body;
+  const { name, description, group_type, class_name, class_id, term, member_count, school_id } = body;
 
   if (!name?.trim()) return NextResponse.json({ error: 'Group name is required' }, { status: 400 });
-  if (!link?.trim())  return NextResponse.json({ error: 'Group link is required' }, { status: 400 });
-  if (!link.startsWith('https://chat.whatsapp.com/') && !link.startsWith('https://wa.me/')) {
-    return NextResponse.json({ error: 'Must be a valid WhatsApp invite link (https://chat.whatsapp.com/...)' }, { status: 400 });
-  }
+  const link = groupLinkFrom(body.link);
+  if (!link) return NextResponse.json({ error: 'That is not a WhatsApp group link. It looks like https://chat.whatsapp.com/…' }, { status: 400 });
 
   const admin = adminClient();
 
@@ -95,10 +91,12 @@ export async function POST(req: NextRequest) {
     linkedClass = data as { id: string; name: string; school_id: string | null; teacher_id: string | null } | null;
     if (!linkedClass) return NextResponse.json({ error: 'Selected class was not found' }, { status: 404 });
     if (caller.role === 'teacher' && linkedClass.teacher_id !== caller.id) {
-      return NextResponse.json({ error: 'You can attach a WhatsApp group only to a class you own' }, { status: 403 });
+      return NextResponse.json({ error: 'You can add a group only for a class you teach.' }, { status: 403 });
     }
+    const { data: already } = await admin.from('whatsapp_groups').select('id').eq('class_id', linkedClass.id).eq('status', 'active').limit(1);
+    if (already?.length) return NextResponse.json({ error: 'This class already has a group. Change its link instead.' }, { status: 409 });
   } else if ((group_type || 'general') === 'class') {
-    return NextResponse.json({ error: 'Select the owned class for a class WhatsApp group' }, { status: 400 });
+    return NextResponse.json({ error: 'Please choose the class.' }, { status: 400 });
   }
 
   // Resolve school_id and school_name
@@ -124,7 +122,7 @@ export async function POST(req: NextRequest) {
 
   const { data, error } = await admin.from('whatsapp_groups').insert({
     name: name.trim(),
-    link: link.trim(),
+    link,
     description: description?.trim() || null,
     group_type: group_type || 'general',
     class_id: linkedClass?.id ?? null,
@@ -153,10 +151,10 @@ export async function PATCH(req: NextRequest) {
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
   const admin = adminClient();
-  const { data: existing } = await admin.from('whatsapp_groups').select('created_by, school_id, class_id, group_type').eq('id', id).single();
+  const { data: existing } = await admin.from('whatsapp_groups').select('id, created_by, school_id, class_id, group_type').eq('id', id).single();
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (caller.role !== 'admin' && existing.created_by !== caller.id) {
-    return NextResponse.json({ error: 'Only the creator or admin can edit this group' }, { status: 403 });
+  if (!(await canChangeGroup(admin, caller, existing as any))) {
+    return NextResponse.json({ error: 'Only the class teacher, the person who added it or the office can change this group.' }, { status: 403 });
   }
 
   if ('class_id' in rest && rest.class_id) {
@@ -171,8 +169,9 @@ export async function PATCH(req: NextRequest) {
   }
 
   // Validate link if being updated
-  if (rest.link && !rest.link.startsWith('https://chat.whatsapp.com/') && !rest.link.startsWith('https://wa.me/')) {
-    return NextResponse.json({ error: 'Invalid WhatsApp link' }, { status: 400 });
+  if ('link' in rest) {
+    rest.link = groupLinkFrom(rest.link);
+    if (!rest.link) return NextResponse.json({ error: 'That is not a WhatsApp group link. It looks like https://chat.whatsapp.com/…' }, { status: 400 });
   }
 
   // Strip unknown keys; whitelist safe columns
@@ -198,10 +197,10 @@ export async function DELETE(req: NextRequest) {
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
   const admin = adminClient();
-  const { data: existing } = await admin.from('whatsapp_groups').select('created_by').eq('id', id).single();
+  const { data: existing } = await admin.from('whatsapp_groups').select('id, created_by, school_id, class_id').eq('id', id).single();
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (caller.role !== 'admin' && existing.created_by !== caller.id) {
-    return NextResponse.json({ error: 'Only creator or admin can delete' }, { status: 403 });
+  if (!(await canChangeGroup(admin, caller, existing as any))) {
+    return NextResponse.json({ error: 'Only the class teacher, the person who added it or the office can remove this group.' }, { status: 403 });
   }
 
   const { error } = await admin.from('whatsapp_groups').delete().eq('id', id);

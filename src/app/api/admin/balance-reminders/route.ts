@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
-import { getSummerBalanceDue, getSummerTotalTuition } from '@/lib/summer-school/pricing';
+import { computeBalanceSnapshot } from '@/lib/summer-school/balance-prospect';
 import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
@@ -43,12 +43,7 @@ export async function GET() {
   const list = [];
   for (const p of (prospects ?? []) as any[]) {
     const email = String(p.parent_email || p.email || '').trim().toLowerCase();
-    const { data: txs } = await db
-      .from('payment_transactions').select('amount')
-      .contains('payment_gateway_response', { prospect_id: p.id })
-      .in('payment_status', ['completed', 'success', 'paid']);
-    const amountPaid = ((txs ?? []) as any[]).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const mode = p.preferred_schedule || 'Online';
+    const { amountPaid, totalTuition, balanceDue } = await computeBalanceSnapshot(p);
     list.push({
       id: p.id,
       name: p.full_name,
@@ -56,8 +51,8 @@ export async function GET() {
       email,
       phone: p.parent_phone,
       amountPaid,
-      totalTuition: getSummerTotalTuition(mode),
-      balanceDue: getSummerBalanceDue(mode, amountPaid),
+      totalTuition,
+      balanceDue,
       remindersSent: remindCount(p.notes),
       lastReminded: lastReminded(p.notes),
       paused: isPaused(p.notes),

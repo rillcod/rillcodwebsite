@@ -170,10 +170,10 @@ async function handleRequest(req: NextRequest) {
 
     const html = `<p style="font-size:15px;color:#fff;">${list.length} student${list.length > 1 ? 's' : ''} in your class need attention${highCount ? ` (<b style="color:#f87171;">${highCount} high-risk</b>)` : ''}.</p>
       <table width="100%" cellpadding="0" cellspacing="0" style="background:#141618;border:1px solid #2a2d33;border-radius:8px;overflow:hidden;margin:12px 0;">
-        <tr><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#71717a;font-size:11px;text-transform:uppercase;">Student</th><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#71717a;font-size:11px;text-transform:uppercase;">Risk</th><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#71717a;font-size:11px;text-transform:uppercase;">Why</th></tr>
+        <tr><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#b4b4bd;font-size:11px;text-transform:uppercase;">Student</th><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#b4b4bd;font-size:11px;text-transform:uppercase;">Risk</th><th style="text-align:left;padding:8px 10px;background:#1c1e22;color:#b4b4bd;font-size:11px;text-transform:uppercase;">Why</th></tr>
         ${rows}
       </table>
-      <p style="font-size:12px;color:#71717a;">Reach out, assign support work, or review their progress in the dashboard.</p>`;
+      <p style="font-size:12px;color:#b4b4bd;">Reach out, assign support work, or review their progress in the dashboard.</p>`;
 
     // Per-teacher work is guarded so one teacher's failure never aborts the rest of the digest run.
     try {

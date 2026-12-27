@@ -536,7 +536,7 @@ export function ParentForm({
         </div>
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
-            <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1.5">Email Address *</label>
+            <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1.5">Parent&apos;s own email *</label>
             <input
               type="email" required value={form.email}
               onChange={e => setForm(f => ({ ...f, email: e.target.value }))}

@@ -18,12 +18,14 @@ export async function enrichPageForAdmin(page: ReturnType<typeof mapSpecialProgr
     .maybeSingle();
   const offeringId = row?.academic_offering_id ? String(row.academic_offering_id) : null;
   let schoolId: string | null = null;
+  let finished = false;
   if (offeringId) {
     const { data: offering } = await sb
       .from('academic_offerings')
-      .select('school_id')
+      .select('school_id, status')
       .eq('id', offeringId)
       .maybeSingle();
+    finished = offering?.status === 'completed';
     schoolId = offering?.school_id ? String(offering.school_id) : null;
   }
   const teaching_launch = await readTeachingLaunchStatus(sb, offeringId);
@@ -42,6 +44,7 @@ export async function enrichPageForAdmin(page: ReturnType<typeof mapSpecialProgr
     ...page,
     academic_offering_id: offeringId,
     school_id: schoolId,
+    finished,
     teaching_launch,
     cohort_class,
     offering_classes,

@@ -1539,7 +1539,7 @@ function AutomationTab() {
         <div className="mt-4 pt-4 border-t border-border flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-foreground">Term payment reminders</p>
-            <p className="text-[11px] text-muted-foreground">Week 6, 7, and 8 notices for school term and individual invoices</p>
+            <p className="text-[11px] text-muted-foreground">Up to three reminders each term. Choose the weeks under Office, Settings, Automation.</p>
           </div>
           <Toggle
             checked={config.billing_cycle_reminders_enabled}
@@ -2063,7 +2063,7 @@ function SetupTab({ profile }: { profile: any }) {
                       className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary" />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-muted-foreground mb-1.5">Email</label>
+                    <label className="block text-xs font-bold text-muted-foreground mb-1.5">Representative&apos;s email</label>
                     <input type="email" value={contactForm.representative_email ?? ''} onChange={e => setContactForm(f => ({ ...f, representative_email: e.target.value }))}
                       className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary" />
                   </div>

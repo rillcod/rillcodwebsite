@@ -1,5 +1,6 @@
 'use client';
 
+import { ReplyFamilies } from '@/components/consent/ReplyFamilies';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { externalQrPrintUrl, HD_QR_DISPLAY_PX, HD_QR_PRINT_LARGE_PX, HD_QR_PRINT_PX } from '@/lib/qr/hd-qr';
 import { downloadQrCard } from '@/lib/qr-card';
@@ -1487,6 +1488,8 @@ export default function ConsentFormsPage() {
             </div>
           }
         />
+        {isStaff && <ReplyFamilies onChanged={loadForms} />}
+
         {/* ── Create modal ─────────────────────────────────────────────── */}
         <AnimatePresence>
           {showCreate && (
@@ -1497,7 +1500,7 @@ export default function ConsentFormsPage() {
             >
               <motion.div
                 initial={{ scale: 0.98, opacity: 0, y: 16 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.98, opacity: 0, y: 16 }}
-                className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-lg p-4 sm:p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
+                className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-lg p-4 sm:p-6 space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto"
               >
                 <div className="flex items-center justify-between">
                   <h2 className="font-black text-lg">New Consent Form</h2>
@@ -1647,7 +1650,7 @@ export default function ConsentFormsPage() {
             >
               <motion.div
                 initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+                className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto"
               >
                 <div className="flex items-center justify-between">
                   <h2 className="font-black text-lg">Edit Form</h2>
@@ -1717,7 +1720,7 @@ export default function ConsentFormsPage() {
             >
               <motion.div
                 initial={{ scale: 0.98, opacity: 0, y: 16 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.98, opacity: 0, y: 16 }}
-                className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-lg shadow-2xl max-h-[92vh] flex flex-col"
+                className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-lg shadow-2xl max-h-[92dvh] flex flex-col"
               >
                 <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-border/50 shrink-0 gap-3">
                   <div className="min-w-0">

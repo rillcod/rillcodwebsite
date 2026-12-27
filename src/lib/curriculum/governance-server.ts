@@ -114,6 +114,16 @@ export async function previewCurriculumRollout(input: {
   for (const row of existingAdoptions ?? [])
     if (row.school_id && !unapproved.has(row.school_id))
       schoolSet.add(row.school_id);
+  // A school that chose to stay on its copy made that choice for the session, not for one term.
+  const { data: choices, error: choiceError } = await db
+    .from("academic_curriculum_adoptions")
+    .select("school_id")
+    .eq("course_id", release.course_id)
+    .eq("academic_session", release.academic_session)
+    .eq("status", "active")
+    .eq("auto_update", false);
+  if (choiceError) throw new Error(choiceError.message);
+  const staying = new Set((choices ?? []).map((row: any) => row.school_id));
   for (const id of input.schoolIds ?? []) schoolSet.add(id);
 
   const requested = input.schoolIds?.length ? new Set(input.schoolIds) : null;
@@ -149,8 +159,10 @@ export async function previewCurriculumRollout(input: {
   const rows: RolloutSchool[] = schoolIds
     .map((schoolId) => {
       const adoption: any = adoptionMap.get(schoolId);
+      const follows =
+        adoption?.auto_update !== false && !staying.has(schoolId);
       const decision = determineRolloutStatus({
-        autoUpdate: adoption?.auto_update !== false,
+        autoUpdate: follows,
         adoptionStatus: adoption?.status ?? null,
         requested: requested ? requested.has(schoolId) : true,
       });
@@ -159,7 +171,7 @@ export async function previewCurriculumRollout(input: {
         school_name: nameMap.get(schoolId) ?? "Unnamed school",
         adoption_id: adoption?.id ?? null,
         current_release_id: adoption?.release_id ?? null,
-        auto_update: adoption?.auto_update !== false,
+        auto_update: follows,
         adoption_status: adoption?.status ?? null,
         active_plan_count: planCount.get(schoolId) ?? 0,
         rollout_status: decision.status,

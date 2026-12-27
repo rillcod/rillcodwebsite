@@ -13,11 +13,12 @@ import {
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import { qrDataUrl } from '@/lib/cards/qr';
-import { SINGLE_GRADES } from '@/lib/classes/naming';
-
-// Canonical grade vocabulary — the single dropdown source of truth (Nursery 1-3, Basic 1-6,
-// JSS 1-3, SS 1-3), consistent with every other entry point and the DB grade trigger.
-const GRADE_LEVELS = SINGLE_GRADES;
+import { SCHOOL_SECTIONS, SchoolClassOptions } from '@/components/classes/GradeSelect';
+import { gradesOf, placeLearner } from '@/lib/classes/place-learner';
+import type { PromotionClassRow } from '@/lib/classes/class-promotion';
+import { readTypedLine } from '@/lib/classes/add-learners';
+import { buildWaMessage } from '@/lib/credentials/login-message';
+import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
 
 interface AddStudentModalProps {
     isOpen: boolean;
@@ -29,19 +30,26 @@ interface AddStudentModalProps {
     inline?: boolean;
 }
 
+const PICK = 'w-full min-h-11 pl-9 pr-4 py-2.5 bg-card border border-border rounded-none text-sm text-foreground focus:outline-none focus:border-primary transition-colors cursor-pointer';
+
 const DEFAULT_FORM = {
-    full_name: '', student_email: '', parent_name: '', parent_phone: '',
-    school_id: '', school_name: '', grade_level: '', section_class: '', city: '', state: '',
+    full_name: '', parent_email: '', parent_name: '', parent_phone: '',
+    school_id: '', school_name: '', grade_level: '', class_arm: '', class_id: '', city: '', state: '',
 };
 
 interface Credentials {
     email: string;
     tempPassword: string;
     name: string;
-    section_class: string;
+    className: string | null;
     grade_level: string;
-    cardIssued?: boolean;
-    cardId?: string | null;
+    studentId: string;
+    parentName: string;
+    parentPhone: string;
+    parentEmail: string;
+    schoolName: string;
+    sent: { email: boolean; whatsapp: boolean };
+    parentLogin: { email: string; password: string | null } | null;
 }
 
 export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, classId, inline }: AddStudentModalProps) {
@@ -53,23 +61,48 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
     const [credentials, setCredentials] = useState<Credentials | null>(null);
     const [schoolsLoading, setSchoolsLoading] = useState(false);
     const [schoolLoadError, setSchoolLoadError] = useState('');
+    const [classes, setClasses] = useState<PromotionClassRow[]>([]);
+    const [family, setFamily] = useState<string[]>([]);
+
+    // If this cannot load, the server still finds the class from the school and class in school.
+    useEffect(() => {
+        if (!isOpen || initialData) return;
+        let gone = false;
+        fetch('/api/classes').then(r => (r.ok ? r.json() : null)).then(j => { if (!gone) setClasses(j?.data ?? []); }).catch(() => {});
+        return () => { gone = true; };
+    }, [isOpen, initialData]);
+
+    // Opened from a class: its school is known, and so is the class in school when it takes only one.
+    const openedFrom = classId ? classes.find(c => c.id === classId) : undefined;
+    useEffect(() => {
+        if (!openedFrom?.school_id) return;
+        const grades = gradesOf(openedFrom);
+        setForm(prev => ({
+            ...prev,
+            school_id: prev.school_id || openedFrom.school_id!,
+            school_name: prev.school_name || schools.find(s => s.id === openedFrom.school_id)?.name || '',
+            grade_level: prev.grade_level || (grades.length === 1 ? grades[0] : ''),
+        }));
+    }, [openedFrom, schools]);
 
     useEffect(() => {
         if (!isOpen) return;
 
         setCredentials(null);
         setSchoolLoadError('');
+        setFamily([]);
 
         if (initialData) {
             setForm({
                 full_name: initialData.full_name || '',
-                student_email: initialData.student_email || initialData.parent_email || '',
+                parent_email: initialData.parent_email || '',
                 parent_name: initialData.parent_name || '',
                 parent_phone: initialData.parent_phone || '',
                 school_id: initialData.school_id || '',
                 school_name: initialData.school_name || '',
                 grade_level: initialData.grade_level || '',
-                section_class: initialData.section_class || '',
+                class_arm: initialData.class_arm || '',
+                class_id: '',
                 city: initialData.city || '',
                 state: initialData.state || '',
             });
@@ -121,17 +154,39 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
     }, [isOpen, initialData, profile]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-        setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
+        // A new class in school means a new pick, so an earlier choice does not follow it.
+        setForm(prev => ({ ...prev, [e.target.name]: e.target.value, ...(e.target.name === 'grade_level' ? { class_id: '' } : {}) }));
 
-    // Gentle "did you mean …?" hint for obvious student-email typos (gmial.com, .con …).
-    const studentEmailFix = suggestEmailFix(form.student_email);
+    /** "Ada Obi JSS 2" gives the name and the class in school. */
+    const readName = () => {
+        const { name, grade } = readTypedLine(form.full_name);
+        if (grade) setForm(prev => ({ ...prev, full_name: name, grade_level: prev.grade_level || grade }));
+    };
+
+    /** A number we already know fills in the parent, so staff do not type a family twice. */
+    const readPhone = async () => {
+        setFamily([]);
+        if (initialData || form.parent_phone.replace(/\D/g, '').length < 10) return;
+        const known = await fetch(`/api/students?parentPhone=${encodeURIComponent(form.parent_phone)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+        if (!known?.parent) return;
+        setFamily(known.children ?? []);
+        setForm(prev => ({ ...prev, parent_name: prev.parent_name || known.parent.name || '', parent_email: prev.parent_email || known.parent.email || '' }));
+    };
+
+    // Gentle "did you mean …?" hint for obvious typos (gmial.com, .con …).
+    const parentEmailFix = suggestEmailFix(form.parent_email);
+
+    const place = placeLearner(classes, { schoolId: form.school_id, grade: form.grade_level, teacherId: profile?.role === 'teacher' ? profile.id : null });
+    const goesInto = classId || form.class_id || place.pick?.id || '';
+    // Only staff who can make a login place a learner.
+    const showsClass = !initialData && !classId && profile?.role !== 'school' && Boolean(form.school_id) && classes.length > 0;
 
     const [requiresVerification, setRequiresVerification] = useState<{ message: string } | null>(null);
 
     const handleSubmit = async (e: React.FormEvent, force: boolean = false) => {
         if (e) e.preventDefault();
-        if (!form.full_name.trim() || !form.student_email.trim()) {
-            setError('Full name and student email are required.');
+        if (!form.full_name.trim()) {
+            setError('Type the learner\u2019s full name.');
             return;
         }
         if (!form.school_id.trim()) {
@@ -152,6 +207,10 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ...form,
+                        // The list may not carry the section, so an untouched one is left alone.
+                        class_arm: form.class_arm === (initialData.class_arm || '') ? undefined : form.class_arm,
+                        // Only a changed address is sent: an untouched one must not re-check the family.
+                        parent_email: form.parent_email.trim() === (initialData.parent_email || '') ? undefined : form.parent_email.trim(),
                         name: form.full_name,
                         ...(schoolId ? { school_id: schoolId } : {}),
                     }),
@@ -192,39 +251,39 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                     const actRes = await fetch('/api/students/activate', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ studentId: json.student.id }),
+                        body: JSON.stringify({ studentId: json.student.id, classId: goesInto || undefined }),
                     });
                     const actJson = await actRes.json();
 
+                    if (!actRes.ok) toast.error(`${form.full_name} is saved, but the login is not made yet. ${actJson.error || ''}`.trim());
                     if (actRes.ok && actJson.portalUserId) {
-                        if (actJson.cardId) {
-                            toast.success(actJson.cardIssued ? 'Card ready' : 'Card already exists');
-                        } else {
-                            toast.message('Student activated', { description: 'Card sync is in progress.' });
-                        }
                         if (classId) {
-                            await fetch(`/api/classes/${classId}/enroll`, {
+                            const joinRes = await fetch(`/api/classes/${classId}/enroll`, {
                                 method: 'PUT',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ studentIds: [actJson.portalUserId] }),
                             });
+                            if (!joinRes.ok) toast.error(`${form.full_name} has a login, but could not join this class. ${(await joinRes.json().catch(() => ({})))?.error || ''}`.trim());
                         }
 
                         if (!actJson.alreadyActivated && actJson.tempPassword) {
-                            // Capture all values BEFORE resetting form
-                            const savedName = form.full_name;
-                            const savedSectionClass = form.section_class;
-                            const savedGradeLevel = form.grade_level;
-                            setForm(DEFAULT_FORM);
                             setCredentials({
                                 email: actJson.email,
                                 tempPassword: actJson.tempPassword,
-                                name: savedName,
-                                section_class: savedSectionClass,
-                                grade_level: savedGradeLevel,
-                                cardIssued: actJson.cardIssued,
-                                cardId: actJson.cardId || null,
+                                name: form.full_name,
+                                className: actJson.className ?? null,
+                                grade_level: [form.grade_level, form.class_arm].filter(Boolean).join(' '),
+                                studentId: json.student.id,
+                                parentName: form.parent_name.trim() || 'Parent',
+                                parentPhone: form.parent_phone.trim(),
+                                parentEmail: form.parent_email.trim(),
+                                schoolName: form.school_name,
+                                sent: actJson.sent ?? { email: false, whatsapp: false },
+                                parentLogin: actJson.parentLogin ?? null,
                             });
+                            // The next learner is usually from the same school and class.
+                            setForm(prev => ({ ...DEFAULT_FORM, school_id: prev.school_id, school_name: prev.school_name, grade_level: prev.grade_level, class_id: prev.class_id, city: prev.city, state: prev.state }));
+                            setFamily([]);
                             return;
                         }
                     }
@@ -246,7 +305,7 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
     if (credentials) {
         const handlePrint = async () => {
             const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-            const classLabel = credentials.section_class || credentials.grade_level || '';
+            const classLabel = credentials.grade_level || credentials.className || '';
             const qrSrc = await qrDataUrl('https://rillcod.com/login');
             const html = `
                 <html><head><title>Access Card — ${credentials.name}</title>
@@ -292,7 +351,7 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                             ${classLabel ? `<div class="grade-tag">${classLabel}</div>` : ''}
                             <div class="sep"></div>
                             <div class="field">
-                                <div class="lbl">Login Email</div>
+                                <div class="lbl">Rillcod login</div>
                                 <div class="val">${credentials.email}</div>
                             </div>
                             <div class="field">
@@ -315,69 +374,60 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
             printHtml(html);
         };
 
+        const { sent, parentPhone, parentEmail } = credentials;
+        const openWhatsApp = () => {
+            window.open(manualWhatsAppUrl(parentPhone, buildWaMessage(
+                credentials.parentName, credentials.schoolName || null,
+                credentials.parentLogin ? { ...credentials.parentLogin, label: 'Parent' } : null,
+                [{ email: credentials.email, password: credentials.tempPassword, label: 'Learner' }],
+                window.location.origin,
+            )), '_blank', 'noopener,noreferrer');
+            void fetch(`/api/students/${credentials.studentId}/messaged`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ about: 'login' }),
+            }).then(r => { if (!r.ok) toast.error('WhatsApp opened, but we could not record it.'); }).catch(() => toast.error('WhatsApp opened, but we could not record it.'));
+        };
+        const button = 'min-h-11 rounded-xl px-4 text-sm font-semibold';
+        const plain = `${button} border border-border bg-background text-foreground hover:bg-muted`;
+        const main = `${button} bg-primary text-primary-foreground hover:opacity-90`;
+
         return (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Learner added">
                 <div className="absolute inset-0 bg-foreground/35 backdrop-blur-sm" />
-                <div className="relative w-full max-w-md bg-background border border-border border-l-4 border-l-emerald-500 rounded-none shadow-2xl overflow-hidden">
-                    <div className="p-6 border-b border-border flex items-center gap-4">
-                        <div className="w-10 h-10 bg-emerald-500/10 border border-emerald-500/20 rounded-none flex items-center justify-center flex-shrink-0">
-                            <CheckIcon className="w-5 h-5 text-emerald-500" />
-                        </div>
-                        <div>
-                            <h2 className="font-bold text-foreground">Account Created</h2>
-                            <p className="text-xs text-muted-foreground mt-0.5">Credentials for {credentials.name}</p>
-                        </div>
+                <div className="relative max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-2xl">
+                    <div>
+                        <h2 className="text-lg font-bold text-foreground">{credentials.name} is added</h2>
+                        <p className="text-sm text-muted-foreground">{[credentials.grade_level, credentials.className].filter(Boolean).join(' · ')}</p>
                     </div>
-
-                    <div className="p-6 space-y-4">
-                        <div className="bg-amber-500/10 border border-amber-500/20 rounded-none p-3 flex items-start gap-3">
-                            <ExclamationTriangleIcon className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                            <p className="text-xs text-amber-300 leading-relaxed">
-                                Save these credentials now. The student must update their password on first login.
-                            </p>
-                        </div>
-                        {credentials.cardId && (
-                            <div className={`rounded-none p-3 border text-xs font-semibold ${credentials.cardIssued ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300' : 'bg-blue-500/10 border-blue-500/25 text-blue-300'}`}>
-                                {credentials.cardIssued ? 'Card ready: identity card issued automatically.' : 'Card already exists: linked to this student.'}
-                            </div>
-                        )}
-
-                        <div className="space-y-3">
-                            {[
-                                { label: 'Email', value: credentials.email },
-                                { label: 'Temporary Password', value: credentials.tempPassword },
-                            ].map(({ label, value }) => (
-                                <div key={label}>
-                                    <p className="text-xs text-muted-foreground mb-1.5">{label}</p>
-                                    <div className="flex items-center gap-px">
-                                        <div className="flex-1 px-4 py-3 bg-card border border-border text-foreground font-mono text-sm select-all truncate rounded-none">
-                                            {value}
-                                        </div>
-                                        <button
-                                            onClick={() => navigator.clipboard.writeText(value)}
-                                            className="p-3 bg-muted hover:bg-muted/80 border border-border text-muted-foreground hover:text-foreground transition-colors rounded-none"
-                                            title="Copy to clipboard">
-                                            <ClipboardDocumentListIcon className="w-4 h-4" />
-                                        </button>
-                                    </div>
+                    <dl className="space-y-3 rounded-xl border border-border p-4 text-sm">
+                        {[['Rillcod login', credentials.email], ['Password', credentials.tempPassword]].map(([label, value]) => (
+                            <div key={label} className="flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <dt className="text-muted-foreground">{label}</dt>
+                                    <dd className="select-all break-all font-mono font-semibold text-foreground">{value}</dd>
                                 </div>
-                            ))}
-                        </div>
+                                <button type="button" aria-label={`Copy ${label}`} onClick={() => { void navigator.clipboard.writeText(value).then(() => toast.success('Copied')); }}
+                                    className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border text-foreground hover:bg-muted">
+                                    <ClipboardDocumentListIcon className="h-5 w-5" />
+                                </button>
+                            </div>
+                        ))}
+                    </dl>
+                    <div className="space-y-1 text-sm" role="status">
+                        {parentEmail
+                            ? sent.email
+                                ? <p className="font-semibold text-emerald-800 dark:text-emerald-300">Emailed to {parentEmail}.</p>
+                                : <p className="font-semibold text-rose-800 dark:text-rose-300">The email to {parentEmail} did not go. Please check the address.</p>
+                            : <p className="text-muted-foreground">No parent email yet.</p>}
+                        {sent.whatsapp && <p className="font-semibold text-emerald-800 dark:text-emerald-300">Sent on WhatsApp too.</p>}
+                        {!parentPhone && <p className="text-amber-900 dark:text-amber-300">No parent number yet. Please ask for a WhatsApp number.</p>}
                     </div>
-
-                    <div className="flex gap-px border-t border-border">
-                        <button
-                            onClick={handlePrint}
-                            className="flex-1 py-3.5 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold transition-all border-r border-border rounded-none"
-                        >
-                            Print Card
-                        </button>
-                        <button
-                            onClick={() => { setCredentials(null); onSuccess(); onClose(); }}
-                            className="flex-[2] py-3.5 bg-emerald-600 hover:bg-emerald-500 text-primary-foreground font-bold text-xs transition-all rounded-none"
-                        >
-                            Done
-                        </button>
+                    <div className="grid gap-2">
+                        {parentPhone && !sent.whatsapp && <button type="button" onClick={openWhatsApp} className={main}>Send to parent on WhatsApp</button>}
+                        <div className="grid grid-cols-2 gap-2">
+                            <button type="button" onClick={() => void handlePrint()} className={plain}>Print card</button>
+                            <button type="button" onClick={() => setCredentials(null)} className={plain}>Add another</button>
+                        </div>
+                        <button type="button" onClick={() => { setCredentials(null); setForm(DEFAULT_FORM); onSuccess(); onClose(); }} className={parentPhone && !sent.whatsapp ? plain : main}>Done</button>
                     </div>
                 </div>
             </div>
@@ -386,16 +436,16 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
 
     // ── Main form ─────────────────────────────────────────────────────────────
     const content = (
-        <div className={`relative w-full bg-background border border-border border-t-4 border-t-primary rounded-none shadow-2xl overflow-hidden flex flex-col ${inline ? '' : 'max-w-lg max-h-[90vh]'}`}>
+        <div className={`relative w-full bg-background border border-border border-t-4 border-t-primary rounded-none shadow-2xl overflow-hidden flex flex-col ${inline ? '' : 'max-w-lg max-h-[90dvh]'}`}>
 
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-border flex-shrink-0">
                 <div>
                     <h2 className="font-bold text-foreground">
-                        {initialData ? 'Edit Student' : 'Register Student'}
+                        {initialData ? 'Edit learner' : 'Add a learner'}
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                        {initialData ? 'Update student details' : 'Add a new student to the platform'}
+                        {initialData ? 'Change what is saved' : 'We make the login and the card'}
                     </p>
                 </div>
                 {!inline && (
@@ -446,36 +496,40 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                     )}
 
                     {/* Full Name */}
-                    <Field label="Full Name" required>
-                        <IconInput icon={UserIcon} name="full_name" type="text" placeholder="Student's full name"
-                            value={form.full_name} onChange={handleChange} required />
+                    <Field label="Learner's full name" required>
+                        <IconInput icon={UserIcon} name="full_name" type="text" placeholder="First name and surname"
+                            value={form.full_name} onChange={handleChange} onBlur={readName} required />
                     </Field>
 
                     {/* Parent + Email */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field label="Parent / Guardian Name">
-                            <IconInput icon={UserIcon} name="parent_name" type="text" placeholder="Guardian name"
+                        <Field label="Parent's WhatsApp number">
+                            <IconInput icon={PhoneIcon} name="parent_phone" type="tel" placeholder="0803 123 4567"
+                                value={form.parent_phone} onChange={handleChange} onBlur={() => void readPhone()} />
+                            {family.length > 0
+                                ? <p role="status" className="mt-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">We know this parent: {family.slice(0, 3).join(', ')}. We filled in what we have.</p>
+                                : <p className="mt-1.5 text-xs text-muted-foreground">The best way to reach them.</p>}
+                        </Field>
+                        <Field label="Parent's name">
+                            <IconInput icon={UserIcon} name="parent_name" type="text" placeholder="Parent or guardian"
                                 value={form.parent_name} onChange={handleChange} />
                         </Field>
-                        <Field label="Student Email" required>
-                            <IconInput icon={EnvelopeIcon} name="student_email" type="email" placeholder="student@email.com"
-                                value={form.student_email} onChange={handleChange} required />
-                            {studentEmailFix && (
+                        <Field label="Parent's own email (if you have it)">
+                            <IconInput icon={EnvelopeIcon} name="parent_email" type="email" placeholder="parent@gmail.com"
+                                value={form.parent_email} onChange={handleChange} />
+                            {parentEmailFix ? (
                                 <button
                                     type="button"
-                                    onClick={() => setForm(prev => ({ ...prev, student_email: studentEmailFix }))}
-                                    className="mt-1.5 text-[10px] font-bold text-amber-500 hover:text-amber-400 transition-colors"
+                                    onClick={() => setForm(prev => ({ ...prev, parent_email: parentEmailFix }))}
+                                    className="mt-1.5 min-h-9 text-xs font-bold text-amber-700 dark:text-amber-300"
                                 >
-                                    Did you mean <span className="underline">{studentEmailFix}</span>? — tap to fix
+                                    Did you mean <span className="underline">{parentEmailFix}</span>? Tap to fix
                                 </button>
+                            ) : (
+                                <p className="mt-1.5 text-xs text-muted-foreground">{initialData ? 'Results go here.' : 'The login goes here at once, and results later.'}</p>
                             )}
                         </Field>
                     </div>
-
-                    <Field label="Parent Phone">
-                        <IconInput icon={PhoneIcon} name="parent_phone" type="tel" placeholder="+234 XXX XXX XXXX"
-                            value={form.parent_phone} onChange={handleChange} />
-                    </Field>
 
                     {/* School */}
                     <Field label="School" required={!initialData}>
@@ -496,6 +550,7 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                                             ...prev,
                                             school_id: e.target.value,
                                             school_name: selected?.name || '',
+                                            class_id: '',
                                         }));
                                     }}
                                     required
@@ -517,21 +572,43 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
 
                     {/* Grade + Section */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field label="Grade / Level">
+                        <Field label="Class in school">
                             <div className="relative group">
                                 <BookOpenIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors z-10" />
-                                <select name="grade_level" value={form.grade_level} onChange={handleChange}
-                                    className="w-full pl-9 pr-4 py-2.5 bg-card border border-border rounded-none text-sm text-foreground focus:outline-none focus:border-primary transition-colors appearance-none cursor-pointer">
-                                    <option value="" className="bg-background">Select grade…</option>
-                                    {GRADE_LEVELS.map(g => <option key={g} value={g} className="bg-background">{g}</option>)}
+                                <select name="grade_level" aria-label="Class in school" value={form.grade_level} onChange={handleChange} className={PICK}>
+                                    <option value="">Choose, like Basic 4 or JSS 1</option>
+                                    <SchoolClassOptions />
                                 </select>
                             </div>
                         </Field>
-                        <Field label="Section / Class">
-                            <IconInput icon={BookOpenIcon} name="section_class" type="text" placeholder="e.g. Alpha, A, Gold"
-                                value={form.section_class} onChange={handleChange} />
+                        <Field label="Section (if the school has one)">
+                            <div className="relative group">
+                                <BookOpenIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors z-10" />
+                                <select name="class_arm" aria-label="Section" value={form.class_arm} onChange={handleChange} className={PICK}>
+                                    <option value="">No section, or not sure</option>
+                                    {form.class_arm && !SCHOOL_SECTIONS.some(s => s === form.class_arm) && <option value={form.class_arm}>{form.class_arm}</option>}
+                                    {SCHOOL_SECTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                                </select>
+                            </div>
                         </Field>
                     </div>
+
+                    {openedFrom && <p className="text-sm text-foreground">Goes into <strong>{openedFrom.name}</strong>.</p>}
+                    {showsClass && (
+                        <Field label="Rillcod class">
+                            <div className="relative group">
+                                <BookOpenIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10" />
+                                <select name="class_id" aria-label="Rillcod class" value={goesInto} onChange={handleChange} className={PICK}>
+                                    {!goesInto && <option value="">{form.grade_level ? 'We will find or make one' : 'We pick it from the class in school'}</option>}
+                                    {place.fits.length > 0 && <optgroup label={`Takes ${form.grade_level}`}>{place.fits.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+                                    {place.others.length > 0 && <optgroup label="Other classes">{place.others.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+                                </select>
+                            </div>
+                            {place.fits.length > 1 && !form.class_id
+                                ? <p className="mt-1.5 text-xs font-semibold text-amber-900 dark:text-amber-300">{place.fits.length} classes take {form.grade_level}. We picked the closest. Please check it.</p>
+                                : <p className="mt-1.5 text-xs text-muted-foreground">{form.class_id ? 'You chose this class.' : place.pick ? 'Picked for you.' : form.grade_level ? `No class here takes ${form.grade_level} yet.` : 'Choose the class in school first.'}</p>}
+                        </Field>
+                    )}
 
                     {/* Location */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -558,7 +635,7 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                         className="flex-[2] flex items-center justify-center gap-2 py-3.5 bg-primary hover:bg-primary text-primary-foreground text-xs font-bold transition-all disabled:opacity-50 active:scale-[0.98] rounded-none">
                         {loading
                             ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Saving…</>
-                            : <><CheckIcon className="w-4 h-4" /> {initialData ? 'Save Changes' : 'Register Student'}</>}
+                            : <><CheckIcon className="w-4 h-4" /> {initialData ? 'Save' : 'Add learner'}</>}
                     </button>
                 </div>
             </form>
@@ -587,15 +664,15 @@ function Field({ label, children, required }: { label: string; children: React.R
     );
 }
 
-function IconInput({ icon: Icon, name, type, placeholder, value, onChange, required }: {
+function IconInput({ icon: Icon, name, type, placeholder, value, onChange, onBlur, required }: {
     icon: any; name: string; type: string; placeholder: string;
-    value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean;
+    value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; onBlur?: () => void; required?: boolean;
 }) {
     return (
         <div className="relative group">
             <Icon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors z-10" />
             <input name={name} type={type} placeholder={placeholder} value={value}
-                onChange={onChange} required={required}
+                onChange={onChange} onBlur={onBlur} required={required}
                 className="w-full pl-9 pr-4 py-2.5 bg-card border border-border rounded-none text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors" />
         </div>
     );

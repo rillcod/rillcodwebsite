@@ -260,6 +260,7 @@ export function ClassTeachingWorkspace({
         detail: string;
         error: string;
         warning: string;
+        message: string | null;
         action_href: string;
         action_label: string;
       }>(
@@ -281,6 +282,8 @@ export function ClassTeachingWorkspace({
       await load(courseId);
       if (j.warning) {
         setAiStatus({ tone: "warning", message: j.warning });
+      } else if (j.message) {
+        setAiStatus({ tone: "success", message: j.message });
       } else if (body.action === "release_week") {
         setAiStatus({
           tone: "success",

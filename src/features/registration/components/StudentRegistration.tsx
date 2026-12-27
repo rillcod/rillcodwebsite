@@ -921,7 +921,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
                   Also available · {specialCta.title || 'Special programme'}
                 </p>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1.5 leading-relaxed">
-                  Want in-person centre classes? Those seats are on {specialCta.title || 'the live special programme'} — Batch B from {specialCta.onsiteFeeLabel} (online {specialCta.onlineFeeLabel}).
+                  Want in-person centre classes? {specialCta.title} has them for {specialCta.onsiteFeeLabel} (online {specialCta.onlineFeeLabel}).
                 </p>
               </div>
             </div>
@@ -1047,9 +1047,9 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
                 </Field>
               </div>
 
-              <Field label="Grade Level / Status *">
+              <Field label={isAdultLearner ? 'What describes you *' : 'Class in school *'}>
                 <select name="grade" value={form.grade} onChange={set} required className={selectCls()}>
-                  <option value="">Select grade or status</option>
+                  <option value="">Choose</option>
                   {REGISTRATION_GRADE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>
                   ))}

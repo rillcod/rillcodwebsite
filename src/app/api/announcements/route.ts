@@ -1,3 +1,4 @@
+import { learnerViews } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -90,14 +91,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ data: [] });
     }
     const now = new Date().toISOString();
+    // Notices from every school and class the learner is in, never from classes beside theirs.
+    const views = await learnerViews(admin, caller as any) as any[];
+    const classIds = views.map((view) => view.class_id).filter(Boolean);
     q = q
       .eq('status', 'published')
       .eq('is_active', true)
-      .eq('school_id', (caller as any).school_id)
+      .in('school_id', [...new Set(views.map((view) => view.school_id).filter(Boolean))])
       .or(`expires_at.is.null,expires_at.gt.${now}`)
       .or('target_audience.eq.all,target_audience.eq.students,target_audience.eq.class') as any;
-    if ((caller as any).class_id) {
-      q = q.or(`class_id.is.null,class_id.eq.${(caller as any).class_id}`) as any;
+    if (classIds.length) {
+      q = q.or(`class_id.is.null,class_id.in.(${classIds.join(',')})`) as any;
     } else {
       q = q.is('class_id', null) as any;
     }

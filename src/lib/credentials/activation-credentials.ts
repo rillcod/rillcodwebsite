@@ -13,6 +13,8 @@ export async function deliverActivationCredentials(
     studentEmail: string;
     studentName: string;
     studentPassword: string;
+    /** A learner who already uses this login: it is never changed here. */
+    keepStudentPassword?: boolean;
     parentUserId: string;
     parentLogin?: { email: string; password: string } | null;
     parentName: string;
@@ -22,6 +24,10 @@ export async function deliverActivationCredentials(
     registrationResultId?: string | null;
     isSummerSchool?: boolean;
     activation?: boolean;
+    /** False when a member of staff is waiting for it, so the daily limits do not hold it back. */
+    automated?: boolean;
+    /** Says which way it went, for a screen that tells staff. */
+    onSent?: (sent: { email: boolean; whatsapp: boolean }) => void;
     force?: boolean;
     emailSubject?: string;
     title?: string;
@@ -47,6 +53,7 @@ export async function deliverActivationCredentials(
       displayName: input.studentName,
       role: 'student',
       storedPassword: activation ? null : input.studentPassword,
+      keepPassword: input.keepStudentPassword,
     }],
     parentPhone: input.parentPhone ?? null,
     parentName: input.parentName,
@@ -68,13 +75,15 @@ export async function deliverActivationCredentials(
     ),
     bodyIntro: input.bodyIntro ?? (
       hasParentLogin || activation
-        ? `Below are the login details for <strong style="color:#fff;">${input.studentName}</strong>. The Parent Portal lets you track progress, reports and payments; the Student Portal is for your child's lessons and activities.`
+        ? `Below are the login details for ${input.studentName}. The Parent Portal lets you track progress, reports and payments; the Student Portal is for your child's lessons and activities.`
         : undefined
     ),
     appendBodyHtml: `${receiptExtras.appendHtml}${summerBlock}`,
     emailAttachments: receiptExtras.attachments,
     registrationResultId: input.registrationResultId ?? null,
+    automated: input.automated,
   });
 
+  input.onSent?.({ email: delivery.email, whatsapp: delivery.whatsapp });
   return delivery.email || delivery.whatsapp;
 }

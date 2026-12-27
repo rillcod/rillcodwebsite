@@ -11,6 +11,8 @@ import { aggregateOpenSchoolInvoices, computeSettlementSplit } from '@/lib/billi
 import type { Json } from '@/types/supabase';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { DEFAULT_CONFIG, parseBillingAutomationConfig } from '@/app/api/billing/automation/config';
+import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
+import { schoolFeeTurn } from '@/lib/communication/message-timing';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 
@@ -302,16 +304,25 @@ async function handleRequest(request: Request) {
   // run continues with the cycles this run didn't reach — never killed mid-batch.
   const DEADLINE = Date.now() + 50_000;
 
+  let schoolFees;
+  try {
+    schoolFees = (await loadOfficeAutomationControls(db as any)).timings.school_fees;
+  } catch (e) {
+    return NextResponse.json({ success: false, error: e instanceof Error ? e.message : 'Controls unavailable' }, { status: 503 });
+  }
+
   let processed = 0;
   for (const raw of (cycles ?? [])) {
     if (Date.now() > DEADLINE) break;
     const cycle = raw as BillingCycle;
     const week = getWeekFromTermStart(cycle.term_start_date);
-    if (![6, 7, 8].includes(week)) continue;
+    // The three week columns hold the first, second and third reminder, whichever weeks the office chose.
+    const turn = schoolFeeTurn(schoolFees, week);
+    if (!turn) continue;
 
-    const alreadySent = week === 6
+    const alreadySent = turn === 1
       ? cycle.reminder_week6_sent_at
-      : week === 7
+      : turn === 2
         ? cycle.reminder_week7_sent_at
         : cycle.reminder_week8_sent_at;
     if (alreadySent) continue;
@@ -506,9 +517,9 @@ async function handleRequest(request: Request) {
     // otherwise the next run retries instead of silently giving up forever.
     const reminderField = !anyDelivered
       ? {}
-      : week === 6
+      : turn === 1
         ? { reminder_week6_sent_at: new Date().toISOString() }
-        : week === 7
+        : turn === 2
           ? { reminder_week7_sent_at: new Date().toISOString() }
           : { reminder_week8_sent_at: new Date().toISOString() };
 

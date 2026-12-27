@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { openTaughtWork } from "@/lib/academic/open-taught-week";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTeacherSchoolIds } from "@/lib/auth-utils";
@@ -914,7 +915,11 @@ export async function POST(
     });
     if (error)
       return NextResponse.json({ error: error.message }, { status: 400 });
-    return NextResponse.json({ data });
+    // Teaching the week opens its work, so nobody has to remember to share it.
+    const work = (body.status || "delivered") === "delivered"
+      ? await openTaughtWork(db, String(body.lesson_plan_id), [{ week, session }])
+      : null;
+    return NextResponse.json({ data, message: work?.note ?? null });
   }
 
   // Same operation, several weeks of one plan. Delivery is class-scoped, so it
@@ -963,7 +968,11 @@ export async function POST(
       });
     }
     const failures = results.filter((result) => result.error);
+    const work = status === "delivered"
+      ? await openTaughtWork(db, String(body.lesson_plan_id), results.filter((result) => !result.error))
+      : null;
     return NextResponse.json({
+      message: work?.note ?? null,
       data: {
         results,
         attempted_count: results.length,

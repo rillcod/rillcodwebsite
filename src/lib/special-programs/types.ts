@@ -146,6 +146,8 @@ export type SpecialProgramPage = {
   program_id: string | null;
   /** Linked offering — set by sync after save. */
   academic_offering_id?: string | null;
+  /** The office has closed this programme and its classes. */
+  finished?: boolean;
   /** School on the linked offering (where teaching sits). */
   school_id?: string | null;
   /** Last teaching prep result for admins. */

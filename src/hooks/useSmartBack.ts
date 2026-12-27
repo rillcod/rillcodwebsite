@@ -58,7 +58,7 @@ export function useSmartBack(userRole?: string | null) {
   }, [router, pathname]);
 
   const isRoot = isRootTab(pathname || '/', userRole);
-  const screenTitle = resolveMobileScreenTitle(pathname || '/');
+  const screenTitle = resolveMobileScreenTitle(pathname || '/', undefined, userRole);
 
   return {
     goBack,

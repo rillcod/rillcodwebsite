@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { listUnlinkedStudents, sendUnlinkedParentInvite } from '@/lib/parent-claim/portal-access';
+import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
 
 export const dynamic = 'force-dynamic';
@@ -26,24 +27,29 @@ async function requireStaff() {
   return { admin, profile };
 }
 
-// GET /api/parent-claim/unlinked?limit=100
+/** The schools whose learners this person may see. Null means every school. */
+async function schoolsFor(guard: { admin: any; profile: { id: string; role: string; school_id: string | null } }) {
+  if (guard.profile.role === 'admin') return null;
+  if (guard.profile.role === 'school') return guard.profile.school_id ? [guard.profile.school_id] : [];
+  return getTeacherSchoolIds(guard.profile.id, guard.profile.school_id, guard.admin);
+}
+
+// GET /api/parent-claim/unlinked: every learner with no parent joined, never a cut list.
 export async function GET(req: NextRequest) {
   const guard = await requireStaff();
   if ('error' in guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
 
   const { searchParams } = new URL(req.url);
-  const limit = parseInt(searchParams.get('limit') || '100', 10);
-
-  const schoolId = guard.profile.role === 'school' ? guard.profile.school_id : null;
-  const schoolName = guard.profile.role === 'teacher' ? guard.profile.school_name : searchParams.get('school');
-
-  const rows = await listUnlinkedStudents(guard.admin as any, {
-    schoolId,
-    schoolName: schoolName ?? undefined,
-    limit,
-  });
-
-  return NextResponse.json({ rows, total: rows.length });
+  try {
+    const rows = await listUnlinkedStudents(guard.admin as any, {
+      schoolIds: await schoolsFor(guard as any),
+      schoolName: searchParams.get('school'),
+    });
+    return NextResponse.json({ rows, total: rows.length });
+  } catch (error) {
+    console.error('[parent-claim/unlinked]', error);
+    return NextResponse.json({ error: 'The list could not be loaded. Please try again.' }, { status: 500 });
+  }
 }
 
 // POST /api/parent-claim/unlinked  Body: { studentUserIds: string[] }
@@ -60,9 +66,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Maximum 50 invites per batch' }, { status: 400 });
   }
 
-  const schoolId = guard.profile.role === 'school' ? guard.profile.school_id : null;
-  const schoolName = guard.profile.role === 'teacher' ? guard.profile.school_name : null;
-  const pool = await listUnlinkedStudents(guard.admin as any, { schoolId, schoolName: schoolName ?? undefined, limit: 500 });
+  const pool = await listUnlinkedStudents(guard.admin as any, { schoolIds: await schoolsFor(guard as any) });
   const byUserId = new Map(pool.map(r => [r.studentUserId, r]));
 
   const results: Array<{ studentUserId: string; ok: boolean; email?: boolean; whatsapp?: boolean; error?: string }> = [];

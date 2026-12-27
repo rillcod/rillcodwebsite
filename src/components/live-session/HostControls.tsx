@@ -133,7 +133,7 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
           <div className="absolute inset-0 bg-black/40" />
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[70vh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#111] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:mb-4 sm:max-w-md sm:rounded-2xl sm:border sm:pb-4"
+            className="relative max-h-[70dvh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#111] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:mb-4 sm:max-w-md sm:rounded-2xl sm:border sm:pb-4"
           >
             <div className="mb-3 flex items-center justify-between">
               <p className="text-xs font-black uppercase tracking-widest text-white">Participants · {remotes.length}</p>

@@ -80,10 +80,15 @@ export async function schemeOverview(admin: any, schoolIds: readonly string[] | 
     const releases = await fetchRowsByIds<any>([...new Set(adopted.values())], (batch) =>
       admin.from('academic_curriculum_releases').select('id, terms:content->terms').in('id', batch));
     if (releases.error) throw releases.error;
+    const courses = [...new Set(used.map((plan: any) => plan.course_id).filter(Boolean))] as string[];
+    const written = await fetchRowsByIds<any>(courses, (batch) => admin.from('course_curricula').select('id, course_id, content').is('school_id', null).in('course_id', batch));
+    if (written.error) throw written.error;
+    const main = new Map(written.data.map((row: any) => [row.course_id, row.content]));
     const terms = new Map(releases.data.map((row: any) => [row.id, row.terms]));
     const gaps = nextTermGaps(used.filter((plan: any) => plan.term_id === now.id).map((plan: any) => ({
       courseId: plan.course_id, courseTitle: plan.courses?.title ?? 'This course',
       terms: terms.get(adopted.get(`${open.get(plan.class_id).school_id}:${plan.course_id}`)) ?? [],
+      main: main.get(plan.course_id),
       nextPart: partOfPlan(body.get(plan.id), now.term_number) + 1,
     })));
     return { label: next.term_label as string, starts: next.start_date as string, gaps };

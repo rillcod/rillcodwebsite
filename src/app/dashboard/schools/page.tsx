@@ -535,7 +535,7 @@ export default function SchoolsPage() {
       {/* ── Sync Result Modal ── */}
       {syncResult && (
         <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl max-h-[80vh] flex flex-col">
+          <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl max-h-[80dvh] flex flex-col">
             <div className="flex items-center justify-between p-6 border-b border-border flex-shrink-0">
               <div className="flex items-center gap-3">
                 <CheckCircleIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -896,7 +896,7 @@ export default function SchoolsPage() {
         {/* Detail modal */}
         {detail && (
           <div className="mobile-native-dialog fixed inset-0 bg-foreground/35 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
               <div className="flex items-center justify-between p-6 border-b border-border flex-shrink-0">
                 <div className="flex items-center gap-4">
                   <div>
@@ -942,7 +942,7 @@ export default function SchoolsPage() {
                       { label: 'Test sitting', value: detail.programme_standing === 'compulsory' ? (detail.test_capture === 'cbt' ? 'CBT' : 'Printed paper') : null },
                       { label: 'Exam sitting', value: detail.programme_standing === 'compulsory' ? (detail.exam_capture === 'cbt' ? 'CBT (advanced labs)' : 'Printed paper') : null },
                       { label: 'Contact Person', value: detail.contact_person },
-                      { label: 'Email', value: detail.email },
+                      { label: 'School\u2019s email', value: detail.email },
                       { label: 'Phone', value: detail.phone },
                       { label: 'Address', value: detail.address },
                       { label: 'LGA / State', value: [detail.lga, detail.state].filter(Boolean).join(', ') },
@@ -1173,7 +1173,7 @@ export default function SchoolsPage() {
                     ) : (
                       <form onSubmit={createSchoolAccount} className="space-y-4">
                         <div>
-                          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Account Email</label>
+                          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">School&apos;s email (for signing in)</label>
                           <input type="email" required value={accEmail} onChange={e => setAccEmail(e.target.value)}
                             placeholder="admin@school.com" className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary" />
                         </div>
@@ -1219,7 +1219,7 @@ export default function SchoolsPage() {
 
         {showCreate && (
           <div className="mobile-native-dialog fixed inset-0 bg-foreground/35 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col">
               <div className="flex items-center justify-between p-6 border-b border-border">
                 <div>
                   <h3 className="font-bold text-foreground text-lg">{editingSchool ? 'Edit School' : 'Add Partner School'}</h3>
@@ -1402,7 +1402,7 @@ export default function SchoolsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Email</label>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">School&apos;s email</label>
                     <input
                       type="email"
                       value={createForm.email}

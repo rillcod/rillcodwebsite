@@ -64,17 +64,21 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Find active roster placement first
-    const { data: activeRoster } = await (admin as any)
+    // The home class stands while the register still has the learner in it. Only a learner with no home,
+    // or one whose register moved them to another school class, is placed from the register. A special
+    // or online class beside the home class never becomes the home class.
+    const { data: activeRows } = await (admin as any)
       .from('class_term_rosters')
-      .select('class_id, school_id, status, updated_at')
+      .select('class_id, updated_at, classes!class_term_rosters_class_id_fkey(academic_offerings(enrollment_type))')
       .eq('student_id', user.id)
       .eq('status', 'active')
-      .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    let resolvedClassId: string | null = activeRoster?.class_id ?? profile.class_id ?? null;
+      .order('updated_at', { ascending: false });
+    const kind = (row: any) => [row.classes].flat()[0]?.academic_offerings && [[row.classes].flat()[0].academic_offerings].flat()[0]?.enrollment_type;
+    const rows = (activeRows ?? []) as Array<{ class_id: string }>;
+    const regular = rows.find((row) => !['special', 'online'].includes(kind(row)));
+    let resolvedClassId: string | null = rows.some((row) => row.class_id === profile.class_id)
+      ? profile.class_id
+      : regular?.class_id ?? profile.class_id ?? rows[0]?.class_id ?? null;
 
     // Fallback to shadow `students` registry class match when legacy account lacks class_id
     if (!resolvedClassId) {

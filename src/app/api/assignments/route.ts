@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
   assignmentVisibleToStudent,
-  resolveStudentProgramScope,
+  assignmentViews,
   programIdForCourse,
 } from '@/lib/assignments/visibility';
 import { logAudit } from '@/lib/audit/log';
@@ -89,16 +89,6 @@ async function teacherSchoolIds(callerId: string, primarySchoolId: string | null
   return ids;
 }
 
-async function getStudentClassTeacherId(classId: string | null): Promise<string | null> {
-  if (!classId) return null;
-  const { data } = await adminClient()
-    .from('classes')
-    .select('teacher_id')
-    .eq('id', classId)
-    .maybeSingle();
-  return data?.teacher_id ?? null;
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/assignments — list assignments visible to current user
 // ─────────────────────────────────────────────────────────────────────────────
@@ -160,6 +150,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    let studentViews: Awaited<ReturnType<typeof assignmentViews>> = [];
     if (caller.role === 'admin') {
       // No filter — see all
     } else if (caller.role === 'teacher') {
@@ -182,10 +173,13 @@ export async function GET(request: NextRequest) {
     } else if (caller.role === 'student') {
       // All active assignments in the student's broad scope; precise visibility filtering done below.
       query = query.eq('is_active', true) as any;
-      if (caller.school_id || caller.school_name) {
-        const scopeParts = ['school_id.is.null'];
-        if (caller.school_id) scopeParts.push(`school_id.eq.${caller.school_id}`);
-        if (caller.school_name) scopeParts.push(`school_name.eq.${JSON.stringify(caller.school_name)}`);
+      studentViews = await assignmentViews(admin, caller as any);
+      const scopeParts = ['school_id.is.null'];
+      for (const { student } of studentViews) {
+        if (student.school_id) scopeParts.push(`school_id.eq.${student.school_id}`);
+        if (student.school_name) scopeParts.push(`school_name.eq.${JSON.stringify(student.school_name)}`);
+      }
+      if (scopeParts.length > 1) {
         query = query.or(scopeParts.join(',')) as any;
       } else {
         // Online / B2C student - only see platform-wide/global assignments (school_id is null)
@@ -224,9 +218,6 @@ export async function GET(request: NextRequest) {
 
     // Student: apply visibility + work-mode targeting from metadata
     if (caller.role === 'student') {
-      const scope = await resolveStudentProgramScope(admin, caller.id, caller.class_id);
-      const classTeacherId = await getStudentClassTeacherId(caller.class_id);
-
       // Fetch roles of all creators of these assignments to distinguish admin-assigned vs teacher-assigned.
       const creatorIds = Array.from(new Set(rows.map((r: any) => r.created_by).filter(Boolean)));
       const creatorRoles: Record<string, string> = {};
@@ -241,7 +232,7 @@ export async function GET(request: NextRequest) {
       }
 
       rows = rows
-        .filter((a: any) => assignmentVisibleToStudent(a, caller, scope, creatorRoles, classTeacherId))
+        .filter((a: any) => studentViews.some((view) => assignmentVisibleToStudent(a, view.student, view.scope, creatorRoles, view.teacherId)))
         .map((a: any) => ({
           ...a,
           assignment_submissions: (a.assignment_submissions ?? []).filter((s: any) => s.portal_user_id === caller.id),

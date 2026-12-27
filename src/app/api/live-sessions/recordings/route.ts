@@ -4,7 +4,7 @@ import {
   requireLiveSessionUser as requireAuth,
   canAccessLiveSession,
   getStudentProgramIds,
-  resolveStudentSchoolId,
+  getStudentSchoolIds,
 } from '@/lib/live-sessions/authz';
 import { r2SignedUrl } from '@/lib/r2/client';
 
@@ -41,8 +41,8 @@ export async function GET(req: NextRequest) {
   // Candidate scoping (widen the set; canAccessLiveSession still gates each row below).
   if (caller.role === 'student') {
     const filters = ['school_id.is.null'];
-    const schoolId = await resolveStudentSchoolId(admin as any, caller.id, caller.school_id);
-    if (schoolId) filters.push(`school_id.eq.${schoolId}`);
+    const schoolIds = await getStudentSchoolIds(admin as any, caller.id, caller.school_id);
+    if (schoolIds.length) filters.push(`school_id.in.(${schoolIds.join(',')})`);
     const programIds = await getStudentProgramIds(admin as any, caller.id);
     if (programIds.length > 0) filters.push(`program_id.in.(${programIds.join(',')})`);
     query = query.or(filters.join(','));

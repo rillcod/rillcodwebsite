@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { getSummerBalanceDueFromTotal, resolveLockedTuitionTotal } from '@/lib/summer-school/pricing';
+import { computeBalanceSnapshot, isSpecialProgramProspect } from '@/lib/summer-school/balance-prospect';
 import { Database } from '@/types/supabase';
 import { SMTP_FROM_EMAIL, brandContact } from '@/config/brand';
 import { isSpecialEnrollment, SPECIAL_BALANCE_PATH } from '@/lib/registration/enrollment-types';
@@ -82,66 +82,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Student has no parent email on record' }, { status: 400 });
     }
 
-    // 4. Find Summer School prospect record
-    const { data: prospect } = await supabaseAdmin
+    // 4. Find the learner's special programme registration. With more than one, the one still owing.
+    const { data: forms, error: formsError } = await supabaseAdmin
       .from('prospective_students')
-      .select('id, full_name, parent_email, parent_name, preferred_schedule')
+      .select('id, full_name, parent_email, parent_name, preferred_schedule, notes, course_interest')
       .eq('parent_email', parentEmail)
       .eq('full_name', student.full_name || student.name)
       .eq('is_deleted', false)
-      .ilike('course_interest', '%Summer School%')
-      .maybeSingle();
+      .order('created_at', { ascending: false });
+    if (formsError) throw new Error(formsError.message);
+    const owed = await Promise.all((forms ?? []).filter(isSpecialProgramProspect)
+      .map(async (form) => ({ form, ...(await computeBalanceSnapshot(form)) })));
+    const found = owed.find((row) => row.balanceDue > 0) ?? owed[0];
+    const prospect = found?.form;
 
-    if (!prospect) {
+    if (!found || !prospect) {
       return NextResponse.json({
         error: 'No active prospective student registration found matching this email and name.'
       }, { status: 404 });
     }
 
-    // 5. Calculate amount paid + lock original tuition quote from payment metadata
-    const { data: matchedTxs } = await supabaseAdmin
-      .from('payment_transactions')
-      .select('amount, payment_gateway_response, created_at')
-      .contains('payment_gateway_response', { prospect_id: prospect.id })
-      .in('payment_status', ['completed', 'success', 'paid'])
-      .order('created_at', { ascending: true });
-
-    let amountPaid = 0;
-    let lockedTotal: number | null = null;
-    if (matchedTxs) {
-      for (const tx of matchedTxs) {
-        amountPaid += Number(tx.amount) || 0;
-        if (lockedTotal == null) {
-          const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
-          const t = Number(meta.total_tuition);
-          if (Number.isFinite(t) && t > 0) lockedTotal = t;
-        }
-      }
-    }
-
-    // Also scan any earlier pending/completed row that stamped total_tuition
-    if (lockedTotal == null) {
-      const { data: anyTxs } = await supabaseAdmin
-        .from('payment_transactions')
-        .select('payment_gateway_response')
-        .contains('payment_gateway_response', { prospect_id: prospect.id })
-        .order('created_at', { ascending: true })
-        .limit(20);
-      for (const tx of anyTxs ?? []) {
-        const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
-        const t = Number(meta.total_tuition);
-        if (Number.isFinite(t) && t > 0) { lockedTotal = t; break; }
-      }
-    }
-
-    // 6. Calculate tuition and balance due (Batch A online ₦60k stay locked)
-    const preferredMode = prospect.preferred_schedule || 'Online';
-    const total = resolveLockedTuitionTotal({
-      preferredMode,
-      amountPaid,
-      lockedFromPayments: lockedTotal,
-    });
-    const balanceDue = getSummerBalanceDueFromTotal(total, amountPaid);
+    const { amountPaid, totalTuition: total, balanceDue } = found;
 
     if (balanceDue <= 0) {
       return NextResponse.json({
@@ -171,11 +132,11 @@ export async function POST(req: NextRequest) {
       <div style="margin:20px 0;padding:15px;background-color:#141618;border:1px solid #2a2d33;border-radius:8px;">
         <table width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px;">
           <tr>
-            <td style="color:#71717a;padding:4px 0;">Total Tuition</td>
+            <td style="color:#b4b4bd;padding:4px 0;">Total Tuition</td>
             <td style="color:#ffffff;text-align:right;font-weight:bold;">₦${total.toLocaleString()}</td>
           </tr>
           <tr>
-            <td style="color:#71717a;padding:4px 0;">Amount Paid</td>
+            <td style="color:#b4b4bd;padding:4px 0;">Amount Paid</td>
             <td style="color:#10b981;text-align:right;font-weight:bold;">- ₦${amountPaid.toLocaleString()}</td>
           </tr>
           <tr style="border-top:1px solid #2a2d33;">
@@ -189,7 +150,7 @@ export async function POST(req: NextRequest) {
         <a href="${balanceLink}" target="_blank" style="display:inline-block;padding:12px 24px;background-color:#7c3aed;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:6px;font-size:14px;text-transform:uppercase;letter-spacing:0.5px;">Pay Balance Online</a>
       </p>
       
-      <p style="margin:20px 0 0;font-size:12px;color:#71717a;line-height:1.5;">If you have any questions or have recently completed the bank transfer, please reply to this email or share your reference with our support team at <a href="mailto:${brandContact.email}" style="color:#7c3aed;">${brandContact.email}</a>.</p>
+      <p style="margin:20px 0 0;font-size:12px;color:#b4b4bd;line-height:1.5;">If you have any questions or have recently completed the bank transfer, please reply to this email or share your reference with our support team at <a href="mailto:${brandContact.email}" style="color:#7c3aed;">${brandContact.email}</a>.</p>
     `;
 
     const html = buildRillcodTransactionalEmailHtml({

@@ -63,7 +63,7 @@ export function TeacherForm({ teacher, schools, onClose, onSaved }: {
       <button type="button" className={MAIN_BUTTON} disabled={busy || !ready} onClick={() => void save()}>{busy ? 'Saving…' : teacher ? 'Save' : 'Add teacher'}</button>
     </>}>
       <label className={LABEL}>Full name<input className={FIELD} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-      <label className={LABEL}>Email<input type="email" className={FIELD} value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
+      <label className={LABEL}>Teacher’s own email<input type="email" className={FIELD} value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
       <label className={LABEL}>Phone<input inputMode="tel" className={FIELD} value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
       <label className={LABEL}>What they teach{teacher ? ' (leave empty to keep what is saved)' : ' (if you know)'}<input list="teacher-subjects" className={FIELD} value={form.subject} onChange={(e) => set({ subject: e.target.value })} /></label>
       <datalist id="teacher-subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>

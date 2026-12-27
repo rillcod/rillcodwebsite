@@ -27,7 +27,7 @@ export function CrmContactFormFields({ form, onChange, showSource, schools = [] 
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {([
         ['Full name *', 'full_name', 'text'],
-        ['Email', 'email', 'email'],
+        ['Their own email', 'email', 'email'],
         ['Phone / WhatsApp', 'phone', 'tel'],
         ['Class / Year', 'class_name', 'text'],
       ] as [string, keyof CrmContactFormValues, string][]).map(([label, field, type]) => (

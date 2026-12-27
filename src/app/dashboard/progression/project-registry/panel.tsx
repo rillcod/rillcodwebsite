@@ -696,7 +696,7 @@ export default function ProjectRegistryPage({
       {/* Add Activity Modal */}
       {showCreate && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-3xl z-[100] flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-[4rem] w-full max-w-4xl max-h-[90vh] overflow-y-auto p-10 sm:p-16 shadow-[0_50px_150px_rgba(0,0,0,0.5)] relative animate-in zoom-in-95 duration-500">
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-[4rem] w-full max-w-4xl max-h-[90dvh] overflow-y-auto p-10 sm:p-16 shadow-[0_50px_150px_rgba(0,0,0,0.5)] relative animate-in zoom-in-95 duration-500">
             <button
               onClick={() => setShowCreate(false)}
               className="absolute top-10 right-10 p-4 rounded-full bg-muted/50 hover:bg-rose-700 hover:text-white transition-all duration-500 group"
@@ -1002,7 +1002,7 @@ export default function ProjectRegistryPage({
       */}
       {rewriting && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-6">
-          <div className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-card border border-border rounded-t-3xl sm:rounded-3xl p-6 flex flex-col gap-5">
+          <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-card border border-border rounded-t-3xl sm:rounded-3xl p-6 flex flex-col gap-5">
             <div>
               <h3 className="text-xl font-black">Rewrite this brief</h3>
               <p className="mt-1 text-sm text-muted-foreground">

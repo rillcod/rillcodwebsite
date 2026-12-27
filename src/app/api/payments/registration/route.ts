@@ -240,19 +240,22 @@ export async function POST(req: Request) {
         const nameNorm = String(full_name).trim().replace(/\s+/g, ' ');
         const { data: existingRegs } = await supabase
             .from('students')
-            .select('id, status, created_at, registration_payment_at')
+            .select('id, status, created_at, registration_payment_at, enrollment_type')
             .eq('parent_email', emailNorm)
             .ilike('full_name', nameNorm)
             .in('status', ['pending', 'active', 'approved'])
             .order('created_at', { ascending: false })
             .limit(10);
 
+        // A learner we already teach may join online too: they are joined to their own account after payment.
+        // Only the same kind of registration twice is stopped.
         const paidOrActive = (existingRegs ?? []).find((r: any) =>
-            r.status === 'active' || r.status === 'approved' || r.registration_payment_at);
+            (r.status === 'active' || r.status === 'approved' || r.registration_payment_at)
+            && (enrollment_type !== 'online' || r.enrollment_type === 'online'));
         if (paidOrActive) {
             return NextResponse.json(
                 {
-                    error: `${nameNorm} already has a learner record. Keep that record and continue from the family payment area — do not register the learner twice.`,
+                    error: `${nameNorm} is already registered. Sign in to see the payments; there is no need to register again.`,
                     code: 'EXISTING_LEARNER',
                     next: '/login?redirectedFrom=%2Fdashboard%2Fmy-payments',
                 },
@@ -261,7 +264,7 @@ export async function POST(req: Request) {
         }
         // Reuse any unpaid pending row (abandoned Paystack) instead of blocking for 24h or inserting a twin.
         const reusable = (existingRegs ?? []).find((r: any) =>
-            r.status === 'pending' && !r.registration_payment_at);
+            r.status === 'pending' && !r.registration_payment_at && (r.enrollment_type ?? enrollment_type) === enrollment_type);
 
         const originSchoolName = enrollment_type === 'online'
             ? String(origin_school_name || school_name || '').trim()

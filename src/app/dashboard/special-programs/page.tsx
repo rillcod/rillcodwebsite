@@ -11,6 +11,7 @@ import {
   type SpecialProgramPage,
 } from '@/lib/special-programs/types';
 import { brandContact } from '@/config/brand';
+import { finishWords } from '@/lib/special-programs/finish-words';
 import SpecialProgramVisualBuilder, {
   toSpecialForm,
 } from '@/components/special-programs/SpecialProgramVisualBuilder';
@@ -23,6 +24,7 @@ export default function SpecialProgramsAdminPage() {
   const [editing, setEditing] = useState<SpecialProgramPage | null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
   const [builderKey, setBuilderKey] = useState(0);
+  const [finishingId, setFinishingId] = useState<string | null>(null);
   const [preparingId, setPreparingId] = useState<string | null>(null);
   const [lastLaunchResult, setLastLaunchResult] = useState<{ classId?: string | null; weeksStarted?: number; warning?: string } | null>(null);
 
@@ -176,6 +178,33 @@ export default function SpecialProgramsAdminPage() {
     }
   };
 
+  const finishOrReopen = async (p: SpecialProgramPage) => {
+    const send = async (action: string) => {
+      const res = await fetch(`/api/special-programs/${p.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || 'This could not be saved.');
+      return j;
+    };
+    setFinishingId(p.id);
+    try {
+      if (!p.finished) {
+        const { data } = await send('check_finish');
+        if (!confirm(finishWords(p.title, data))) return;
+      }
+      await send(p.finished ? 'reopen' : 'finish');
+      toast.success(p.finished ? 'The programme and its classes are open again' : 'The programme is finished');
+      load();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setFinishingId(null);
+    }
+  };
+
   const remove = async (id: string) => {
     if (!confirm('Delete this special programme page? This cannot be undone.')) return;
     try {
@@ -299,7 +328,7 @@ export default function SpecialProgramsAdminPage() {
                             : 'bg-muted text-muted-foreground border-border'
                         }`}
                       >
-                        {p.is_published ? 'Published' : 'Draft'}
+                        {p.finished ? 'Finished' : p.is_published ? 'Published' : 'Draft'}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 font-mono truncate">
@@ -322,7 +351,7 @@ export default function SpecialProgramsAdminPage() {
                     >
                       Preview Page ↗
                     </Link>
-                    {!p.is_featured && (
+                    {!p.is_featured && !p.finished && (
                       <button
                         type="button"
                         onClick={() => setFeatured(p.id)}
@@ -409,7 +438,7 @@ export default function SpecialProgramsAdminPage() {
                     {/* Primary Prepare Teaching Action */}
                     <button
                       type="button"
-                      disabled={isPrepBusy}
+                      disabled={isPrepBusy || p.finished}
                       onClick={() => void launchTeachingDirectly(p)}
                       className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-black uppercase tracking-wider hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center gap-1.5 shadow-sm"
                       title={
@@ -481,6 +510,17 @@ export default function SpecialProgramsAdminPage() {
                     >
                       ✏️ Edit Page & Setup
                     </button>
+
+                    {(p.finished || (p.ends_on && p.ends_on < new Date().toISOString().slice(0, 10))) && (
+                      <button
+                        type="button"
+                        disabled={finishingId === p.id}
+                        onClick={() => void finishOrReopen(p)}
+                        className="min-h-11 rounded-xl border border-border px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        {p.finished ? 'Open it again' : 'Finish programme'}
+                      </button>
+                    )}
 
                     <button
                       type="button"

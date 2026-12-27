@@ -5,6 +5,7 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { learnerClassIds } from '@/lib/programmes/places';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -66,12 +67,11 @@ export default function CourseDetailPage() {
 
           // If the user is a student, check if their class has a course lock focus active
           if (!isStaff && profile && profile.class_id) {
-            const { data: clsData } = await supabase
+            const { data: rooms } = await supabase
               .from('classes')
               .select('current_course_id')
-              .eq('id', profile.class_id)
-              .maybeSingle();
-            if (clsData?.current_course_id && clsData.current_course_id !== id) {
+              .in('id', await learnerClassIds(supabase, profile as any));
+            if (rooms?.length && rooms.every((room) => room.current_course_id && room.current_course_id !== id)) {
               throw new Error('This course is not active for your class yet.');
             }
           }

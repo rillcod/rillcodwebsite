@@ -122,10 +122,12 @@ export function isSameSpecialProgramRegistration(
 
 export async function sumCompletedProspectPayments(prospectId: string): Promise<number> {
   const supabase = getSummerSchoolAdminClient();
-  const { data: txs } = await supabase
+  const { data: txs, error } = await supabase
     .from('payment_transactions')
     .select('amount, payment_status, payment_gateway_response')
     .contains('payment_gateway_response', { prospect_id: prospectId });
+  // Counting unread payments as nothing paid would ask a family for money they already sent.
+  if (error) throw new Error(`Could not read the payments: ${error.message}`);
 
   return (txs ?? [])
     .filter((tx) => ['completed', 'success', 'paid'].includes(String(tx.payment_status || '').toLowerCase()))
@@ -134,12 +136,13 @@ export async function sumCompletedProspectPayments(prospectId: string): Promise<
 
 export async function getLockedTuitionFromPayments(prospectId: string): Promise<number | null> {
   const supabase = getSummerSchoolAdminClient();
-  const { data: txs } = await supabase
+  const { data: txs, error } = await supabase
     .from('payment_transactions')
     .select('payment_gateway_response, created_at')
     .contains('payment_gateway_response', { prospect_id: prospectId })
     .order('created_at', { ascending: true })
     .limit(20);
+  if (error) throw new Error(`Could not read the agreed price: ${error.message}`);
 
   for (const tx of txs ?? []) {
     const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
@@ -171,7 +174,11 @@ export async function getSpecialPageTuition(notes: string | null, preferredMode:
   return null;
 }
 
-export async function computeBalanceSnapshot(prospect: BalanceProspectRow): Promise<Omit<BalanceSnapshot, 'prospect'>> {
+/**
+ * What a family owes. The price they were quoted when they joined comes first, then the price on
+ * their programme's page. Every reminder, office list and payment page asks this one place.
+ */
+export async function computeBalanceSnapshot(prospect: Pick<BalanceProspectRow, 'id' | 'preferred_schedule' | 'notes'>): Promise<Omit<BalanceSnapshot, 'prospect'>> {
   const preferredMode = prospect.preferred_schedule || 'Online';
   const amountPaid = await sumCompletedProspectPayments(prospect.id);
   const locked = await getLockedTuitionFromPayments(prospect.id);

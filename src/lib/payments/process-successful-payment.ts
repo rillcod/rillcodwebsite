@@ -3,7 +3,6 @@ import { buildRillcodTransactionalEmailHtml, buildPaymentConfirmationEmail } fro
 import { onboardSummerStudent, sendSpecialProgramActivation } from '@/lib/summer-school/onboard';
 import { queuePrepareTeaching } from '@/lib/academic/prepare-teaching';
 import { getSummerProspectStatusForPayment } from '@/lib/registration/payment-state';
-import { resolveLockedTuitionTotal, getSummerBalanceDueFromTotal } from '@/lib/summer-school/pricing';
 import { env } from '@/config/env';
 import { syncRosterBillingForInvoice } from '@/lib/rosters/billing-sync';
 import { ensureSettledInvoiceForTransaction } from '@/lib/finance/settled-invoice';

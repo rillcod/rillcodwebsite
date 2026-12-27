@@ -1,3 +1,4 @@
+import { learnerClassIds } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -23,7 +24,7 @@ async function visibleClassIds(db: any, user: Actor) {
   let query = db.from('classes').select('id,name,school_id,term_id,current_course_id,program_id,teacher_id,academic_offering_id');
   if (user.role === 'teacher') query = query.eq('teacher_id', user.id);
   if (user.role === 'school') query = query.eq('school_id', user.school_id);
-  if (user.role === 'student') query = query.eq('id', user.class_id);
+  if (user.role === 'student') query = query.in('id', await learnerClassIds(db, user));
   const { data, error } = await query;
   if (error) throw new Error('Class access could not be checked');
   return data ?? [];

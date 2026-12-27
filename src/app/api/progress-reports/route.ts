@@ -14,6 +14,7 @@ import {
   wouldRewriteSessionIdentity,
 } from '@/lib/reports/academic-period';
 import { reconcileReportCourseFromClassContext } from '@/lib/reports/class-course';
+import { learnerViews } from '@/lib/programmes/places';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
 import {
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
   // Ignore any client attempt to set tenancy fields. class_id joins them: it
   // decides the academic offering and delivery period a result belongs to, so
   // it is derived from the learner rather than accepted from the caller.
+  const askedClassId = typeof body.class_id === 'string' ? body.class_id : null;
   delete body.school_id;
   delete body.school_name;
   delete body.class_id;
@@ -143,6 +145,11 @@ export async function POST(request: NextRequest) {
       ? await getTeacherSchoolIds(caller.id, caller.school_id ?? null)
       : [];
   let studentClassId: string | null = null;
+  // A result belongs to the home class, unless it is for a programme the learner really attends beside it.
+  const inAskedClass = async <T extends { id: string; class_id: string | null }>(learner: T | null): Promise<T | null> =>
+    learner && askedClassId && askedClassId !== learner.class_id
+      ? (await learnerViews(admin, learner)).find((view) => view.class_id === askedClassId) ?? learner
+      : learner;
 
   let existingRow: {
     id: string;
@@ -173,11 +180,12 @@ export async function POST(request: NextRequest) {
   }
 
   if (updatePayload.student_id) {
-    const { data: student } = await admin
+    const { data: home } = await admin
       .from('portal_users')
-      .select('school_id, school_name, class_id')
+      .select('id, school_id, school_name, class_id')
       .eq('id', String(updatePayload.student_id))
       .maybeSingle();
+    const student = await inAskedClass(home);
     const studentSchoolId = student?.school_id ?? null;
     studentClassId = ((student as any)?.class_id as string | null) ?? null;
     if (caller.role === 'teacher') {
@@ -472,11 +480,12 @@ export async function POST(request: NextRequest) {
     // Always re-derive school tenancy from the report's student (never trust client school_id)
     const scopeStudentId = String(updatePayload.student_id || existingReport.student_id || '');
     if (scopeStudentId) {
-      const { data: scopeStudent } = await admin
+      const { data: scopeHome } = await admin
         .from('portal_users')
-        .select('school_id, school_name, class_id')
+        .select('id, school_id, school_name, class_id')
         .eq('id', scopeStudentId)
         .maybeSingle();
+      const scopeStudent = await inAskedClass(scopeHome);
       const studentSchoolId = scopeStudent?.school_id ?? null;
       if (caller.role === 'teacher') {
         const classScope = await getTeacherClassScope(admin as any, caller.id, caller.school_id ?? null);

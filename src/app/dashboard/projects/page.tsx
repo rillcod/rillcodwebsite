@@ -110,6 +110,7 @@ export default function ProjectsPage() {
     const { profile, loading: authLoading, profileLoading } = useAuth();
     const role = profile?.role;
     const isStaff = role === 'admin' || role === 'teacher' || role === 'school';
+    const canMark = role === 'admin' || role === 'teacher';
     const isStudent = role === 'student';
 
     const [tab, setTab] = useState<Tab>('work');
@@ -953,7 +954,7 @@ export default function ProjectsPage() {
                         className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
                         <CommandLineIcon className="w-4 h-4" /> CBT Exams
                     </Link>
-                    {isStaff && (
+                    {canMark && (
                         <>
                             <Link href="/dashboard/grades"
                                 className="flex items-center gap-2 px-4 py-2 rounded-lg text-primary hover:bg-primary/10 text-sm font-black transition-all">

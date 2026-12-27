@@ -129,7 +129,7 @@ export function OfficeCommandBar() {
           placeholder="Where do you want to go?"
           className="w-full border-b border-border bg-background px-4 py-3 text-base outline-none"
         />
-        <ul className="max-h-[50vh] overflow-y-auto p-2">
+        <ul className="max-h-[50dvh] overflow-y-auto p-2">
           {commands.map((command) => (
             <li key={command.id}>
               <button

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { assertDispatched } from '@/lib/communication/flood-guard';
 import { buildWeekDoneEmail } from '@/lib/email/rillcod-transactional-email';
@@ -70,7 +71,7 @@ export async function triggerWeeklyMilestoneDigest(opts: MilestoneDigestInput): 
     studentQuery = studentQuery.eq('school_id', opts.schoolId);
   }
 
-  const { data: students, error: studentErr } = await studentQuery.limit(300);
+  const { data: students, error: studentErr } = await allRows(studentQuery);
 
   if (studentErr || !students?.length) {
     return { success: true, notifiedParentsCount: 0, whatsappQueuedCount: 0, emailsSentCount: 0 };

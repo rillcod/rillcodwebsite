@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { resolveStudentProgramScope } from '@/lib/assignments/visibility';
+import { learnerStudyScope } from '@/lib/assignments/visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     if (group.course_id) {
-      const scope = await resolveStudentProgramScope(admin as any, user.id, profile.class_id);
+      const scope = await learnerStudyScope(admin as any, { id: user.id, class_id: profile.class_id });
       if (!scope.courseIds.has(group.course_id)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }

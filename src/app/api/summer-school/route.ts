@@ -12,7 +12,7 @@ import {
 import {
   getSpecialTotalTuition,
   getSpecialTuitionAmount,
-  isRegistrationOpen,
+  isPromotable,
   specialProgramPublicPath,
   type SpecialProgramPage,
 } from '@/lib/special-programs/types';
@@ -79,15 +79,19 @@ export async function POST(req: NextRequest) {
     }
 
 
-    if (specialPage && !isRegistrationOpen(specialPage)) {
+    // Nothing is open, so there is no programme, price or class to take money for.
+    if (!specialPage) {
+      return NextResponse.json({ error: 'No special programme is open for registration now.' }, { status: 404 });
+    }
+    if (!isPromotable(specialPage)) {
       return NextResponse.json(
         { error: `Registration for ${specialPage.title} is closed.` },
         { status: 403 },
       );
     }
 
-    const programTitle = specialPage?.title || 'AI Summer School 2026';
-    const programLabel = specialPage?.title || 'Summer School 2026';
+    const programTitle = specialPage.title;
+    const programLabel = specialPage.title;
 
     if (!student_name || !parent_name || !parent_phone) {
       return NextResponse.json(

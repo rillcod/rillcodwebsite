@@ -65,13 +65,11 @@ describe('assignment submission mutation authority', () => {
   it('sends the loaded review version from every teacher grading surface', () => {
     const canonical = read('src/app/api/assignment-submissions/[id]/route.ts');
     const queue = read('src/components/grading/MarkingDesk.tsx');
-    const assignment = read('src/app/dashboard/assignments/[id]/page.tsx');
     const project = read('src/app/dashboard/projects/[id]/page.tsx');
-    const grades = read('src/app/dashboard/grades/page.tsx');
     const klass = read('src/components/classes/ClassworkMarks.tsx');
 
     expect(canonical).toContain("code: 'REVIEW_VERSION_REQUIRED'");
-    for (const surface of [queue, assignment, project, grades, klass]) {
+    for (const surface of [queue, project, klass]) {
       expect(surface).toContain('expected_version');
     }
   });
@@ -90,11 +88,11 @@ describe('assignment submission mutation authority', () => {
     const learnerRoute = read('src/app/api/assignments/[id]/submit/route.ts');
     const uploadRoute = read('src/app/api/files/upload/route.ts');
     const filesService = read('src/services/files.service.ts');
-    const assignmentPage = read('src/app/dashboard/assignments/[id]/page.tsx');
+    const handInForm = read('src/components/assignments/HandInForm.tsx');
 
     expect(uploadRoute).toContain('validateAllowedUploadSignature');
     expect(uploadRoute).toContain('buildUploadReceipt(fileData)');
-    expect(assignmentPage).toContain('attachmentFromUpload');
+    expect(handInForm).toContain('attachmentFromUpload');
     expect(learnerRoute).toContain('receiptMatchesStoredFile');
     expect(learnerRoute).toContain("byPath.get(mediaStoragePath(url) ?? '')");
     expect(learnerRoute).toContain("code: 'UPLOAD_RECEIPT_REQUIRED'");

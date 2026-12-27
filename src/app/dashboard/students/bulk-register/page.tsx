@@ -2611,7 +2611,7 @@ Yusuf Ibrahim SS1A`}
                                   value={s.class_name ?? ''}
                                   onChange={(e) => updateField(s.id, 'class_name', e.target.value)}
                                 >
-                                  <option value="">Grade</option>
+                                  <option value="">Class</option>
                                   {SINGLE_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
                                 </select>
                               </td>

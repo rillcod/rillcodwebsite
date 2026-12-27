@@ -631,7 +631,7 @@ function UploadModal({ onClose, onCreated }: {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-6 overflow-y-auto custom-scrollbar max-h-[60vh]">
+        <form onSubmit={handleSubmit} className="p-8 space-y-6 overflow-y-auto custom-scrollbar max-h-[60dvh]">
           <div className="space-y-2">
             <label className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] ml-1">Resource Title *</label>
             <input

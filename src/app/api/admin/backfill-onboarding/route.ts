@@ -25,7 +25,7 @@ import { ensureDefaultEnrollment } from '@/lib/enrollments/ensure-default-enroll
 import { ensureSummerClassWithTutor } from '@/lib/summer-school/onboard';
 import { syncExplicitParentStudentLink } from '@/lib/parents/links';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
-import { getSummerTotalTuition, getSummerBalanceDue } from '@/lib/summer-school/pricing';
+import { computeBalanceSnapshot } from '@/lib/summer-school/balance-prospect';
 import { Database } from '@/types/supabase';
 import { logAudit } from '@/lib/audit/log';
 import { requireSupabaseWrite } from '@/lib/supabase/require-result';
@@ -320,7 +320,7 @@ export async function POST(req: NextRequest) {
         // Resolve prospective student row
         const { data: prospect } = await admin
           .from('prospective_students')
-          .select('id, preferred_schedule')
+          .select('id, preferred_schedule, notes')
           .eq('parent_email', parentEmail)
           .eq('full_name', s.full_name)
           .eq('is_deleted', false)
@@ -328,26 +328,7 @@ export async function POST(req: NextRequest) {
           .maybeSingle();
 
         if (prospect) {
-          // Get total completed payments
-          const { data: txs } = await admin
-            .from('payment_transactions')
-            .select('amount, payment_gateway_response')
-            .in('payment_status', ['completed', 'success', 'paid']);
-
-          let amountPaid = 0;
-          if (txs) {
-            for (const tx of txs) {
-              const gw = (tx.payment_gateway_response ?? {}) as any;
-              if (gw.prospect_id === prospect.id) {
-                amountPaid += Number(tx.amount) || 0;
-              }
-            }
-          }
-
-          // Resolve total tuition and balance due
-          const preferredMode = prospect.preferred_schedule || 'Online';
-          const totalTuition = getSummerTotalTuition(preferredMode);
-          const balanceDue = getSummerBalanceDue(preferredMode, amountPaid);
+          const { amountPaid, balanceDue } = await computeBalanceSnapshot(prospect);
 
           report.reconciledPayments++;
 

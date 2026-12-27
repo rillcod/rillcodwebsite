@@ -229,6 +229,24 @@
       padding-bottom: max(1rem, var(--safe-area-bottom));
     }
 
+    /* A window lives inside the page, and the page sits under the header and the bottom
+       menu, so no z-index of its own could lift it over them. The whole page is lifted
+       while a window is open. The page's own boxes also let go of it: a box with a blur or
+       a movement holds a window inside itself, which on iPhone cut it off. */
+    .app-shell-scroll:has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)),
+    main.fixed:has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)) {
+      z-index: 60;
+    }
+
+    :is(.app-shell-scroll, main.fixed) :has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)) {
+      transform: none !important;
+      filter: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      will-change: auto !important;
+      contain: none !important;
+    }
+
     /* Any dashboard fixed overlay that isn't portaled yet. */
     .app-fixed-overlay {
       z-index: 120 !important;

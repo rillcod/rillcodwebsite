@@ -10,6 +10,7 @@ import { DEFAULT_AUTO_GENERATE_SETTINGS } from '@/lib/academic/auto-generate-set
 import { decideEntryPoint } from '@/lib/academic/entry-point';
 import { catchUpNewSchools } from '@/lib/server/curriculum-upkeep';
 import { moveClassesToOpenTerm, readyForTermPlan } from '@/lib/academic/term-turnover';
+import { refreshPlanWording } from '@/lib/academic/plan-wording';
 import { classPart, contentForPart, partPlace } from '@/lib/academic/course-part';
 import {
   expandPlanWeeksForMeetings,
@@ -241,6 +242,15 @@ export async function runAcademicReadinessAutomation(
           issue(report, klass, 'no_term_topics', notReady);
           continue;
         }
+      }
+
+      // A newer release improves the writing of weeks still ahead. It never changes what is taught mid-term.
+      if (existing && klass.term_id && klass.school_id) {
+        const improved = await refreshPlanWording(db, {
+          plan: existing, schoolId: klass.school_id, offeringId: klass.academic_offering_id, courseId,
+          session: term?.academic_year ?? null, termNumber: term?.term_number ?? null, termStart: term?.start_date ?? null,
+        });
+        if (improved.length) report.plansRefreshed += 1;
       }
 
       const schoolPolicy = policyFromClassSchool((klass as any).schools);

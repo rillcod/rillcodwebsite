@@ -8,8 +8,7 @@ import type { Database } from '@/types/supabase';
 import { normalizeGradeValueWithMax, normalizeSubmissionStatus } from '@/lib/api-guards';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import {
-  assignmentVisibleToStudent,
-  resolveStudentProgramScope,
+  assignmentOpenToLearner,
   type AssignmentStudentScope,
 } from '@/lib/assignments/visibility';
 import { callerCanManageAssignmentWork } from '@/lib/assignments/authz';
@@ -39,16 +38,6 @@ async function getCaller(): Promise<Caller | null> {
     .eq('id', user.id)
     .single();
   return (caller as Caller) ?? null;
-}
-
-async function getStudentClassTeacherId(admin: ReturnType<typeof adminClient>, classId: string | null): Promise<string | null> {
-  if (!classId) return null;
-  const { data } = await admin
-    .from('classes')
-    .select('teacher_id')
-    .eq('id', classId)
-    .maybeSingle();
-  return data?.teacher_id ?? null;
 }
 
 async function sendGradeNotifications(
@@ -221,19 +210,7 @@ export async function POST(
         return NextResponse.json({ error: 'student_id must point to a valid student account' }, { status: 400 });
       }
 
-      const scope = await resolveStudentProgramScope(admin, student_id, targetStudent.class_id);
-      const classTeacherId = await getStudentClassTeacherId(admin, targetStudent.class_id);
-      const creatorRoles: Record<string, string> = {};
-      if (assignment.created_by) {
-        const { data: creatorUser } = await admin
-          .from('portal_users')
-          .select('role')
-          .eq('id', assignment.created_by)
-          .maybeSingle();
-        if (creatorUser?.role) creatorRoles[assignment.created_by] = creatorUser.role;
-      }
-
-      if (!assignmentVisibleToStudent(assignment, targetStudent as unknown as AssignmentStudentScope, scope, creatorRoles, classTeacherId)) {
+      if (!await assignmentOpenToLearner(admin as any, assignment, targetStudent as unknown as AssignmentStudentScope)) {
         return NextResponse.json({ error: 'Target student is not in this assignment audience' }, { status: 403 });
       }
     }

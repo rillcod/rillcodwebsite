@@ -74,6 +74,7 @@ export default function CBTPage() {
   const [copyTarget, setCopyTarget] = useState<CopyExamTarget | null>(null);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school';
+  const canMark = profile?.role === 'admin' || profile?.role === 'teacher';
   const canManageExams = profile?.role === 'admin' || profile?.role === 'teacher';
 
   const loadExams = useCallback(async () => {
@@ -601,7 +602,7 @@ export default function CBTPage() {
           <span className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg bg-primary text-white text-xs sm:text-sm font-black">
             <CommandLineIcon className="w-4 h-4" /> CBT Exams
           </span>
-          {isStaff && (
+          {canMark && (
             <>
               <Link
                 href="/dashboard/grades"

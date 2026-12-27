@@ -6,6 +6,16 @@ export function learnerSubmissionState(status?: string | null): 'action' | 'revi
   return 'unknown';
 }
 
+/** The same states in a teacher's words. */
+export function staffSubmissionLabel(status?: string | null): string {
+  if (status === 'returned_for_revision') return 'Sent back to correct';
+  if (status === 'resubmitted') return 'Corrected, to mark';
+  if (status === 'late') return 'Handed in late, to mark';
+  if (status === 'missing') return 'Not handed in';
+  const state = learnerSubmissionState(status);
+  return state === 'review' ? 'To mark' : state === 'complete' ? 'Marked' : 'Not finished';
+}
+
 export function learnerSubmissionLabel(status?: string | null, overdue = false): string {
   if (status === 'returned_for_revision') return 'Changes requested';
   if (status === 'draft') return 'Continue your draft';

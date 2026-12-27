@@ -8,6 +8,8 @@ import { Lock, Mail, Eye, EyeOff, ArrowLeft, ArrowRight, Loader2, CheckCircle } 
 import { useRouter, useSearchParams } from "next/navigation";
 import { withTimeoutOrThrow } from "@/lib/async-timeout";
 import { validateDeliverableAuthEmail } from "@/lib/auth/email-deliverability";
+import { isInAppEmail } from "@/lib/email/in-app-email";
+import { ChildPassword } from "@/components/auth/ChildPassword";
 import Image from "next/image";
 
 function ResetPasswordContent() {
@@ -27,6 +29,10 @@ function ResetPasswordContent() {
         : 'email',
   );
   const [done, setDone] = useState(false);
+  // A link for a learner is opened by their parent, and never touches who is signed in here.
+  const [childToken, setChildToken] = useState(() => searchParams?.get('child') ?? '');
+  const need = (searchParams?.get('need') ?? '').split(',').filter(Boolean);
+  const [learner, setLearner] = useState<{ sentTo?: string[]; teacher?: boolean } | null>(null);
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
@@ -48,6 +54,25 @@ function ResetPasswordContent() {
   const handleSendLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionError('');
+    const typed = email.trim();
+    if (!typed.includes('@') || isInAppEmail(typed)) {
+      setLoading(true);
+      try {
+        const res = await withTimeoutOrThrow(
+          fetch('/api/auth/learner-reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: typed }) }),
+          'This is taking longer than expected. Please try again.',
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'It did not work just now. Please try again.');
+        setLearner(data);
+        setDone(true);
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : 'It did not work just now. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     const check = validateDeliverableAuthEmail(email, 'reset');
     if (!check.ok) {
       setActionError(check.message);
@@ -131,11 +156,11 @@ function ResetPasswordContent() {
             </div>
           </Link>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground mt-4">
-            {step === "email" ? "Reset password" : step === 'invalid' ? 'Request a new link' : "Set new password"}
+            {childToken ? "New password for your child" : step === "email" ? "Reset password" : step === 'invalid' ? 'Request a new link' : "Set new password"}
           </h1>
           <p className="text-muted-foreground text-sm mt-1.5">
-            {step === "email"
-              ? "Enter your email to receive a secure reset link"
+            {childToken ? "Choose it here, then sign in" : step === "email"
+              ? "Type your email. Learners, type your username or card code."
               : step === 'invalid'
                 ? 'This recovery link is invalid or has expired.'
               : "Choose a strong new password for your account"}
@@ -150,6 +175,8 @@ function ResetPasswordContent() {
               {actionError}
             </div>
           )}
+
+          {childToken && <ChildPassword token={childToken} need={need} onAgain={() => { setChildToken(''); setStep('email'); }} />}
 
           {step === 'checking' && (
             <div role="status" aria-live="polite" className="py-10 text-center">
@@ -168,16 +195,16 @@ function ResetPasswordContent() {
           )}
 
           {/* ── STEP: EMAIL ── */}
-          {step === "email" && !done && (
+          {step === "email" && !done && !childToken && (
             <form onSubmit={handleSendLink} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Email Address</label>
+                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5" htmlFor="reset-login">Email, username or card code</label>
                 <div className="relative">
                   <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <input
-                    type="email" required value={email} onChange={e => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full pl-10 pr-4 py-3 bg-background border border-border rounded-xl text-foreground text-sm placeholder:text-muted-foreground/40 focus:outline-none focus:border-brand-red-600 focus:ring-2 focus:ring-brand-red-600/20 transition-all" />
+                    id="reset-login" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={email} onChange={e => setEmail(e.target.value)}
+                    placeholder="you@gmail.com or ada123"
+                    className="w-full pl-10 pr-4 py-3 bg-background border border-border rounded-xl text-foreground text-base sm:text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand-red-600 focus:ring-2 focus:ring-brand-red-600/20 transition-all" />
                 </div>
               </div>
 
@@ -190,7 +217,22 @@ function ResetPasswordContent() {
           )}
 
           {/* ── STEP: EMAIL SENT ── */}
-          {step === "email" && done && (
+          {step === "email" && done && learner && (
+            <div className="space-y-3 py-2 text-center" role="status">
+              <p className="text-lg font-bold text-foreground">{learner.teacher ? 'Your class teacher has been told' : 'We sent it to your parent'}</p>
+              {learner.teacher ? (
+                <>
+                  <p className="text-sm text-muted-foreground">We have no parent email for you, so your teacher will give you a new password. Your old one still works if you remember it.</p>
+                  <p className="text-sm text-muted-foreground">If your parent is with you and you have your card, they can join now. Next time the link will go to them.</p>
+                  <Link href="/result-check" className="flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-bold text-foreground">Use your card</Link>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Ask them to open the email at <b className="break-all text-foreground">{learner.sentTo?.join(' and ')}</b> and choose a new password. The link works for one hour.</p>
+              )}
+              <button type="button" onClick={() => { setDone(false); setLearner(null); setEmail(''); }} className="min-h-11 text-sm font-semibold text-primary">Try another login</button>
+            </div>
+          )}
+          {step === "email" && done && !learner && (
             <div className="text-center py-4">
               <div className="w-16 h-16 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-center mx-auto mb-4">
                 <CheckCircle className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />

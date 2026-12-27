@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { resolveStudentProgramScope } from '@/lib/assignments/visibility';
+import { learnerStudyScope } from '@/lib/assignments/visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
 
   let rows = data ?? [];
   if (profile?.role === 'student') {
-    const scope = await resolveStudentProgramScope(createAdminClient() as any, user.id, profile.class_id);
+    const scope = await learnerStudyScope(createAdminClient() as any, { id: user.id, class_id: profile.class_id });
     rows = rows.filter((group: any) => !group.course_id || scope.courseIds.has(group.course_id));
   }
 

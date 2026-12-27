@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/supabase';
+import { canChangeGroup, groupsICanUse } from '@/lib/whatsapp/group-access';
 
 function adminClient() {
   return createClient<Database>(
@@ -20,6 +21,12 @@ async function getCaller() {
   return p as typeof p & { full_name: string | null };
 }
 
+/** One group, only when this person may use it. */
+async function groupFor(admin: ReturnType<typeof adminClient>, caller: { id: string; role: string; school_id: string | null }, id: string) {
+  const { data } = await admin.from('whatsapp_groups').select('id, name, school_id, school_name, class_id, created_by').eq('id', id).maybeSingle();
+  return data ? (await groupsICanUse(admin, caller, [data]))[0] ?? null : null;
+}
+
 // GET /api/whatsapp-groups/broadcasts?group_id=&limit=20&school_id=
 export async function GET(req: NextRequest) {
   const caller = await getCaller();
@@ -34,8 +41,9 @@ export async function GET(req: NextRequest) {
   let q = admin.from('whatsapp_group_broadcasts')
     .select('*').order('sent_at', { ascending: false }).limit(limit);
 
+  if (groupId && caller.role !== 'admin' && !(await groupFor(admin, caller, groupId))) return NextResponse.json({ error: 'You cannot open this group.' }, { status: 403 });
   if (groupId)  q = q.eq('group_id', groupId);
-  else if (caller.role !== 'admin') q = q.eq('school_id', caller.school_id ?? 'none');
+  else if (caller.role !== 'admin') q = q.eq('school_id', caller.school_id ?? '00000000-0000-0000-0000-000000000000');
   else if (schoolId) q = q.eq('school_id', schoolId);
 
   const { data, error } = await q;
@@ -54,15 +62,8 @@ export async function POST(req: NextRequest) {
   if (!message?.trim()) return NextResponse.json({ error: 'message required' }, { status: 400 });
 
   const admin = adminClient();
-  const { data: group } = await admin.from('whatsapp_groups')
-    .select('name, school_id, school_name, class_id, owner_teacher_id').eq('id', group_id).single();
-  if (!group) return NextResponse.json({ error: 'Group not found' }, { status: 404 });
-  if (caller.role === 'teacher' && (group as any).class_id && (group as any).owner_teacher_id !== caller.id) {
-    return NextResponse.json({ error: 'Only the class owner can publish to this group' }, { status: 403 });
-  }
-  if (caller.role === 'school' && (group as any).school_id !== caller.school_id) {
-    return NextResponse.json({ error: 'This group is outside your school' }, { status: 403 });
-  }
+  const group = await groupFor(admin, caller, group_id);
+  if (!group) return NextResponse.json({ error: 'You cannot write to this group.' }, { status: 403 });
 
   // Stamp last_broadcast_at on the group
   await admin.from('whatsapp_groups').update({
@@ -114,17 +115,9 @@ export async function DELETE(req: NextRequest) {
   }
 
   // Clear all for group — only admin or group creator
-  const { data: group } = await admin
-    .from('whatsapp_groups').select('created_by').eq('id', groupId).single();
-  if (!group) return NextResponse.json({ error: 'Group not found' }, { status: 404 });
-  if (caller.role === 'teacher' && (group as any).class_id && (group as any).owner_teacher_id !== caller.id) {
-    return NextResponse.json({ error: 'Only the class owner can publish to this group' }, { status: 403 });
-  }
-  if (caller.role === 'school' && (group as any).school_id !== caller.school_id) {
-    return NextResponse.json({ error: 'This group is outside your school' }, { status: 403 });
-  }
-  if (caller.role !== 'admin' && group.created_by !== caller.id) {
-    return NextResponse.json({ error: 'Only the group creator or admin can clear history' }, { status: 403 });
+  const group = await groupFor(admin, caller, groupId);
+  if (!group || !(await canChangeGroup(admin, caller, group))) {
+    return NextResponse.json({ error: 'Only the class teacher, the person who added the group or the office can remove all messages.' }, { status: 403 });
   }
   const { error } = await admin
     .from('whatsapp_group_broadcasts').delete().eq('group_id', groupId);

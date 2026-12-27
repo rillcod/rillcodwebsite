@@ -163,7 +163,7 @@ function ProjectGradeCanvas({ sub, activity, onClose, onSaved }: {
                         <XMarkIcon className="w-5 h-5" /> Close
                     </button>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={lightbox} alt="Submission" className="max-w-[90vw] max-h-[85vh] object-contain rounded-lg shadow-2xl"
+                    <img src={lightbox} alt="Submission" className="max-w-[90vw] max-h-[85dvh] object-contain rounded-lg shadow-2xl"
                         onClick={e => e.stopPropagation()} />
                 </div>
             )}
@@ -860,7 +860,7 @@ export default function ProjectBuilderPage() {
                                 <button onClick={() => setEditMode(false)} className="text-muted-foreground hover:text-white text-lg leading-none">✕</button>
                             </div>
                             {/* Form */}
-                            <div className="px-6 py-5 space-y-4 max-h-[70vh] overflow-y-auto">
+                            <div className="px-6 py-5 space-y-4 max-h-[70dvh] overflow-y-auto">
                                 <div>
                                     <label className={LABEL}>Title</label>
                                     <input value={editTitle} onChange={e => setEditTitle(e.target.value)}

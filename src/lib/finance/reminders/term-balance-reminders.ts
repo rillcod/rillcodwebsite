@@ -6,7 +6,7 @@ import { assertDispatched } from '@/lib/communication/flood-guard';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { TERM_BALANCE_PATH } from '@/lib/registration/enrollment-types';
-import { computeTermBalanceSnapshot } from '@/lib/registration/term-balance';
+import { LIVE_OR_JOINED_FORM, computeTermBalanceSnapshot } from '@/lib/registration/term-balance';
 
 const TERM_STREAM = 'individual_billing';
 const TERM_ACTION = 'term_balance_reminder';
@@ -75,7 +75,7 @@ export async function runTermBalanceReminders(input: {
     .select('id, full_name, name, parent_name, parent_email, parent_phone, enrollment_type, registration_payment_at')
     .not('registration_payment_at', 'is', null)
     .in('enrollment_type', ['online', 'school'])
-    .eq('is_deleted', false)
+    .or(LIVE_OR_JOINED_FORM)
     .order('updated_at', { ascending: true })
     .limit(100);
   if (studentsError) throw new Error(`Term reminder recipients failed: ${studentsError.message}`);

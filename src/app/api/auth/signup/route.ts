@@ -5,6 +5,7 @@ import { preparePortalStructure } from '@/lib/portal/ensure-structure';
 import { findAuthUserIdByEmail } from '@/lib/auth/list-all-users';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { logAudit } from '@/lib/audit/log';
+import { generateUniqueStudentLoginEmail } from '@/lib/students/generate-login-email';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,9 +44,11 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { email, password, fullName, role: rawRole, school_id, class_id, section_class, grade } = body;
-    const normalizedEmail = String(email ?? '').trim().toLowerCase();
     const normalizedFullName = String(fullName ?? '').trim();
     const role = String(rawRole ?? '').trim().toLowerCase();
+    // A learner's login is made here when none is typed, the same way as everywhere else.
+    const normalizedEmail = String(email ?? '').trim().toLowerCase()
+      || (role === 'student' && normalizedFullName ? await generateUniqueStudentLoginEmail(admin as any, normalizedFullName) : '');
 
     // Validate required fields first
     if (!normalizedEmail || !password || !normalizedFullName || !role) {
@@ -303,6 +306,7 @@ export async function POST(request: Request) {
       success: true,
       message: 'Account created successfully',
       user_id: authUserId,
+      email: normalizedEmail,
       class_id: placed.classId,
       temporary_password_issued: createdAuthUser,
     });

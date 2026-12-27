@@ -496,7 +496,7 @@ export async function prepareLeadForStudentOnboard(
 
   const { data: lead, error } = await admin
     .from('form_leads')
-    .select('id, form_id, school_id, matched_school_id, email, response_data, matched_student_id, matched_parent_id, match_status, match_candidate_id')
+    .select('id, form_id, school_id, matched_school_id, email, response_data, submitted_at, matched_student_id, matched_parent_id, match_status, match_candidate_id')
     .eq('id', leadId)
     .single();
   if (error || !lead) {

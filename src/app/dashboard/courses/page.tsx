@@ -589,7 +589,7 @@ export default function CoursesPage() {
                         <span>Enrolled {new Date(enr.enrollment_date).toLocaleDateString()}</span>
                         {enr.grade && <span className="text-amber-600 dark:text-amber-400 font-bold">Grade: {enr.grade}</span>}
                       </div>
-                      <Link href="/dashboard/path-progress" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">See my progress</Link>
+                      <Link href="/dashboard/scheme-of-work" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">See my progress</Link>
                     </div>
                     <div className="flex-shrink-0">
                       <Link

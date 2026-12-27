@@ -1,9 +1,9 @@
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import {
-  cbtExamVisibleToStudent,
   loadCbtStudentProfile,
-  resolveStudentCbtScope,
+  cbtExamOpenTo,
+  cbtViews,
 } from '@/lib/cbt/visibility';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
@@ -120,7 +120,7 @@ export async function GET(_request: NextRequest) {
     const student = await loadCbtStudentProfile(admin, caller.id);
     if (!student) return NextResponse.json({ data: [] });
 
-    const scope = await resolveStudentCbtScope(admin, caller.id, student.class_id);
+    const views = await cbtViews(admin, student);
     const now = new Date().toISOString();
     let examQuery = admin
       .from('cbt_exams')
@@ -130,9 +130,10 @@ export async function GET(_request: NextRequest) {
       .or(`end_date.is.null,end_date.gte.${now}`)
       .order('start_date');
 
-    // School students only see exams explicitly tied to their school.
-    if (student.school_id) {
-      examQuery = examQuery.eq('school_id', student.school_id) as typeof examQuery;
+    // School students only see exams explicitly tied to a school they learn in.
+    const schoolIds = [...new Set(views.map((view) => view.student.school_id).filter((id): id is string => !!id))];
+    if (schoolIds.length) {
+      examQuery = examQuery.in('school_id', schoolIds) as typeof examQuery;
     } else {
       examQuery = examQuery.is('school_id', null) as typeof examQuery;
     }
@@ -152,7 +153,7 @@ export async function GET(_request: NextRequest) {
       ((rawExams ?? []) as any[]).filter(
         (exam) =>
           !isPriorSessionUntaggedCbtExam(exam, sessionStartMs)
-          && cbtExamVisibleToStudent(exam, student, scope),
+          && cbtExamOpenTo(exam, views),
       ),
       liveTermId,
       bounds,

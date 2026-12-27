@@ -1,7 +1,7 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { AppError, NotFoundError } from '@/lib/errors';
-import { filesService } from './files.service';
+import { r2Upload } from '@/lib/r2/client';
 import { renderPdfToBuffer } from '@/lib/pdfmake-server';
 import { TDocumentDefinitions } from 'pdfmake/interfaces';
 
@@ -57,14 +57,15 @@ export class CertificateService {
         const admin = adminClient();
         // A revoked certificate must never gain a PDF: it would produce a
         // downloadable document for a withdrawn award.
-        const { data: pending } = await admin
+        const { data: pending, error: pendingError } = await admin
             .from('certificates')
             .select('*')
             .is('pdf_url', null)
             .neq('completion_status', 'revoked')
             .limit(10);
 
-        if (!pending || pending.length === 0) return { processed: 0 };
+        if (pendingError) throw new AppError(pendingError.message, 500);
+        if (!pending || pending.length === 0) return { processed: 0, failed: 0 };
 
         const results = await Promise.allSettled(
             pending.map(cert => this.generateAndStorePDF(cert.id, cert.portal_user_id!, cert.course_id!))
@@ -120,27 +121,33 @@ export class CertificateService {
             const { data: user } = await admin.from('portal_users').select('full_name, email, school_id').eq('id', studentId).single();
             const { data: course } = await admin.from('courses').select('title').eq('id', courseId).single();
             const { data: cert } = await admin.from('certificates').select('*').eq('id', certId).single();
+            if (!cert) throw new Error('The certificate record could not be read.');
 
             const pdfBuffer = await this.generatePDFBuffer(user?.full_name || 'Learner', course?.title || 'Course', cert);
 
-            // Upload to storage
-            const file = new File([new Uint8Array(pdfBuffer)], `certificate_${certId}.pdf`, { type: 'application/pdf' });
-            const uploadedFile = await filesService.uploadFile(file, studentId, user?.school_id ?? undefined);
-
-            // Update certificate with PDF URL
-            await adminClient().from('certificates').update({
-                pdf_url: uploadedFile.storage_path,
-                metadata: { ...(cert?.metadata as Record<string, unknown> ?? {}), pdf_status: 'generated' },
+            // This job runs with nobody signed in, so it stores the paper itself. The shared upload
+            // step needs a signed-in person, and refused every certificate from July on.
+            // One name for each certificate: trying again replaces it and never leaves a second copy.
+            const path = `certificates/${certId}.pdf`;
+            await r2Upload(path, pdfBuffer, 'application/pdf');
+            const metadata = (cert.metadata as Record<string, unknown> | null) ?? {};
+            const { error: saveError } = await adminClient().from('certificates').update({
+                pdf_url: path,
+                metadata: { ...metadata, pdf_status: 'generated' } as any,
             }).eq('id', certId);
+            if (saveError) throw new Error(saveError.message);
 
-            // 5. Notifications
+            // Good news is told while it is news, and only once the office has published it.
+            const fresh = Date.now() - new Date(cert.created_at ?? cert.issued_date).getTime() < 14 * 86_400_000;
+            if (!fresh || metadata.is_published !== true) return;
+            const link = `${(process.env.NEXT_PUBLIC_APP_URL || 'https://www.rillcod.com').replace(/\/$/, '')}/dashboard/certificates`;
             const { notificationsService } = await import('./notifications.service');
             if (user?.email) {
                 await notificationsService.sendCategorisedEmail({
                     userId: studentId,
                     to: user.email,
                     subject: `Congratulations! Your certificate for ${course?.title || 'the course'} is ready`,
-                    html: `<p>Hi ${user.full_name},</p><p>You have successfully completed <b>${course?.title || 'the course'}</b>. Your certificate is now available and can be downloaded from your dashboard.</p><p><a href="/dashboard/certificates">View Certificates</a></p>`,
+                    html: `<p>Hi ${user.full_name},</p><p>You have successfully completed <b>${course?.title || 'the course'}</b>. Your certificate is now available and can be downloaded from your dashboard.</p><p><a href="${link}">View Certificates</a></p>`,
                     category: 'report_published',
                     eventType: 'certificate_generated',
                     referenceId: certId,
@@ -156,7 +163,7 @@ export class CertificateService {
                         userId: parent.id,
                         to: parent.email,
                         subject: `${user?.full_name}'s Course Certificate is Ready`,
-                        html: `<p>Hi ${parent.full_name || 'Parent'},</p><p>We are pleased to inform you that <b>${user?.full_name}</b> has completed the course <b>${course?.title || 'the course'}</b> and received a certificate.</p><p><a href="/dashboard/certificates">View Certificates</a></p>`,
+                        html: `<p>Hi ${parent.full_name || 'Parent'},</p><p>We are pleased to inform you that <b>${user?.full_name}</b> has completed the course <b>${course?.title || 'the course'}</b> and received a certificate.</p><p><a href="${link}">View Certificates</a></p>`,
                         category: 'report_published',
                         eventType: 'certificate_generated_parent',
                         referenceId: certId,
@@ -170,6 +177,8 @@ export class CertificateService {
             await adminClient().from('certificates').update({
                 metadata: { ...(cert?.metadata as Record<string, unknown> ?? {}), pdf_status: 'failed' },
             }).eq('id', certId);
+            // The job must say that it failed, so the office hears about it.
+            throw error;
         }
     }
 

@@ -460,7 +460,7 @@ export default function ClassTransferPage() {
               {students.length === 0 ? 'No students in this class.' : 'No students match your search.'}
             </div>
           ) : (
-            <ul className="divide-y divide-border max-h-[52vh] overflow-y-auto">
+            <ul className="divide-y divide-border max-h-[52dvh] overflow-y-auto">
               {filteredStudents.map(s => {
                 const on = selected.has(s.id);
                 return (

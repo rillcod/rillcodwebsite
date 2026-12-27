@@ -520,15 +520,17 @@ export default function CurriculumPage() {
     curriculum?.content?.metadata?.program_start_term,
   ]);
 
+  // Every word of every course is only read on the two screens that show them all.
+  const needsEveryCourse = view === "library" || view === "dates";
   const loadAllCurricula = useCallback(async () => {
     try {
-      const res = await fetch("/api/curricula", { cache: "no-store" });
+      const res = await fetch(needsEveryCourse ? "/api/curricula" : "/api/curricula?fields=list", { cache: "no-store" });
       const json = await res.json();
       if (res.ok && Array.isArray(json.data)) setAllCurricula(json.data);
     } catch {
       /* the library is a shortcut: the course list still works without it */
     }
-  }, []);
+  }, [needsEveryCourse]);
   useEffect(() => {
     if (profile) void loadAllCurricula();
   }, [profile, loadAllCurricula]);
@@ -2955,7 +2957,7 @@ export default function CurriculumPage() {
         {/* ── Generate Modal — bottom-sheet on mobile, centered on sm+ ── */}
         {showGenerate && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border w-full sm:max-w-lg sm:rounded-xl rounded-t-2xl flex flex-col max-h-[92vh]">
+            <div role="dialog" aria-modal="true" className="bg-card border border-border w-full sm:max-w-lg sm:rounded-xl rounded-t-2xl flex flex-col max-h-[92dvh]">
               <div className="flex items-center justify-between p-5 border-b border-border shrink-0">
                 <div>
                   <h2 className="font-black flex items-center gap-2">

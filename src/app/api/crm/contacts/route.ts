@@ -25,6 +25,7 @@ import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { findAuthUserIdByEmail } from '@/lib/auth/list-all-users';
 import { contactMatchesStage, computeCrmStageCounts } from '@/lib/crm/ui';
 import type { CrmPipelineStage } from '@/lib/crm/stages';
+import { isPastFamily, loadFamilies } from '@/lib/crm/family-standing';
 
 const EMPTY_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -62,7 +63,8 @@ export async function GET(req: NextRequest) {
 
     let q = db.from('portal_users')
       .select('id, full_name, email, phone, role, school_name, school_id, section_class, class_id, is_active, created_at, metadata')
-      .eq('is_active', true)
+      // A parent whose login was stopped is still a client.
+      .or('is_active.eq.true,role.eq.parent')
       .not('is_deleted', 'is', true)
       .order('created_at', { ascending: false });
 
@@ -272,7 +274,22 @@ export async function GET(req: NextRequest) {
     }
 
     // Where somebody came from is only kept for people without an account.
-    const allContacts = source === 'all' ? [...contacts, ...bookLeads, ...external] : bookLeads;
+    // Past families are worked out from the registers, so a child who comes back moves the family back.
+    const familyOf = await loadFamilies(db);
+    const withFamily = (c: any) => {
+      if (!['parent', 'lead', 'external'].includes(c.role)) return c;
+      const family = familyOf({ id: c.id, email: c.email, phone: c.phone, metadata: c.metadata });
+      if (!family.length) return c;
+      const past = isPastFamily(family);
+      const here = family.some((child) => child.left === false);
+      return {
+        ...c, family, past_family: past,
+        pipeline_stage: past ? 'churned' : here && c.pipeline_stage === 'churned' ? 'won' : c.pipeline_stage,
+        school_name: c.school_name || family.find((child) => child.school)?.school || c.school_name,
+        children_count: Math.max(c.children_count ?? 0, family.length),
+      };
+    };
+    const allContacts = (source === 'all' ? [...contacts, ...bookLeads, ...external] : bookLeads).map(withFamily);
     const stage_counts = buildStageCounts(allContacts);
     const exportContacts =
       stageFilter === 'all'
@@ -573,6 +590,17 @@ export async function PATCH(req: NextRequest) {
     const { caller, db } = await requireCrmStaff();
     const body = await req.json();
     const { contact_id, contact_type, contact_name, stage, pipeline_notes } = body;
+
+    // The family asked us to stop writing, or to start again.
+    if (contact_id && typeof body.quiet === 'boolean') {
+      const who = await assertCrmContactAccess(db, caller, contact_id);
+      if (!who.ok) return NextResponse.json({ error: who.error }, { status: who.status });
+      if (who.kind === 'whatsapp') return NextResponse.json({ error: 'Save this person in Contacts first.' }, { status: 400 });
+      const { error } = await (db as any).from(who.kind === 'book' ? 'customer_contact_book' : 'portal_users')
+        .update({ metadata: { ...((who.row.metadata as object) ?? {}), quiet: body.quiet, quiet_at: new Date().toISOString() } }).eq('id', contact_id);
+      if (error) return NextResponse.json({ error: 'That was not saved. Please try again.' }, { status: 500 });
+      return NextResponse.json({ success: true, quiet: body.quiet });
+    }
 
     if (!contact_id || !stage) {
       return NextResponse.json({ error: 'contact_id and stage are required' }, { status: 400 });

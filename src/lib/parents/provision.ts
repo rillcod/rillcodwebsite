@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isInAppEmail } from '@/lib/email/in-app-email';
+import { isEmptySignUp } from '@/lib/auth/empty-sign-up';
 import { generateTempPassword } from '@/lib/utils/password';
 import { preparePortalStructure } from '@/lib/portal/ensure-structure';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
@@ -49,11 +51,13 @@ export async function findOrCreateParentPortal(
   const fullName = (input.fullName || 'Parent/Guardian').trim() || 'Parent/Guardian';
   const preserve = input.preserveExistingProfile !== false;
 
-  const { data: existing } = await admin
+  const { data: found } = await admin
     .from('portal_users')
-    .select('id, role, phone, full_name, school_id')
+    .select('id, role, phone, full_name, school_id, class_id, is_active, email')
     .eq('email', email)
     .maybeSingle();
+  // An empty record left by a Google sign-in is nobody yet: this parent takes it over.
+  const existing = isEmptySignUp(found) ? null : found;
 
   if (existing && existing.role !== 'parent') {
     return {
@@ -61,6 +65,11 @@ export async function findOrCreateParentPortal(
       status: 409,
       error: `This email is already registered as a ${existing.role} account. Use a different email.`,
     };
+  }
+
+  // A parent's login must be an inbox they can open: results, codes and a child's reset go there.
+  if (!existing && isInAppEmail(email)) {
+    return { ok: false, status: 400, error: 'Parents use their own email, such as Gmail. A @rillcod.com login has no inbox.' };
   }
 
   let schoolId = input.schoolId ?? existing?.school_id ?? null;
@@ -148,10 +157,11 @@ export async function findOrCreateParentPortal(
     if (recoveredId) {
       const { data: recoveredPortal } = await admin
         .from('portal_users')
-        .select('id, role')
+        .select('id, role, school_id, class_id, is_active, email')
         .eq('id', recoveredId)
         .maybeSingle();
-      if (recoveredPortal && recoveredPortal.role !== 'parent') {
+      const takingOver = isEmptySignUp(recoveredPortal);
+      if (recoveredPortal && !takingOver && recoveredPortal.role !== 'parent') {
         return {
           ok: false,
           status: 409,
@@ -164,7 +174,7 @@ export async function findOrCreateParentPortal(
       // deliverable password rather than created:true with password:null.
       const recoverPassword = (input.password?.trim() && input.password.length >= 8)
         ? input.password.trim()
-        : (!recoveredPortal || passwordPolicy === 'reset' || passwordPolicy === 'set' ? password : null);
+        : (!recoveredPortal || takingOver || passwordPolicy === 'reset' || passwordPolicy === 'set' ? password : null);
       if (recoverPassword) {
         await admin.auth.admin.updateUserById(parentId, {
           password: recoverPassword,
@@ -172,7 +182,7 @@ export async function findOrCreateParentPortal(
           user_metadata: { full_name: fullName, ...placedAuthMeta },
         });
       }
-      await admin.from('portal_users').upsert({
+      const { error: recoverErr } = await admin.from('portal_users').upsert({
         id: parentId,
         email,
         full_name: fullName,
@@ -183,10 +193,19 @@ export async function findOrCreateParentPortal(
         is_active: true,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
+      if (recoverErr) {
+        return { ok: false, status: 500, error: recoverErr.message || 'Could not set up parent profile' };
+      }
+      if (takingOver) {
+        // The empty record also made a blank learner on the lists; it was never a learner.
+        await admin.from('students')
+          .update({ is_deleted: true, is_active: false, user_id: null, updated_at: new Date().toISOString() })
+          .eq('user_id', parentId);
+      }
       return {
         ok: true,
         parentId,
-        created: !recoveredPortal,
+        created: !recoveredPortal || takingOver,
         password: recoverPassword,
       };
     }

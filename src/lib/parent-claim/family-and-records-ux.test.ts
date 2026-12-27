@@ -40,8 +40,8 @@ describe('QR claim & multi-sibling family UX', () => {
 
   it('supports 1-tap signed-in parent sibling linking and displays auto-linked sibling names', () => {
     expect(parentClaimComponent).toContain("fetchActionJson<ClaimCompletionResponse>('/api/parent-claim/session-link'");
-    expect(parentClaimComponent).toContain('Link to My Family Account →');
-    expect(parentClaimComponent).toContain('+ Link Another Child / Sibling (Enter Next RC Code)');
+    expect(parentClaimComponent).toContain('Add this child');
+    expect(parentClaimComponent).toContain('Add another child');
     expect(parentClaimComponent).toContain('done.siblingNames');
   });
 
@@ -55,14 +55,15 @@ describe('QR claim & multi-sibling family UX', () => {
 
 describe('Public consent multi-sibling architecture', () => {
   it('supports adding/removing siblings, inheriting school, and registering another sibling on thank-you', () => {
-    expect(publicConsentForm).toContain('addSiblingCard');
-    expect(publicConsentForm).toContain('removeSiblingCard');
-    expect(publicConsentForm).toContain('startAnotherSiblingSubmission');
-    expect(publicConsentForm).toContain('+ Register Another Sibling (Keep My Contact Details)');
+    expect(publicConsentForm).toContain('emptyChild(all[0]?.school)');
+    expect(publicConsentForm.match(/Add another child/g)).toHaveLength(2);
+    expect(publicConsentForm).toContain('Remove</button>');
+    // A phone-only parent is welcome, and the number is the first thing asked.
+    expect(publicConsentForm.indexOf('Your WhatsApp number')).toBeLessThan(publicConsentForm.indexOf('Your email'));
   });
 
   it('auto-resolves verified sibling matches (childIndex >= 1) and checks sibling-aware duplicates', () => {
-    expect(publicConsentRoute).toContain('childIndex: entry.childIndex');
+    expect(publicConsentRoute).toContain('joinFormFamilies(sb, lead.id)');
     expect(publicConsentRoute).toContain('alreadySubmittedNames');
     expect(publicConsentRoute).toContain('allSubmittedAlreadyPresent');
   });

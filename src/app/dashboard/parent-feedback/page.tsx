@@ -1,5 +1,6 @@
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useAuth } from '@/contexts/auth-context';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -286,12 +287,11 @@ function StaffFeedbackView({ profile }: { profile: { role: string; school_name?:
         id, created_at, category, rating, message, is_anonymous, status,
         portal_users!parent_feedback_portal_user_id_fkey(full_name, email, school_name)
       `)
-      .order('created_at', { ascending: false })
-      .limit(100);
+      .order('created_at', { ascending: false });
 
     if (filter !== 'all') q = q.eq('status', filter);
 
-    const { data } = await q;
+    const { data } = await allRows(q);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rows = (data ?? []).map((r: any) => ({
       id: r.id,

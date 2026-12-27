@@ -146,6 +146,8 @@ export default function ParentClaimsAuditPage() {
   const [turn, setTurn] = useState(0);
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [unlinked, setUnlinked] = useState<UnlinkedRow[]>([]);
+  const [shownUnlinked, setShownUnlinked] = useState(50);
+  const withEmail = unlinked.filter((row) => row.parentEmail);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [linksSearch, setLinksSearch] = useState('');
   const [linksLoading, setLinksLoading] = useState(false);
@@ -185,7 +187,7 @@ export default function ParentClaimsAuditPage() {
   const loadUnlinked = useCallback(async () => {
     setLoading(true);
     try {
-      const { response, data } = await fetchActionJson<{ rows: UnlinkedRow[]; error: string }>('/api/parent-claim/unlinked?limit=100');
+      const { response, data } = await fetchActionJson<{ rows: UnlinkedRow[]; error: string }>('/api/parent-claim/unlinked');
       if (!response.ok) throw new Error(customerError(response, data.error, 'Could not load unlinked students.'));
       setUnlinked(data.rows ?? []);
       setSelected(new Set());
@@ -255,7 +257,7 @@ export default function ParentClaimsAuditPage() {
 
   useEffect(() => {
     if (!authLoading && profile && isStaffRole(profile.role)) {
-      void fetchActionJson<{ rows: UnlinkedRow[] }>('/api/parent-claim/unlinked?limit=100')
+      void fetchActionJson<{ rows: UnlinkedRow[] }>('/api/parent-claim/unlinked')
         .then(({ response, data }) => { if (response.ok) setUnlinked(data.rows ?? []); })
         .catch((error) => console.warn('[parent-claims] unlinked summary unavailable:', error));
     }
@@ -418,7 +420,7 @@ export default function ParentClaimsAuditPage() {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              Students with a portal account but no verified parent link. Send a scan link so parents can self-link and get logins.
+              <strong className="text-foreground">{unlinked.length.toLocaleString()} {unlinked.length === 1 ? 'learner has' : 'learners have'} no parent joined yet.</strong> We know an email for the parents of {withEmail.length}. An invitation gives the parent a link to join their child and get their own login.
             </p>
             <div className="flex gap-2">
               <button
@@ -431,17 +433,17 @@ export default function ParentClaimsAuditPage() {
               </button>
               <button
                 type="button"
-                disabled={inviting || unlinked.filter(u => u.parentEmail).length === 0}
-                onClick={() => void sendInvites(unlinked.filter(u => u.parentEmail).map(u => u.studentUserId))}
+                disabled={inviting || withEmail.length === 0}
+                onClick={() => void sendInvites(withEmail.slice(0, 50).map(u => u.studentUserId))}
                 className="px-4 py-2 rounded-xl border border-border text-xs font-black uppercase tracking-widest hover:bg-muted disabled:opacity-50"
               >
-                Invite all with email
+                {withEmail.length > 50 ? 'Invite the first 50 with an email' : 'Invite all with an email'}
               </button>
             </div>
           </div>
           <div className="rounded-2xl border border-border bg-card overflow-hidden">
             {loading ? (
-              <div className="p-12 text-center text-muted-foreground text-sm">Loading unlinked students…</div>
+              <div className="p-12 text-center text-muted-foreground text-sm">Loading…</div>
             ) : unlinked.length === 0 ? (
               <div className="p-12 text-center text-muted-foreground text-sm">All students in scope have a linked parent — great!</div>
             ) : (
@@ -456,7 +458,7 @@ export default function ParentClaimsAuditPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {unlinked.map(row => (
+                    {unlinked.slice(0, shownUnlinked).map(row => (
                       <tr key={row.studentUserId} className="border-b border-border/60 hover:bg-muted/20">
                         <td className="px-4 py-3">
                           <input
@@ -507,6 +509,12 @@ export default function ParentClaimsAuditPage() {
                     ))}
                   </tbody>
                 </table>
+                {unlinked.length > shownUnlinked && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+                    <p className="text-sm text-muted-foreground">Showing {shownUnlinked} of {unlinked.length.toLocaleString()}</p>
+                    <button type="button" onClick={() => setShownUnlinked((n) => n + 50)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold hover:bg-muted">Show more</button>
+                  </div>
+                )}
               </div>
             )}
           </div>

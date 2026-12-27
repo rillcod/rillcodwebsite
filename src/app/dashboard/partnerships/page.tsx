@@ -708,7 +708,7 @@ export default function PartnershipsPage() {
               {schools.length ? "No school matches your search." : "No schools on record yet."}
             </div>
           ) : (
-            <ul className="space-y-1.5 max-h-[62vh] overflow-y-auto pr-1">
+            <ul className="space-y-1.5 max-h-[62dvh] overflow-y-auto pr-1">
               {filtered.map((school) => {
                 const has = withTerms.has(school.id);
                 const active = school.id === selectedId;

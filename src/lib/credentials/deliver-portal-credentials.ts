@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateTempPassword } from '@/lib/utils/password';
 import { sendWhatsApp } from '@/lib/whatsapp/send';
 import { notificationsService } from '@/services/notifications.service';
-import { buildRillcodTransactionalEmailHtml } from '@/lib/email/rillcod-transactional-email';
+import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
+import { buildWaMessage, loginWord } from '@/lib/credentials/login-message';
 import { SMTP_FROM_EMAIL, brandContact } from '@/config/brand';
 import { assertDispatched } from '@/lib/communication/flood-guard';
 import { portalAppUrl } from '@/lib/credentials/app-url';
@@ -19,6 +20,8 @@ export type PortalLoginTarget = {
   role: 'parent' | 'student' | 'school';
   /** Required when resetPolicy is 'never'. */
   storedPassword?: string | null;
+  /** They already use this login elsewhere, so it is never changed by this message. */
+  keepPassword?: boolean;
   className?: string | null;
 };
 
@@ -33,6 +36,7 @@ export type DeliverPortalCredentialsInput = {
   archiveToRegistrationResults?: boolean;
   emailSubject?: string;
   title?: string;
+  /** Plain words only. Names people typed on a form go in here, so it is made safe before sending. */
   bodyIntro?: string;
   /** system = notificationsService.sendEmail; external = sendExternalEmail */
   emailChannel?: 'system' | 'external';
@@ -73,6 +77,26 @@ export type DeliverPortalCredentialsResult = {
 
 type LoginBlock = { email: string; password: string | null; label: string; accent: string };
 
+/** The look of every login email. Nothing is read, saved or sent here. */
+export function buildLoginEmail(args: { intro: string; title: string; logins: LoginBlock[]; school: boolean; loginUrl: string; extraHtml?: string }): string {
+  return buildRillcodTransactionalEmailHtml({
+    eyebrow: 'Portal access',
+    title: args.title,
+    bodyHtml: `
+    <p style="margin:0 0 14px;font-size:15px;color:#d4d4d8;">${escapeHtml(args.intro)}</p>
+    ${args.logins.map((b) => credentialsCard(b.label, b.accent, b.email, b.password)).join('')}
+    <p style="margin:0 0 16px;font-size:12px;color:#b4b4bd;">
+      Please change any temporary passwords after first login. Keep these details private.
+    </p>${args.extraHtml ?? ''}`,
+    cta: {
+      href: args.loginUrl,
+      label: args.school ? 'Log In to School Portal' : 'Log In to Parent Portal',
+      color: args.school ? '#0ea5e9' : '#10b981',
+    },
+    footerNote: `Rillcod Technologies · ${brandContact.phone}`,
+  });
+}
+
 async function hasUserEverSignedIn(admin: AnySupabase, userId: string): Promise<boolean> {
   try {
     const { data, error } = await admin.auth.admin.getUserById(userId);
@@ -88,7 +112,7 @@ async function resolvePasswordForDelivery(
   target: PortalLoginTarget,
   resetPolicy: CredentialResetPolicy,
 ): Promise<string | null> {
-  if (resetPolicy === 'never') {
+  if (resetPolicy === 'never' || target.keepPassword) {
     return target.storedPassword?.trim() || null;
   }
   if (resetPolicy === 'if-never-signed-in') {
@@ -104,12 +128,12 @@ function credentialsCard(label: string, accent: string, email: string, password:
   const pwRow = password
     ? `<tr><td style="padding:14px 16px;">
          <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-           <td style="font-size:12px;color:#71717a;font-weight:700;width:35%;">Temporary Password</td>
-           <td style="font-size:13px;color:#f59e0b;font-weight:800;text-align:right;font-family:monospace,Arial;">${password}</td>
+           <td style="font-size:12px;color:#b4b4bd;font-weight:700;width:35%;">Temporary Password</td>
+           <td style="font-size:13px;color:#f59e0b;font-weight:800;text-align:right;font-family:monospace,Arial;">${escapeHtml(password)}</td>
          </tr></table>
        </td></tr>`
     : `<tr><td style="padding:14px 16px;">
-         <p style="margin:0;font-size:12px;color:#71717a;">Use your existing password, or reset it at the login page if you've forgotten it.</p>
+         <p style="margin:0;font-size:12px;color:#b4b4bd;">Use your existing password, or reset it at the login page if you've forgotten it.</p>
        </td></tr>`;
 
   return `
@@ -120,39 +144,12 @@ function credentialsCard(label: string, accent: string, email: string, password:
   </td></tr>
   <tr><td style="padding:14px 16px;border-bottom:1px solid #2a2d33;">
     <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-      <td style="font-size:12px;color:#71717a;font-weight:700;width:35%;">Username / Email</td>
-      <td style="font-size:13px;color:#ffffff;font-weight:800;text-align:right;font-family:monospace,Arial;">${email.trim().toLowerCase()}</td>
+      <td style="font-size:12px;color:#b4b4bd;font-weight:700;width:35%;">${loginWord(email)}</td>
+      <td style="font-size:13px;color:#ffffff;font-weight:800;text-align:right;font-family:monospace,Arial;">${escapeHtml(email.trim().toLowerCase())}</td>
     </tr></table>
   </td></tr>
   ${pwRow}
 </table>`;
-}
-
-function buildWaMessage(
-  parentName: string,
-  schoolName: string | null,
-  parent: LoginBlock | null,
-  students: LoginBlock[],
-  appUrl: string,
-): string {
-  const lines = [
-    `Hello ${parentName}! 👋`,
-    `Your Rillcod portal access${schoolName ? ` for ${schoolName}` : ''} is ready.`,
-    '',
-  ];
-  if (parent) {
-    const portalLabel = parent.label.toLowerCase().includes('school') ? 'SCHOOL PORTAL' : 'PARENT PORTAL';
-    lines.push(portalLabel, `Email: ${parent.email}`);
-    if (parent.password) lines.push(`Password: ${parent.password}`);
-    lines.push('');
-  }
-  for (const student of students) {
-    lines.push('STUDENT PORTAL', `Email: ${student.email}`);
-    if (student.password) lines.push(`Password: ${student.password}`);
-    lines.push('');
-  }
-  lines.push(`Sign in: ${appUrl}/login`, '', 'Please change passwords after first login.');
-  return lines.join('\n');
 }
 
 /**
@@ -239,29 +236,18 @@ export async function deliverPortalCredentials(
     : input.showParentCredentials === true || input.showParentEmailAlways
       ? !!input.parent.email
       : !!parent.password;
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;color:#d4d4d8;">${intro}</p>
-    ${showParent ? credentialsCard(parentBlock.label, parentBlock.accent, parentBlock.email, parentBlock.password) : ''}
-    ${studentBlocks.map((b) => credentialsCard(b.label, b.accent, b.email, b.password)).join('')}
-    <p style="margin:0 0 16px;font-size:12px;color:#71717a;">
-      Please change any temporary passwords after first login. Keep these details private.
-    </p>${input.appendBodyHtml ?? ''}`;
-
-  const html = buildRillcodTransactionalEmailHtml({
-    eyebrow: 'Portal access',
+  const html = buildLoginEmail({
+    intro,
     title: input.title ?? `Your Rillcod Login${input.schoolName ? ` — ${input.schoolName}` : ''}`,
-    bodyHtml,
-    cta: {
-      href: parentLoginUrl,
-      label: isSchoolPortal ? 'Log In to School Portal' : 'Log In to Parent Portal',
-      color: isSchoolPortal ? '#0ea5e9' : '#10b981',
-    },
-    footerNote: `Rillcod Technologies · ${brandContact.phone}`,
+    logins: [...(showParent ? [parentBlock] : []), ...studentBlocks],
+    school: isSchoolPortal,
+    loginUrl: parentLoginUrl,
+    extraHtml: input.appendBodyHtml,
   });
 
   let emailSent = false;
   const subject = input.emailSubject ?? `Your Rillcod Portal Login`;
-  if (!input.skipDelivery) {
+  if (!input.skipDelivery && parent.email) {
     try {
       if (input.emailChannel === 'system') {
         if (!await notificationsService.sendEmail('system', { to: parent.email, subject, html, automated: input.automated, eventType: input.eventType, referenceId: input.referenceId })) throw new Error('Not sent: held or not a real inbox.');

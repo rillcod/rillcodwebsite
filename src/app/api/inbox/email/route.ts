@@ -3,7 +3,6 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
 import { buildInboxOutboundEmail, isInAppEmail } from '@/lib/email/rillcod-transactional-email';
-import { missingCustomerTags } from '@/lib/api-guards';
 import { SMTP_FROM_EMAIL, brandContact } from '@/config/brand';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
 import { rateLimitproxy } from '@/proxies/rateLimit.proxy';
@@ -153,20 +152,10 @@ export async function POST(req: NextRequest) {
   }
 
   if (['parent', 'student'].includes(effectiveSender.role)) {
-    const missing = missingCustomerTags(effectiveSender);
-    if (missing.length > 0) {
-      return NextResponse.json(
-        {
-          error: 'Please update your school and class information before sending support emails.',
-          code: 'profile_tags_required',
-          missing_fields: missing,
-        },
-        { status: 422 },
-      );
-    }
-    const allowed = await canParentOrStudentEmailRecipient(effectiveSender, to.trim());
+    // The office's own address is always open: it is the one everybody is told to use.
+    const allowed = to.trim().toLowerCase() === brandContact.email.toLowerCase() || await canParentOrStudentEmailRecipient(effectiveSender, to.trim());
     if (!allowed) {
-      return NextResponse.json({ error: 'You can only email staff in your assigned school support channels' }, { status: 403 });
+      return NextResponse.json({ error: 'You can email the Rillcod office or your own school from here.' }, { status: 403 });
     }
 
     if (cc && cc.length > 0) {
@@ -174,7 +163,7 @@ export async function POST(req: NextRequest) {
       for (const ccAddr of ccList) {
         const ccOk = await canParentOrStudentEmailRecipient(effectiveSender, ccAddr);
         if (!ccOk) {
-          return NextResponse.json({ error: 'You are not permitted to CC that address' }, { status: 403 });
+          return NextResponse.json({ error: 'A copy cannot be sent to that address from here.' }, { status: 403 });
         }
       }
     }

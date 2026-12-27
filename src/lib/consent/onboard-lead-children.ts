@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { onboardStudent } from '@/lib/students/onboard-student';
 import { canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 import { isParentLinkConflict } from '@/lib/parents/links';
-import { listLeadChildLinks } from '@/lib/consent/lead-child-links';
+import { isActiveLeadChildLink, listLeadChildLinks } from '@/lib/consent/lead-child-links';
+import { childOnForm, childToday } from '@/lib/consent/child-on-form';
 
 type AnySupabase = SupabaseClient<any>;
 
@@ -24,6 +25,7 @@ export interface LeadChildContext {
     matched_student_id?: string | null;
     match_status?: string | null;
     response_data?: any;
+    submitted_at?: string | null;
   };
   parentId: string;
   parentEmail: string;
@@ -80,7 +82,8 @@ export async function onboardLeadChildren(
   }
   // Additional children (index ≥ 1) not present in canonical relational links.
   if (childrenArr && childrenArr.length > 1) {
-    const matchedIdx = new Set(childLinks.map((link) => link.child_index));
+    // Staff may have said "not this learner" on a line. The child still needs a place.
+    const matchedIdx = new Set(childLinks.filter((link) => isActiveLeadChildLink(link.link_status)).map((link) => link.child_index));
     for (let ci = 1; ci < childrenArr.length; ci++) {
       const c = childrenArr[ci];
       if (!c?.name?.trim() || matchedIdx.has(ci) || candidateIndexes.has(ci) || (ctx.targetChildIndex != null && ctx.targetChildIndex !== ci)) continue;
@@ -91,13 +94,15 @@ export async function onboardLeadChildren(
   const failures: string[] = [];
   for (const t of tasks) {
     try {
+      // The form may be from last session, and the child has moved up since.
+      const today = childToday(childOnForm(rd, t.childIndex), ctx.lead.submitted_at);
       const res = await onboardStudent({
         track: 'prospect',
         admin,
         prospect: {
           full_name: t.name,
-          grade: registeredConsentGrade(t.klass),
-          age: t.age ? parseInt(t.age, 10) : null,
+          grade: today.grade,
+          age: today.age,
           gender: t.gender,
           course_interest: programLabel(t.program),
           parent_email: ctx.parentEmail,

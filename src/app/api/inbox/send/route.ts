@@ -4,6 +4,8 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { evaluateAndTrackMessage, loadCommunicationPolicy } from '@/lib/communication/abusePolicy';
 import { sendWhatsAppDetailed } from '@/lib/whatsapp/send';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
+import { mayOpenOffice } from '@/lib/inbox/list';
+import { tellReader } from '@/lib/inbox/tell-reader';
 import { rateLimitproxy } from '@/proxies/rateLimit.proxy';
 
 function adminClient() {
@@ -58,15 +60,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const isLearner = role === 'student' || role === 'parent';
+    const { data: conv } = await admin
+      .from('whatsapp_conversations')
+      .select('id, portal_user_id, phone_number, contact_name, assigned_staff_id, unread_count')
+      .eq('id', conversation_id)
+      .maybeSingle();
 
-    if (isLearner) {
-      // Learner path: save as inbound (from their side), no WhatsApp API call
-      const { data: conv } = await admin
-        .from('whatsapp_conversations')
-        .select('id, portal_user_id, phone_number, contact_name, assigned_staff_id')
-        .eq('id', conversation_id)
-        .maybeSingle();
+    // A person writing in their own chat with the office: a parent, a learner, a teacher or a school.
+    if (conv?.portal_user_id === callerProfile!.id || role === 'student' || role === 'parent') {
       if (!conv || conv.portal_user_id !== callerProfile!.id) {
         return NextResponse.json({ error: 'Access denied' }, { status: 403 });
       }
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
       }
       const learnerPolicy = await evaluateAndTrackMessage({
         senderId: callerProfile!.id,
-        senderRole: role as 'student' | 'parent',
+        senderRole: role as 'student' | 'parent' | 'teacher' | 'school',
         channel: 'inapp_direct',
         message: message.trim(),
         targetConversationId: conversation_id,
@@ -106,6 +107,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
       }
       await admin.from('whatsapp_conversations').update({
+        // Without this the office never saw that a message was new.
+        unread_count: (conv.unread_count ?? 0) + 1,
+        user_seen_at: new Date().toISOString(),
         last_message_at: new Date().toISOString(),
         last_message_preview: message.trim().slice(0, 100),
         updated_at: new Date().toISOString(),
@@ -119,7 +123,7 @@ export async function POST(req: NextRequest) {
           schoolId: callerProfile!.school_id ?? null,
           classOwnerId: callerProfile!.primary_teacher_id ?? null,
           assignedTo: conv.assigned_staff_id ?? null,
-          subject: 'Portal support request',
+          subject: 'Message in the app',
           body: message.trim(),
           category: 'general',
           channel: 'in_app',
@@ -153,15 +157,8 @@ export async function POST(req: NextRequest) {
       ? (conversation as any).portal_user[0]
       : (conversation as any).portal_user;
 
-    if (caller.role === 'teacher' && conversation.assigned_staff_id !== caller.id) {
-      return NextResponse.json({ error: 'You can only send WhatsApp messages for conversations assigned to you' }, { status: 403 });
-    }
-
-    if (caller.role === 'school') {
-      if (conversation.portal_user_id && portalUser?.school_id !== caller.school_id) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      }
-      // null portal_user_id = external contact, school role may message them
+    if (!mayOpenOffice(caller, conversation, portalUser?.school_id ?? null)) {
+      return NextResponse.json({ error: 'This chat could not be found.' }, { status: 404 });
     }
 
     if (!conversation.portal_user_id && !conversation.assigned_staff_id && (await loadCommunicationPolicy()).require_staff_assignment_for_external_wa) {
@@ -171,7 +168,7 @@ export async function POST(req: NextRequest) {
     // Check if user has opted out
     if (conversation.opted_out) {
       return NextResponse.json({ 
-        error: 'User has opted out of WhatsApp notifications. They must reply "START" to opt back in.',
+        error: 'This person asked us to stop WhatsApp messages. They can send START to begin again.',
         opted_out: true
       }, { status: 403 });
     }
@@ -203,7 +200,8 @@ export async function POST(req: NextRequest) {
     // Try to send via WhatsApp Business API
     // use_template=true → approved template (for initiating conversations)
     // default → free-form text (only works within 24h reply window)
-    const whatsappResult = use_template
+    // Somebody with no number still gets the message in the app.
+    const whatsappResult: any = !conversation.phone_number ? { success: false, reason: 'no_number' } : use_template
       ? await sendWhatsAppTemplate(
           conversation.phone_number,
           template_name || 'student_update_notification',
@@ -253,6 +251,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 
+    // A message that is already on their phone needs no second line in the bell.
+    if (!whatsappResult.success) await tellReader(admin, { userId: conversation.portal_user_id, from: 'Rillcod', chatId: conversation_id });
+
     // Update conversation last_message
     await admin
       .from('whatsapp_conversations')
@@ -272,7 +273,7 @@ export async function POST(req: NextRequest) {
         schoolId: portalUser?.school_id ?? null,
         classOwnerId: portalUser?.primary_teacher_id ?? null,
         assignedTo: conversation.assigned_staff_id ?? caller.id,
-        subject: 'WhatsApp support request',
+        subject: 'WhatsApp message',
         body: message.trim(),
         category: 'general',
         channel: 'whatsapp',
@@ -319,14 +320,13 @@ export async function POST(req: NextRequest) {
         whatsapp_status: 'pending',
         is_not_whatsapp_user: isNotWhatsAppUser,
         is_rate_limit_error: isRateLimitError,
-        message: whatsappResult.reason === 'credentials_missing'
-          ? 'Message saved. WhatsApp API credentials pending - add WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN, or WHATSAPP_API_URL and WHATSAPP_API_TOKEN, to environment variables.'
-          : isNotWhatsAppUser
-          ? `This number (+${conversation.phone_number}) is not registered on WhatsApp. Message saved on the Rillcod company channel but cannot be delivered via WhatsApp.`
+        in_app: !!conversation.portal_user_id,
+        message: isNotWhatsAppUser
+          ? 'This number is not on WhatsApp.'
           : isRateLimitError
-          ? `⚠️ Rate limit reached! You've hit WhatsApp's message limit (1,000 conversations/month or 250 messages/day). Message saved but not sent. Consider upgrading to paid tier.`
-          : `Message saved on the Rillcod company channel but WhatsApp delivery failed: ${whatsappResult.error || whatsappResult.reason}. You can send manually via wa.me link.`,
-        fallback_url: `https://wa.me/${conversation.phone_number.replace(/\D/g, '')}`,
+            ? 'WhatsApp did not take the message because too many went out. Try again later.'
+            : 'The message did not go out on WhatsApp.',
+        fallback_url: conversation.phone_number ? `https://wa.me/${conversation.phone_number.replace(/\D/g, '')}` : null,
         policy: {
           remaining_daily: policy.remainingDaily ?? null,
           recommendation: policy.recommendation ?? 'none',

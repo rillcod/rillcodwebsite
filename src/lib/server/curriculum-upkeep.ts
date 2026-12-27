@@ -53,24 +53,27 @@ export async function catchUpNewSchools(db: any, today = schoolCalendarDate(new 
 const REMIND_DAYS = 21;
 
 /** Tell the office once, three weeks before a term, that a course has nothing released for it. */
-export async function remindOfficeToRelease(db: any, today = schoolCalendarDate(new Date())): Promise<number> {
+export async function remindOfficeToRelease(db: any, today = schoolCalendarDate(new Date()), handled: ReadonlySet<string> = new Set()): Promise<number> {
   const { data: terms, error } = await db.from('academic_terms').select('id, academic_year, term_label, term_number, start_date, end_date');
   if (error) throw new Error(error.message);
   const next = calendarOrder<any>(terms ?? []).find((term) => term.start_date > today);
   if (!next || openTerm([next], today) || (Date.parse(next.start_date) - Date.parse(today)) / 86_400_000 > REMIND_DAYS) return 0;
   const { nextTerm } = await schemeOverview(db);
-  if (!nextTerm?.gaps.length || nextTerm.starts !== next.start_date) return 0;
+  const gaps = nextTerm?.gaps ?? [];
+  if (!nextTerm || !gaps.length || nextTerm.starts !== next.start_date) return 0;
   const { data: office, error: officeError } = await db.from('portal_users').select('id').eq('role', 'admin').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false');
   if (officeError) throw new Error(officeError.message);
   let sent = 0;
-  for (const gap of nextTerm.gaps) {
+  for (const gap of gaps) {
+    // Going out by itself, or the office was already told what stops it.
+    if (handled.has(gap.courseId)) continue;
     const title = `${gap.courseTitle}: release ${nextTerm.label} ${next.academic_year}`;
     const { data: already, error: readError } = await db.from('notifications').select('id').eq('title', title).limit(1);
     if (readError) throw new Error(readError.message);
     if (already?.length || !office?.length) continue;
     const { error: sendError } = await db.from('notifications').insert(office.map((person: any) => ({
       user_id: person.id, title, type: 'warning', is_read: false, action_url: buildReleaseHref({ courseId: gap.courseId }),
-      message: `${gap.classes} ${gap.classes === 1 ? 'class has' : 'classes have'} no ${nextTerm.label} topics yet. Release them before the term starts and the classes are set up by themselves.`,
+      message: gap.newer ? `${gap.newer} ${gap.newer === 1 ? 'topic is' : 'topics are'} newer on the curriculum page than the ones ${gap.classes} ${gap.classes === 1 ? 'class' : 'classes'} will get for ${nextTerm.label}. Release them if you want classes to use the new ones.` : `${gap.classes} ${gap.classes === 1 ? 'class has' : 'classes have'} no ${nextTerm.label} topics yet. Release them before the term starts and the classes are set up by themselves.`,
     })));
     if (sendError) throw new Error(sendError.message);
     sent += 1;

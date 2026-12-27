@@ -163,7 +163,7 @@ export const CRON_REGISTRY = [
     intervalMinutes: DAILY,
     trigger: 'fanout',
     triggeredBy: 'onboarding-sweep',
-    schedule: 'Daily (fan-out)',
+    schedule: 'Each morning after quiet hours (fan-out)',
     purpose: 'Tells each class teacher which learners need help (when switched on)',
   },
   {
@@ -204,7 +204,7 @@ export const CRON_REGISTRY = [
     label: 'Monthly parent update',
     intervalMinutes: MONTHLY,
     trigger: 'external',
-    schedule: 'Monthly, 1st at 09:00',
+    schedule: 'Monthly, 1st at 09:00, or in the weeks chosen under Automation (morning fan-out)',
     purpose: 'Parent summary',
   },
 
@@ -215,7 +215,7 @@ export const CRON_REGISTRY = [
     intervalMinutes: DAILY,
     trigger: 'fanout',
     triggeredBy: 'onboarding-sweep',
-    schedule: 'Daily (fan-out)',
+    schedule: 'Each morning after quiet hours (fan-out)',
     purpose: 'Upcoming assignment reminders',
   },
   {
@@ -224,7 +224,7 @@ export const CRON_REGISTRY = [
     intervalMinutes: DAILY,
     trigger: 'fanout',
     triggeredBy: 'onboarding-sweep',
-    schedule: 'Daily (fan-out)',
+    schedule: 'Each morning after quiet hours (fan-out)',
     purpose: 'Form and registration follow-up',
   },
   {
@@ -233,7 +233,7 @@ export const CRON_REGISTRY = [
     intervalMinutes: DAILY,
     trigger: 'fanout',
     triggeredBy: 'onboarding-sweep',
-    schedule: 'Daily (fan-out)',
+    schedule: 'Each morning after quiet hours (fan-out)',
     purpose: 'State-aware lead nurture',
   },
 

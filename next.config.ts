@@ -176,6 +176,17 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
+        source: '/dashboard/:old(path-progress|parent-path-progress)',
+        has: [{ type: 'query', key: 'child_id', value: '(?<child>.*)' }],
+        destination: '/dashboard/scheme-of-work?child=:child',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/:old(path-progress|parent-path-progress)',
+        destination: '/dashboard/scheme-of-work',
+        permanent: false,
+      },
+      {
         source: '/dashboard/exams/new',
         destination: '/dashboard/cbt/new?sit=print',
         permanent: false,

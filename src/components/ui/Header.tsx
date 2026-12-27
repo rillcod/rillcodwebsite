@@ -160,7 +160,7 @@ export default function Header() {
             />
             
             {/* Mobile Menu */}
-            <div className="lg:hidden fixed inset-0 top-20 bg-background z-[60] overflow-y-auto border-t border-border h-[calc(100vh-80px)] shadow-2xl">
+            <div className="lg:hidden fixed inset-0 top-20 bg-background z-[60] overflow-y-auto border-t border-border h-[calc(100dvh-80px)] shadow-2xl">
               <nav className="flex flex-col p-8 space-y-2">
                 <div className="mb-8">
                   <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.4em] mb-6">Navigation</h3>

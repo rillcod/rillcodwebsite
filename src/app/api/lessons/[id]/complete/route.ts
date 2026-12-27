@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { learnerInClass } from '@/lib/programmes/places';
 import { isCourseLockingOn, isAutoCertificatesOn } from '@/lib/server/lms-policy';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -84,7 +85,7 @@ export async function POST(
       .eq('program_id', programId)
       .maybeSingle();
 
-    const inThisClass = !!plan?.class_id && plan.class_id === (profile as any).class_id;
+    const inThisClass = !!plan?.class_id && await learnerInClass(admin, profile as any, plan.class_id);
     if (!enrollment && !inThisClass) {
       return NextResponse.json({ error: 'You are not enrolled in this program' }, { status: 403 });
     }

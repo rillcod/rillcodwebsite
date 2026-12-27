@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { chatPhone } from '@/lib/inbox/types';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -34,9 +35,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { phone_number, portal_user_id, contact_name } = body;
     if (!phone_number) return NextResponse.json({ error: 'phone_number required' }, { status: 400 });
-    const phone = String(phone_number).replace(/\D/g, '');
-    if (phone.length < 7 || phone.length > 15) {
-      return NextResponse.json({ error: 'Invalid phone number format' }, { status: 400 });
+    const phone = chatPhone(phone_number);
+    if (!phone) {
+      return NextResponse.json({ error: 'Check the number. It should look like 0803 123 4567.' }, { status: 400 });
     }
     const safeName = String(contact_name || '').trim().slice(0, 100);
 
@@ -88,17 +89,16 @@ export async function POST(req: NextRequest) {
           if (pu?.school_id && !allowed.includes(pu.school_id)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
           }
-        } else if (profile.role === 'teacher') {
-          // Unlinked conversation: only claim if already assigned to this teacher (or unassigned within own flow).
-          // Do not claim orphan global conversations from other campuses.
+        } else {
+          // A number somebody else is already answering stays with them.
           if (existing.assigned_staff_id && existing.assigned_staff_id !== profile.id) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
           }
         }
       }
 
-      // Teacher claims an unassigned conversation into their contact list
-      if (profile.role === 'teacher' && !existing.assigned_staff_id) {
+      // Staff who write first to a number nobody answers become the one who answers it
+      if (profile.role !== 'admin' && !existing.assigned_staff_id) {
         await admin
           .from('whatsapp_conversations')
           .update({ assigned_staff_id: profile.id })
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
       last_message_preview: '',
       unread_count: 0,
     };
-    if (profile.role === 'teacher') {
+    if (profile.role !== 'admin') {
       insertPayload.assigned_staff_id = profile.id;
     }
 
@@ -141,7 +141,7 @@ export async function POST(req: NextRequest) {
 }
 
 // DELETE /api/inbox/conversation?id=<conversation_id>
-// Staff only. Teachers can only delete conversations assigned to them.
+// The office only.
 // Cascades: deletes all messages first, then the conversation row.
 export async function DELETE(req: NextRequest) {
   try {
@@ -173,21 +173,9 @@ export async function DELETE(req: NextRequest) {
 
     if (!conv) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
 
-    if (profile.role === 'teacher' && conv.assigned_staff_id !== profile.id) {
-      return NextResponse.json({ error: 'You can only delete conversations assigned to you' }, { status: 403 });
-    }
-
-    if (profile.role === 'school') {
-      if (conv.portal_user_id) {
-        const { data: pu } = await admin
-          .from('portal_users')
-          .select('school_id')
-          .eq('id', conv.portal_user_id)
-          .maybeSingle();
-        if (!pu || pu.school_id !== profile.school_id) {
-          return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
-      }
+    // Chats with parents and learners are a safety record, so only the office can delete one.
+    if (profile.role !== 'admin') {
+      return NextResponse.json({ error: 'Only the office can delete a chat.' }, { status: 403 });
     }
 
     // Cascade: delete messages then conversation

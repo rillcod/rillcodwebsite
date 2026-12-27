@@ -4,6 +4,7 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { areSisterSchools, isSisterSchoolTransitionGrade } from '@/lib/schools/sister-school';
 import { classifyStudentSessionStatus, getSessionBoundary } from '@/lib/academic/session-scope';
 import { inferCanonicalEnrollmentTypeForClass } from '@/lib/academic/enrollment-type';
+import { joinBeside, keepsHome } from '@/lib/programmes/join';
 import { syncStudentAuthReadiness } from '@/lib/students/student-access-sync';
 
 const SPECIALIZED_ENROLLMENT_TYPES = new Set([
@@ -11,6 +12,7 @@ const SPECIALIZED_ENROLLMENT_TYPES = new Set([
   'summer_school',
   'in_person',
   'online',
+  'special',
   'independent',
 ]);
 
@@ -58,6 +60,8 @@ export type ReinstateToClassResult =
       ownerTeacherId: string | null;
       reportsTransferred: number;
       wasWithdrawn: boolean;
+      /** They joined a programme and kept their own class. */
+      besideHome?: boolean;
     }
   | {
       ok: false;
@@ -109,6 +113,13 @@ async function upsertRoster(
         created_by: actorId,
       });
   if (error && error.code !== '42P01') console.warn('[reinstate] roster upsert failed', error);
+}
+
+async function besidePrograms(admin: SupabaseClient, studentId: string): Promise<string[]> {
+  const { data } = await (admin as any).from('class_term_rosters')
+    .select('program_id, classes!inner(program_id, academic_offerings!inner(enrollment_type))')
+    .eq('student_id', studentId).eq('status', 'active').in('classes.academic_offerings.enrollment_type', ['special', 'online']);
+  return [...new Set((data ?? []).map((row: any) => row.program_id ?? row.classes?.program_id).filter(Boolean))] as string[];
 }
 
 export async function resyncClassCount(admin: SupabaseClient, classId: string) {
@@ -217,6 +228,8 @@ export async function reinstateStudentToClass(
   }
 
   const prevClassId = student.class_id ?? null;
+  // Programmes and online classes a learner attends beside their class are left alone when the class changes.
+  const kept = await besidePrograms(admin, studentId);
   let wasWithdrawn = false;
   let prevOwnerTeacherId: string | null = null;
 
@@ -308,6 +321,19 @@ export async function reinstateStudentToClass(
         error: `Class "${cls.name}" is full (${count}/${cls.max_students}).`,
       };
     }
+  }
+
+  // Joining a programme never takes a learner out of the class they have.
+  if (prevClassId !== classId && await keepsHome(admin, studentId, classId)) {
+    try {
+      await joinBeside(admin, studentId, classId, actor.id);
+    } catch (cause) {
+      return { ok: false, code: 'UPDATE', error: `"${student.full_name}" could not be added: ${(cause as Error).message}` };
+    }
+    return {
+      ok: true, studentId, fullName: student.full_name, email: student.email ?? '', fromClassId: prevClassId, toClassId: classId, toClassName: cls.name,
+      ownerTeacherId: student.primary_teacher_id ?? null, reportsTransferred: 0, wasWithdrawn: false, besideHome: true,
+    };
   }
 
   // Full ownership always lands on the destination class owner.
@@ -430,12 +456,12 @@ export async function reinstateStudentToClass(
         // roster rows for this student so a learner can never hold two active regular classes.
         const { data: otherActiveRosters } = await (admin as any)
           .from('class_term_rosters')
-          .select('id, class_id, classes:class_id(name)')
+          .select('id, class_id, classes:class_id(name, academic_offerings(enrollment_type))')
           .eq('student_id', studentId)
           .neq('class_id', classId)
           .eq('status', 'active');
         const toWithdrawIds = (otherActiveRosters ?? [])
-          .filter((r: any) => !isSpecializedProgramRecord(null, r?.classes?.name))
+          .filter((r: any) => !isSpecializedProgramRecord([r?.classes?.academic_offerings].flat()[0]?.enrollment_type, r?.classes?.name))
           .map((r: any) => r.id)
           .filter(Boolean);
         if (toWithdrawIds.length > 0) {
@@ -455,7 +481,7 @@ export async function reinstateStudentToClass(
             .from('enrollments')
             .update({ status: 'completed', updated_at: new Date().toISOString() })
             .eq('user_id', studentId)
-            .neq('program_id', cls.program_id)
+            .not('program_id', 'in', `(${[cls.program_id, ...kept].join(',')})`)
             .in('status', ['active', 'enrolled', 'approved']);
         }
       }
@@ -483,7 +509,7 @@ export async function reinstateStudentToClass(
         .from('enrollments')
         .update({ status: 'completed', updated_at: new Date().toISOString() })
         .eq('user_id', studentId)
-        .neq('program_id', effectiveProgramId)
+        .not('program_id', 'in', `(${[effectiveProgramId, ...kept].join(',')})`)
         .in('status', ['active', 'enrolled', 'approved']);
     }
     const { data: existing } = await admin

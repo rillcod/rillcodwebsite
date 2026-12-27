@@ -18,6 +18,7 @@
  * Deletes support { dryRun: true } to preview impact.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { isInAppEmail } from '@/lib/email/in-app-email';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -342,6 +343,7 @@ export async function POST(req: NextRequest) {
       const next = (newEmail || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) return NextResponse.json({ error: 'A valid newEmail is required' }, { status: 400 });
       const old = (account.email || '').trim().toLowerCase();
+      if (account.role === 'parent' && isInAppEmail(next)) return NextResponse.json({ error: 'Parents use their own email, such as Gmail. A @rillcod.com login has no inbox.' }, { status: 400 });
       if (next === old) return NextResponse.json({ error: 'New email is the same as the current one' }, { status: 400 });
 
       const { data: taken } = await admin.from('portal_users').select('id').eq('email', next).maybeSingle();

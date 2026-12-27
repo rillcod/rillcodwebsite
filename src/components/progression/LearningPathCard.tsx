@@ -17,13 +17,14 @@ export type LearningPathCardItem = {
 };
 
 /** How far a learner's class has gone in a course, in words a parent understands. */
-export function LearningPathCard({ path }: { path: LearningPathCardItem }) {
+export function LearningPathCard({ path, learner }: { path: LearningPathCardItem; /** Named when a parent has more than one child here. */ learner?: string }) {
   const result = path.result
     ? [path.result.grade, path.result.score != null && `${Math.round(path.result.score)}%`].filter(Boolean).join(', ') || 'Ready'
     : 'Not out yet';
   return (
     <article className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
       <div>
+        {learner && <p className="break-words text-sm font-semibold text-primary">{learner}</p>}
         <h2 className="break-words text-lg font-bold">{path.course_title}</h2>
         <p className="text-sm text-muted-foreground">{[path.part_label, path.term_label].filter(Boolean).join(' · ')}</p>
       </div>

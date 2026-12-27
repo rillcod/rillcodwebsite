@@ -10,8 +10,8 @@ link or redirect to that owner, but must not render a second copy of its editor.
 | --- | --- | --- |
 | Staff learner outcomes | `/dashboard/learner-progress` | submissions, enrollments, reports and scoped analytics |
 | Student learning progress | `/dashboard/progress` | learner-owned submissions and reports |
-| Student pathway | `/dashboard/path-progress` | pathway enrolment, official curriculum and delivery tracking |
-| Parent pathway | `/dashboard/parent-path-progress` | the same pathway read model, limited to linked children |
+| Curriculum in full | `/dashboard/academic/build` | administration and teachers only |
+| Learner and parent view of the term | `/dashboard/scheme-of-work` | the class's own published plan, with progress on top |
 | Class teaching | class → Teaching | `buildTeachingWeekRows` and the five-asset week package |
 | Lesson plans | `/dashboard/lesson-plans` | one class + course + academic term plan |
 | Platform configuration | `/dashboard/platform-operations` | allowlisted `app_settings` platform keys only |

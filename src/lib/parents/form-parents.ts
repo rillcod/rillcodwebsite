@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { childSlotOnForm } from '@/lib/parent-claim/confirm-number';
 import type { FamilyOption } from '@/lib/parents/sibling-links';
 import { submittedChildNameForIndex } from '@/lib/consent/resolve-consent-lead-match';
-import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 
 export type FormLead = { email: string | null; response_data: Record<string, unknown> | null };
 export type FormParent = { id: string; full_name: string | null; email: string | null };
@@ -50,8 +50,8 @@ export async function formParentOptionsFor(
   schoolId: string,
   learners: Array<{ id: string; full_name: string | null }>,
 ): Promise<Map<string, FamilyOption[]>> {
-  const { data, error } = await admin.from('form_leads').select('email, response_data')
-    .eq('school_id', schoolId).order('submitted_at', { ascending: false }).limit(500);
+  const { data, error } = await allRows(admin.from('form_leads').select('email, response_data')
+    .eq('school_id', schoolId).order('submitted_at', { ascending: false }));
   if (error) throw new Error(error.message);
   const leads = (data ?? []) as FormLead[];
   const emails = [...new Set(leads.map(emailOf).filter(Boolean))];

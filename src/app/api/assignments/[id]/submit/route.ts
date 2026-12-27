@@ -7,8 +7,7 @@ import { XP_EVENTS } from '@/lib/grading';
 import { engagementTables } from '@/types/engagement';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import {
-  assignmentVisibleToStudent,
-  resolveStudentProgramScope,
+  assignmentOpenToLearner,
   type AssignmentStudentScope,
 } from '@/lib/assignments/visibility';
 import { callerCanManageAssignmentWork } from '@/lib/assignments/authz';
@@ -18,6 +17,7 @@ import {
 } from '@/lib/assignments/grading';
 import { generateAIContent, type GenerateRequest } from '@/lib/ai/generate-core';
 import { logAudit } from '@/lib/audit/log';
+import { answeredOnPaper, MAX_HAND_IN_FILES } from '@/lib/assignments/hand-in';
 import { hasProtectedAssignmentScoreEvidence } from '@/lib/academic/record-retention';
 import { normalizeGradeValueWithMax } from '@/lib/api-guards';
 import { buildUploadReceipt, mediaStoragePath, receiptMatchesStoredFile, type UploadReceipt } from '@/lib/files/upload-safety';
@@ -46,16 +46,6 @@ async function safeAssignmentAudit(
   }
 }
 
-async function getStudentClassTeacherId(admin: ReturnType<typeof adminClient>, classId: string | null): Promise<string | null> {
-  if (!classId) return null;
-  const { data } = await admin
-    .from('classes')
-    .select('teacher_id')
-    .eq('id', classId)
-    .maybeSingle();
-  return data?.teacher_id ?? null;
-}
-
 type SubmissionEvidenceInput = Partial<UploadReceipt> & {
   url?: unknown;
   name?: unknown;
@@ -63,6 +53,9 @@ type SubmissionEvidenceInput = Partial<UploadReceipt> & {
   size?: unknown;
   caption?: unknown;
 };
+
+const captionOf = (item: SubmissionEvidenceInput) =>
+  typeof item.caption === 'string' && item.caption.trim() ? { caption: item.caption.trim().slice(0, 200) } : {};
 
 type StoredSubmissionFile = {
   id: string;
@@ -111,7 +104,6 @@ async function verifySubmissionEvidence(
     learnerId: string;
     schoolId: string | null;
     previousUrls: Set<string>;
-    includeCaption?: boolean;
   },
 ): Promise<{ data: Array<Record<string, unknown>> | null; error?: string; code?: string }> {
   if (value === undefined) return { data: null };
@@ -163,7 +155,7 @@ async function verifySubmissionEvidence(
         type: typeof item.type === 'string' ? item.type : null,
         size: Number.isFinite(Number(item.size)) ? Number(item.size) : null,
         integrity_status: 'legacy_preserved',
-        ...(options.includeCaption ? { caption: typeof item.caption === 'string' ? item.caption.slice(0, 200) : '' } : {}),
+        ...captionOf(item),
       });
       continue;
     }
@@ -188,7 +180,7 @@ async function verifySubmissionEvidence(
       ...receipt,
       name: typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 240) : receipt.name,
       uploaded_at: new Date().toISOString(),
-      ...(options.includeCaption ? { caption: typeof item.caption === 'string' ? item.caption.slice(0, 200) : '' } : {}),
+      ...captionOf(item),
     });
   }
   return { data: verified };
@@ -267,19 +259,7 @@ export async function POST(
       }
 
       if (caller.role !== 'admin') {
-        const scope = await resolveStudentProgramScope(admin, effectiveUserId, targetStudent.class_id);
-        const classTeacherId = await getStudentClassTeacherId(admin, targetStudent.class_id);
-        const creatorRoles: Record<string, string> = {};
-        if (assignment.created_by) {
-          const { data: creatorUser } = await admin
-            .from('portal_users')
-            .select('role')
-            .eq('id', assignment.created_by)
-            .maybeSingle();
-          if (creatorUser?.role) creatorRoles[assignment.created_by] = creatorUser.role;
-        }
-
-        if (!assignmentVisibleToStudent(assignment, targetStudent as unknown as AssignmentStudentScope, scope, creatorRoles, classTeacherId)) {
+        if (!await assignmentOpenToLearner(admin as any, assignment, targetStudent as unknown as AssignmentStudentScope)) {
           return NextResponse.json({ error: 'Target student is not in this assignment audience' }, { status: 403 });
         }
       }
@@ -310,22 +290,7 @@ export async function POST(
 
     // Students: full assignment visibility check
     if (!isStaff) {
-      const scope = await resolveStudentProgramScope(admin, effectiveUserId, caller.class_id);
-      const classTeacherId = await getStudentClassTeacherId(admin, caller.class_id);
-
-        const creatorRoles: Record<string, string> = {};
-      if (assignment.created_by) {
-        const { data: creatorUser } = await admin
-          .from('portal_users')
-          .select('role')
-          .eq('id', assignment.created_by)
-          .maybeSingle();
-        if (creatorUser?.role) {
-          creatorRoles[assignment.created_by] = creatorUser.role;
-        }
-      }
-
-      if (!assignmentVisibleToStudent(assignment, caller as unknown as AssignmentStudentScope, scope, creatorRoles, classTeacherId)) {
+      if (!await assignmentOpenToLearner(admin as any, assignment, caller as unknown as AssignmentStudentScope)) {
         return NextResponse.json({ error: 'You do not have access to this assignment' }, { status: 403 });
       }
     }
@@ -340,7 +305,7 @@ export async function POST(
       : isLate ? 'late' : 'submitted';
     const oldUrls = previousEvidenceUrls(existingSub);
     const verifiedAttachments = await verifySubmissionEvidence(admin, attachments, {
-      limit: 10,
+      limit: MAX_HAND_IN_FILES,
       callerId: caller.id,
       learnerId: effectiveUserId,
       schoolId: assignment.school_id ?? caller.school_id ?? null,
@@ -350,12 +315,11 @@ export async function POST(
       return NextResponse.json({ error: verifiedAttachments.error, code: verifiedAttachments.code }, { status: 422 });
     }
     const verifiedSnapshots = await verifySubmissionEvidence(admin, rawSnapshots, {
-      limit: 20,
+      limit: MAX_HAND_IN_FILES,
       callerId: caller.id,
       learnerId: effectiveUserId,
       schoolId: assignment.school_id ?? caller.school_id ?? null,
       previousUrls: oldUrls,
-      includeCaption: true,
     });
     if (verifiedSnapshots.error) {
       return NextResponse.json({ error: verifiedSnapshots.error, code: verifiedSnapshots.code }, { status: 422 });
@@ -435,7 +399,7 @@ export async function POST(
       // legacy assessments enter the teacher queue instead of silently losing marks.
       try {
         const autoResult = gradeAssignmentAnswers(questions, answers, maxPts);
-        if (autoResult && !autoResult.needsReview) {
+        if (autoResult && !autoResult.needsReview && !answeredOnPaper(data, questions.length)) {
           const autoGrade = autoResult.grade;
           const weightedScore = computeAssignmentWeightedScore(autoGrade, maxPts, assignWeight);
           const gradedAt = new Date().toISOString();

@@ -28,7 +28,30 @@ describe('resolveParentGoogleLogin', () => {
   it('rejects unknown Google email', async () => {
     const result = await resolveParentGoogleLogin(mockAdmin(null), { id: 'u1', email: 'a@b.com' });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/No Rillcod parent account/i);
+    if (!result.ok) {
+      expect(result.joinFirst).toBe(true);
+      expect(result.error).toMatch(/Join once with the number on your child/);
+    }
+  });
+
+  it('sends an empty record left by an earlier Google sign-in to join, not to a dead end', async () => {
+    const result = await resolveParentGoogleLogin(
+      mockAdmin({ id: 'u1', role: 'student', school_id: null, class_id: null, is_active: false, is_deleted: false, email: 'a@b.com' }),
+      { id: 'u1', email: 'a@b.com' },
+    );
+    expect(result).toMatchObject({ ok: false, joinFirst: true });
+  });
+
+  it('never lets a learner in with Google, or tells them to join as a parent', async () => {
+    const result = await resolveParentGoogleLogin(
+      mockAdmin({ id: 'u1', role: 'student', school_id: 's1', class_id: 'c1', is_active: true, is_deleted: false, email: 'a@b.com' }),
+      { id: 'u1', email: 'a@b.com' },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.joinFirst).toBeUndefined();
+      expect(result.error).toMatch(/Learners sign in with their Rillcod login/);
+    }
   });
 
   it('rejects non-parent roles', async () => {
@@ -45,7 +68,7 @@ describe('resolveParentGoogleLogin', () => {
       { id: 'u1', email: 'a@b.com' },
     );
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/teacher/i);
+    if (!result.ok) expect(result.error).toMatch(/for parents only/i);
   });
 
   it('allows active parent with matching id, school, and phone', async () => {

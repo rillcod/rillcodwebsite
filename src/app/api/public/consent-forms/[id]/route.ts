@@ -1,4 +1,3 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -14,13 +13,8 @@ import {
   isConsentSubmissionThrottled,
   recordConsentSubmissionAttempt,
 } from '@/lib/consent/submission-throttle';
-import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
-import {
-  findParentPortalIdByContact,
-  isAutoResolvableConsentMatch,
-  resolveConsentLeadMatch,
-} from '@/lib/consent/resolve-consent-lead-match';
-import { looseNameMatch } from '@/lib/parent-claim/name-match';
+import { loadReplies } from '@/lib/consent/reply-actions';
+import { joinFormFamilies } from '@/lib/parents/form-families';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 
 export const dynamic = 'force-dynamic';
@@ -49,158 +43,6 @@ function adminClient() {
     { auth: { persistSession: false } },
   );
 }
-
-// ── Name matching utilities ───────────────────────────────────────────────────
-
-/** Normalise a name into lowercase word tokens, dropping very short tokens */
-function nameTokens(name: string): string[] {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z\s]/g, '')
-    .split(/\s+/)
-    .filter(t => t.length > 1);
-}
-
-/** Count how many tokens from `a` also appear in `b` */
-function tokenOverlap(a: string, b: string): number {
-  const tb = new Set(nameTokens(b));
-  return nameTokens(a).filter(t => tb.has(t)).length;
-}
-
-/** Token overlap for programme/class names — same algorithm, works for
- *  "Quincy Python class", "Scratch Beginners", "Advanced HTML", etc. */
-function classOverlap(formClass: string, storedClass: string): number {
-  return tokenOverlap(formClass, storedClass);
-}
-
-interface StudentCandidate {
-  id: string;
-  full_name: string;
-  section_class: string | null;
-  school_id: string | null;
-  score: number;
-  nameOverlap: number;
-  classOverlap: number;
-  parentMatch: boolean;
-}
-
-/** Find the best-matching existing student for this form submission */
-async function findStudentMatch(
-  sb: ReturnType<typeof adminClient>,
-  params: {
-    childName: string;
-    childClass: string;
-    parentEmail: string;
-    parentPhone: string;
-    schoolId: string | null;
-    matchedSchoolId: string | null;
-  },
-): Promise<{ candidate: StudentCandidate; confidence: 'high' | 'medium' | 'low' } | null> {
-  const { childName, childClass, parentEmail, parentPhone, schoolId, matchedSchoolId } = params;
-
-  // Search in both the form's school and the child's current school (if different)
-  const schoolIds = [...new Set([schoolId, matchedSchoolId].filter(Boolean))] as string[];
-  if (schoolIds.length === 0) return null;
-
-  // Identity fields only — never pull student email/phone into the matcher.
-  const { data: students } = await allRows((sb as any)
-    .from('portal_users')
-    .select('id, full_name, section_class, school_id')
-    .eq('role', 'student')
-    .eq('is_active', true)
-    .eq('is_deleted', false)
-    .in('school_id', schoolIds));
-
-  if (!students || students.length === 0) return null;
-
-  // Also check if the parent email/phone already exists as a portal_users parent
-  const normalPhone = parentPhone?.replace(/\D/g, '') || '';
-  let parentPortalId: string | null = null;
-  if (parentEmail || normalPhone) {
-    let q = (sb as any).from('portal_users').select('id').eq('role', 'parent').eq('is_active', true);
-    if (parentEmail) q = q.eq('email', parentEmail);
-    const { data: parentMatch } = await q.maybeSingle();
-    if (!parentMatch && normalPhone) {
-      const { data: phoneMatch } = await (sb as any)
-        .from('portal_users').select('id').eq('role', 'parent').ilike('phone', `%${normalPhone.slice(-9)}%`).maybeSingle();
-      parentPortalId = phoneMatch?.id ?? null;
-    } else {
-      parentPortalId = parentMatch?.id ?? null;
-    }
-  }
-
-  // Build the set of portal-student ids that are GENUINELY this parent's children
-  // — via the explicit parent_student_links junction AND the denormalised
-  // parent_email on the student record. The +20 "parent in system" boost must
-  // only apply to a parent's actual children, never to every same-name student,
-  // or it forces false-high-confidence matches.
-  const parentChildUserIds = new Set<string>();
-  try {
-    if (parentPortalId) {
-      const { data: links } = await (sb as any)
-        .from('parent_student_links').select('student_id').eq('parent_id', parentPortalId);
-      const studentRowIds = (links ?? []).map((l: any) => l.student_id).filter(Boolean);
-      if (studentRowIds.length > 0) {
-        const { data: linkedRows } = await (sb as any)
-          .from('students').select('user_id').in('id', studentRowIds);
-        for (const r of linkedRows ?? []) if (r.user_id) parentChildUserIds.add(r.user_id);
-      }
-    }
-    if (parentEmail) {
-      const { data: byEmail } = await (sb as any)
-        .from('students').select('user_id').ilike('parent_email', parentEmail).not('user_id', 'is', null);
-      for (const r of byEmail ?? []) if (r.user_id) parentChildUserIds.add(r.user_id);
-    }
-  } catch (error) {
-    console.warn('[consent-submit] parent-child match boost was unavailable', { error });
-  }
-
-  let best: StudentCandidate | null = null;
-
-  for (const student of students) {
-    const nameOv  = tokenOverlap(childName, student.full_name);
-    const fuzzy   = looseNameMatch(childName, student.full_name);
-    if (nameOv === 0 && !fuzzy) continue;
-
-    const classOv = childClass && student.section_class
-      ? classOverlap(childClass, student.section_class)
-      : 0;
-
-    // This specific student is the submitting parent's child (linked or by email).
-    const directParentMatch = parentChildUserIds.has(student.id);
-
-    let score = Math.max(nameOv, fuzzy ? 1 : 0) * 10 + classOv * 5;
-    if (directParentMatch) score += 20;
-
-    if (!best || score > best.score) {
-      best = {
-        id:           student.id,
-        full_name:    student.full_name,
-        section_class: student.section_class,
-        school_id:    student.school_id,
-        score,
-        nameOverlap:  nameOv,
-        classOverlap: classOv,
-        parentMatch:  directParentMatch,
-      };
-    }
-  }
-
-  if (!best) return null;
-
-  // Confidence thresholds
-  let confidence: 'high' | 'medium' | 'low';
-  if (best.score >= 25 || best.parentMatch) {
-    confidence = 'high';   // strong name match + class, OR parent already in system
-  } else if (best.score >= 15) {
-    confidence = 'medium'; // 2+ name tokens, or 1 token + class match
-  } else {
-    confidence = 'low';    // 1 token, school only — note but don't block for review
-  }
-
-  return { candidate: best, confidence };
-}
-
 
 // GET /api/public/consent-forms/[id]
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -288,13 +130,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // Allows a parent who registered Child #1 earlier to come back and submit Child #2 (a new sibling),
   // while blocking accidental re-submissions of children already recorded on this form.
   const parentEmail = (rawData.parent_email || email || '').trim().toLowerCase();
-  if (parentEmail && normalizedChildNames.length > 0) {
+  const parentNumber = String(rawData.parent_whatsapp || '').trim();
+  if ((parentEmail || parentNumber) && normalizedChildNames.length > 0) {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: existingForContact } = await (sb as any)
+    const sentBefore = (sb as any)
       .from('form_leads')
       .select('id, submitted_at, response_data')
-      .eq('form_id', id)
-      .eq('email', parentEmail)
+      .eq('form_id', id);
+    const { data: existingForContact } = await (parentEmail ? sentBefore.eq('email', parentEmail) : sentBefore.eq('response_data->>parent_whatsapp', parentNumber))
       .gte('submitted_at', thirtyDaysAgo)
       .limit(50);
     const alreadySubmittedNames = new Set<string>();
@@ -314,7 +157,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({
         success: true,
         duplicate: true,
-        message: `We already have a submission for ${normalizedChildNames.length > 1 ? 'these children' : 'this child'} under your email. Our team will be in touch soon!`,
+        message: `We already have a submission for ${normalizedChildNames.length > 1 ? 'these children' : 'this child'} from you. Our team will be in touch soon!`,
       });
     }
   }
@@ -327,81 +170,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .ilike('name', `%${child_current_school.trim()}%`).limit(1).maybeSingle();
     matched_school_id = (schoolMatch as any)?.id ?? null;
     matchedSchoolName = (schoolMatch as any)?.name;
-  }
-
-  // ── Smart student matching ────────────────────────────────────────────────
-  const matchResult = await findStudentMatch(sb, {
-    childName:      response_data.child_name,
-    childClass:     response_data.child_class || '',
-    parentEmail:    response_data.parent_email || email?.trim() || '',
-    parentPhone:    response_data.parent_whatsapp || '',
-    schoolId:       form.school_id ?? null,
-    matchedSchoolId: matched_school_id,
-  });
-
-  const parentEmailForMatch = response_data.parent_email || email?.trim() || '';
-  const parentPhoneForMatch = response_data.parent_whatsapp || '';
-  const parentPortalVerified = !!(await findParentPortalIdByContact(
-    sb as any,
-    parentEmailForMatch,
-    parentPhoneForMatch,
-  ));
-
-  // A match is only a suggestion unless auto-resolution is safe (parent-owned + plausible name).
-  let needsReview = !!matchResult && ['high', 'medium'].includes(matchResult.confidence);
-  const matchStatus = needsReview ? 'pending_review' : 'new_prospect';
-
-  let matchNotes: string | null = null;
-  if (matchResult) {
-    const c = matchResult.candidate;
-    matchNotes = `Matched "${c.full_name}" (${c.section_class ?? 'no class'}) — name overlap: ${c.nameOverlap}, class overlap: ${c.classOverlap}, parent in system: ${c.parentMatch}. Confidence: ${matchResult.confidence}.`;
-  }
-
-  // ── Multi-child matching (index ≥ 1) ─────────────────────────────────────
-  interface ChildMatchEntry {
-    childIndex: number;
-    submittedName: string;
-    studentId: string;
-    studentName: string;
-    studentClass: string | null;
-    parentMatch: boolean;
-    confidence: 'high' | 'medium';
-  }
-  const childMatchEntries: ChildMatchEntry[] = [];
-  const multiChildren = Array.isArray(response_data.children)
-    ? (response_data.children as Array<{ name?: string; gender?: string; age?: string; class?: string; program?: string; school?: string }>)
-    : null;
-  if (multiChildren && multiChildren.length >= 2) {
-    for (let ci = 1; ci < multiChildren.length; ci++) {
-      const child = multiChildren[ci];
-      if (!child.name?.trim()) continue;
-      try {
-        const childMatch = await findStudentMatch(sb, {
-          childName:       child.name,
-          childClass:      child.class || '',
-          parentEmail:     response_data.parent_email || email?.trim() || '',
-          parentPhone:     response_data.parent_whatsapp || '',
-          schoolId:        form.school_id ?? null,
-          matchedSchoolId: matched_school_id,
-        });
-        if (childMatch && childMatch.confidence !== 'low') {
-          childMatchEntries.push({
-            childIndex:    ci,
-            submittedName: child.name.trim(),
-            studentId:     childMatch.candidate.id,
-            studentName:   childMatch.candidate.full_name,
-            studentClass:  childMatch.candidate.section_class,
-            parentMatch:   childMatch.candidate.parentMatch,
-            confidence:    childMatch.confidence,
-          });
-        }
-      } catch (error) {
-        console.warn('[consent-submit] additional child match was unavailable', {
-          childIndex: ci,
-          error,
-        });
-      }
-    }
   }
 
   // Match suggestions stay in form_lead_child_links only — never echo portal UUIDs
@@ -422,12 +190,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       child_current_school: child_current_school?.trim() || null,
       email: email?.trim() || null,
       response_data: enrichedResponseData,
-      match_status:       matchStatus,
-      match_candidate_id: needsReview ? matchResult!.candidate.id : null,
-      matched_student_id: null,
-      matched_parent_id:  null,
-      match_confidence:   matchResult?.confidence ?? null,
-      match_notes:        matchNotes,
+      match_status:       'new_prospect',
     })
     .select()
     .single();
@@ -447,18 +210,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         response_data.parent_name ? `by ${response_data.parent_name}` : null,
         response_data.child_name ? `for child: ${response_data.child_name}` : null,
         email ? `(${email})` : null,
-        `— match status: ${matchStatus}`,
-        matchResult?.candidate?.full_name ? `— candidate match: ${matchResult.candidate.full_name} (${matchResult.confidence} confidence)` : null,
       ].filter(Boolean).join(' '),
       newValues: {
         form_id: id,
         school_id: form.school_id,
-        match_status: matchStatus,
         parent_name: response_data.parent_name ?? null,
         child_name: response_data.child_name ?? null,
         parent_email: email ?? null,
-        match_confidence: matchResult?.confidence ?? null,
-        match_candidate_name: matchResult?.candidate?.full_name ?? null,
         viewer: 'Public consent form submission (anonymous visitor)',
       },
       ip: null,
@@ -468,112 +226,20 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     console.warn('[consent-submit] audit event will need reconciliation', { leadId: lead.id, error });
   }
 
-  // Persist match suggestions as relational candidate slots — never as live child_matches.
+  // One set of rules decides which learner a child is, here, at night and on the staff list.
+  // Only a child we are certain about is joined; anything else waits for staff with the likely names.
+  const lines = submittedChildren.length;
+  let joined = 0;
+  let looksLike: { name: string; className: string | null } | null = null;
   try {
-    if (needsReview && matchResult?.candidate) {
-      await upsertLeadChildLink(sb as any, {
-        lead_id: lead.id,
-        child_index: 0,
-        student_portal_user_id: matchResult.candidate.id,
-        student_name: matchResult.candidate.full_name,
-        student_class: matchResult.candidate.section_class,
-        link_status: 'candidate',
-        source: 'match_review',
-        linked_by: null,
-      });
-    }
-    for (const entry of childMatchEntries) {
-      await upsertLeadChildLink(sb as any, {
-        lead_id: lead.id,
-        child_index: entry.childIndex,
-        student_portal_user_id: entry.studentId,
-        student_name: entry.studentName,
-        student_class: entry.studentClass,
-        link_status: 'candidate',
-        source: 'match_review',
-        linked_by: null,
-      });
-    }
+    joined = (await joinFormFamilies(sb, lead.id)).joined;
+    const { list } = await loadReplies(sb, { leadId: lead.id });
+    looksLike = list.flatMap((c) => c.looksLike)[0] ?? null;
   } catch (error) {
-    console.warn('[consent-submit] relational match suggestions were not saved', { leadId: lead.id, error });
+    console.warn('[consent-submit] placing the family was left for the night job', { leadId: lead.id, error });
   }
-
-  // Auto-link existing students when parent ownership + name plausibly match (fixes spelling, no duplicate account).
-  let autoMatched = false;
-  if (matchResult?.candidate && isAutoResolvableConsentMatch({
-    submittedName: response_data.child_name,
-    candidateName: matchResult.candidate.full_name,
-    parentMatch: matchResult.candidate.parentMatch,
-    confidence: matchResult.confidence,
-    parentPortalVerified,
-  })) {
-    try {
-      const autoResult = await resolveConsentLeadMatch(sb as any, {
-        leadId: lead.id,
-        studentPortalUserId: matchResult.candidate.id,
-        childIndex: 0,
-        actorId: null,
-        source: 'auto',
-        parentMatch: matchResult.candidate.parentMatch,
-        confidence: matchResult.confidence,
-      });
-      if (autoResult.ok) {
-        autoMatched = true;
-        needsReview = false;
-        await (sb as any).from('form_leads').update({
-          // 'approved', not 'auto_matched': the column permits approved,
-          // new_prospect, pending_review, rejected and unreviewed. 'auto_matched'
-          // failed the whole update, so a lead that WAS linked kept whatever
-          // review state it had — and the analytics funnel, which counts
-          // 'approved' as matched, never saw it. Every other successful link in
-          // the codebase writes 'approved'; the automatic path is still an
-          // approval, it just did not need a human.
-          match_status: 'approved',
-          match_notes: `${matchNotes ?? ''}\nAuto-linked to existing student; consent name applied for spelling.`.trim(),
-        }).eq('id', lead.id);
-      }
-    } catch (error) {
-      console.warn('[consent-submit] automatic student link was deferred', { leadId: lead.id, error });
-    }
-  }
-
-  // Also auto-resolve additional siblings (childIndex >= 1) under the exact same verified-parent policy
-  // so multi-child families never leave Sibling #2/#3 stuck in manual candidate limbo.
-  for (const entry of childMatchEntries) {
-    if (!isAutoResolvableConsentMatch({
-      submittedName: entry.submittedName,
-      candidateName: entry.studentName,
-      parentMatch: entry.parentMatch,
-      confidence: entry.confidence,
-      parentPortalVerified,
-    })) {
-      needsReview = true;
-      continue;
-    }
-    try {
-      const sibAuto = await resolveConsentLeadMatch(sb as any, {
-        leadId: lead.id,
-        studentPortalUserId: entry.studentId,
-        childIndex: entry.childIndex,
-        actorId: null,
-        source: 'auto',
-        parentMatch: entry.parentMatch,
-        confidence: entry.confidence,
-      });
-      if (!sibAuto.ok) {
-        needsReview = true;
-      }
-    } catch (error) {
-      needsReview = true;
-      console.warn('[consent-submit] automatic sibling link was deferred', {
-        leadId: lead.id,
-        childIndex: entry.childIndex,
-        error,
-      });
-    }
-  }
-
-  // ── Back-patch is unnecessary: match suggestions live in form_lead_child_links.
+  const needsReview = Boolean(looksLike);
+  const autoMatched = joined >= lines;
 
   const schoolData = (form as any).schools as { name?: string; email?: string } | null;
   const schoolName  = schoolData?.name ?? 'Rillcod Technologies';
@@ -739,9 +405,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       childrenArr,
       needsReview,
       isExistingParent,
-      matchConfidence: matchResult?.confidence,
-      matchCandidateName: matchResult?.candidate.full_name,
-      matchCandidateClass: matchResult?.candidate.section_class,
+      matchCandidateName: looksLike?.name,
+      matchCandidateClass: looksLike?.className,
       autoMatched,
       childAge: response_data.child_age,
       childClass: response_data.child_class,
