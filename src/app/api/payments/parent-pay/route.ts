@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { env } from '@/config/env';
 import { getParentLinkScope } from '@/lib/parents/links';
 import { createPendingPayment, removePendingPayment } from '@/lib/payments/pending-transaction';
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
       const amountKobo = Math.round(invoice.amount * 100); // Paystack uses kobo
 
       // Create a payment_transaction record
-      const pending = await createPendingPayment(supabase as any, {
+      const pending = await createPendingPayment(createAdminClient() as any, {
         portalUserId: profile.id,
         schoolId: invoice.school_id ?? null,
         amount: invoice.amount,
@@ -135,7 +136,7 @@ export async function POST(req: Request) {
       if (paystackData.status) {
         paystackUrl = paystackData.data.authorization_url;
       } else {
-        await removePendingPayment(supabase as any, tx.id);
+        await removePendingPayment(createAdminClient() as any, tx.id);
         return NextResponse.json({ error: paystackData.message || 'Payment gateway failed to initialize' }, { status: 502 });
       }
     }

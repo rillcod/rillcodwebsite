@@ -415,11 +415,11 @@ export async function POST() {
     try {
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const roleRaw = typeof meta.role === 'string' ? meta.role.trim().toLowerCase() : null;
-      // Gap C never invents platform admins from Auth metadata (clients can set user_metadata).
-      const gapCRoles = new Set(['teacher', 'school', 'student', 'parent']);
+      // The role was typed by whoever signed up, so staff are never made from it.
+      const gapCRoles = new Set(['student', 'parent']);
       if (!roleRaw || !gapCRoles.has(roleRaw)) {
         results.errors.push(
-          `auth ${u.email ?? u.id}: skipped Gap C — Auth metadata role must be teacher/school/student/parent (got ${roleRaw ?? 'none'})`,
+          `auth ${u.email ?? u.id}: skipped Gap C — only learners and parents are made here; add staff from Accounts (got ${roleRaw ?? 'none'})`,
         );
         continue;
       }
@@ -444,12 +444,6 @@ export async function POST() {
         is_active: placed.isActive,
         created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       }, { onConflict: 'id' }), `create missing portal row for ${u.email ?? u.id}`);
-      if (role === 'teacher' && placed.schoolId) {
-        await requireSupabaseWrite(admin.from('teacher_schools').upsert(
-          { teacher_id: u.id, school_id: placed.schoolId },
-          { onConflict: 'teacher_id,school_id' },
-        ), `assign teacher school for ${u.email ?? u.id}`);
-      }
       results.portal_rows_created.push(
         placed.isActive
           ? (u.email ?? u.id)

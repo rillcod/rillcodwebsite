@@ -41,7 +41,7 @@ export class PaymentsService {
         const reference = `STR-${Date.now()}-${userId.substring(0, 5)}`;
         const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
         const normalizedCurrency = currency.trim().toLowerCase();
-        const pending = await createPendingPayment(supabase as any, {
+        const pending = await createPendingPayment(createAdminClient() as any, {
             schoolId: tenantId || course.school_id || null,
             portalUserId: userId,
             courseId,
@@ -80,7 +80,7 @@ export class PaymentsService {
                 },
             });
 
-            const { error: sessionLinkError } = await supabase.from('payment_transactions')
+            const { error: sessionLinkError } = await createAdminClient().from('payment_transactions')
                 .update({ external_transaction_id: session.id, updated_at: new Date().toISOString() })
                 .eq('id', pendingId)
                 .eq('payment_status', 'pending');
@@ -88,7 +88,7 @@ export class PaymentsService {
 
             return { url: session.url, reference };
         } catch (err: any) {
-            await removePendingPayment(supabase as any, pendingId);
+            await removePendingPayment(createAdminClient() as any, pendingId);
             throw new AppError(`Stripe checkout failed: ${err.message}`, 500);
         }
     }
@@ -131,7 +131,6 @@ export class PaymentsService {
         }
 
         const { courseId, invoiceId, tenantId, currency: currencyOpt } = options;
-        const supabase = await createClient();
 
         let payCurrency: 'NGN' | 'USD';
         let amountMinor: number;
@@ -150,7 +149,7 @@ export class PaymentsService {
 
         const reference = `PYS-${Date.now()}-${userId.substring(0, 5)}`;
         const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-        const pending = await createPendingPayment(supabase as any, {
+        const pending = await createPendingPayment(createAdminClient() as any, {
             schoolId: tenantId || null,
             portalUserId: userId,
             courseId: courseId || null,
@@ -207,7 +206,7 @@ export class PaymentsService {
                 throw new Error(paystackData.message);
             }
 
-            const { error: gatewayLinkError } = await supabase.from('payment_transactions')
+            const { error: gatewayLinkError } = await createAdminClient().from('payment_transactions')
                 .update({ external_transaction_id: paystackData.data.reference, updated_at: new Date().toISOString() })
                 .eq('id', pendingId)
                 .eq('payment_status', 'pending');
@@ -215,7 +214,7 @@ export class PaymentsService {
 
             return { url: paystackData.data.authorization_url, reference };
         } catch (err: any) {
-            await removePendingPayment(supabase as any, pendingId);
+            await removePendingPayment(createAdminClient() as any, pendingId);
             throw new AppError(`Paystack checkout failed: ${err.message}`, 500);
         }
     }

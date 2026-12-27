@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
-import { getSafeAutoProfileRole } from './role-utils';
-import { canActivatePortalUser } from '@/lib/portal/structure';
+import { selfMadeRole } from './role-utils';
 import { logActivity, shouldRecordSession } from '@/lib/activity/log';
 
 function adminClient() {
@@ -59,22 +58,20 @@ export async function GET(request: Request) {
     }
 
     if (!data) {
-      // Missing portal row — create a PENDING (inactive) shell only.
-      // Never invent an active account without school/class structure.
+      // No record yet: keep a switched-off one so the office can see and place the person.
+      // Nothing the visitor typed ever switches an account on.
       const meta = user.user_metadata ?? {};
-      const safeRole = getSafeAutoProfileRole(meta.role);
-      const schoolId = typeof meta.school_id === 'string' ? meta.school_id : null;
-      const classId = typeof meta.class_id === 'string' ? meta.class_id : null;
-      const active = canActivatePortalUser(safeRole, { schoolId, classId });
+      const role = selfMadeRole(user);
+      if (!role) return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
 
       const { error: upsertErr } = await admin.from('portal_users').upsert({
         id: user.id,
         email: user.email ?? '',
         full_name: meta.full_name ?? user.email?.split('@')[0] ?? '',
-        role: safeRole,
-        school_id: schoolId,
-        class_id: classId,
-        is_active: active,
+        role,
+        school_id: null,
+        class_id: null,
+        is_active: false,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
