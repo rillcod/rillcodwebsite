@@ -13,6 +13,7 @@ import { ReportAppearanceControls } from '@/components/reports/ReportAppearanceC
 import { useReportCardFormats } from '@/hooks/useReportCardFormats';
 import { ReportSchoolPicker } from '@/components/reports/ReportSchoolPicker';
 import { MoveReportTermModal } from '@/components/reports/MoveReportTermModal';
+import { WhichTerm } from '@/components/reports/WhichTerm';
 import { generateReportPDF, ScaledReportCard, shareReportCard, printElement } from '@/lib/pdf-utils';
 import {
     coverageSessionOrFilter,
@@ -24,7 +25,9 @@ import {
     getCurrentTermLabel,
     getCurrentAcademicYear,
     recentSelectableSessions,
+    sessionsEqual,
     termRank,
+    whichTermAsk,
 } from '@/lib/reports/academic-period';
 import { fetchAcademicTerms } from '@/lib/reports/academic-terms';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
@@ -452,6 +455,7 @@ function ReportBuilderInner() {
 
     // ── Flow: session setup → continuous grade workspace (no wizard steps) ──
     const [step, setStep] = useState<'session' | 'pick' | 'edit'>('session');
+    const [termSure, setTermSure] = useState<ReadonlySet<string>>(new Set());
     const [sessionDone, setSessionDone] = useState(false); // true once user clicks "Start Grading"
     /** When true, skip auto-picking a student (user chose "All students" roster). */
     const skipAutoPickRef = useRef(false);
@@ -3235,6 +3239,7 @@ function ReportBuilderInner() {
                     // it into the new session — the Third Term reports a school writes in
                     // September would land in First Term of the next year.
                     allow_backfill: isStaleAcademicSession(payload.report_term, payload.report_period) || Boolean(prefReportId),
+                    term_sure: true,
                 }),
             });
             const j = await res.json();
@@ -4072,6 +4077,13 @@ function ReportBuilderInner() {
     // Learners the class list leaves out because nobody has said they are back this session.
     const notConfirmed = allClassRoster.length - classRoster.length;
 
+    // Not asked again once this class has results in the term, or when a saved report is open.
+    const termAsk = whichTermAsk();
+    const askTermKey = `rillcod_term_sure|${termValue}|${sessionConfig.class_id || sessionConfig.section_class || ''}`;
+    const askTerm = termAsk && sessionDone && !loading && !existingReport?.id && isSchoolSection(sessionConfig.school_section)
+        && sessionsEqual(termAsk.live, sessionConfig) && !termSure.has(askTermKey)
+        && !boardLearners.some((s) => reportedIds.has(s.id) || draftedIds.has(s.id));
+
     const notices = (
         <>
             {sessionDone && notConfirmed > 0 && sessionConfig.class_id && (
@@ -4730,6 +4742,16 @@ function ReportBuilderInner() {
                     {learnerCard}
                 </div>
             </div> : null}
+
+            {termAsk && askTerm && (
+                <WhichTerm
+                    ask={termAsk}
+                    name={sessionConfig.section_class || ''}
+                    onBefore={() => changeTerm(`${termAsk.before.termLabel}|${termAsk.before.periodLabel}`)}
+                    onLive={() => setTermSure((was) => new Set(was).add(askTermKey))}
+                    onBack={() => void leaveClass()}
+                />
+            )}
 
             <AutoFillEditConfirmDialog
                 open={autoFillEditPromptOpen}

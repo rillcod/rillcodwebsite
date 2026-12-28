@@ -179,6 +179,21 @@ export function getCurrentAcademicYear(now = new Date()): string {
   return liveAcademicSession(now).periodLabel;
 }
 
+/** How long after a term begins a new result may still belong to the term before. */
+const LATE_RESULT_DAYS = 21;
+export type TermAsk = { live: AcademicSession; before: AcademicSession; days: number };
+
+/** The question to ask before a new result is saved in a term that has only just begun. */
+export function whichTermAsk(now = new Date()): TermAsk | null {
+  const live = liveAcademicSession(now);
+  const year = academicYearStart(live.periodLabel) + (live.termLabel === 'First Term' ? 0 : 1);
+  const usual = TERM_STARTS.find(([, label]) => label === live.termLabel)![0];
+  const saved = shared.__rillcodTermStarts?.get(`${live.periodLabel}|${live.termLabel}`);
+  const [y, m, d] = saved ? saved.split('-').map(Number) : [year, Math.floor(usual / 100), usual % 100];
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 86_400_000);
+  return days >= 0 && days < LATE_RESULT_DAYS ? { live, before: priorAcademicSession(live), days } : null;
+}
+
 /**
  * The academic year in force. A year typed into Settings long ago never holds the
  * platform back: once a new session starts, the calendar wins.

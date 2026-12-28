@@ -164,7 +164,6 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
       const label = friendlyJob(payload.jobName || 'scheduled job');
       if (!window.confirm(`Do “${label}” now?\n\nIt is real work and may send messages. It cannot run twice at the same time.`)) return;
     }
-    if (payload.action === 'close_old_emails' && !window.confirm('Close every email older than a day that was never sent?\n\nThey will not be sent.')) return;
     const key = payload.id || payload.jobName || payload.action;
     setBusy(key);
     setError('');
@@ -251,14 +250,15 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {(
           [
-            ['Need you', totals.attention, totals.attention ? 'border-rose-500/40 bg-rose-500/10' : 'border-emerald-500/40 bg-emerald-500/10'],
-            ['Messages that failed', totals.dead, totals.dead ? 'border-rose-500/40 bg-rose-500/10' : 'border-emerald-500/40 bg-emerald-500/10'],
+            ['Not working', totals.attention, totals.attention ? 'border-rose-500/40 bg-rose-500/10' : 'border-emerald-500/40 bg-emerald-500/10'],
+            ['Messages that never left', totals.dead, totals.dead ? 'border-rose-500/40 bg-rose-500/10' : 'border-emerald-500/40 bg-emerald-500/10'],
             [`Working well, of ${totals.jobs}`, totals.healthy, 'border-emerald-500/40 bg-emerald-500/10'],
           ] as const
         ).map(([label, value, tone]) => (
           <div key={label} className={`rounded-2xl border p-4 ${tone}`}>
             <p className="text-2xl font-bold tabular-nums sm:text-3xl">{loading && !health.length ? '…' : value}</p>
             <p className="mt-1 text-sm">{label}</p>
+            {label === 'Messages that never left' && value > 0 && <Link href="/dashboard/accountability?tab=messages&view=fix" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">See them</Link>}
           </div>
         ))}
       </div>
@@ -274,9 +274,9 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
       {waiting.length > 0 && (
         <section className="overflow-hidden rounded-2xl border border-amber-500/40 bg-amber-500/5">
           <div className="border-b border-amber-500/30 p-5">
-            <h2 className="font-bold text-amber-900 dark:text-amber-200">Waiting on you</h2>
+            <h2 className="font-bold text-amber-900 dark:text-amber-200">Written, not opened yet</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Finished work that families cannot see until you release it.
+              Learners cannot see these yet.
             </p>
           </div>
           <div className="divide-y divide-amber-500/20">
@@ -341,61 +341,6 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
         </section>
       )}
 
-      {deadLetters.length > 0 ? (
-      <section className="overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="border-b border-border p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 className="font-bold">Messages that did not go out</h2>
-            </div>
-            <button type="button" disabled={Boolean(busy)} onClick={() => void act({ action: 'close_old_emails' })} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-4 py-2 text-sm font-bold disabled:opacity-50">Close the old emails</button>
-            <Link
-              href="/dashboard/office?workspace=settings&section=templates"
-              className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-4 py-2 text-xs font-bold"
-            >
-              See the wording
-            </Link>
-          </div>
-        </div>
-          <div className="divide-y divide-border">
-            {deadLetters.map((row) => (
-              <div key={row.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="min-w-0">
-                  <p className="font-bold">
-                    {friendlyOperationalName(row.job_type)} <span aria-hidden="true">&middot;</span>{' '}
-                    {friendlyOperationalName(row.source)}
-                  </p>
-                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{row.error}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Tried {row.attempts + row.retry_count} times. {new Date(row.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {row.can_retry ? (
-                    <button
-                      type="button"
-                      disabled={busy === row.id}
-                      onClick={() => void act({ action: 'retry', id: row.id })}
-                      className="min-h-11 touch-manipulation rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50"
-                    >
-                      Send again
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={busy === row.id}
-                    onClick={() => void act({ action: 'resolve', id: row.id })}
-                    className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-50"
-                  >
-                    Close it
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-      </section>
-      ) : null}
-
       {generationIncidents.length > 0 ? (
       <section className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="border-b border-border p-5">
@@ -453,7 +398,7 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
       </section>
       ) : null}
 
-      {!loading && !error && !deadLetters.length && !generationIncidents.length && !financeFailures.length ? (
+      {!loading && !error && !troubled.length && !deadLetters.length && !generationIncidents.length && !financeFailures.length ? (
         <p className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-950 dark:text-emerald-100">
           Nothing has failed.
         </p>

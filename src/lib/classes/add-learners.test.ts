@@ -133,3 +133,11 @@ describe('what will happen to each name', () => {
     expect(plan('Ada Obi', { answers: { 'ada obi': NEW_LEARNER } })[0]).toMatchObject({ status: 'move', canBeNew: false });
   });
 });
+
+describe('a badly copied name', () => {
+  it('asks before making a second account, and still lets a new learner be new', () => {
+    const plan = (answers?: Record<string, string>) => planAdditions({ text: 'Kevin Omasuehe Adetabawen -', roster: [], school: [{ id: 'old', full_name: 'Omasueno Adetebamen' }], answers } as any)[0];
+    expect(plan()).toMatchObject({ status: 'ask', options: [{ id: 'old' }], canBeNew: true });
+    expect(plan({ [plan().key]: NEW_LEARNER }).status).toBe('new');
+  });
+});

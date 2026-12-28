@@ -67,7 +67,7 @@ export async function GET() {
     deliveryByKey.set(key, current);
   }
   return NextResponse.json({
-    recoveryHref: '/dashboard/office?workspace=settings&section=health',
+    recoveryHref: '/dashboard/accountability?tab=messages&view=fix',
     pendingRecovery: deadLetterResult.count ?? 0,
     templates: templateRows.map((template: any) => ({
       ...template,

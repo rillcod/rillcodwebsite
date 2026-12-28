@@ -138,7 +138,7 @@ export async function POST(
   // which used to end in a second account for the same learner.
   const matches = matchPastedNamesToStudents(names, students, classId).map((m) => {
     if (m.status !== 'unmatched') return m;
-    const near = rankLearners(m.input, students, { limit: 6 }).filter((r) => r.level !== 'maybe').map((r) => r.learner);
+    const near = rankLearners(m.input, students, { limit: 6, lookalikes: true }).filter((r) => r.level !== 'maybe').map((r) => r.learner);
     return near.length ? { input: m.input, status: 'ambiguous' as const, candidates: near } : m;
   });
 

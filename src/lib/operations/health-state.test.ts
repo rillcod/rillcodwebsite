@@ -135,7 +135,8 @@ describe('operations health state', () => {
       row({ id: 'old-failure' }),
       row({ id: 'success', status: 'success', error: null, created_at: '2026-08-13T10:05:00.000Z' }),
       row({ id: 'blocked', entity_id: 'invoice-2', status: 'skipped', error: 'retry_limit', created_at: '2026-08-13T11:00:00.000Z' }),
-    ]);
+      row({ id: 'long-ago', entity_id: 'invoice-3', created_at: '2026-06-01T11:00:00.000Z' }),
+    ], Date.parse('2026-08-14T12:00:00.000Z'));
     expect(incidents.map((item) => item.id)).toEqual(['blocked']);
   });
 

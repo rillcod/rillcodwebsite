@@ -348,9 +348,9 @@ export async function GET() {
     // The school on the account is the true one. What a parent typed on a form only fills a blank.
     const school =
       (role === 'student' ? null : schoolOfFamily(u.id))
+      || (u.school_id ? schoolNameById.get(u.school_id) : '')
       || u.school_name
       || studentRow?.school_name
-      || (u.school_id ? schoolNameById.get(u.school_id) : '')
       || leadMeta?.school
       || '';
     const program = role === 'student'

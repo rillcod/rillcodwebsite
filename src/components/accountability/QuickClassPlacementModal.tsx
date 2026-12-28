@@ -25,14 +25,14 @@ type ActiveClassOption = {
 type Props = {
   isOpen: boolean;
   onClose: () => void;
-  students: Person[];
+  students: Array<Pick<Person, 'id' | 'full_name' | 'school_name'>>;
   onPlaced: () => void;
 };
 
 /**
  * 1-Click Class Placement Modal for Accountability.
  * Reuses POST/PUT /api/classes/[id]/enroll so admins can place one or many
- * unplaced students into an active class directly without leaving Accountability.
+ * unplaced students into an active class directly, from the People page.
  */
 export default function QuickClassPlacementModal({
   isOpen,

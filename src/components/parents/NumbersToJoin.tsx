@@ -17,18 +17,29 @@ async function send(url: string, method: string, body?: unknown) {
  * Parents who gave a number and a child's name, where the system could not be certain which learner it is.
  * Certain ones join by themselves at night, so this is short, and gone when nobody is left.
  */
-export function NumbersToJoin() {
-  const [list, setList] = useState<ReplyChild[]>([]);
+export function NumbersToJoin({ given, onChange }: { /** The page around it already read the list, and gives the heading. */ given?: ReplyChild[]; onChange?: () => Promise<void> } = {}) {
+  const [read, setList] = useState<ReplyChild[]>([]);
+  const list = given ?? read;
   const [klass, setKlass] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState('');
   const load = useCallback(async () => {
+    if (onChange) return onChange();
     try { setList((await call(REPLIES)).children ?? []); } catch (cause) { setProblem(said(cause)); }
-  }, []);
+  }, [onChange]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the list when the page opens
-  useEffect(() => { void load(); }, [load]);
-  const asked = list.filter((c) => !c.alone), sure = list.length - asked.length;
+  useEffect(() => { if (!onChange) void load(); }, [load, onChange]);
+  const asked = list.filter((c) => !c.alone), certain = list.filter((c) => c.alone), sure = certain.length;
+
+  const joinCertain = async () => {
+    setBusy('certain'); setProblem(''); setNote('');
+    try {
+      const { joined } = await call(REPLIES, { action: 'sure' });
+      setNote(`${joined} ${joined === 1 ? 'child is' : 'children are'} now with their parent.`);
+      await load();
+    } catch (cause) { setProblem(said(cause)); } finally { setBusy(''); }
+  };
 
   const act = async (c: ReplyChild, body: Record<string, unknown>, done: string) => {
     setBusy(c.key); setProblem(''); setNote('');
@@ -51,9 +62,14 @@ export function NumbersToJoin() {
 
   if (!list.length && !note && !problem) return null;
   return (
-    <section className="rounded-2xl border border-border bg-card p-3 text-foreground">
-      <h2 className="text-sm font-bold">{asked.length ? `${many(asked.length, 'number')} with no child yet` : 'Numbers from forms'}</h2>
-      {sure > 0 && <p className="mt-0.5 text-sm text-muted-foreground">{many(sure, 'more child').replace('more childs', 'more children')} matched for certain. {sure === 1 ? 'It joins its' : 'They join their'} parent tonight by {sure === 1 ? 'itself' : 'themselves'}.</p>}
+    <section className={given ? 'text-foreground' : 'rounded-2xl border border-border bg-card p-3 text-foreground'}>
+      {!given && <h2 className="text-sm font-bold">{asked.length ? `${many(asked.length, 'number')} with no child yet` : 'Numbers from forms'}</h2>}
+      {sure > 0 && <p className="mt-0.5 text-sm text-muted-foreground">{sure === 1 ? '1 child is' : `${sure} children are`} matched for certain, and will be joined to {sure === 1 ? 'the' : 'their'} parent tonight without you.</p>}
+      {sure > 0 && <details className="rounded-xl bg-muted/50 px-3">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">See who, or join now</summary>
+        <ul className="space-y-2 pb-3 text-sm">{certain.map((c) => <li key={c.key} className="break-words"><b>{c.parentName || 'Parent'}</b>, parent of {c.looksLike[0]?.name ?? c.childName}{c.looksLike[0]?.grade ? `, ${c.looksLike[0].grade}` : ''}<span className="block text-muted-foreground">The form says {c.childName}.</span></li>)}</ul>
+        <button type="button" disabled={!!busy} className={`${MAIN_BUTTON} mb-3`} onClick={() => void joinCertain()}>{busy === 'certain' ? 'Joining…' : sure === 1 ? 'Join this one now' : `Join these ${sure} now`}</button>
+      </details>}
       {note && <p role="status" className="mt-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">{note}</p>}
       {problem && <p role="alert" className="mt-2 text-sm text-destructive">{problem}</p>}
       <ul className="mt-1 divide-y divide-border">
@@ -61,7 +77,7 @@ export function NumbersToJoin() {
           const chosen = klass[c.key] ?? c.classId ?? '';
           return (
             <li key={c.key} className="space-y-2 py-3 text-sm">
-              <p className="break-words"><b>{c.childName}</b>{c.grade ? `, ${c.grade}` : ''}<span className="block text-muted-foreground">{[c.parentName, c.phone, c.schoolName].filter(Boolean).join(', ')}</span></p>
+              <p className="break-words"><b>{c.parentName || 'A parent'}</b><span className="text-muted-foreground">{[c.phone, c.schoolName].filter(Boolean).map((x) => `, ${x}`).join('')}</span><span className="block">wrote this child on the form: <b>{c.childName}</b>{c.grade ? `, ${c.grade} now` : ''}</span></p>
               {c.looksLike.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2"><span className="w-full font-semibold">{c.looksLike.length === 1 ? 'Is this the child?' : 'Which one is this child?'}</span>
                   {c.looksLike.map((l) => <button key={l.id} type="button" disabled={!!busy} className={`${c.looksLike.length === 1 ? MAIN_BUTTON : PLAIN_BUTTON} text-left`} onClick={() => void act(c, { action: l.heldBy ? 'already' : 'join', learnerId: l.id }, l.heldBy ? `${l.name} already has a parent, ${l.heldBy}. The form is closed.` : `${l.name} is now with ${c.parentName || 'this parent'}.`)}>{busy === c.key ? 'Saving…' : `Yes, ${l.name}${l.grade ? `, ${l.grade}` : ''}${l.heldBy ? ` (with ${l.heldBy})` : ''}`}</button>)}

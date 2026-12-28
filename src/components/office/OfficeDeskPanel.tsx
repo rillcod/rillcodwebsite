@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { MONITORING_SYSTEM } from './types';
 import { useOfficeOptional } from './OfficeContext';
 
 const RESULT: Record<string, string> = { delivered: 'Delivered', read: 'Read', sent: 'Sent', queued: 'Waiting to send', failed: 'Failed', suppressed: 'Not sent' };
@@ -11,7 +12,7 @@ const TONE = { good: 'border-emerald-500/40 bg-emerald-500/10', look: 'border-am
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const OTHER = [
   ['Classes that need putting right', '/dashboard/academic#academic-exceptions'],
-  ['Accountability', '/dashboard/accountability'],
+  ['Monitoring', '/dashboard/accountability'],
   ['Partnerships', '/dashboard/partnerships'],
   ['Classes', '/dashboard/classes'],
   ['Finance', '/dashboard/finance'],
@@ -54,11 +55,12 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
   }, [data?.activity, search]);
 
   const go = (href: string) => window.location.assign(href);
-  const openHealth = () => (office ? office.setWorkspace('settings', 'health') : go('/dashboard/office?workspace=settings&section=health'));
+  const openHealth = () => go(MONITORING_SYSTEM);
+  const openUnsent = () => go('/dashboard/accountability?tab=messages&view=fix');
   const openCases = () => (office ? office.setWorkspace('cases') : go('/dashboard/office?workspace=cases'));
   function openItem(row: { caseId: string | null; openTarget?: 'case' | 'health' | 'families' }) {
     if (row.openTarget === 'families') return go('/dashboard/parents');
-    if (!row.caseId) return openHealth();
+    if (!row.caseId) return openUnsent();
     if (office) office.openCase(row.caseId);
     else go(`/dashboard/office?workspace=cases&id=${encodeURIComponent(row.caseId)}`);
   }
@@ -66,7 +68,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
   const cards = summary ? [
     { label: 'Waiting for a person', value: summary.needsAttention, tone: summary.needsAttention ? TONE.look : TONE.good, open: () => setView('attention') },
     { label: 'Nobody is on it', value: summary.unassigned, tone: summary.unassigned ? TONE.look : TONE.good, open: openCases },
-    { label: 'Messages that failed', value: summary.failedMessages, tone: summary.failedMessages ? TONE.bad : TONE.good, open: openHealth },
+    { label: 'Messages that never left', value: summary.failedMessages, tone: summary.failedMessages ? TONE.bad : TONE.good, open: openUnsent },
     { label: 'Automatic work that stopped', value: summary.automationProblems, tone: summary.automationProblems ? TONE.bad : TONE.good, open: openHealth },
   ] : [];
   const filters: Array<[Only, string]> = [['all', 'All'], ['mine', 'Mine'], ['nobody', 'Nobody on it'], ['late', 'Late'], ['failed', 'Failed messages']];
@@ -141,7 +143,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
             <section className="overflow-hidden rounded-2xl border border-border bg-card">
               <div className="space-y-2 border-b border-border p-3">
                 <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setShown(30); }} aria-label="Search what went out" placeholder="Find a name or message" className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground outline-none focus:border-primary" />
-                <p className="text-sm text-muted-foreground">The newest {data.activity.length}. <Link href="/dashboard/email-log" className="inline-flex min-h-11 items-center font-semibold text-primary">See every message we sent</Link></p>
+                <p className="text-sm text-muted-foreground">The newest {data.activity.length}. <Link href="/dashboard/accountability?tab=messages" className="inline-flex min-h-11 items-center font-semibold text-primary">See every message we sent</Link></p>
               </div>
               {activity.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{search ? 'Nothing matches those words.' : 'Nothing went out lately.'}</p> : (
                 <ul className="divide-y divide-border">

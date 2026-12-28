@@ -191,7 +191,7 @@ export function planAdditions(input: {
   return splitTypedNames(input.text).map((line) => {
     const key = line.toLowerCase();
     const { name, grade } = readTypedLine(line);
-    const matches = rankLearners(name, everyone, { limit: 8 });
+    const matches = rankLearners(name, everyone, { limit: 8, lookalikes: true });
     const strong = matches.filter((m) => m.level !== 'maybe');
     const canBeNew = !strong.some((m) => m.score === 100);
     const base = { key, line, name, grade, email: line.match(EMAIL)?.[0] ?? null, arm: grade ? parseBulkGrade(line.replace(EMAIL, ' '))?.arm ?? null : null, sex: takeSex(line.replace(EMAIL, ' ').replace(/[\s,]+$/, '')).sex, canBeNew };

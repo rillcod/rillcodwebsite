@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { ArrowPathIcon, ShieldCheckIcon } from '@/lib/icons';
 import AccountabilityDashboard from '@/components/accountability/AccountabilityDashboard';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
-import type { Backlog, Coverage, LearnerRecords, Person, SchoolAccountabilityRow } from '@/lib/accountability/types';
+import type { ClassFigures, Coverage, DraftPile, LearnerRecords, Person, SchoolFigures, TeacherFigures } from '@/lib/accountability/types';
+import type { SystemState, Week } from '@/lib/accountability/week';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import type { StudentExceptionKind } from '@/lib/accountability/student-exceptions';
 
@@ -18,17 +19,14 @@ export default function AccountabilityPage() {
   const [data, setData] = useState<{
     coverage: Coverage | null;
     people: Person[];
-    schools_summary?: SchoolAccountabilityRow[];
-    backlog?: Backlog | null;
-    census?: {
-      total: number;
-      by_role: Record<string, number>;
-      live_total: number | null;
-      live_by_role: Record<string, number> | null;
-      source: string;
-    } | null;
-    records?: LearnerRecords | null;
-    data_quality?: { complete: boolean; warnings: string[]; checked_at: string };
+    schools: SchoolFigures[];
+    classes: ClassFigures[];
+    teachers: TeacherFigures[];
+    drafts: DraftPile[] | null;
+    records: LearnerRecords | null;
+    week: Week | null;
+    system: SystemState | null;
+    warnings: string[];
     automation?: { auto_fix_class_mismatch: boolean };
   } | null>(null);
   const canViewAccountability = roleHasCapability(profile?.role, 'view_accountability');
@@ -68,7 +66,7 @@ export default function AccountabilityPage() {
       } else {
         setExceptionTotals(null);
         const excJson = await excRes.json().catch(() => ({}));
-        setExceptionWarning(excJson.error || 'Student exception counts could not be refreshed.');
+        setExceptionWarning(excJson.error || 'Empty and test accounts could not be counted just now.');
       }
       setError(null);
       return json as {
@@ -166,19 +164,23 @@ export default function AccountabilityPage() {
   }
 
   return (
+    <Suspense fallback={null}>
     <AccountabilityDashboard
       coverage={data?.coverage ?? null}
       people={data?.people ?? []}
-      schoolsSummary={data?.schools_summary ?? []}
-      backlog={data?.backlog ?? null}
-      census={data?.census ?? null}
+      schools={data?.schools ?? []}
+      classes={data?.classes ?? []}
+      teachers={data?.teachers ?? []}
+      drafts={data?.drafts ?? null}
       records={data?.records ?? null}
-      exceptionTotals={exceptionTotals ?? undefined}
+      week={data?.week ?? null}
+      system={data?.system ?? null}
+      cleanUp={(exceptionTotals?.placeholder_noise ?? 0) + (exceptionTotals?.hollow_shell ?? 0)}
       loading={loading}
       refreshing={refreshing}
       error={error}
-      dataQualityWarnings={[
-        ...(data?.data_quality?.warnings ?? []),
+      warnings={[
+        ...(data?.warnings ?? []),
         ...(exceptionWarning ? [exceptionWarning] : []),
       ]}
       syncFeedback={syncFeedback}
@@ -187,8 +189,8 @@ export default function AccountabilityPage() {
       setPollInterval={setPollInterval}
       onRefresh={(force) => void load(!!force)}
       onSyncClasses={() => void handleSyncClasses()}
-      autoClassRepairEnabled={data?.automation?.auto_fix_class_mismatch === true}
       generatedBy={profile.full_name || profile.email || 'Admin'}
     />
+    </Suspense>
   );
 }

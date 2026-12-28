@@ -4,7 +4,7 @@ import { logAudit } from '@/lib/audit/log';
 import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { getCallerSchoolIds, getIsolatedTeacherContactIds } from '@/lib/crm/scope';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
-import { joinFormFamily, loadFormFamilies } from '@/lib/parents/form-families';
+import { loadReplies } from '@/lib/consent/reply-actions';
 import { loadParentSetup, sendParentInvite } from '@/lib/parents/parent-setup';
 import { waitingChanges } from '@/lib/students/change-requests';
 import { answerChange } from '@/lib/students/learner-details';
@@ -27,9 +27,9 @@ async function scope() {
 export async function GET() {
   try {
     const { caller, db, schoolIds, own } = await scope();
-    const [setup, families, stopped, changes, controls] = await Promise.all([
+    const [setup, replies, stopped, changes, controls] = await Promise.all([
       loadParentSetup(db, Date.now(), schoolIds),
-      loadFormFamilies(db, { schoolIds }),
+      loadReplies(db, { schoolIds }),
       loadStoppedClaims(db, schoolIds),
       caller.role === 'admin' ? waitingChanges(db) : [],
       caller.role === 'admin' ? loadOfficeAutomationControls(db).catch(() => null) : null,
@@ -37,10 +37,8 @@ export async function GET() {
     return NextResponse.json({
       rows: own ? setup.rows.filter((r) => own.has(r.id)) : setup.rows,
       schools: setup.schools,
-      questions: families.filter((f) => !own || own.has(f.learner.id)).map((f) => ({
-        leadId: f.leadId, childIndex: f.childIndex, learnerId: f.learner.id, parentId: f.parent.id,
-        formName: f.formName, learnerName: f.learner.full_name, parentName: f.parent.full_name, sure: f.sure, why: f.why,
-      })),
+      // Answered through /api/consent-forms/replies, the one place that joins a child from a form.
+      named: own ? replies.list.filter((c) => c.looksLike.some((l) => own.has(l.id))) : replies.list,
       stopped: stopped.filter((c) => !own || own.has(c.learnerId)),
       changes,
       automatic: controls ? controls.parent_invites_enabled && controls.automatic_messages_enabled : null,
@@ -54,14 +52,6 @@ export async function POST(req: NextRequest) {
   try {
     const { caller, db, schoolIds, own } = await scope();
     const body = await req.json().catch(() => ({}));
-
-    if (body.action === 'join') {
-      const family = (await loadFormFamilies(db, { schoolIds, leadId: String(body.leadId ?? '') }))
-        .find((f) => f.learner.id === body.learnerId && f.parent.id === body.parentId && (!own || own.has(f.learner.id)));
-      if (!family) return NextResponse.json({ error: 'This child is already joined, or is not in your classes.' }, { status: 409 });
-      if (!(await joinFormFamily(db, family, caller.id))) return NextResponse.json({ error: 'Another parent is already joined to this child.' }, { status: 409 });
-      return NextResponse.json({ ok: true });
-    }
 
     if (body.action === 'answer_change') {
       if (caller.role !== 'admin') return NextResponse.json({ error: 'Only the office can answer this.' }, { status: 403 });

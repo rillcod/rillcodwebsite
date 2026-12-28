@@ -1,3 +1,5 @@
+import { nameWords } from '@/lib/students/learner-match';
+
 /** Shared parent contact rules — Google may help name/email only; other form fields stay required. */
 
 export const PARENT_PHONE_REQUIRED_MSG =
@@ -25,6 +27,15 @@ export function isValidParentPhone(phone: string | null | undefined): boolean {
 export function isValidParentName(name: string | null | undefined): boolean {
   return (name ?? '').trim().length >= 2;
 }
+
+/** The parent wrote the child's name where their own belongs. The same words count in any order; one shared name does not. */
+export function namedAfterChild(parentName: string | null | undefined, childNames: ReadonlyArray<string | null | undefined>): boolean {
+  const key = (name: string | null | undefined) => nameWords(name).sort().join(' ');
+  const mine = key(parentName);
+  return mine.includes(' ') && childNames.some((child) => key(child) === mine);
+}
+
+export const NAME_IS_THE_CHILDS = 'This is your child’s name. Please write your own name.';
 
 export function isValidParentRelationship(value: string | null | undefined): boolean {
   const trimmed = (value ?? '').trim();

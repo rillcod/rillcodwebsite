@@ -6,7 +6,7 @@ import { INBOX_SECTIONS, OFFICE_WORKSPACES, SETTINGS_SECTIONS, type OfficeWorksp
 /** The office menu on a computer. A phone shows the same names in one row at the top. */
 export function OfficeNavigation() {
   const { workspace, section, summary, setWorkspace } = useOffice();
-  const badge = (key: OfficeWorkspace) => (key === 'cases' ? summary?.unassigned || summary?.needsAttention : key === 'settings' ? summary?.failedMessages : 0) || 0;
+  const badge = (key: OfficeWorkspace) => (key === 'cases' ? summary?.unassigned || summary?.needsAttention : 0) || 0;
   const inside = { inbox: INBOX_SECTIONS, settings: SETTINGS_SECTIONS } as Partial<Record<OfficeWorkspace, typeof INBOX_SECTIONS | typeof SETTINGS_SECTIONS>>;
 
   return (

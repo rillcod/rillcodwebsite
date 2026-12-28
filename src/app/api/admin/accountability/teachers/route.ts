@@ -5,6 +5,8 @@ import type { Database } from '@/types/supabase';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { auditContent, contentVerdict, type ContentAuditInput } from '@/lib/academic/content-inventory';
 import { loadStandings } from '@/lib/academic/standing';
+import { isOpenClass } from '@/lib/accountability/figures';
+import { loadLastSeen } from '@/lib/accountability/week';
 import type { WeekPackageAsset } from '@/lib/academic/week-package';
 import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
@@ -52,6 +54,8 @@ export type TeacherClassDetail = {
   true_students: number;
   /** Learners the roster marks as gone this term — shown, never quietly dropped. */
   withdrawn: number;
+  /** Last session's learners nobody has checked yet. They are never counted as missing a result. */
+  to_check: number;
   reports_total: number;
   published: number;
   drafts: number;
@@ -79,6 +83,7 @@ export type TeacherWorkloadCard = {
   true_students: number;
   /** Learners who left this term, counted so a teacher cannot improve by attrition. */
   withdrawn: number;
+  to_check: number;
   reports_total: number;
   published: number;
   drafts: number;
@@ -133,7 +138,7 @@ export async function GET() {
 
   const { data: teachers, error: teacherErr } = await fetchAllSupabaseRows((from, to) => db
     .from('portal_users')
-    .select('id, full_name, email, is_active, school_name, school_id, last_login, updated_at')
+    .select('id, full_name, email, is_active, school_name, school_id, last_login')
     .eq('role', 'teacher')
     .eq('is_deleted', false)
     .order('full_name')
@@ -142,6 +147,7 @@ export async function GET() {
   if (teacherErr) {
     return NextResponse.json({ error: teacherErr.message }, { status: 500 });
   }
+  const seen = await loadLastSeen(db, (teachers ?? []) as any[]);
 
   const teacherList = teachers ?? [];
   if (teacherList.length === 0) {
@@ -158,13 +164,12 @@ export async function GET() {
     .from('classes')
     .select('id, name, teacher_id, school_id, status, schools(name)')
     .in('teacher_id', teacherIds)
+    .order('id')
     .range(from, to));
   if (classError) return NextResponse.json({ error: `Load teacher classes: ${classError.message}` }, { status: 500 });
 
-  const classList = (classes ?? []).filter((c) => {
-    const status = (c.status || 'active').toLowerCase();
-    return status !== 'archived' && status !== 'deleted' && status !== 'inactive';
-  });
+  // Classes that ended or were put away are finished work, not work a teacher still owes.
+  const classList = (classes ?? []).filter(isOpenClass);
   const classIds = classList.map((c) => c.id);
 
   // Week-package content for those classes. Reports alone said nothing about
@@ -248,6 +253,7 @@ export async function GET() {
   // someone withdrawn or removed for a term, which class_id cannot express.
   let rosterRows: Array<{ class_id: string; student_id: string; status: string | null }> = [];
   const withdrawnByClass = new Map<string, number>();
+  const toCheckByClass = new Map<string, number>();
   const studentMap = new Map<string, { id: string; full_name: string | null; email: string | null; is_active: boolean; enrollment_type: string | null }>();
   if (classIds.length > 0) {
     const membership = new Map<string, { class_id: string; is_active: boolean; created_at: string | null; metadata: any; enrollment_type: string | null }>();
@@ -284,6 +290,7 @@ export async function GET() {
     const standings = await loadStandings(db, [...membership].map(([id, member]) => ({ id, ...member })));
     for (const [studentId, member] of membership.entries()) {
       withdrawnByClass.set(member.class_id, (withdrawnByClass.get(member.class_id) ?? 0) + (standings.get(studentId) === 'withdrawn' ? 1 : 0));
+      toCheckByClass.set(member.class_id, (toCheckByClass.get(member.class_id) ?? 0) + (standings.get(studentId) === 'carryover_unconfirmed' ? 1 : 0));
     }
 
     rosterRows = [...membership.entries()]
@@ -382,15 +389,9 @@ export async function GET() {
       const uniqueStudents = [...new Set(rosterStudentIds)];
       const students = uniqueStudents.map((sid) => {
         const profile = studentMap.get(sid)!;
-        const studentReports = reports.filter(
-          (r) =>
-            r.student_id === sid &&
-            (r.class_id === klass.id || r.teacher_id === teacher.id || !r.class_id),
-        );
-        // Prefer report tied to this class, else any by this teacher for student
-        const classScoped = studentReports.filter((r) => r.class_id === klass.id);
-        const teacherScoped = studentReports.filter((r) => r.teacher_id === teacher.id);
-        const best = pickBestReport(classScoped.length ? classScoped : teacherScoped.length ? teacherScoped : studentReports);
+        // Any result this term counts, whoever wrote it and whichever class it was written in,
+        // so a learner stands the same here as everywhere else on the page.
+        const best = pickBestReport(reports.filter((r) => r.student_id === sid));
         let report_status: 'published' | 'draft' | 'missing' = 'missing';
         if (best?.is_published) report_status = 'published';
         else if (best) report_status = 'draft';
@@ -440,6 +441,7 @@ export async function GET() {
           verdict: contentVerdict(audit),
         },
         withdrawn: withdrawnByClass.get(klass.id) ?? 0,
+        to_check: toCheckByClass.get(klass.id) ?? 0,
         true_students,
         reports_total,
         published,
@@ -454,6 +456,7 @@ export async function GET() {
 
     const true_students = classDetails.reduce((s, c) => s + c.true_students, 0);
     const withdrawn = classDetails.reduce((s, c) => s + c.withdrawn, 0);
+    const to_check = classDetails.reduce((s, c) => s + c.to_check, 0);
     const published = classDetails.reduce((s, c) => s + c.published, 0);
     const drafts = classDetails.reduce((s, c) => s + c.drafts, 0);
     const missing = classDetails.reduce((s, c) => s + c.missing, 0);
@@ -493,7 +496,8 @@ export async function GET() {
       cbt_exams_count += cbtExamsByClass.get(k.class_id) ?? 0;
       study_materials_count += materialsByClass.get(k.class_id) ?? 0;
     }
-    const last_active_at = (teacher as any).last_login || (teacher as any).updated_at || null;
+    // Only their own sign-in. An office edit to the account is not the teacher being active.
+    const last_active_at = seen.get(teacher.id) ?? null;
     const days_since_active = last_active_at
       ? Math.max(0, Math.floor((Date.now() - new Date(last_active_at).getTime()) / (24 * 60 * 60 * 1000)))
       : null;
@@ -515,6 +519,7 @@ export async function GET() {
       class_count: classDetails.length,
       true_students,
       withdrawn,
+      to_check,
       reports_total,
       published,
       drafts,

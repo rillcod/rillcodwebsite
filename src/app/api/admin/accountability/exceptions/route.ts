@@ -6,7 +6,7 @@ import type { Person } from '@/lib/accountability/types';
 import { collectHollowAccounts } from '@/lib/admin/platform-sanitation';
 import type { Database } from '@/types/supabase';
 import { roleHasCapability } from '@/lib/auth/capabilities';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { loadAccountabilityPeople } from '@/lib/accountability/load-people';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,14 +57,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Server error' }, { status: 500 });
   }
 
-  let peopleResult: { data: Person[]; error: { message: string } | null };
+  let people: Person[];
   let hollowAccounts;
   let classRow;
   try {
-    // Registers and results only mark that they changed. The report is brought up to date here.
-    await db.rpc('freshen_accountability_cache' as never);
-    [peopleResult, hollowAccounts, classRow] = await Promise.all([
-      fetchAllSupabaseRows<Person>((from, to) => db.from('accountability_people_mv' as never).select('*').range(from, to)),
+    [{ people }, hollowAccounts, classRow] = await Promise.all([
+      loadAccountabilityPeople(db),
       collectHollowAccounts(db, { minAgeDays: hollowMinAge }),
       classId
         ? db.from('classes').select('id, name').eq('id', classId).maybeSingle()
@@ -74,9 +72,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Accountability exception scan failed' }, { status: 500 });
   }
 
-  if (peopleResult.error) {
-    return NextResponse.json({ error: peopleResult.error.message }, { status: 500 });
-  }
   if (classRow.error) {
     return NextResponse.json({ error: classRow.error.message }, { status: 500 });
   }
@@ -84,7 +79,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Class not found' }, { status: 404 });
   }
 
-  let exceptions = buildStudentExceptionQueues(peopleResult.data ?? [], hollowAccounts);
+  let exceptions = buildStudentExceptionQueues(people, hollowAccounts);
   if (classRow.data?.name) {
     exceptions = filterExceptionQueuesByClassName(exceptions, classRow.data.name);
   }
@@ -97,7 +92,7 @@ export async function GET(req: Request) {
     hollow_scan: {
       min_age_days: hollowMinAge,
       matched: hollowAccounts.length,
-      people_scanned: peopleResult.data.length,
+      people_scanned: people.length,
     },
     automation: {
       engine: 'accountability-student-exceptions',

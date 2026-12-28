@@ -70,7 +70,7 @@ export async function alertFanoutFailures(
         title,
         message,
         type: 'warning' as const,
-        action_url: '/dashboard/office?workspace=settings&section=health',
+        action_url: '/dashboard/accountability?tab=system',
         is_read: false,
         created_at: now,
         updated_at: now,

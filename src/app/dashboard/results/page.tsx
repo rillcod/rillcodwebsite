@@ -2044,6 +2044,7 @@ function ResultsPageInner() {
                                             const json = await res.json().catch(() => ({}));
                                             if (!res.ok) throw new Error(json.error || 'Could not move reports');
                                             toast.success(`Moved ${json.movedCount} report${json.movedCount === 1 ? '' : 's'} to ${inlineFixTerm} ${inlineFixYear}`);
+                                            if (json.alreadyThere?.length) toast.error(`Left where they are, because they already have this course in ${inlineFixTerm}: ${json.alreadyThere.join(', ')}`, { duration: 15000 });
                                             setShowInlineTermFix(false);
                                             setSelectedIds(new Set());
                                             applyRosterPeriod({ year: inlineFixYear, term: inlineFixTerm });

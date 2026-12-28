@@ -18,6 +18,7 @@ import {
   coverageSessionOrFilter,
   schoolSessionDisplay,
   liveSchoolTermRef,
+  whichTermAsk,
 } from './academic-period';
 
 describe('academic session identity isolation', () => {
@@ -236,5 +237,19 @@ describe('one session ahead stays legitimate', () => {
     expect(isFutureAcademicSession('Second Term', '2026/2027', LIVE.termLabel, LIVE.periodLabel)).toBe(true);
     expect(isFutureAcademicSession('Third Term', '2026/2027', LIVE.termLabel, LIVE.periodLabel)).toBe(true);
     expect(resolveSessionForWrite('Second Term', '2026/2027', { live: LIVE }).rolled).toBe(true);
+  });
+});
+
+describe('which term a late result is for', () => {
+  const at = (day: string) => whichTermAsk(new Date(`${day}T10:00:00`));
+  it('asks when last term results are written on day 17', () => {
+    expect(at('2026-09-18')).toMatchObject({ days: 17, live: { termLabel: 'First Term', periodLabel: '2026/2027' }, before: { termLabel: 'Third Term', periodLabel: '2025/2026' } });
+  });
+  it('asks for the first three weeks of a term and then stops', () => {
+    expect(at('2027-01-08')).toMatchObject({ days: 0, before: { termLabel: 'First Term', periodLabel: '2026/2027' } });
+    expect(at('2027-01-28')).not.toBeNull();
+    expect(at('2027-01-29')).toBeNull();
+    expect(at('2026-12-28')).toBeNull();
+    expect(at('2027-01-05')).toBeNull();
   });
 });

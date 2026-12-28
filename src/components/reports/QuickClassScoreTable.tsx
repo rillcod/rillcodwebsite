@@ -569,6 +569,8 @@ export function QuickClassScoreTable({
         existing_id: existing?.id ?? null,
         expected_updated_at: existing?.updated_at ?? null,
         allow_backfill: isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period),
+        // The page asks which term this is before the table opens.
+        term_sure: true,
       };
 
       try {

@@ -30,7 +30,7 @@ describe('outbound email transport ownership', () => {
 
   it('does not hide partial ledger or unmatched-receipt states from operators', () => {
     const route = readFileSync(join(process.cwd(), 'src/app/api/admin/email-log/route.ts'), 'utf8');
-    const page = readFileSync(join(process.cwd(), 'src/app/dashboard/email-log/page.tsx'), 'utf8');
+    const page = readFileSync(join(process.cwd(), 'src/components/communication/MessagesPanel.tsx'), 'utf8');
     expect(route).toContain('ledger_ready: operatorDataReady');
     expect(route).toContain('unmatched_receipts: unmatchedResult.count');
     expect(page).toContain('Some details did not load');

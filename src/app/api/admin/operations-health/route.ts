@@ -38,15 +38,6 @@ const CRON_PATHS: Record<string, string> = cronPathMap();
  *
  * Counts only — head:true keeps this cheap enough to sit on a page that polls.
  */
-/**
- * Below this, a score was recorded as a non-result rather than earned as a low
- * one — a learner who never really attended, or a shell the builder created and
- * nobody filled in. The Academy reads its own marks this way; it is not derived
- * from the distribution, so it belongs here as a named constant rather than
- * buried in a filter.
- */
-const GENUINE_RESULT_MARK = 40;
-
 async function waitingOnYou(db: any) {
   const count = async (
     table: string,
@@ -63,23 +54,7 @@ async function waitingOnYou(db: any) {
     }
   };
 
-  const [reports, blankReports, plans, lessons, assignments] = await Promise.all([
-    // Split on the mark, not on the flag. is_published=false does double duty:
-    // it means "a shell nobody filled in" as often as "finished and not
-    // released". All 82 counted together reads as 82 reports owed to parents,
-    // and publishing that batch would send most of those families a blank one —
-    // average attendance across them is 23, against 69.5 for published reports.
-    //
-    // The 40 mark is the Academy's own reading of its data, not a statistical
-    // guess: anything below it was entered as a non-result rather than earned
-    // as a low one. That puts 57 of the 82 on the wrong side of the line, which
-    // is why the flag alone could never have answered this.
-    count('student_progress_reports', (q: any) =>
-      q.not('is_published', 'is', true).gte('overall_score', GENUINE_RESULT_MARK)
-    ),
-    count('student_progress_reports', (q: any) =>
-      q.not('is_published', 'is', true).lt('overall_score', GENUINE_RESULT_MARK)
-    ),
+  const [plans, lessons, assignments] = await Promise.all([
     count('lesson_plans', (q: any) =>
       q.eq('status', 'draft').eq('metadata->auto_generate_settings->>enabled', 'true')
     ),
@@ -91,37 +66,23 @@ async function waitingOnYou(db: any) {
 
   return [
     {
-      key: 'reports',
-      label: 'Marked reports not published',
-      detail: 'Scores are in. No parent or learner can see them yet.',
-      count: reports,
-      href: '/dashboard/results',
-    },
-    {
-      key: 'blank-reports',
-      label: `Reports under ${GENUINE_RESULT_MARK} — not real results`,
-      detail: 'Shells and non-attenders. Complete or remove them; do not publish.',
-      count: blankReports,
-      href: '/dashboard/reports/builder',
-    },
-    {
       key: 'plans',
       label: 'Teaching plans waiting for approval',
-      detail: 'Auto-generate is on, but the sweep only picks up published plans.',
+      detail: 'Nothing is prepared for these classes until the plan is approved.',
       count: plans,
       href: '/dashboard/lesson-plans/approvals',
     },
     {
       key: 'lessons',
-      label: 'Lessons finished but still draft',
-      detail: 'Their slides and flashcards are hidden from learners too.',
+      label: 'Lessons written, not opened to learners',
+      detail: 'Learners see each one when its week is released.',
       count: lessons,
       href: '/dashboard/classes',
     },
     {
       key: 'assignments',
-      label: 'Generated assignments not yet active',
-      detail: 'Written for a week that has not been released.',
+      label: 'Assignments written, not opened to learners',
+      detail: 'Each one opens when its week is released.',
       count: assignments,
       href: '/dashboard/assignments',
     },
@@ -169,7 +130,25 @@ async function requireAdmin() {
   return profile?.role === 'admin' && profile.is_active && !profile.is_deleted ? { user, db } : null;
 }
 
-export async function GET() {
+/** What a person needs to decide, never the message itself. */
+const unsentRow = (row: any) => ({
+  id: row.id,
+  source: row.source,
+  job_type: row.job_type,
+  error: row.error,
+  attempts: row.attempts,
+  retry_count: row.retry_count,
+  status: row.status,
+  created_at: row.created_at,
+  can_retry:
+    (row.job_type === 'email' && Boolean(row.user_id || row.payload?.to || row.payload?.retry?.to)) ||
+    (row.job_type === 'whatsapp' && Boolean(row.payload?.phone || row.payload?.retry?.phone)) ||
+    (row.job_type === 'in_app' && Boolean(row.payload?.userId || row.user_id)) ||
+    (row.job_type === 'assignment_release' && Boolean(row.payload?.assignmentId || row.payload?.retry?.assignmentId)) ||
+    row.job_type === 'progress_report_delivery',
+});
+
+export async function GET(req?: Request) {
   let actor: Awaited<ReturnType<typeof requireAdmin>>;
   try {
     actor = await requireAdmin();
@@ -177,10 +156,15 @@ export async function GET() {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Admin access lookup failed' }, { status: 500 });
   }
   if (!actor) return NextResponse.json({ error: 'Admin only' }, { status: 403 });
+  const unsent = () => allRows<any>(actor!.db.from('notification_dead_letters').select('*').in('status', ['pending', 'retrying']).order('created_at', { ascending: false }));
+  if (req && new URL(req.url).searchParams.get('only') === 'unsent') {
+    const { data, error } = await unsent();
+    return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ deadLetters: (data ?? []).map(unsentRow) });
+  }
 
   const [health, deadLetters, history, financeFailures, generationIncidents, fanout, trafficControls] = await Promise.all([
     actor.db.from('cron_job_health').select('*').order('job_name'),
-    allRows<any>(actor.db.from('notification_dead_letters').select('*').in('status', ['pending', 'retrying']).order('created_at', { ascending: false })),
+    unsent(),
     actor.db.from('cron_run_history').select('*').order('created_at', { ascending: false }).limit(CRON_RUN_HISTORY_PER_JOB_CAP),
     // Read state transitions, not only failure rows. A later success closes the
     // incident and must remove the old failure from the staff action queue.
@@ -215,22 +199,7 @@ export async function GET() {
     health: withRegisteredCronJobs(health.data ?? []),
     // The UI needs an action decision, not the original message payload. Keep
     // customer content and delivery credentials out of this administrative response.
-    deadLetters: (deadLetters.data ?? []).map((row: any) => ({
-      id: row.id,
-      source: row.source,
-      job_type: row.job_type,
-      error: row.error,
-      attempts: row.attempts,
-      retry_count: row.retry_count,
-      status: row.status,
-      created_at: row.created_at,
-      can_retry:
-        (row.job_type === 'email' && Boolean(row.user_id || row.payload?.to || row.payload?.retry?.to)) ||
-        (row.job_type === 'whatsapp' && Boolean(row.payload?.phone || row.payload?.retry?.phone)) ||
-        (row.job_type === 'in_app' && Boolean(row.payload?.userId || row.user_id)) ||
-        (row.job_type === 'assignment_release' && Boolean(row.payload?.assignmentId || row.payload?.retry?.assignmentId)) ||
-        row.job_type === 'progress_report_delivery',
-    })),
+    deadLetters: (deadLetters.data ?? []).map(unsentRow),
     history: history.data ?? [],
     financeFailures: currentFinanceIncidents(financeFailures.data ?? []).slice(0, 25),
     generationIncidents: incidents,

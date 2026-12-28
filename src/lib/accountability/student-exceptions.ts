@@ -47,6 +47,7 @@ const PLACEHOLDER_EMAIL = /(test|dummy|fake|sample|example\.com|@test\.|no-?repl
 const PLACEHOLDER_NAME = /^(student|test|user|learner|child|n\/?a|none|-+)$/i;
 
 function isWithdrawn(p: Person) {
+  if (p.group) return p.group === 'left';
   return (p.flags ?? []).includes('withdrawn')
     || String(p.enrollment_type || '').toLowerCase() === 'withdrawn'
     || ['withdrawn', 'ended', 'removed'].includes(String(p.roster_status || '').toLowerCase());
@@ -95,7 +96,8 @@ export function buildStudentExceptionQueues(
     const withdrawn = isWithdrawn(p);
     const displaced = !withdrawn && p.is_active && (p.flags ?? []).includes('no_class');
     const mismatch = !withdrawn && (p.flags ?? []).includes('class_mismatch');
-    const missingParent = !withdrawn && p.is_active
+    // Parents are only asked for once somebody has said the learner is here.
+    const missingParent = !withdrawn && p.group !== 'check' && p.is_active
       && !(p.has_parent_contact || p.has_parent_email)
       && ((p.flags ?? []).includes('no_parent_email') || (p.flags ?? []).includes('no_parent_phone'));
 

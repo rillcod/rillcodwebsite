@@ -1052,7 +1052,7 @@ export function ClassIntakeAndSessionPanel({
     }
     // Looks like someone we already have, but not surely. The teacher decides, so a
     // small spelling difference does not become a second account.
-    const unsure = !matched && rankLearners(trimmed, directory, { phone: parentPhone, limit: 1 })[0]?.level === 'likely';
+    const unsure = !matched && rankLearners(trimmed, directory, { phone: parentPhone, limit: 1, lookalikes: true })[0]?.level === 'likely';
 
     // In Pass-Around Kiosk (with instantAccountMode) OR brand-new student in Quick Add →
     // commit immediately and display the student's full Username, Rillcod@XXXX Password & RC Code!
@@ -2743,7 +2743,7 @@ export function ClassIntakeAndSessionPanel({
               <div className="max-h-96 overflow-y-auto space-y-2.5 pr-0.5">
                 {pendingQueue.map((entry, i) => {
                   const bestMatch = !entry.matched_student_id && !entry.is_new
-                    ? rankLearners(entry.full_name, directory, { phone: entry.parent_phone, limit: 1 })[0]
+                    ? rankLearners(entry.full_name, directory, { phone: entry.parent_phone, limit: 1, lookalikes: true })[0]
                     : undefined;
                   const smartSuggestion = bestMatch && bestMatch.level !== 'maybe' ? bestMatch.learner : null;
                   return (

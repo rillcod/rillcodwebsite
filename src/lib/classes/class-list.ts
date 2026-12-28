@@ -1,5 +1,6 @@
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { phoneKey } from '@/lib/students/learner-match';
+import { shortClass } from '@/lib/timetable/class-times';
 
 /** Custom class lists: choose the columns, who is on it, the order, then print or save. */
 export type ListStudent = {
@@ -19,8 +20,9 @@ export function resultWord(published: number | boolean | null | undefined, draft
   return Number(published) > 0 ? 'Published' : Number(drafts) > 0 ? 'Draft' : 'None';
 }
 
+/** On paper the class is JSS 1 or Basic 4. The teaching group they sit in is the section. */
 export const LIST_COLUMNS = {
-  name: 'Name', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
+  name: 'Name', grade: 'Class', class: 'Section', gender: 'Gender', dob: 'Date of birth',
   parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School', result: 'Result',
   kind: 'Type', programme: 'Programme', contact: 'Phone or email', family: 'Family', status: 'Status', registered: 'Registered', source: 'Came from', batch: 'Registration list',
 } as const;
@@ -53,16 +55,16 @@ const base: ListConfig = {
 };
 
 export const LIST_PRESETS: Array<{ id: string; label: string; config: ListConfig }> = [
-  { id: 'contacts', label: 'Parent phone list', config: { ...base, title: 'Parent phone list', columns: ['name', 'class', 'parent', 'phone'] } },
+  { id: 'rc', label: 'Class list', config: { ...base, columns: ['name', 'grade', 'rc'] } },
+  { id: 'contacts', label: 'Parent phone list', config: { ...base, title: 'Parent phone list', columns: ['name', 'grade', 'parent', 'phone'] } },
   { id: 'attendance', label: 'Attendance', config: { ...base, title: 'Attendance list', blanks: ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4', 'Wk 5', 'Wk 6', 'Wk 7', 'Wk 8', 'Wk 9', 'Wk 10'], paper: 'landscape' } },
   { id: 'sign', label: 'Sign-in', config: { ...base, title: 'Sign-in list', blanks: ['Time', 'Signature'] } },
   { id: 'pass', label: 'Pass-around paper', config: { ...base, title: 'Please check your details', columns: ['name', 'grade'], blanks: ['Correct name (if wrong)', 'Parent name', 'Parent phone'], spareRows: 8, paper: 'landscape' } },
   { id: 'missing', label: 'No parent phone yet', config: { ...base, title: 'Parent phone needed', who: 'no_phone', blanks: ['Parent name', 'Parent phone'] } },
-  { id: 'rc', label: 'RC numbers', config: { ...base, title: 'RC number list', columns: ['name', 'grade', 'rc'] } },
 ];
 
 /** Starting point when a screen hands over the names it is showing. */
-export const NAMES_ON_SCREEN: ListConfig = { ...base, title: 'Student list', columns: ['name', 'class', 'result'], who: 'everyone' };
+export const NAMES_ON_SCREEN: ListConfig = { ...base, title: 'Student list', columns: ['name', 'grade', 'class', 'result'], who: 'everyone' };
 
 /** Columns these learners really have something for, so no empty column is offered. */
 export function columnsWithData(students: readonly ListStudent[]): ListColumn[] {
@@ -141,6 +143,15 @@ export function fillIn(people: readonly ListStudent[], details: ReadonlyMap<stri
   });
 }
 
+/** The school is written once at the top, so it is not said again in every section's name. */
+export function withoutSchoolInSection(students: readonly ListStudent[]): ListStudent[] {
+  const first = new Set(students.map((s) => (s.class_name?.includes(' · ') ? s.class_name.split(' · ')[0] : '')).filter(Boolean));
+  return first.size === 1 ? students.map((s) => ({ ...s, class_name: s.class_name ? shortClass(s.class_name) : s.class_name })) : [...students];
+}
+
+/** A list saved before the headings were corrected opens with the right ones. */
+export const withRightHeadings = (html: string) => html.replaceAll('<th class="c-class">Class</th>', '<th class="c-class">Section</th>').replaceAll('<th class="c-grade">Grade</th>', '<th class="c-grade">Class</th>');
+
 export type ListGroup = { label: string; rows: ListStudent[] };
 const cmp = (a?: string | null, b?: string | null) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
 
@@ -165,7 +176,7 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
   if (config.group === 'none') return rows.length ? [{ label: '', rows }] : [];
   const groups = new Map<string, ListStudent[]>();
   for (const s of rows) {
-    const label = (config.group === 'class' ? s.class_name : config.group === 'school' ? s.school_name : s.grade) || `No ${config.group}`;
+    const label = (config.group === 'class' ? s.class_name : config.group === 'school' ? s.school_name : s.grade) || (config.group === 'class' ? 'No section' : config.group === 'school' ? 'No school' : 'No class written');
     groups.set(label, [...(groups.get(label) ?? []), s]);
   }
   return [...groups].map(([label, r]) => ({ label, rows: r })).sort((a, b) => cmp(a.label, b.label));
@@ -178,9 +189,14 @@ export function listIsLandscape(config: ListConfig): boolean {
   return config.columns.reduce((n, c) => n + WIDTH[c], 0) + config.blanks.reduce((n, b) => n + Math.max(10, b.length), 0) > 92;
 }
 
+/** Short columns keep to their own room, so the names get the rest. */
+export const NARROW: ReadonlyArray<readonly [ListColumn, number]> = [['grade', 24], ['gender', 19], ['dob', 25], ['phone', 33], ['rc', 33], ['result', 24], ['registered', 25]];
+
 const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function classListHtml(groups: readonly ListGroup[], config: ListConfig, info: {
+  /** Written in bold under the heading. */
+  school?: string;
   subtitle: string; origin: string; printedOn: string;
 }): string {
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
@@ -195,26 +211,26 @@ export function classListHtml(groups: readonly ListGroup[], config: ListConfig, 
   const spare = (from: number) => Array.from({ length: config.spareRows }, (_, i) =>
     `<tr class="spare"><td class="n">${from + i + 1}</td>${'<td></td>'.repeat(span - 1)}</tr>`).join('');
   const body = groups.map((g, gi) => {
-    const label = g.label && groups.length > 1 ? `<tr class="g"><td colspan="${span}">${esc(g.label)} <span>${g.rows.length}</span></td></tr>` : '';
+    const label = g.label && groups.length > 1 ? `<tr class="g"><td colspan="${span}">${esc(g.label)}<span>, ${g.rows.length} ${mixed ? (g.rows.length === 1 ? 'person' : 'people') : g.rows.length === 1 ? 'learner' : 'learners'}</span></td></tr>` : '';
     return label + g.rows.map((s, i) => `<tr><td class="n">${i + 1}</td>${config.columns.map((c) =>
       `<td class="c-${c}">${esc(listCell(s, c))}</td>`).join('')}${'<td class="b"></td>'.repeat(config.blanks.length)}</tr>`).join('')
       + (gi === groups.length - 1 ? spare(g.rows.length) : '');
   }).join('') || spare(0);
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(config.title)} - ${esc(info.subtitle)}</title><style>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc([config.title, info.school, info.subtitle].filter(Boolean).join(' - '))}</title><style>
 @page{size:A4 ${listIsLandscape(config) ? 'landscape' : 'portrait'};margin:10mm}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:#fff;color:#111827;font:10.5pt/1.3 Arial,Helvetica,sans-serif}
 header{display:flex;align-items:center;gap:10px;border-bottom:3px solid #1a3a8f;padding-bottom:7px;margin-bottom:8px}
-header img{width:40px;height:40px;object-fit:contain}h1{font-size:15pt;margin:0}header p{margin:2px 0 0;font-size:10pt;color:#374151}
+header img{width:40px;height:40px;object-fit:contain}h1{font-size:15pt;margin:0}header p{margin:2px 0 0;font-size:10pt;color:#374151}header .school{font-size:11pt;font-weight:700;color:#111827}
 header aside{margin-left:auto;text-align:right;font-size:9.5pt;color:#374151;white-space:nowrap}
 table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #9ca3af;padding:5px 6px;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
-th{background:#1a3a8f;color:#fff;border-color:#1a3a8f;font-size:9.5pt}tbody tr:nth-child(even) td{background:#f8f9fb}.n{width:30px;text-align:center;color:#4b5563}
-.c-name{font-weight:700;min-width:36mm}.c-phone,.c-rc,.c-registered,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
+th{background:#1a3a8f;color:#fff;border-color:#1a3a8f;font-size:9.5pt}tbody tr:nth-child(even) td{background:#f8f9fb}.n{width:30px;text-align:center}td.n{color:#4b5563}
+.c-name{font-weight:700;min-width:36mm}${NARROW.map(([c, mm]) => `.c-${c}{width:${mm}mm}`).join('')}.c-phone,.c-rc,.c-registered,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
 .b{min-width:9mm}.spare td{height:27px}.g{break-after:avoid}tbody .g td{background:#e5e7eb;font-weight:700}.g span{font-weight:400;color:#374151}
 footer{display:flex;gap:24px;margin-top:22mm;break-inside:avoid}footer p{flex:1;margin:0;border-top:1px solid #111827;padding-top:4px;font-size:10pt}
-@media screen{body{padding:14px}}
-</style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1><p>${esc(info.subtitle)}</p></div><aside>${total} ${word}${girlsAndBoys}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table>${sign}</body></html>`;
+@media screen{body{padding:10mm}}
+</style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1>${info.school ? `<p class="school">${esc(info.school)}</p>` : ''}<p>${esc(info.subtitle)}</p></div><aside>${total} ${word}${girlsAndBoys}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table>${sign}</body></html>`;
 }
 
 /** Opens in Excel with phone numbers and RC codes kept as text. */

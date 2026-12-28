@@ -11,6 +11,7 @@ import {
   isStaleAcademicSession,
   resolveSessionForWrite,
   sessionsEqual,
+  whichTermAsk,
   wouldRewriteSessionIdentity,
 } from '@/lib/reports/academic-period';
 import { reconcileReportCourseFromClassContext } from '@/lib/reports/class-course';
@@ -228,6 +229,11 @@ export async function POST(request: NextRequest) {
     const { session } = resolveSessionForWrite(termLabelRaw, periodLabelRaw, { allowBackfill });
     termLabel = session.termLabel;
     periodLabel = session.periodLabel;
+    // In the first three weeks of a term, results of the finished term were filed under the new one.
+    const ask = targetId || body.term_sure === true ? null : whichTermAsk();
+    if (ask && sessionsEqual(ask.live, session)) {
+      return NextResponse.json({ error: `${ask.live.termLabel} has only just begun. Open the page again and choose the term these results are for.` }, { status: 409 });
+    }
     updatePayload.report_term = termLabel;
     updatePayload.report_period = periodLabel;
     insertPayload.report_term = termLabel;

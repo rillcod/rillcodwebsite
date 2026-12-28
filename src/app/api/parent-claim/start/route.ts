@@ -57,8 +57,8 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const guard = await resolveAndGuardChild(admin, code, { relationship, childName });
-  if (!guard.studentId) return NextResponse.json({ error: guard.error }, { status: guard.status ?? 400 });
+  const guard = await resolveAndGuardChild(admin, code, { relationship, childName, parentName: fullName, sameName: body.sameName === true });
+  if (!guard.studentId) return NextResponse.json({ error: guard.error, nameIsChilds: guard.nameIsChilds }, { status: guard.status ?? 400 });
 
   const gapError = await validateParentSuppliedRecordGaps(admin, guard.studentId, {
     childGender, childAge, childDob,

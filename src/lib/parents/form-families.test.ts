@@ -68,3 +68,14 @@ describe('a name we copied badly from paper', () => {
     expect(find([form(sent, { child_name: 'Kevwe-madago Amarachi Kendra', child_class: 'Basic 4' })], zora).some((f) => f.sure)).toBe(false);
   });
 });
+
+it('asks when a badly spelt name is only a guess and somebody else is in the right class', () => {
+  const last = new Date(); last.setFullYear(last.getFullYear() - 1);
+  const lead = form({ submitted_at: last.toISOString(), matched_parent_id: 'mum' }, { child_name: 'Damilare Theresa Dologunde', child_class: 'Basic 2' });
+  const behind: Learner = { ...ada, id: 'one', rowId: 'r1', full_name: 'Damilare Dologunde Oluseyi', grade: 'Basic 2' };
+  const right: Learner = { ...ada, id: 'two', rowId: 'r2', full_name: 'Oulwadamilare Bologunde', grade: 'Basic 3' };
+  const world = (learners: Learner[], heldBy = new Map<string, string>()) => formFamilies({ leads: [lead], learners, parents: [mum], heldBy })[0];
+  expect(world([behind]).sure).toBe(true);
+  expect(world([behind, right])).toMatchObject({ sure: false, rival: { id: 'two' }, why: 'Another learner fits the class better.' });
+  expect(world([behind, right], new Map([['r2', 'other']])).sure).toBe(true);
+});

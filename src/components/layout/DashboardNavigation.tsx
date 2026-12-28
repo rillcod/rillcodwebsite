@@ -22,7 +22,6 @@ import {
   DocumentChartBarIcon,
   UserIcon,
   BellIcon,
-  EnvelopeIcon,
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   SignalIcon,
@@ -521,14 +520,9 @@ export default function DashboardNavigation() {
             icon: DocumentChartBarIcon,
           },
           {
-            name: "Accountability",
+            name: "Monitoring",
             href: "/dashboard/accountability",
             icon: ClipboardDocumentListIcon,
-          },
-          {
-            name: "Messages we sent",
-            href: "/dashboard/email-log",
-            icon: EnvelopeIcon,
           },
           {
             name: "School Reports",

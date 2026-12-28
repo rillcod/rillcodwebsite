@@ -95,17 +95,23 @@ export async function POST(req: NextRequest) {
     }
 
     const allowedIds = allowedRows.map((r) => r.id);
-    const { error: updateErr } = await db
-      .from('student_progress_reports')
-      .update({
-        report_term: targetTerm,
-        report_period: targetPeriod,
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', allowedIds);
+    const { data: term } = await db.from('academic_terms').select('id')
+      .eq('term_label', targetTerm).eq('academic_year', targetPeriod).maybeSingle();
+    if (!term?.id) return NextResponse.json({ error: `${targetTerm} ${targetPeriod} is not in the school calendar.` }, { status: 400 });
 
+    // Published results are locked, so the database takes them back, moves them and publishes them again in one step.
+    const { data: outcome, error: updateErr } = await db.rpc('move_results_to_term', { p_ids: allowedIds, p_term: term.id });
     if (updateErr) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    }
+    const moved = Number(outcome?.moved ?? 0);
+    const alreadyThere: string[] = outcome?.clash ?? [];
+    if (!moved) {
+      return NextResponse.json({
+        error: alreadyThere.length
+          ? `Nothing was moved. ${alreadyThere.join(', ')} already ${alreadyThere.length === 1 ? 'has' : 'have'} a result for this course in ${targetTerm} ${targetPeriod}.`
+          : `These results are already in ${targetTerm} ${targetPeriod}.`,
+      }, { status: 409 });
     }
 
     const schoolNames = Array.from(new Set(allowedRows.map((r) => r.school_name).filter(Boolean)));
@@ -122,11 +128,12 @@ export async function POST(req: NextRequest) {
       resourceId: allowedIds[0],
       tableName: 'student_progress_reports',
       oldValue: oldSummary,
-      newValue: `${newSummary} (${allowedIds.length} report${allowedIds.length === 1 ? '' : 's'})`,
+      newValue: `${newSummary} (${moved} report${moved === 1 ? '' : 's'})`,
       newValues: {
-        summary: `Moved ${allowedIds.length} report${allowedIds.length === 1 ? '' : 's'}${schoolNames.length === 1 ? ` for ${schoolNames[0]}` : ''} from ${oldSummary} to ${newSummary}`,
+        summary: `Moved ${moved} report${moved === 1 ? '' : 's'}${schoolNames.length === 1 ? ` for ${schoolNames[0]}` : ''} from ${oldSummary} to ${newSummary}`,
         school_name: schoolNames.length === 1 ? schoolNames[0] : null,
-        moved_count: allowedIds.length,
+        moved_count: moved,
+        already_there: alreadyThere,
         from_period: oldSummary,
         to_term: targetTerm,
         to_period: targetPeriod,
@@ -136,7 +143,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      movedCount: allowedIds.length,
+      movedCount: moved,
+      alreadyThere,
       targetTerm,
       targetPeriod,
     });

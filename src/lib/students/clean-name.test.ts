@@ -82,3 +82,12 @@ describe('nameLooksIncomplete', () => {
     expect(nameLooksIncomplete('| 3. Adele Okoro')).toBe(false);
   });
 });
+
+describe('marks left at the end of a name', () => {
+  it('takes them off and keeps a double surname', () => {
+    expect(cleanStudentName('Ada Bello -')).toBe('Ada Bello');
+    expect(cleanStudentName('Obi Eze |')).toBe('Obi Eze');
+    expect(cleanStudentName('Ada Franco-Emeni')).toBe('Ada Franco-Emeni');
+    expect(cleanStudentName('Musa Bello A.')).toBe('Musa Bello A.');
+  });
+});

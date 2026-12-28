@@ -1,9 +1,10 @@
 import { correctChildFromForm, syncStudentIdentityAcrossStores } from '@/lib/sync/student-parent-identity';
+import { canonicalGrade } from '@/lib/classes/naming';
 import { childOnForm, childToday, gradesAgree, misspeltLearner, parentSpelling, slotsForChildren } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
 import { logAudit } from '@/lib/audit/log';
 import { isParentLinkConflict, syncExplicitParentStudentLink } from '@/lib/parents/links';
-import { phoneKey, rankLearners } from '@/lib/students/learner-match';
+import { phoneKey, rankLearners, sharedNames } from '@/lib/students/learner-match';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 /**
@@ -28,6 +29,7 @@ export type FormFamily = {
   leadId: string; childIndex: number; formName: string; learner: Learner; parent: Parent;
   /** True when it is safe to join without asking. */ sure: boolean; why: string;
   /** Our own list has this child's name spelt badly. */ misspelt?: boolean;
+  /** Another learner with one of these names, who is in the class the form gives. */ rival?: Learner;
 };
 
 const mail = (value: unknown) => String(value ?? '').trim().toLowerCase();
@@ -61,6 +63,10 @@ export function formFamilies(input: {
       const misspelt = near === learner && !good[0]?.sameWords;
       const level = misspelt || (good[0].level === 'likely' && good[0].sameWords && gradesAgree(childToday(child, lead.submitted_at), learner.grade)) ? 'sure' : good[0].level;
       if (input.heldBy.has(learner.rowId)) continue;
+      // A guess at a badly spelt name is not certain while somebody else fits the class better.
+      const nowIn = childToday(child, lead.submitted_at).grade;
+      const rival = misspelt && nowIn && canonicalGrade(learner.grade) !== nowIn
+        ? open.find((l) => l !== learner && !input.heldBy.has(l.rowId) && canonicalGrade(l.grade) === nowIn && sharedNames(formName, l.full_name) >= 1) : undefined;
       // The number typed on an open form proves nothing: a neighbour knows it too. The account's own number does.
       const known = (phoneKey(learner.parent_phone) && phoneKey(parent.phone) === phoneKey(learner.parent_phone))
         || (mail(learner.parent_email) && mail(learner.parent_email) === mail(parent.email));
@@ -70,8 +76,8 @@ export function formFamilies(input: {
         : rd.portal_created_by || (lead.matched_parent_id === parent.id && !input.joinedAlone?.has(lead.id)) ? 'Staff made this parent’s account from the form.' : '';
       found.push({
         leadId: lead.id, childIndex: i, formName, learner, parent,
-        sure: level === 'sure' && Boolean(proof) && !contradicts,
-        why: contradicts ? 'We hold a different contact for this child.' : level !== 'sure' ? good[0].reason : proof || 'Nobody has checked this form yet.', ...(misspelt ? { misspelt } : {}),
+        sure: level === 'sure' && Boolean(proof) && !contradicts && !rival,
+        why: contradicts ? 'We hold a different contact for this child.' : rival ? 'Another learner fits the class better.' : level !== 'sure' ? good[0].reason : proof || 'Nobody has checked this form yet.', ...(misspelt ? { misspelt } : {}), ...(rival ? { rival } : {}),
       });
     }
   }

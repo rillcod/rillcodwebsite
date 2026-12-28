@@ -7,11 +7,14 @@ import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
 import { roughBirthday } from '@/lib/students/learner-details';
 import { readRules } from '@/lib/config/platform-rules';
-import { loadStandings } from '@/lib/academic/standing';
+import { countClasses, countFigures, countSchools, countTeachers, inGroup, pileDrafts } from '@/lib/accountability/figures';
+import { loadAccountabilityPeople } from '@/lib/accountability/load-people';
+import { loadLastReminders, loadLastSeen, loadSystemState, loadWeek, type SystemState, type Week } from '@/lib/accountability/week';
+import type { Coverage } from '@/lib/accountability/types';
 
 /**
- * Full accountability census: every school, every account, where they are placed,
- * cleanly separated into Current Session vs Prior Session / Archive.
+ * Everything the Accountability page shows: who is here this session, and what is still waiting.
+ * One list of people is read once, and every figure is counted from it.
  *
  * Refresh: POST /api/admin/accountability -> refresh_accountability_cache().
  */
@@ -56,15 +59,6 @@ async function accountabilityActor(): Promise<{ actorId: string | null; error: N
 
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
-function countByRole(rows: Array<{ role?: string | null }>) {
-  const m: Record<string, number> = {};
-  for (const row of rows) {
-    const r = String(row.role || 'unknown').toLowerCase();
-    m[r] = (m[r] || 0) + 1;
-  }
-  return m;
-}
-
 export async function GET() {
   const actor = await accountabilityActor();
   if (actor.error) return actor.error;
@@ -79,48 +73,24 @@ export async function GET() {
     );
   }
 
+  let found: Awaited<ReturnType<typeof loadAccountabilityPeople>>;
   let coverageRes: Awaited<ReturnType<typeof db.rpc>>;
-  let peopleRes: { data: any[]; error: { message: string } | null };
-  let backlogRes: Awaited<ReturnType<typeof db.rpc>>;
-  let liveRoleRes: { data: Array<{ id: string; role: string; school_id: string | null; class_id: string | null; created_at: string | null; metadata: any }> | null; error: { message: string } | null };
   let settingsRes: { data: { value?: string | null } | null; error: { message: string } | null };
-  let schoolsRes: { data: Array<{ id: string; name: string; city: string | null; state: string | null; status: string | null }> | null; error: { message: string } | null };
-  let classesRes: { data: Array<{ id: string; name: string; school_id: string | null; term_id: string | null; teacher_id: string | null; status: string | null }> | null; error: { message: string } | null };
-
+  let termsRes: { data: Array<{ id: string; term_label: string; academic_year: string; is_current: boolean | null; start_date: string | null; end_date: string | null }> | null; error: { message: string } | null };
+  let draftsRes: { data: any[] | null; error: { message: string } | null };
+  let recordsRes: { data: Array<{ user_id: string; gender: string | null; date_of_birth: string | null }> | null; error: { message: string } | null };
   try {
-    // Registers and results only mark that they changed. The report is brought up to date here.
-    await db.rpc('freshen_accountability_cache' as never);
-    [coverageRes, peopleRes, backlogRes, liveRoleRes, settingsRes, schoolsRes, classesRes] = await Promise.race([
+    [found, coverageRes, settingsRes, termsRes, draftsRes, recordsRes] = await Promise.race([
       Promise.all([
+        loadAccountabilityPeople(db),
         db.rpc('get_academic_coverage' as never),
+        db.from('app_settings').select('value').eq('key', 'lms.ops.permissions').maybeSingle(),
+        db.from('academic_terms').select('id, term_label, academic_year, is_current, start_date, end_date'),
         fetchAllSupabaseRows<any>((from, to) =>
-          db.from('accountability_people_mv' as never).select('*').order('id').range(from, to),
-        ),
-        db.rpc('get_report_backlog' as never),
-        fetchAllSupabaseRows<{ id: string; role: string; school_id: string | null; class_id: string | null; created_at: string | null; metadata: any }>((from, to) =>
-          db
-            .from('portal_users')
-            .select('id, role, school_id, class_id, is_active, enrollment_type, created_at, metadata, gender, date_of_birth')
-            .not('is_deleted', 'is', true)
-            .order('id')
-            .range(from, to),
-        ),
-        db.from('app_settings')
-          .select('value')
-          .eq('key', 'lms.ops.permissions')
-          .maybeSingle(),
-        db
-          .from('schools')
-          .select('id, name, city, state, status')
-          .neq('is_deleted', true)
-          .order('name'),
-        fetchAllSupabaseRows<{ id: string; name: string; school_id: string | null; term_id: string | null; teacher_id: string | null; status: string | null }>((from, to) =>
-          db
-            .from('classes')
-            .select('id, name, school_id, term_id, teacher_id, status')
-            .order('id')
-            .range(from, to),
-        ),
+          db.from('student_progress_reports').select('id, student_id, teacher_id, instructor_name, course_name, term_id, created_at')
+            .not('is_published', 'is', true).order('id').range(from, to)),
+        fetchAllSupabaseRows<{ user_id: string; gender: string | null; date_of_birth: string | null }>((from, to) =>
+          db.from('students').select('id, user_id, gender, date_of_birth').not('user_id', 'is', null).order('id').range(from, to) as any),
       ]),
       timeout(RPC_TIMEOUT_MS),
     ]);
@@ -131,155 +101,58 @@ export async function GET() {
     );
   }
 
-  if (coverageRes.error) {
-    return NextResponse.json({ error: coverageRes.error.message }, { status: 500 });
-  }
-  if (peopleRes.error) {
-    return NextResponse.json({ error: peopleRes.error.message }, { status: 500 });
-  }
-
-  const recordsRes = await fetchAllSupabaseRows<{ user_id: string; gender: string | null; date_of_birth: string | null }>((from, to) =>
-    db.from('students').select('user_id, gender, date_of_birth').not('user_id', 'is', null).range(from, to) as any);
-  const coverageData = (coverageRes.data ?? null) as any;
-  const activeTermId: string | null = coverageData?.term_context?.term_id ?? null;
-
-  const allSchools = schoolsRes.data ?? [];
-  const schoolById = new Map(allSchools.map((s) => [s.id, s]));
-  const schoolIdByName = new Map(allSchools.map((s) => [s.name.trim().toLowerCase(), s.id]));
-
-  const allClasses = (classesRes.data ?? []).filter((c) => {
-    const st = String(c.status || 'active').toLowerCase();
-    return st !== 'deleted' && st !== 'archived';
-  });
-  const classById = new Map(allClasses.map((c) => [c.id, c]));
-  const liveUserMap = new Map((liveRoleRes.data ?? []).map((u) => [u.id, u]));
-  const standings = await loadStandings(db, (liveRoleRes.data ?? []).filter((u) => u.role === 'student') as any[]);
-
-  // Enrich every person with authoritative school_id/school_name AND strict session_scope
-  // using the canonical session-scope classifier so unconfirmed 3rd-term carryover students
-  // are NEVER falsely counted as placed/enrolled for the current session.
-  const people = (peopleRes.data ?? []).map((p: any) => {
-    const live = liveUserMap.get(p.id);
-    const resolvedSchoolId =
-      live?.school_id
-      ?? (p.school_name ? schoolIdByName.get(String(p.school_name).trim().toLowerCase()) ?? null : null);
-    const resolvedSchoolName =
-      p.school_name
-      || (resolvedSchoolId ? schoolById.get(resolvedSchoolId)?.name ?? null : null);
-
-    const roleNorm = String(p.role || '').toLowerCase();
-
-    // Anyone who left, and anyone nobody has checked yet, is kept apart from this year's learners.
-    const session_scope: 'current' | 'archive' | 'unassigned' = roleNorm === 'student'
-      ? standings.get(p.id) !== 'confirmed_current' ? 'archive' : live?.class_id || p.class_from_roster ? 'current' : 'unassigned'
-      : p.is_active ? 'current' : 'archive';
-
-    return {
-      ...p,
-      school_id: resolvedSchoolId,
-      school_name: resolvedSchoolName,
-      session_scope,
-    };
-  });
-
-  // Complete per-school accountability summary covering EVERY school in public.schools
-  // (never omitting schools with 0 students or 0 classes yet).
-  const schoolsSummary = allSchools.map((s) => {
-    const sClasses = allClasses.filter((c) => c.school_id === s.id);
-    const sPeople = people.filter(
-      (p) => p.school_id === s.id || (p.school_name && p.school_name.trim().toLowerCase() === s.name.trim().toLowerCase()),
-    );
-    const sStudents = sPeople.filter((p) => String(p.role || '').toLowerCase() === 'student' && p.session_scope !== 'archive');
-    const sTeachers = sPeople.filter((p) => String(p.role || '').toLowerCase() === 'teacher' && p.is_active);
-    const placed = sStudents.filter((p) => Boolean(p.class_from_roster)).length;
-    const unplaced = Math.max(0, sStudents.length - placed);
-    const published = sStudents.reduce((sum, p) => sum + (Number(p.reports_published) || 0), 0);
-    const draft = sStudents.reduce((sum, p) => sum + (Number(p.reports_draft) || 0), 0);
-    const emailMatched = sStudents.filter((p) => Boolean(p.has_parent_email)).length;
-    const placedPct = sStudents.length > 0 ? Math.round((placed / sStudents.length) * 100) : 0;
-    const reportDenom = Math.max(placed, published + draft, 1);
-    const pubPct = placed > 0 ? Math.min(100, Math.round((published / reportDenom) * 100)) : 0;
-    const emailPct = sStudents.length > 0 ? Math.round((emailMatched / sStudents.length) * 100) : 0;
-    const healthScore = sStudents.length === 0
-      ? (sClasses.length > 0 ? 50 : 0)
-      : Math.min(100, Math.round(placedPct * 0.35 + pubPct * 0.35 + emailPct * 0.3));
-
-    const gaps: string[] = [];
-    if (sClasses.length === 0) gaps.push('No active classes');
-    if (sStudents.length === 0) gaps.push('No current-session students');
-    if (sTeachers.length === 0 && !sClasses.some((c) => c.teacher_id)) gaps.push('No teacher assigned');
-    if (unplaced > 0) gaps.push(`${unplaced} unplaced`);
-    if (draft > 0) gaps.push(`${draft} draft reports`);
-
-    return {
-      id: s.id,
-      name: s.name,
-      city: s.city,
-      state: s.state,
-      status: s.status,
-      classes_count: sClasses.length,
-      teachers_count: sTeachers.length,
-      students_total: sStudents.length,
-      students_placed: placed,
-      students_unplaced: unplaced,
-      reports_published: published,
-      reports_draft: draft,
-      parent_email_pct: emailPct,
-      health_score: healthScore,
-      gaps,
-    };
-  });
+  const { people, accounts } = found;
+  const teacherName = new Map(people.filter((p) => ['teacher', 'admin'].includes(String(p.role).toLowerCase())).map((p) => [p.id, p.full_name || p.email || 'Teacher']));
+  const classes = countClasses(people, found.classes, new Map(found.schools.map((s) => [s.id, s.name])), teacherName);
+  const schools = countSchools(people, found.schools, classes);
 
   // What is still blank on this session's learners, so the office can see where to ask.
   const blank = { gender: 0, birthday: 0, contact: 0 };
-  const enrolled = people.filter((p: any) => String(p.role || '').toLowerCase() === 'student' && p.session_scope !== 'archive');
-  const recordOf = new Map((recordsRes.data ?? []).map((r: any) => [r.user_id, r]));
-  for (const p of enrolled) {
-    const account = liveUserMap.get(p.id) as any;
-    const record = recordOf.get(p.id) as any;
+  const here = inGroup(people, 'here');
+  const recordOf = new Map((recordsRes.data ?? []).map((r) => [r.user_id, r]));
+  for (const p of here) {
+    const account = accounts.get(p.id);
+    const record = recordOf.get(p.id);
     if (!String(account?.gender ?? record?.gender ?? '').trim()) blank.gender += 1;
     if (roughBirthday(account?.date_of_birth) && roughBirthday(record?.date_of_birth)) blank.birthday += 1;
     if (!p.has_parent_contact && !p.has_parent_email) blank.contact += 1;
   }
 
-  const mvRoleCounts = countByRole(people);
-  const liveRoleCounts = liveRoleRes.error ? null : countByRole(liveRoleRes.data ?? []);
-  const liveTotal = liveRoleCounts
-    ? Object.values(liveRoleCounts).reduce((a, b) => a + b, 0)
-    : null;
-  const dataQualityWarnings: string[] = [];
-  if (backlogRes.error) dataQualityWarnings.push(`Report backlog unavailable: ${backlogRes.error.message}`);
-  if (liveRoleRes.error) dataQualityWarnings.push(`Live account census unavailable: ${liveRoleRes.error.message}`);
-  if (settingsRes.error) dataQualityWarnings.push('Accountability automation settings could not be read. Automatic repair is safely off.');
-  if (liveTotal !== null && liveTotal !== people.length) {
-    dataQualityWarnings.push(`The accountability cache contains ${people.length} people while the live account source contains ${liveTotal}. Refresh the cache before acting on totals.`);
-  }
-  let accountabilityAutoFix = false;
-  if (!settingsRes.error) {
-    accountabilityAutoFix = readRules('lms.ops.permissions', settingsRes.data?.value).accountability_auto_fix_class_mismatch;
-  }
+  const warnings: string[] = [];
+  if (coverageRes.error) warnings.push(`The term could not be read: ${coverageRes.error.message}`);
+  if (draftsRes.error || termsRes.error) warnings.push(`Results waiting to be published could not be listed: ${(draftsRes.error ?? termsRes.error)?.message}`);
+  if (recordsRes.error) warnings.push(`Learner records could not be read: ${recordsRes.error.message}`);
+  if (settingsRes.error) warnings.push('The settings could not be read, so nothing is corrected by itself.');
+  if (found.stale > 0) warnings.push(`${found.stale} new account${found.stale === 1 ? ' is' : 's are'} not counted yet. Press Refresh to count ${found.stale === 1 ? 'it' : 'them'}.`);
+  const nameOf = new Map(people.map((p) => [p.id, p.full_name || p.email || 'Somebody']));
+  const teaching = [...accounts.values()].filter((a) => a.role === 'teacher');
+  const [week, system, seen, reminded] = await Promise.all([
+    loadWeek(db, nameOf, termsRes.data ?? []).catch((e: Error): Week | null => { warnings.push(`The last 7 days could not be read: ${e.message}`); return null; }),
+    loadSystemState(db).catch((e: Error): SystemState | null => { warnings.push(`The automatic jobs could not be checked: ${e.message}`); return null; }),
+    loadLastSeen(db, teaching),
+    loadLastReminders(db, teaching.map((a) => a.id)).catch((e: Error) => { warnings.push(`Reminders already sent could not be read: ${e.message}`); return new Map<string, string>(); }),
+  ]);
+  const coverage = (coverageRes.data ?? null) as Coverage | null;
+  const terms = new Map((termsRes.data ?? []).map((t) => [t.id, { label: `${t.term_label} ${t.academic_year}`, current: t.is_current === true }]));
 
   return NextResponse.json(
     {
-      coverage: coverageData,
+      coverage: coverage && {
+        generated_at: coverage.generated_at,
+        term_context: coverage.term_context,
+      },
       people,
-      schools_summary: schoolsSummary,
-      records: recordsRes.error ? null : { learners: enrolled.length, blank },
-      backlog: backlogRes.error ? null : (backlogRes.data ?? null),
-      census: {
-        total: people.length,
-        by_role: mvRoleCounts,
-        live_total: liveTotal,
-        live_by_role: liveRoleCounts,
-        source: 'accountability_people_mv',
-      },
-      data_quality: {
-        complete: dataQualityWarnings.length === 0,
-        warnings: dataQualityWarnings,
-        checked_at: new Date().toISOString(),
-      },
+      totals: countFigures(people),
+      schools,
+      classes,
+      teachers: countTeachers(classes, seen, Date.now(), new Map(teaching.map((a) => [a.id, a.phone])), reminded),
+      week,
+      system,
+      drafts: draftsRes.error || termsRes.error ? null : pileDrafts(draftsRes.data ?? [], terms, teacherName, new Map(people.map((p) => [p.id, p.group]))),
+      records: recordsRes.error ? null : { learners: here.length, blank },
+      warnings,
       automation: {
-        auto_fix_class_mismatch: accountabilityAutoFix,
+        auto_fix_class_mismatch: !settingsRes.error && readRules('lms.ops.permissions', settingsRes.data?.value).accountability_auto_fix_class_mismatch,
       },
     },
     NO_STORE,

@@ -28,7 +28,9 @@ type World = {
 };
 
 export function waitingChildren(world: World, classes: PromotionClassRow[], schools: ReadonlyMap<string, string>): ReplyChild[] {
-  const alone = new Set(formFamilies(world).filter((f) => f.sure).map((f) => `${f.leadId}:${f.childIndex}`));
+  const families = formFamilies(world);
+  const alone = new Set(families.filter((f) => f.sure).map((f) => `${f.leadId}:${f.childIndex}`));
+  const rivals = new Map(families.map((f) => [`${f.leadId}:${f.childIndex}`, f.rival?.id]));
   const className = new Map(classes.map((c) => [c.id, c.name ?? null]));
   const parentName = new Map(world.parents.map((p) => [p.id, p.full_name || p.email || 'Another parent']));
   const bySchool = new Map<string, Array<Learner & { class_id?: string | null }>>();
@@ -57,7 +59,7 @@ export function waitingChildren(world: World, classes: PromotionClassRow[], scho
       const pool = (bySchool.get(schoolId) ?? []).filter((l) => !world.refused.has(`${lead.id}:${l.id}`));
       const ranked = rankLearners(child.name, pool, { phone: String(rd.parent_whatsapp ?? '') }).filter((m) => m.level !== 'maybe').map((m) => m.learner);
       // Names copied badly from paper still look like the child.
-      const near = pool.filter((l) => !ranked.includes(l) && sharedNames(child.name, l.full_name) >= 2);
+      const near = pool.filter((l) => !ranked.includes(l) && (sharedNames(child.name, l.full_name) >= 2 || rivals.get(`${lead.id}:${i}`) === l.id));
       const looksLike = [...ranked, ...near].slice(0, 4).map((learner) => ({
         id: learner.id, name: learner.full_name ?? '', grade: learner.grade ?? null, classId: learner.class_id ?? null, className: className.get(learner.class_id ?? '') ?? null,
         heldBy: parentName.get(world.heldBy.get(learner.rowId) ?? '') ?? null,

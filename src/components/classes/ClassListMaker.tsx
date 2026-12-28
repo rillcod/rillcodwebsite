@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { matchesPerson } from '@/lib/people/search';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
+import { ScaledIframePreview } from '@/components/finance/ops/ScaledIframePreview';
 import {
   buildListGroups, classColumns, classListCsv, classListHtml, columnsWithData, fillIn, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig, pastTermStudents,
-  type ListColumn, type ListConfig, type ListStudent,
+  withoutSchoolInSection, withRightHeadings, type ListColumn, type ListConfig, type ListStudent,
 } from '@/lib/classes/class-list';
 import { downloadListPdf } from '@/lib/classes/class-list-pdf';
 import { printHtml } from '@/lib/print/print-document';
 import { compareClassNames } from '@/lib/cards/exportRoster';
+import { shortClass } from '@/lib/timetable/class-times';
 
 type ClassOption = {
   id: string; name: string; schoolName?: string | null;
@@ -64,6 +66,10 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
   const [bank, setBank] = useState<SavedList[]>([]);
   const [bankNote, setBankNote] = useState('');
   const [busy, setBusy] = useState(false);
+  /** The saved list being looked at. */
+  const [seen, setSeen] = useState<{ doc: SavedList; html: string } | null>(null);
+  /** On a phone the choices are folded, so the paper is seen first. */
+  const [more, setMore] = useState(false);
 
   const nameOf = useCallback((id: string) => allClasses.find((c) => c.id === id)?.name ?? 'Class', [allClasses]);
   // The same class has a different list in each term.
@@ -106,8 +112,8 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
 
   const loadSaved = useCallback(async (ids: string[]) => {
     const results = await Promise.all(ids.map(async (id) => {
-      try { return { id, json: await readJson(await fetch(`/api/classes/${id}/lists`, { cache: 'no-store' }), 'The PDF bank could not be loaded.') }; }
-      catch (e) { return { id, error: e instanceof Error ? e.message : 'The PDF bank could not be loaded.' }; }
+      try { return { id, json: await readJson(await fetch(`/api/classes/${id}/lists`, { cache: 'no-store' }), 'The saved lists could not be loaded.') }; }
+      catch (e) { return { id, error: e instanceof Error ? e.message : 'The saved lists could not be loaded.' }; }
     }));
     setBankNote(results.find((r) => r.error)?.error ?? '');
     setLayouts(results.flatMap((r) => (r.json?.layouts ?? []).map((l: SavedLayout) => ({ ...l, classId: r.id }))));
@@ -126,7 +132,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
     setPicked((all) => all.filter((id) => { const c = allClasses.find((x) => x.id === id); return next ? !c?.termCounts || (c.termCounts[next] ?? 0) > 0 : !c?.away; }));
   };
 
-  const students = useMemo(() => people ?? picked.flatMap((id) => loaded[keyOf(id)] ?? []), [people, picked, loaded, keyOf]);
+  const students = useMemo(() => withoutSchoolInSection(people ?? picked.flatMap((id) => loaded[keyOf(id)] ?? [])), [people, picked, loaded, keyOf]);
   const offered = useMemo(() => (people ? columnsWithData(people) : classColumns(Boolean(then))), [people, then]);
   const knowsResult = offered.includes('result');
   const mixed = Boolean(people?.some((p) => p.kind && p.kind !== 'Student'));
@@ -144,15 +150,20 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
   const noPhone = groups.reduce((n, g) => n + g.rows.filter((s) => !s.parent_phone).length, 0);
 
+  // One school on the list is written once, under the heading.
+  const school = useMemo(() => {
+    const names = [...new Set(people ? people.map((p) => p.school_name ?? '') : picked.map((id) => allClasses.find((c) => c.id === id)?.schoolName ?? ''))];
+    return names.length === 1 ? names[0] : '';
+  }, [people, picked, allClasses]);
   const subtitle = useMemo(() => {
-    const schools = [...new Set(picked.map((id) => classes.find((c) => c.id === id)?.schoolName).filter(Boolean))];
-    if (people) return [active.grade, session].filter(Boolean).join(' · ');
-    return [picked.length === 1 ? nameOf(picked[0]) : `${picked.length} classes`, active.grade, schools.length === 1 ? schools[0] : '', session].filter(Boolean).join(' · ');
-  }, [people, picked, classes, nameOf, active.grade, session]);
+    if (people) return [active.grade, session === school ? '' : session].filter(Boolean).join(', ');
+    const name = picked.length === 1 ? nameOf(picked[0]) : '';
+    return [name ? `Section: ${school ? shortClass(name) : name}` : `${picked.length} sections`, active.grade, session].filter(Boolean).join(', ');
+  }, [people, picked, nameOf, active.grade, session, school]);
   const html = useMemo(() => classListHtml(groups, active, {
-    subtitle, origin: typeof window === 'undefined' ? '' : window.location.origin,
+    school, subtitle, origin: typeof window === 'undefined' ? '' : window.location.origin,
     printedOn: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-  }), [groups, active, subtitle]);
+  }), [groups, active, school, subtitle]);
 
   // Drawing thousands of rows on every tap is slow on a phone. The print has them all.
   const PREVIEW = 200;
@@ -160,11 +171,11 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
     if (total <= PREVIEW) return html;
     let left = PREVIEW;
     const some = groups.flatMap((g) => { const rows = g.rows.slice(0, Math.max(0, left)); left -= rows.length; return rows.length ? [{ ...g, rows }] : []; });
-    return classListHtml(some, active, { subtitle, origin: window.location.origin, printedOn: '' });
-  }, [html, total, groups, active, subtitle]);
+    return classListHtml(some, active, { school, subtitle, origin: window.location.origin, printedOn: '' });
+  }, [html, total, groups, active, school, subtitle]);
 
   const ready = !waiting && (total > 0 || active.spareRows > 0);
-  const bankTitle = [active.title.trim() || 'Class list', active.grade, picked.length > 1 ? `${picked.length} classes` : '', session].filter(Boolean).join(' · ');
+  const bankTitle = [active.title.trim() || 'Class list', active.grade, picked.length > 1 ? `${picked.length} sections` : '', session].filter(Boolean).join(' · ');
   const fileName = (title: string) => `${title}`.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase();
 
   /** The bank is kept per class, so names taken from another screen are not filed there. */
@@ -177,10 +188,10 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
           ? { kind, title: active.title.trim() || 'My list', config: active }
           : { kind, title: bankTitle, config: active, html, count: total }),
       }), 'That could not be saved.');
-      if (!quiet) toast.success(kind === 'layout' ? 'Layout saved. It is under "Your layouts".' : `Saved in the PDF bank for ${nameOf(picked[0])}.`);
+      if (!quiet) toast.success(kind === 'layout' ? 'Layout saved. It is under "Your layouts".' : `Saved for ${nameOf(picked[0])}. It is under “Saved lists”.`);
       void loadSaved(picked);
     } catch (e) {
-      if (quiet) toast.warning(`Not kept in the PDF bank: ${e instanceof Error ? e.message : 'please try again.'}`);
+      if (quiet) toast.warning(`Not kept in Saved lists: ${e instanceof Error ? e.message : 'please try again.'}`);
       else toast.error(e instanceof Error ? e.message : 'That could not be saved.');
     }
   };
@@ -200,27 +211,29 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
   };
   const copy = async () => {
     const lines = groups.flatMap((g) => [...(g.label && groups.length > 1 ? ['', g.label] : []), ...g.rows.map((s, i) => `${i + 1}. ${active.columns.map((c) => listCell(s, c)).filter(Boolean).join(' - ')}`)]);
-    try { await navigator.clipboard.writeText([active.title, subtitle, ...lines].join('\n')); toast.success('Copied. You can paste it in WhatsApp.'); }
+    try { await navigator.clipboard.writeText([active.title, school, subtitle, ...lines].filter((l, i) => i > 2 || l).join('\n')); toast.success('Copied. You can paste it in WhatsApp.'); }
     catch { toast.error('Your browser did not allow copying.'); }
   };
 
-  const openSaved = async (doc: SavedList, action: 'print' | 'pdf') => {
-    // Opened during the tap, or the browser blocks it while the list loads.
-    const win = action === 'print' ? window.open('', '_blank') : null;
+  /** Shows a saved list first. Printing and the PDF are then one press, with nothing left to load. */
+  const openSaved = async (doc: SavedList) => {
     setBusy(true);
     try {
       const json = await readJson(await fetch(`/api/classes/${doc.classId}/lists?document=${doc.id}`, { cache: 'no-store' }), 'That list could not be opened.');
-      if (action === 'print') printHtml(json.html, { win });
-      else await downloadListPdf(json.html, `${fileName(doc.title)}.pdf`);
-    } catch (e) {
-      win?.close();
-      toast.error(e instanceof Error ? e.message : 'That list could not be opened.');
-    } finally { setBusy(false); }
+      setSeen({ doc, html: withRightHeadings(json.html) });
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'That list could not be opened.'); } finally { setBusy(false); }
+  };
+  const savedPdf = async () => {
+    if (!seen) return;
+    setBusy(true);
+    try { await downloadListPdf(seen.html, `${fileName(seen.doc.title)}.pdf`); }
+    catch (e) { toast.error(e instanceof Error ? e.message : 'The PDF could not be made.'); } finally { setBusy(false); }
   };
   const remove = async (record: { id: string; classId: string; title: string }) => {
     if (!confirm(`Delete "${record.title}"? No student record is changed.`)) return;
     try {
       await readJson(await fetch(`/api/classes/${record.classId}/lists?record=${record.id}`, { method: 'DELETE' }), 'That could not be deleted.');
+      setSeen(null);
       setBank((all) => all.filter((d) => d.id !== record.id));
       setLayouts((all) => all.filter((l) => l.id !== record.id));
     } catch (e) { toast.error(e instanceof Error ? e.message : 'That could not be deleted.'); }
@@ -249,12 +262,17 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
           <button type="button" className={BTN} disabled={!ready || busy} onClick={() => void pdf()}>{busy ? 'Working…' : 'Download PDF'}</button>
           <button type="button" className="min-h-11 rounded-lg bg-primary px-6 text-sm font-bold text-primary-foreground disabled:opacity-50" disabled={!ready} onClick={print}>Print</button>
         </div>
+      ) : seen ? (
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <button type="button" className={BTN} disabled={busy} onClick={() => void savedPdf()}>{busy ? 'Working…' : 'Download PDF'}</button>
+          <button type="button" className="min-h-11 rounded-lg bg-primary px-6 text-sm font-bold text-primary-foreground" onClick={() => printHtml(seen.html)}>Print</button>
+        </div>
       ) : undefined}
     >
       <div className="space-y-5">
         {!people && <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          {([['make', 'Make a list'], ['bank', `PDF bank${bank.length ? ` (${bank.length})` : ''}`]] as const).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          {([['make', 'Make a list'], ['bank', `Saved lists${bank.length ? ` (${bank.length})` : ''}`]] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setSeen(null); }}
               className={`min-h-10 rounded-md text-sm font-bold ${tab === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`}>{label}</button>
           ))}
         </div>}
@@ -269,7 +287,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
           </label>
         )}
 
-        {allClasses.length > 1 && (
+        {allClasses.length > 1 && !(tab === 'bank' && seen) && (
           <details open={picked.length === 0} className="rounded-lg border border-border">
             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-bold text-foreground">
               {picked.length === 0 ? 'Choose a class' : picked.length === 1 ? nameOf(picked[0]) : `${picked.length} classes`} <span className="font-normal text-muted-foreground">· tap to change</span>
@@ -296,21 +314,31 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
           </details>
         )}
 
-        {tab === 'bank' ? (
+        {tab === 'bank' && seen ? (
+          <div className="space-y-3">
+            <button type="button" className="min-h-11 text-sm font-bold text-primary" onClick={() => setSeen(null)}>‹ All saved lists</button>
+            <div>
+              <p className="font-bold text-foreground">{seen.doc.title}</p>
+              <p className="text-sm text-muted-foreground">{seen.doc.className}, {seen.doc.count} learners, saved {new Date(seen.doc.updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+            </div>
+            <ScaledIframePreview html={seen.html} label="Saved list" minHeight={400} />
+            <div className="flex flex-wrap gap-x-6">
+              <button type="button" className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4" onClick={() => { setConfig(normalizeListConfig(seen.doc.config)); setPicked((all) => (all.includes(seen.doc.classId) ? all : [...all, seen.doc.classId])); setTab('make'); setSeen(null); }}>Make it again with today’s names</button>
+              <button type="button" className="min-h-11 text-sm font-semibold text-rose-700 dark:text-rose-300" onClick={() => void remove(seen.doc)}>Delete</button>
+            </div>
+          </div>
+        ) : tab === 'bank' ? (
           <div className="space-y-2">
             {bankNote && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{bankNote}</p>}
             {!bank.length && !bankNote && <p className="py-6 text-center text-sm text-muted-foreground">{picked.length ? 'No saved lists yet. Every list you print or download is kept here.' : 'Choose a class to see its saved lists.'}</p>}
             {bank.map((d) => (
-              <div key={d.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
-                <div className="min-w-0 flex-1 basis-56">
-                  <p className="truncate text-sm font-bold text-foreground">{d.title}</p>
-                  <p className="text-xs text-muted-foreground">{d.className} · {d.count} learners · {new Date(d.updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-                </div>
-                <button type="button" className={BTN} disabled={busy} onClick={() => void openSaved(d, 'print')}>Print</button>
-                <button type="button" className={BTN} disabled={busy} onClick={() => void openSaved(d, 'pdf')}>PDF</button>
-                <button type="button" className={BTN} onClick={() => { setConfig(normalizeListConfig(d.config)); setTab('make'); }}>Update</button>
-                <button type="button" className="min-h-11 px-2 text-sm font-semibold text-rose-600 dark:text-rose-400" onClick={() => void remove(d)}>Delete</button>
-              </div>
+              <button key={d.id} type="button" disabled={busy} onClick={() => void openSaved(d)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-border p-3 text-left hover:border-primary/50 disabled:opacity-50">
+                <span className="min-w-0">
+                  <span className="block break-words text-sm font-bold text-foreground">{d.title}</span>
+                  <span className="block text-sm text-muted-foreground">{picked.length > 1 ? `${d.className}, ` : ''}{d.count} learners, {new Date(d.updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                </span>
+                <span className="shrink-0 text-sm font-bold text-primary">See</span>
+              </button>
             ))}
           </div>
         ) : (
@@ -335,6 +363,26 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
               </div>
             )}
 
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-start">
+            <div className="min-w-0 space-y-2 lg:order-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p aria-live="polite" className="text-sm text-muted-foreground">
+                  {!people && !picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} ${mixed ? 'people' : total === 1 ? 'learner' : 'learners'}${total > PREVIEW ? `. The first ${PREVIEW} are shown here, and all of them print` : ''}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
+                </p>
+                {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
+              </div>
+              {detailNote === 'failed' && <p role="alert" className="text-sm text-amber-900 dark:text-amber-300">Parent phones and some other details could not be loaded. <button type="button" className="font-bold text-primary" onClick={() => void loadDetails()}>Try again</button></p>}
+              {problems.map((id) => (
+                <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+                  {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold text-primary" onClick={() => void loadStudents(id)}>Try again</button>
+                </p>
+              ))}
+              {ready && <ScaledIframePreview html={shown} label="List preview" minHeight={400} />}
+            </div>
+
+            <div className="min-w-0 space-y-5">
+            <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className={`${BTN} w-full lg:hidden`}>{more ? 'Close the choices' : 'Change what is on the list'}</button>
+            <div className={`space-y-5 lg:block ${more ? '' : 'hidden'}`}>
             <fieldset className="space-y-2">
               <legend className="text-sm font-bold text-foreground">What to show</legend>
               <div className="flex flex-wrap gap-2">
@@ -372,7 +420,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
               )}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm font-semibold text-foreground">Heading
                 <input className={INPUT} value={config.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
               </label>
@@ -396,21 +444,21 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
                   )}
                 </select>
               </label>
-              <label className="space-y-1 text-sm font-semibold text-foreground">Grade
+              <label className="space-y-1 text-sm font-semibold text-foreground">Class
                 <select className={INPUT} value={active.grade} onChange={(e) => set({ grade: e.target.value })}>
-                  <option value="">All grades</option>
+                  <option value="">All classes</option>
                   {grades.map((g) => <option key={g}>{g}</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Order
                 <select className={INPUT} value={config.sort} onChange={(e) => set({ sort: e.target.value as ListConfig['sort'] })}>
                   {people && <option value="screen">As on the screen</option>}
-                  <option value="name">A to Z</option><option value="grade">Grade, then A to Z</option><option value="class">Class, then A to Z</option>
+                  <option value="name">A to Z</option><option value="grade">Class, then A to Z</option><option value="class">Section, then A to Z</option>
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Separate by
                 <select className={INPUT} value={config.group} onChange={(e) => set({ group: e.target.value as ListConfig['group'] })}>
-                  <option value="none">One list</option><option value="class">Class</option><option value="grade">Grade</option><option value="school">School</option>
+                  <option value="none">One list</option><option value="grade">Class</option><option value="class">Section</option><option value="school">School</option>
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Paper
@@ -425,21 +473,8 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
                 <input type="checkbox" className="h-5 w-5" checked={config.signatures} onChange={(e) => set({ signatures: e.target.checked })} /> Places to sign
               </label>
             </div>
-
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {!people && !picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} ${mixed ? 'people' : total === 1 ? 'learner' : 'learners'}${total > PREVIEW ? `. The first ${PREVIEW} are shown here, and all of them print` : ''}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
-                </p>
-                {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
-              </div>
-              {detailNote === 'failed' && <p role="alert" className="text-sm text-amber-900 dark:text-amber-300">Parent phones and some other details could not be loaded. <button type="button" className="font-bold text-primary" onClick={() => void loadDetails()}>Try again</button></p>}
-              {problems.map((id) => (
-                <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-                  {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold text-primary" onClick={() => void loadStudents(id)}>Try again</button>
-                </p>
-              ))}
-              {ready && <iframe title="List preview" sandbox="" srcDoc={shown} className="h-[420px] w-full rounded-lg border border-border bg-white" />}
+            </div>
+            </div>
             </div>
           </>
         )}

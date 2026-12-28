@@ -70,11 +70,29 @@ function pairUp(a: string[], b: string[]): { paired: number; short: number; slip
   return { paired, short: short.length, slips, initials };
 }
 
+/** One word is the other with more in front: Damilare and Oluwadamilare. */
+const longForm = (a: string, b: string) => {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 5 && long.length > short.length && long.endsWith(short);
+};
+
+/** Every word has a partner once handwriting and long forms are allowed for. Only ever a reason to ask. */
+function looksAlike(a: string[], b: string[]): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const left = [...long];
+  return short.length >= 2 && [(x: string, y: string) => x === y, misread, longForm].reduce<string[]>((rest, test) => rest.filter((w) => {
+    const at = left.findIndex((x) => test(w, x));
+    if (at < 0) return true;
+    left.splice(at, 1);
+    return false;
+  }), short).length === 0;
+}
+
 /** Best first. `phone` is optional extra proof; it never links two different names. */
 export function rankLearners<T extends LearnerLike>(
   typed: string,
   pool: readonly T[],
-  options: { phone?: string | null; limit?: number } = {},
+  options: { phone?: string | null; limit?: number; /** Also offer badly copied spellings. For adding learners, where a person answers. */ lookalikes?: boolean } = {},
 ): Array<LearnerMatch<T>> {
   const q = nameWords(typed);
   if (q.join('').length < 2) return [];
@@ -101,6 +119,7 @@ export function rankLearners<T extends LearnerLike>(
       else add('likely', 'Same name, one has an extra name', 86, true);
       continue;
     }
+    if (options.lookalikes && looksAlike(q, w)) { add('likely', 'Spelling differs, may be the same child', 70); continue; }
     // Still typing: each word starts a word in the name.
     const name = w.join(' ');
     if (q.every((x) => w.some((y) => y.startsWith(x)))) add('maybe', 'Starts with what you typed', name.startsWith(q.join(' ')) ? 66 : 60);

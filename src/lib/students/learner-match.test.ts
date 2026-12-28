@@ -23,6 +23,17 @@ describe('learner matching', () => {
   it('accepts a shorter name when the parent phone proves it', () => {
     expect(sureLearner('Samuel Agha', pool, '+234 803 123 4567')?.id).toBe('a');
   });
+  it('asks about the badly copied names that became second accounts', () => {
+    for (const [typed, ours] of [
+      ['Felicia Dortu Alengem -', 'Felicia Dortu Alemgen'],
+      ['Kevin Omasuehe Adetabawen', 'Omasueno Adetebamen'],
+      ['Oulwadamilare Bologunde', 'Damilare Dologunde Oluseyi'],
+    ]) expect(rankLearners(typed, [{ id: 'x', full_name: ours }], { lookalikes: true })[0], typed).toMatchObject({ level: 'likely' });
+  });
+  it('does not ask about brothers and sisters', () => {
+    expect(rankLearners('Adetebamen David', [{ id: 'x', full_name: 'Adetebamen Daniel' }], { lookalikes: true })).toEqual([]);
+    expect(rankLearners('Blessing Dologunde', [{ id: 'x', full_name: 'Damilare Dologunde' }], { lookalikes: true })).toEqual([]);
+  });
   it('never offers a learner with a different surname as the same person', () => {
     expect(rankLearners('Samuel Osahon Peters', pool)).toEqual([]);
   });

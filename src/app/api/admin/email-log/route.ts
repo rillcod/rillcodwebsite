@@ -9,6 +9,9 @@ export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** The same number is written as 0803, +234803 or 234803. The last ten figures are the number. An email is never a number. */
+const lastTen = (value: unknown) => { const text = String(value ?? ''); const figures = text.includes('@') ? '' : text.replace(/\D/g, ''); return figures.length >= 10 ? figures.slice(-10) : ''; };
+
 async function office() {
   const { data: { user } } = await (await createClient()).auth.getUser();
   if (!user) return null;
@@ -16,10 +19,16 @@ async function office() {
   return data?.role === 'admin' && data.is_active !== false ? data.id : null;
 }
 
-/** GET ?days=30 (0 = everything): every message of that time, with who it was for. */
+/** GET ?days=30 (0 = everything): every message of that time, with who it was for. ?words=<id>: what one email said. */
 export async function GET(req: NextRequest) {
   if (!(await office())) return reply({ error: 'Only the office can open this.' }, 403);
   const db = createAdminClient() as any;
+  const wanted = req.nextUrl.searchParams.get('words');
+  if (wanted) {
+    const { data, error } = await db.from('email_copies').select('html').eq('delivery_id', wanted).maybeSingle();
+    if (error) return reply({ error: 'The words did not load. Please try again.' }, 500);
+    return data?.html ? reply({ html: data.html }) : reply({ error: 'The words of this message were not kept.' }, 404);
+  }
   const days = Math.max(0, Math.min(3650, Number(req.nextUrl.searchParams.get('days') ?? 30) || 0));
   let query = db.from('communication_delivery_log')
     .select('id, channel, recipient, recipient_user_id, provider, status, automated, template_key, source_type, error, subject:metadata->>subject, reason:metadata->>provider_reason, person:metadata->>parent_name, settled_at:metadata->>settled_at, sent_at, delivered_at, read_at, failed_at, created_at')
@@ -35,27 +44,36 @@ export async function GET(req: NextRequest) {
   const addresses = [...new Set(list.map((r) => String(r.recipient ?? '').toLowerCase()).filter((a) => a.includes('@')))];
   const ids = [...new Set(list.map((r) => r.recipient_user_id).filter(Boolean))] as string[];
   const who = 'id, email, full_name, role, school_name';
-  const [byAddress, byId, copies, children] = await Promise.all([
+  const phones = new Set(list.map((r) => lastTen(r.recipient)).filter(Boolean));
+  const holders = (table: string, columns: string, phone: string) => (phones.size ? allRows<any>(db.from(table).select(columns).not(phone, 'is', null)) : Promise.resolve({ data: [], error: null }));
+  const [byAddress, byId, copies, children, families, accountsByPhone] = await Promise.all([
     fetchRowsByIds<any>(addresses, (some) => db.from('portal_users').select(who).in('email', some)),
     fetchRowsByIds<any>(ids, (some) => db.from('portal_users').select(who).in('id', some)),
-    fetchRowsByIds<any>(list.filter((r) => r.status === 'failed').map((r) => r.id), (some) => db.from('email_copies').select('delivery_id').in('delivery_id', some)),
+    fetchRowsByIds<any>(list.filter((r) => r.channel === 'email').map((r) => r.id), (some) => db.from('email_copies').select('delivery_id').in('delivery_id', some)),
     // A parent's school is the school of the child the message is about.
     fetchRowsByIds<any>(addresses, (some) => db.from('students').select('parent_email, parent_name, school_name').in('parent_email', some)),
+    holders('students', 'id, parent_phone, parent_name, school_name', 'parent_phone'),
+    holders('portal_users', 'id, phone, full_name, role, school_name', 'phone'),
   ]);
-  const operatorDataReady = ![byAddress, byId, copies, children].some((r) => r.error) && !unmatchedResult.error;
+  const operatorDataReady = ![byAddress, byId, copies, children, families, accountsByPhone].some((r) => r.error) && !unmatchedResult.error;
   const people = new Map<string, any>(byAddress.data?.map((p) => [String(p.email).toLowerCase(), p]) ?? []);
   const accounts = new Map<string, any>(byId.data?.map((p) => [p.id, p]) ?? []);
   const parents = new Map<string, any>(children.data?.map((c) => [String(c.parent_email).toLowerCase(), c]) ?? []);
+  // A WhatsApp number is shown with its owner: an account first, then the parent written on a child's record.
+  const owners = new Map<string, any>();
+  for (const c of families.data ?? []) if (c.parent_name) owners.set(lastTen(c.parent_phone), { full_name: c.parent_name, role: 'parent', school_name: c.school_name });
+  for (const p of accountsByPhone.data ?? []) if (p.role !== 'student') owners.set(lastTen(p.phone), p);
+  owners.delete('');
   const kept = new Set(copies.data?.map((c) => c.delivery_id) ?? []);
   return reply({
     rows: list.map((r) => {
       const address = String(r.recipient ?? '').toLowerCase();
-      const person = accounts.get(r.recipient_user_id) ?? people.get(address), parent = parents.get(address);
+      const person = accounts.get(r.recipient_user_id) ?? people.get(address) ?? owners.get(lastTen(r.recipient)), parent = parents.get(address);
       return {
         id: r.id, channel: r.channel, recipient: r.recipient, provider: r.provider, status: r.status, automated: r.automated,
         kind: r.template_key ?? r.source_type, subject: r.subject, error: r.error || r.reason || null, settled_at: r.settled_at,
         name: person?.full_name ?? parent?.parent_name ?? r.person ?? null, role: person?.role ?? (parent ? 'parent' : null), school: person?.school_name || parent?.school_name || null,
-        internal: isInAppEmail(String(r.recipient ?? '')), can_send_again: kept.has(r.id),
+        internal: isInAppEmail(String(r.recipient ?? '')), can_send_again: r.status === 'failed' && kept.has(r.id), has_words: kept.has(r.id),
         sent_at: r.sent_at, delivered_at: r.delivered_at, read_at: r.read_at, failed_at: r.failed_at, created_at: r.created_at,
       };
     }),

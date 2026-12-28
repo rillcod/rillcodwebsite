@@ -319,7 +319,7 @@ export async function POST(req: Request) {
           { label: 'Class', value: target.className },
           { label: 'Template', value: template.title },
         ],
-        footerNote: 'Sent manually from Accountability → Parent Template Machine.',
+        footerNote: 'Sent by the Rillcod office.',
       });
 
       try {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MONITORING_SYSTEM } from './types';
 import { useOffice } from './OfficeContext';
 
 type CommandItem = {
@@ -27,8 +28,8 @@ export function OfficeCommandBar() {
       { id: 'newsletters', label: 'Newsletters', run: () => office.setWorkspace('newsletters') },
       { id: 'automation', label: 'Automatic messages', run: () => office.setWorkspace('settings', 'automation') },
       { id: 'templates', label: 'Wording of messages', run: () => office.setWorkspace('settings', 'templates') },
-      { id: 'health', label: 'System check', run: () => office.setWorkspace('settings', 'health') },
-      { id: 'results', label: 'Office results', run: () => office.setWorkspace('settings', 'results') },
+      { id: 'health', label: 'System check', run: () => { window.location.assign(MONITORING_SYSTEM); } },
+      { id: 'results', label: 'Help requests and ratings', run: () => { window.location.assign(MONITORING_SYSTEM); } },
       {
         id: 'partnerships',
         label: 'Partnerships',
@@ -51,7 +52,7 @@ export function OfficeCommandBar() {
       },
       {
         id: 'accountability',
-        label: 'Accountability',
+        label: 'Monitoring',
         run: () => { window.location.assign('/dashboard/accountability'); },
       },
     ],
@@ -74,7 +75,7 @@ export function OfficeCommandBar() {
         run: () => {
           if (row.openTarget === 'families') window.location.assign('/dashboard/parents');
           else if (row.caseId) office.openCase(row.caseId);
-          else office.setWorkspace('settings', 'health');
+          else window.location.assign(MONITORING_SYSTEM);
         },
       }));
   }, [office, query]);

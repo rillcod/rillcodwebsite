@@ -60,7 +60,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
   const notify = office?.notifyOfficeChange;
   const [templates, setTemplates] = useState<Template[]>([]);
   const [pendingRecovery, setPendingRecovery] = useState(0);
-  const [recoveryHref, setRecoveryHref] = useState('/dashboard/office?workspace=settings&section=health');
+  const [recoveryHref, setRecoveryHref] = useState('/dashboard/accountability?tab=messages&view=fix');
   const [form, setForm] = useState(EMPTY);
   const [writing, setWriting] = useState(false);
   const formBox = useRef<HTMLElement>(null);
@@ -84,7 +84,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
       if (!response.ok) throw new Error(json.error || 'Unable to load templates.');
       setTemplates(json.templates ?? []);
       setPendingRecovery(Number(json.pendingRecovery || 0));
-      setRecoveryHref(json.recoveryHref || '/dashboard/office?workspace=settings&section=health');
+      setRecoveryHref(json.recoveryHref || '/dashboard/accountability?tab=messages&view=fix');
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load templates.');
     } finally {

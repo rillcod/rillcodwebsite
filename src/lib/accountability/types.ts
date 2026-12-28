@@ -1,3 +1,6 @@
+/** Here this session, nobody has checked yet, or left. Every learner is in exactly one. */
+export type Group = 'here' | 'check' | 'left';
+
 export type Person = {
   id: string;
   full_name: string | null;
@@ -7,10 +10,15 @@ export type Person = {
   enrollment_type: string | null;
   school_id?: string | null;
   school_name: string | null;
+  /** JSS 1, Basic 4. */
+  grade?: string | null;
+  /** The section: the teaching group they sit in. */
   class_from_roster: string | null;
   class_on_profile: string | null;
   roster_status: string | null;
-  session_scope?: 'current' | 'archive' | 'unassigned';
+  class_id: string | null;
+  /** Where a learner stands this session. Staff and parents are 'here' while their account is on. */
+  group: Group;
   reports_total: number;
   reports_published: number;
   reports_draft: number;
@@ -19,101 +27,61 @@ export type Person = {
   flags: string[] | null;
 };
 
-export type SchoolAccountabilityRow = {
-  id: string;
-  name: string;
-  city: string | null;
-  state: string | null;
-  status: string | null;
-  classes_count: number;
-  teachers_count: number;
-  students_total: number;
-  students_placed: number;
-  students_unplaced: number;
-  reports_published: number;
-  reports_draft: number;
-  parent_email_pct: number;
-  health_score: number;
-  gaps: string[];
+/** Counts of learners. Everything after `left` is about learners who are here. */
+export type Figures = {
+  here: number; check: number; left: number;
+  placed: number;
+  /** Result published, written but not published, and not written. The three add up to `here`. */
+  published: number; waiting: number; none: number;
+  /** This term's results for learners who are not counted as here. With the ones above, they make every result saved. */
+  apart_published: number; apart_waiting: number;
+  phone: number; email: number; reach: number;
+  /** Null when nobody is here. */
+  score: number | null;
 };
+
+export type SchoolFigures = Figures & {
+  id: string; name: string; city: string | null; state: string | null; status: string | null;
+  kind: 'here' | 'check' | 'empty' | 'prospect';
+  classes: number; teachers: string[]; todo: string[];
+};
+
+export type ClassFigures = Figures & { id: string; name: string; open: boolean; school_id: string | null; school: string | null; teacher_id: string | null; teacher: string | null };
+
+/** What waits in one teacher's open classes. `days` is how long since they signed in; null means never. */
+export type TeacherFigures = { id: string; name: string; here: number; check: number; waiting: number; none: number; days: number | null; phone: string | null; /** Days since the office last reminded them; null when never. */ reminded: number | null };
+
+export type DraftPile = { teacher: string; term: string; current: boolean; courses: string[]; results: number; /** Of these, for learners not here now. */ not_here: number; oldest_days: number | null };
 
 /** How many learners of this session still lack each detail. */
 export type LearnerRecords = { learners: number; blank: { gender: number; birthday: number; contact: number } };
 
-export type ClassRow = {
-  class: string;
-  students: number;
-  reports: number;
-  published: number;
-  draft: number;
-  missing?: number;
-};
-
-export type TeacherReport = {
-  teacher_id: string | null;
-  teacher: string;
-  course: string;
-  term: string;
-  total_reports: number;
-  published: number;
-  drafts: number;
-  completion_pct: number;
-};
-
-export type EmailTypeRow = {
-  email_type: string;
-  provider?: string;
-  total_dispatched: number;
-  delivered: number;
-  failed_or_bounced: number;
-  pending: number;
-};
-
+/** The term, and when the saved report was counted. Learners are never counted from this saved summary. */
 export type Coverage = {
   generated_at: string;
   term_context?: { term_id: string; academic_year: string; term_label: string } | null;
-  totals: Record<string, number>;
-  gaps: Record<string, number>;
-  classes_without_reports: { class: string; students: number }[];
-  by_class: ClassRow[];
-  by_teacher?: TeacherReport[];
-  by_email_type?: EmailTypeRow[];
-  by_provider?: EmailTypeRow[];
-  drafts_by_teacher: { teacher: string; course: string; term: string; drafts: number }[];
-  possible_duplicate_classes: { normalised: string; names: string[] }[];
-};
-
-export type Backlog = {
-  generated_at: string;
-  all_terms: { reports: number; published: number; drafts: number };
-  current_term: { reports: number; published: number; drafts: number };
-  hidden_by_term_filter: { reports: number; drafts: number };
-  overdue_by_teacher: {
-    teacher: string; course: string; term: string; drafts: number; oldest_days: number | null;
-  }[];
-  drafts_by_term: { term: string; drafts: number; is_current_term: boolean }[];
 };
 
 export type AccountabilityTab =
   | 'overview'
   | 'schools'
-  | 'people'
   | 'teachers'
-  | 'reports'
-  | 'comms'
-  | 'report';
+  | 'messages'
+  | 'system';
 
 /** Plain-language labels for gap flags shown in the UI. */
 export const FLAG_LABEL: Record<string, string> = {
+  not_checked: 'Not checked yet this session',
   no_class: 'Not put in a class yet',
-  no_report: 'No progress report this term',
-  draft_pending: 'Report started but not sent',
+  no_report: 'No result this term',
+  draft_pending: 'Result written, not published',
   no_parent_phone: 'No parent phone number',
   no_parent_email: 'No parent email',
+  no_contact: 'No way to reach a parent',
   class_mismatch: 'Wrong class on their account',
   inactive: 'Account turned off',
   no_enrolment_type: 'Enrolment type not set',
-  withdrawn: 'Left the school / ended',
+  withdrawn: 'Left',
 };
 
 export const ROLE_META: Record<string, {

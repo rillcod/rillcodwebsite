@@ -115,6 +115,7 @@ export type UnlinkedStudentRow = {
   fullName: string;
   schoolName: string | null;
   className: string | null;
+  parentName: string | null;
   parentEmail: string | null;
   parentPhone: string | null;
   scanCode: string;
@@ -128,7 +129,7 @@ export async function listUnlinkedStudents(
 ): Promise<UnlinkedStudentRow[]> {
   let query = admin
     .from('students')
-    .select('id, user_id, full_name, school_name, school_id, current_class, section_class:section, grade_level, parent_email, parent_phone')
+    .select('id, user_id, full_name, school_name, school_id, current_class, section_class:section, grade_level, parent_name, parent_email, parent_phone')
     .not('user_id', 'is', null)
     .neq('is_deleted', true)
     .order('full_name');
@@ -160,6 +161,7 @@ export async function listUnlinkedStudents(
         fullName: s.full_name ?? 'Student',
         schoolName: s.school_name ?? null,
         className: s.current_class ?? s.section_class ?? s.grade_level ?? null,
+        parentName: s.parent_name?.trim() || null,
         parentEmail: s.parent_email ?? null,
         parentPhone: s.parent_phone ?? null,
         scanCode: code,

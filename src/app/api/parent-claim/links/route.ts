@@ -8,6 +8,7 @@ import {
   unlinkExplicitParentStudentLink,
 } from '@/lib/parents/links';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { canAccessSchool } from '@/lib/auth/school-scope';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ function inScope(profile: any, schoolId: string | null, schoolName: string | nul
 
 // GET /api/parent-claim/links
 //   ?find=parent|student&q=…  → picker search (for the "link" form)
-//   (default)                 → list current parent↔child links (?search=&page=&limit=)
+//   (default)                 → every current parent↔child link, never a cut list (?search=)
 export async function GET(req: NextRequest) {
   const guard = await requireStaff();
   if ('error' in guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
@@ -76,14 +77,10 @@ export async function GET(req: NextRequest) {
 
   // ── List current links ───────────────────────────────────────────────────
   const search = (searchParams.get('search') || '').trim();
-  const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
-
-  const { data: links, error } = await admin
+  const { data: links, error } = await allRows(admin
     .from('parent_student_links')
     .select('id, parent_id, student_id, created_at')
-    .order('created_at', { ascending: false })
-    .limit(2000);
+    .order('created_at', { ascending: false }));
   if (error) {
     console.error('[parent-claim/links] failed to load links:', error);
     return NextResponse.json({ error: 'Could not load parent links.' }, { status: 500 });
@@ -92,10 +89,14 @@ export async function GET(req: NextRequest) {
   const parentIds = [...new Set((links ?? []).map((l: any) => l.parent_id).filter(Boolean))];
   const studentRowIds = [...new Set((links ?? []).map((l: any) => l.student_id).filter(Boolean))];
 
-  const [{ data: parents }, { data: students }] = await Promise.all([
-    parentIds.length ? admin.from('portal_users').select('id, full_name, email, phone').in('id', parentIds) : Promise.resolve({ data: [] as any[] }),
-    studentRowIds.length ? admin.from('students').select('id, full_name, school_id, school_name, user_id, section').in('id', studentRowIds) : Promise.resolve({ data: [] as any[] }),
+  const [{ data: parents, error: parentsError }, { data: students, error: studentsError }] = await Promise.all([
+    fetchRowsByIds<any>(parentIds, (batch) => admin.from('portal_users').select('id, full_name, email, phone').in('id', batch)),
+    fetchRowsByIds<any>(studentRowIds, (batch) => admin.from('students').select('id, full_name, school_id, school_name, user_id, section').in('id', batch)),
   ]);
+  if (parentsError || studentsError) {
+    console.error('[parent-claim/links] failed to load names:', parentsError ?? studentsError);
+    return NextResponse.json({ error: 'Could not load parent links.' }, { status: 500 });
+  }
   const parentMap = new Map((parents ?? []).map((p: any) => [p.id, p]));
   const studentMap = new Map((students ?? []).map((s: any) => [s.id, s]));
 
@@ -124,9 +125,7 @@ export async function GET(req: NextRequest) {
       [r.parent_name, r.parent_email, r.student_name, r.school_name].some((v: any) => (v || '').toLowerCase().includes(t)));
   }
 
-  const total = rows.length;
-  const paged = rows.slice((page - 1) * limit, page * limit);
-  return NextResponse.json({ rows: paged, total });
+  return NextResponse.json({ rows, total: rows.length });
 }
 
 // POST /api/parent-claim/links  Body: { parentId, studentUserId }  — create a link.

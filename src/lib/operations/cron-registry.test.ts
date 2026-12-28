@@ -89,7 +89,11 @@ describe('cron registry', () => {
 
   it('coalesces frequent external delivery pings without throttling internal fan-out', () => {
     expect(cronAdmissionIntervalMs('process-notifications')).toBe(10 * 60_000);
-    expect(cronAdmissionIntervalMs('live-session-reminders')).toBe(15 * 60_000);
+    // A call that lands a little early is still the next one. Turning it away lost whole days of fee reminders.
+    expect(cronAdmissionIntervalMs('live-session-reminders')).toBe(12 * 60_000);
+    expect(cronAdmissionIntervalMs('invoice-reminders')).toBe((24 * 60 - 30) * 60_000);
+    // From 1 February to 1 March is only 28 days.
+    expect(cronAdmissionIntervalMs('weekly-summary')).toBeLessThan(28 * 24 * 60 * 60_000);
     expect(cronAdmissionIntervalMs('auto-generate-content')).toBeNull();
     expect(cronAdmissionIntervalMs('not-a-job')).toBeNull();
   });

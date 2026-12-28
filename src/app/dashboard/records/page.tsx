@@ -17,9 +17,12 @@ import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
 import { fetchCardConfig, buildBulkPrintHtml, openPrintWindow, type CardFieldConfig, type CardHolder } from '@/lib/cards/printCard';
-import type { ListStudent } from '@/lib/classes/class-list';
 import { loginText } from '@/lib/people/login-share';
 import { matchesPerson } from '@/lib/people/search';
+import { resultWord, type ListStudent } from '@/lib/classes/class-list';
+import type { Person as TermPerson } from '@/lib/accountability/types';
+import ParentReachOutModal from '@/components/accountability/ParentReachOutModal';
+import QuickClassPlacementModal from '@/components/accountability/QuickClassPlacementModal';
 
 type Batch = { id: string; label: string };
 type SortKey = 'registered' | 'name' | 'school' | 'klass' | 'type' | 'login' | 'batch';
@@ -38,6 +41,17 @@ const LOGIN_CHOICES = [
 const ENROLMENT = [
   { value: 'school', label: 'Partner school' }, { value: 'in_person', label: 'In person' }, { value: 'online', label: 'Online' }, { value: 'special', label: 'Special programme' },
 ];
+/** What each learner has, or still lacks, this term. Counted by Accountability, so both pages give the same answer. */
+const TERM_CHOICES: Array<{ value: string; label: string; has: (p: TermPerson) => boolean }> = [
+  { value: 'published', label: 'Result published', has: (p) => resultWord(p.reports_published, p.reports_draft) === 'Published' },
+  { value: 'draft', label: 'Result written, not published', has: (p) => resultWord(p.reports_published, p.reports_draft) === 'Draft' },
+  { value: 'no_result', label: 'No result this term', has: (p) => resultWord(p.reports_published, p.reports_draft) === 'None' },
+  { value: 'no_class', label: 'Not in a class', has: (p) => !p.class_id && !p.class_from_roster },
+  { value: 'no_contact', label: 'No way to reach a parent', has: (p) => !p.has_parent_contact && !p.has_parent_email },
+  { value: 'no_phone', label: 'No parent phone number', has: (p) => !p.has_parent_contact },
+  { value: 'no_email', label: 'No parent email', has: (p) => !p.has_parent_email },
+  { value: 'class_mismatch', label: 'Wrong class on their account', has: (p) => Boolean(p.flags?.includes('class_mismatch')) },
+];
 /** Links from before the pages were joined still open on the right people. */
 const OLD_LOGIN: Record<string, string> = { not_activated: 'none', activated: 'on' };
 
@@ -55,6 +69,8 @@ export default function RecordsPage() {
   const seesPasswords = roleHasCapability(profile?.role, 'view_registration_credentials');
   const admin = roleHasCapability(profile?.role, 'manage_users');
 
+  const seesTerm = roleHasCapability(profile?.role, 'view_accountability');
+
   const [rows, setRows] = useState<Person[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +87,12 @@ export default function RecordsPage() {
   const [fFamily, setFFamily] = useState<FamilyFilter>(() => (searchParams.get('family') as FamilyFilter) || 'all');
   const [fEnrolment, setFEnrolment] = useState(() => searchParams.get('enrolment') ?? 'all');
   const [fBatch, setFBatch] = useState(() => searchParams.get('batch') ?? 'all');
+  const [fTerm, setFTerm] = useState(() => (seesTerm ? searchParams.get('term') ?? 'all' : 'all'));
+  /** This term's facts for each learner. Read only when somebody asks a question about the term. */
+  const [termFacts, setTermFacts] = useState<Map<string, TermPerson> | null>(null);
+  const [termErr, setTermErr] = useState('');
+  const [writing, setWriting] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const [sort, setSort] = useState('registered:desc');
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -95,7 +117,7 @@ export default function RecordsPage() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (q.trim()) params.set('q', q.trim());
-    for (const [key, value] of [['type', fType], ['login', fLogin], ['school', fSchool], ['grade', fClass], ['source', fSource], ['status', fStatus], ['family', fFamily], ['enrolment', fEnrolment], ['batch', fBatch]] as const) if (value !== 'all') params.set(key, value);
+    for (const [key, value] of [['type', fType], ['login', fLogin], ['school', fSchool], ['grade', fClass], ['source', fSource], ['status', fStatus], ['family', fFamily], ['enrolment', fEnrolment], ['batch', fBatch], ['term', fTerm]] as const) if (value !== 'all') params.set(key, value);
     const qs = params.toString();
     const targetUrl = `/dashboard/records${qs ? `?${qs}` : ''}`;
     if (`${window.location.pathname}${window.location.search}` !== targetUrl) window.history.replaceState(null, '', targetUrl);
@@ -120,6 +142,18 @@ export default function RecordsPage() {
   }, [authLoading, mayOpen]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the server once, then sets what it said
   useEffect(() => { void load(); }, [load]);
+
+  const readTerm = useCallback(async () => {
+    setTermErr('');
+    try {
+      const { response, data } = await fetchActionJson<{ people: TermPerson[]; error?: string }>('/api/admin/accountability', { cache: 'no-store' }, 'This term is taking longer than expected. Please try again.', 60_000);
+      if (!response.ok || !Array.isArray(data.people)) throw new Error(data.error || 'This term could not be read.');
+      setTermFacts(new Map(data.people.map((p) => [p.id, p])));
+    } catch (e) { setTermErr(friendlyActionError(e, 'This term could not be read. Please try again.')); }
+  }, []);
+  const needsTerm = seesTerm && fTerm !== 'all' && !termFacts;
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the server once, then sets what it said
+  useEffect(() => { if (needsTerm) void readTerm(); }, [needsTerm, readTerm]);
 
   /** The saved passwords, read once. Null when they could not be read; the reader is told. */
   function readPasswords(): Promise<Map<string, string | null> | null> {
@@ -178,19 +212,21 @@ export default function RecordsPage() {
     const val = (r: Person) => (key === 'batch' ? batchLabel.get(r.batches?.[0] ?? '') : r[key]) || '';
     // Someone with no account is an enquiry. The office meets them by looking for them, not in the list of accounts.
     const asked = !admin || Boolean(q.trim()) || [fType, fStatus, fSource, fFamily].some((value) => value !== 'all');
+    const termAsked = seesTerm ? TERM_CHOICES.find((c) => c.value === fTerm) : undefined;
     return rows.filter((r) => (asked || Boolean(r.login)) && (!q.trim() || matchesPerson([r.name, r.email, r.phone, r.accountPhone, r.rcCode, r.school, r.klass, r.parentName, r.parentEmail, ...(r.batches ?? []).map((id) => batchLabel.get(id)), ...(r.siblingNames ?? []), ...(r.familyChildren ?? [])], q))
+      && (!termAsked || (r.type === 'Student' && Boolean(termFacts?.get(r.id)) && termAsked.has(termFacts!.get(r.id)!)))
       && inFamily(r, fFamily) && loginMatches(r, fLogin)
-      && (fType === 'all' || r.type === fType) && (fSchool === 'all' || r.school === fSchool) && (fClass === 'all' || r.klass === fClass)
+      && (fType === 'all' || r.type === fType) && (fSchool === 'all' || (fSchool === 'none' ? !r.school : r.school === fSchool)) && (fClass === 'all' || r.klass === fClass)
       && (fSource === 'all' || r.source === fSource) && (fStatus === 'all' || r.status === fStatus)
       && (fEnrolment === 'all' || r.enrolment === fEnrolment) && (fBatch === 'all' || Boolean(r.batches?.includes(fBatch)))).sort((a, b) => {
       const cmp = key === 'klass' ? compareClassNames(val(a), val(b)) : val(a).localeCompare(val(b), undefined, { numeric: true, sensitivity: 'base' });
       return dir === 'asc' ? cmp : -cmp;
     });
-  }, [rows, admin, q, sort, batchLabel, inFamily, fFamily, fLogin, fType, fSchool, fClass, fSource, fStatus, fEnrolment, fBatch]);
+  }, [rows, admin, q, sort, batchLabel, inFamily, fFamily, fLogin, fType, fSchool, fClass, fSource, fStatus, fEnrolment, fBatch, seesTerm, fTerm, termFacts]);
 
   const { visibleRecords, currentPage, pageCount } = cardPreviewPage(filtered, page);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- a new list starts at its first page
-  useEffect(() => { setPage(1); }, [q, sort, fFamily, fLogin, fType, fSchool, fClass, fSource, fStatus, fEnrolment, fBatch]);
+  useEffect(() => { setPage(1); }, [q, sort, fFamily, fLogin, fType, fSchool, fClass, fSource, fStatus, fEnrolment, fBatch, fTerm]);
   const chosen = filtered.filter((row) => picked.has(keyOf(row)));
   const allPicked = filtered.length > 0 && chosen.length === filtered.length;
   const working = chosen.length ? chosen : filtered;
@@ -210,7 +246,7 @@ export default function RecordsPage() {
   }
   function clearAll() {
     setQ('');
-    for (const set of [setFType, setFLogin, setFSchool, setFClass, setFSource, setFStatus, setFEnrolment, setFBatch]) set('all');
+    for (const set of [setFType, setFLogin, setFSchool, setFClass, setFSource, setFStatus, setFEnrolment, setFBatch, setFTerm]) set('all');
     setFFamily('all');
   }
 
@@ -256,6 +292,7 @@ export default function RecordsPage() {
   const listPeople = (): ListStudent[] => working.map((r) => ({
     id: r.id, full_name: r.name, kind: r.type, rc: r.rcCode || null, email: r.email || null, contact: r.phone || r.email || null,
     school_name: r.school || null, class_name: r.klass || null, programme: r.program || null, status: r.login ? LOGIN_WORD[r.login] : r.status || null, registered: r.registered ? fmtDate(r.registered) : null,
+    ...(termFacts?.get(r.id) && r.type === 'Student' ? { result: resultWord(termFacts.get(r.id)!.reports_published, termFacts.get(r.id)!.reports_draft) } : {}),
     parent_name: r.parentName ?? null, parent_email: r.parentEmail ?? null, source: r.source && r.source !== '—' ? r.source : null, batch: batchLabel.get(r.batches?.[0] ?? '') ?? null,
     family: r.type === 'Student' ? (r.parentLinked ? r.parentName || 'Parent linked' : 'No parent linked') : r.type === 'Parent' && r.familyChildren?.length ? r.familyChildren.join(', ') : null,
   }));
@@ -342,18 +379,24 @@ export default function RecordsPage() {
   const filters: PeopleFilter[] = [
     { key: 'type', label: 'Whose account', value: fType, choices: Object.keys(KIND).filter((kind) => typeCounts[kind] || kind === fType).map((kind) => ({ value: kind, label: `${KIND[kind]} (${typeCounts[kind] ?? 0})` })), onChange: setFType },
     { key: 'login', label: 'Login', value: fLogin, choices: counted(LOGIN_CHOICES, (value) => loginCounts[value], fLogin), onChange: setFLogin },
-    { key: 'school', label: 'School', value: fSchool, choices: choices(uniq('school')), onChange: setFSchool },
+    { key: 'school', label: 'School', value: fSchool, choices: [...choices(uniq('school')), ...(fSchool === 'none' || rows.some((r) => !r.school && r.login) ? [{ value: 'none', label: 'No school' }] : [])], onChange: setFSchool },
     { key: 'class', label: 'Class', value: fClass, choices: choices(uniq('klass').sort(compareClassNames)), onChange: setFClass },
     { key: 'family', label: 'Term and family', value: fFamily, onChange: (value) => setFFamily(value as FamilyFilter), choices: counted([
       { value: 'current_term', label: 'Here this year' }, { value: 'old_term', label: 'Not checked yet' }, { value: 'gone', label: 'Left' }, { value: 'linked', label: 'Parent linked' }, { value: 'unlinked', label: 'No parent linked' },
       { value: 'siblings', label: 'Has brothers or sisters' }, { value: 'qr_claim', label: 'Parent joined by code' }, { value: 'consent_form', label: 'From a consent form' },
     ], (value) => rows.filter((r) => inFamily(r, value as FamilyFilter)).length, fFamily) },
+    ...(seesTerm ? [{ key: 'term', label: 'Results and what is missing', value: fTerm, onChange: setFTerm,
+      choices: TERM_CHOICES.map(({ value, label, has }) => ({ value, label: termFacts ? `${label} (${rows.filter((r) => r.type === 'Student' && inFamily(r, fFamily) && termFacts.get(r.id) && has(termFacts.get(r.id)!)).length})` : label })) }] : []),
     { key: 'batch', label: 'Registration list', value: fBatch, choices: batches.map((b) => ({ value: b.id, label: b.label })), onChange: setFBatch },
     { key: 'enrolment', label: 'Kind of enrolment', value: fEnrolment, choices: counted(ENROLMENT, (value) => rows.filter((r) => r.enrolment === value).length, fEnrolment), onChange: setFEnrolment },
     { key: 'source', label: 'Where they came from', value: fSource, choices: choices(uniq('source')), onChange: setFSource },
     { key: 'status', label: 'Enquiry', value: fStatus, choices: choices(uniq('status', rows.filter((r) => !r.login))), onChange: setFStatus },
   ];
-  const learners = rows.filter((r) => r.type === 'Student' && r.login === 'on');
+  // A switched-off learner still has an account and counts as left, as on Monitoring.
+  const learners = rows.filter(hasLogin);
+  const pickedLearners = chosen.filter((r) => r.type === 'Student' && r.login);
+  const placeable = pickedLearners.filter((r) => hereOf(r) !== 'left');
+  const target = (r: Person) => ({ id: r.id, full_name: r.name, email: r.email || null, class_from_roster: r.klass || null, school_name: r.school || null, has_parent_email: Boolean(r.parentEmail) });
   const progress = (name: string) => (busy.startsWith(`${name}:`) ? `Sending ${busy.slice(name.length + 1)}…` : '');
 
   return (
@@ -381,7 +424,7 @@ export default function RecordsPage() {
         search={q} onSearch={setQ} kinds={{}} kind="all" total={rows.length} onKind={() => {}} hint="Name, phone, email or card"
         filters={filters} sort={sort} sorts={SORTS} onSort={setSort} onClear={clearAll}
         onPrint={() => setListOpen(true)} printing={chosen.length ? `Print ${chosen.length} picked` : 'Print a list'}
-        count={filtered.length} onRefresh={() => { setPasswords(null); setShowPw(false); void load(); }} busy={loading}
+        count={filtered.length} onRefresh={() => { setTermFacts(null); setPasswords(null); setShowPw(false); void load(); }} busy={loading}
         more={seesPasswords ? (
           <div className="flex flex-wrap items-start gap-2 border-t border-border pt-3">
             <button type="button" aria-pressed={showPw} disabled={Boolean(busy)} onClick={() => void toggleShow()} className={PLAIN_BUTTON}>{busy === 'show' ? 'Opening…' : showPw ? 'Hide passwords' : 'Show passwords'}</button>
@@ -401,10 +444,15 @@ export default function RecordsPage() {
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-foreground">
           <span className="mr-auto">{chosen.length} picked</span>
           <button type="button" onClick={() => setPicked(new Set())} className={PLAIN_BUTTON}>Clear</button>
+          {seesTerm && pickedLearners.length > 0 && <button type="button" onClick={() => setWriting(true)} className={PLAIN_BUTTON}>Message their parents</button>}
+          {seesTerm && placeable.length > 0 && <button type="button" onClick={() => setPlacing(true)} className={PLAIN_BUTTON}>Put in a class</button>}
           {admin && chosen.some((r) => r.studentRowId) && <button type="button" disabled={Boolean(busy)} className={MAIN_BUTTON}
             onClick={() => { const n = chosen.filter((r) => r.studentRowId).length; void sendMany(chosen, `Give ${n} learner${n === 1 ? '' : 's'} a new password and send it to the parent?\n\nTheir old passwords stop working.`, 'send'); }}>{progress('send') || 'New passwords and send'}</button>}
         </div>
       )}
+      {needsTerm && (termErr
+        ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground"><span>{termErr}</span><button type="button" onClick={() => void readTerm()} className={PLAIN_BUTTON}>Try again</button></div>
+        : <p role="status" className="text-sm font-semibold text-foreground">Reading this term’s results and classes…</p>)}
       {err && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
           <span>{err}</span><button type="button" onClick={() => void load()} className={PLAIN_BUTTON}>Try again</button>
@@ -415,7 +463,7 @@ export default function RecordsPage() {
         rows={visibleRecords} total={filtered.length} picked={(row) => picked.has(keyOf(row))} onPick={pick} allPicked={allPicked} onPickAll={pickAll}
         onOpen={(row) => { setShownFor(''); setOpenKey(keyOf(row)); }} onCopy={(row) => void copy(row.rcCode ?? '', `Copied ${row.rcCode}`, `${row.id}:rc`)} copied={copied}
         accountsOnly={admin} password={showPw ? (row) => passwords?.get(row.id) : undefined}
-        empty={loading ? 'Loading people…' : err ? 'The list could not be loaded.' : 'Nobody matches. Try fewer letters, or clear the filters.'}
+        empty={needsTerm && !termErr ? 'One moment…' : loading ? 'Loading people…' : err ? 'The list could not be loaded.' : 'Nobody matches. Try fewer letters, or clear the filters.'}
       />
       {pageCount > 1 && (
         <div className="flex items-center justify-center gap-3">
@@ -449,6 +497,8 @@ export default function RecordsPage() {
       )}
       {open && editing && <EditAccount person={open} onClose={() => setEditing(false)} onSaved={(change) => setRows((now) => now.map((r) => (keyOf(r) === openKey ? { ...r, ...change, status: change.login === 'on' ? 'Active' : 'Inactive', ...(r.type === 'Student' ? {} : { phone: change.accountPhone }) } : r)))} />}
       {open && choosing && <ChoosePassword person={open} onClose={() => setChoosing(false)} onSaved={(password) => keepPassword(open.id, password)} />}
+      <ParentReachOutModal isOpen={writing} onClose={() => setWriting(false)} initialPerson={pickedLearners.length === 1 ? target(pickedLearners[0]) : null} recipients={pickedLearners.map(target)} />
+      <QuickClassPlacementModal isOpen={placing} onClose={() => setPlacing(false)} students={placeable.map(target)} onPlaced={() => { setPlacing(false); setPicked(new Set()); setTermFacts(null); void load(); }} />
       {adding && <AddAccount onClose={() => setAdding(false)} onAdded={() => void load()} />}
     </div>
   );

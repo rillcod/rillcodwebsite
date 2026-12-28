@@ -311,13 +311,18 @@ export function cronInterval(name: CronJobName): number {
  * Minimum spacing for an external scheduler request before it may wake the
  * paid application container. Non-external jobs run inside an already-awake
  * container and are intentionally not throttled here.
+ *
+ * The spacing is a little shorter than the cadence. A timer never lands on the same second twice,
+ * and while the two were equal a call one second early was turned away: 15-minute jobs ran every
+ * 30 minutes, and in December 2026 the daily fee reminders lost 4 days out of 12.
  */
 export function cronAdmissionIntervalMs(name: string): number | null {
   const job = BY_NAME.get(name);
   if (!job || job.trigger !== 'external') return null;
+  const early = job.intervalMinutes > DAILY ? job.intervalMinutes / 10 : Math.min(30, job.intervalMinutes / 5);
   const minutes = Math.max(
     1,
-    job.intervalMinutes,
+    job.intervalMinutes - early,
     job.minimumAdmissionMinutes ?? 0,
   );
   return minutes * 60_000;

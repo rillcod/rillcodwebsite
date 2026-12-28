@@ -81,8 +81,9 @@ export default function ParentClaim({
   const [step, setStep] = useState<Step>(autoOpen ? 'form' : 'cta');
   const [form, setForm] = useState({
     fullName: '', email: '', phone: initialPhone, relationship: 'Guardian',
-    childGender: '' as '' | 'male' | 'female', childAge: '', childDob: '', whatsappOptIn: true,
+    childGender: '' as '' | 'male' | 'female', childAge: '', childDob: '', whatsappOptIn: true, sameName: false,
   });
+  const [nameIsChilds, setNameIsChilds] = useState(false);
   const [previewState, setPreviewState] = useState<ClaimPreviewState | null>(null);
   const [forceManualForm, setForceManualForm] = useState(false);
   /** null until the number has been checked against what we already hold. */
@@ -275,11 +276,13 @@ export default function ParentClaim({
       error: string;
       claimId: string;
       sentVia: { email: boolean; whatsapp: boolean };
+      nameIsChilds?: boolean;
     }>('/api/parent-claim/start', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, ...form }),
     });
     if (!response.ok) {
+      setNameIsChilds(Boolean(data.nameIsChilds));
       setError(response.status < 500 && data.error ? data.error : 'Could not send the verification code. Please try again.');
       return false;
     }
@@ -302,11 +305,12 @@ export default function ParentClaim({
     setError(null); setLoading(true);
     try {
       if (SKIP_OTP) {
-        const { response, data } = await fetchActionJson<ClaimCompletionResponse>('/api/parent-claim/intake', {
+        const { response, data } = await fetchActionJson<ClaimCompletionResponse & { nameIsChilds?: boolean }>('/api/parent-claim/intake', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code, ...form }),
         });
         if (!response.ok) {
+          setNameIsChilds(Boolean(data.nameIsChilds));
           setError(response.status < 500 && data.error ? data.error : 'Could not finish setting up access. Please try again.');
           return;
         }
@@ -553,8 +557,15 @@ export default function ParentClaim({
       <label className="block space-y-1.5">
         <span className="text-sm font-medium text-foreground">Your full name</span>
         <input autoFocus className={field} autoComplete="name" enterKeyHint="next" value={form.fullName}
-          onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))} />
+          onChange={e => { setNameIsChilds(false); setForm(f => ({ ...f, fullName: e.target.value, sameName: false })); }} />
+        <span className="block text-sm text-muted-foreground">Your own name, not the child&apos;s.</span>
       </label>
+      {nameIsChilds && (
+        <label className="flex min-h-11 items-center gap-3 cursor-pointer">
+          <input type="checkbox" checked={form.sameName} onChange={e => setForm(f => ({ ...f, sameName: e.target.checked }))} className="h-6 w-6 shrink-0 accent-primary" />
+          <span className="text-sm text-foreground">My child and I have the same name</span>
+        </label>
+      )}
       <div>
       <label className="block space-y-1.5">
         <span className="text-sm font-medium text-foreground">Your email</span>

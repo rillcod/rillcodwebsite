@@ -9,7 +9,7 @@ export type OfficeWorkspace =
   | 'settings';
 
 export type InboxSection = 'chats' | 'groups';
-export type SettingsSection = 'automation' | 'templates' | 'health' | 'results';
+export type SettingsSection = 'automation' | 'templates';
 
 export type OfficeSection = InboxSection | SettingsSection | null;
 
@@ -67,8 +67,6 @@ export const INBOX_SECTIONS: Array<{ key: InboxSection; label: string; hint: str
 export const SETTINGS_SECTIONS: Array<{ key: SettingsSection; label: string; hint: string }> = [
   { key: 'automation', label: 'Automatic messages', hint: 'What goes out by itself, and when' },
   { key: 'templates', label: 'Wording', hint: 'The words of the messages' },
-  { key: 'health', label: 'System check', hint: 'What stopped or failed' },
-  { key: 'results', label: 'Results', hint: 'The last 30 days' },
 ];
 
 export const OFFICE_WORKSPACE_KEYS = new Set<string>(OFFICE_WORKSPACES.map((w) => w.key));
@@ -83,9 +81,12 @@ export function parseInboxSection(value: string | null | undefined): InboxSectio
 }
 
 export function parseSettingsSection(value: string | null | undefined): SettingsSection {
-  if (value === 'templates' || value === 'health' || value === 'results') return value;
-  return 'automation';
+  return value === 'templates' ? value : 'automation';
 }
+
+/** Watching moved to Monitoring; Settings holds only what can be set. Old links and saved notices still arrive. */
+export const MONITORING_SYSTEM = '/dashboard/accountability?tab=system';
+export const movedToMonitoring = (workspace: string | null | undefined, section: string | null | undefined) => workspace === 'settings' && (section === 'health' || section === 'results');
 
 /** Map legacy / external dashboard URLs into Office Center workspace targets. */
 export function resolveOfficeTarget(href: string | null | undefined): {
@@ -103,6 +104,7 @@ export function resolveOfficeTarget(href: string | null | undefined): {
     const conversationId = url.searchParams.get('conversation') || undefined;
 
     if (path.startsWith('/dashboard/office')) {
+      if (movedToMonitoring(url.searchParams.get('workspace'), url.searchParams.get('section'))) return null;
       return {
         workspace: parseOfficeWorkspace(url.searchParams.get('workspace')),
         section:
@@ -132,8 +134,6 @@ export function resolveOfficeTarget(href: string | null | undefined): {
     if (path.includes('operations-duty') || path.includes('office-desk')) {
       return { workspace: path.includes('duty') ? 'duty' : 'desk' };
     }
-    if (path.includes('operations-health')) return { workspace: 'settings', section: 'health' };
-    if (path.includes('operations-performance')) return { workspace: 'settings', section: 'results' };
     if (path.includes('communication-templates')) return { workspace: 'settings', section: 'templates' };
     if (path.includes('automation-controls')) return { workspace: 'settings', section: 'automation' };
   } catch {

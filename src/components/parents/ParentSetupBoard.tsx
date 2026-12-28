@@ -9,11 +9,14 @@ import { fetchActionJson } from '@/lib/async-timeout';
 import { whatsappShare } from '@/lib/people/login-share';
 import { FIELD_NAME, sayValue, type ChangeRequest } from '@/lib/students/change-requests';
 import type { StoppedClaim } from '@/lib/parent-claim/stopped';
+import { NumbersToJoin } from '@/components/parents/NumbersToJoin';
+import { ParentNameFix } from '@/components/parents/ParentNameFix';
+import type { ReplyChild } from '@/lib/consent/reply-families';
+import { namedAfterChild } from '@/lib/parents/contact';
 import { StoppedParents, type ClaimWork } from '@/components/parents/StoppedParents';
 import type { ParentSetupRow, ParentStep, SchoolContacts } from '@/lib/parents/parent-setup';
 
-type Question = { leadId: string; childIndex: number; learnerId: string; parentId: string; formName: string; learnerName: string; parentName: string; sure: boolean; why: string };
-type Setup = { rows: ParentSetupRow[]; schools: SchoolContacts[]; questions: Question[]; stopped: StoppedClaim[]; changes: ChangeRequest[]; automatic: boolean | null };
+type Setup = { rows: ParentSetupRow[]; schools: SchoolContacts[]; named: ReplyChild[]; stopped: StoppedClaim[]; changes: ChangeRequest[]; automatic: boolean | null };
 
 const STEPS: Array<{ step: ParentStep; name: string; next: string }> = [
   { step: 'no_child', name: 'No child joined', next: 'Join the child first, or their page opens empty.' },
@@ -31,7 +34,7 @@ const FEW = 20;
 type Pile = 'stopped' | 'same' | 'changes' | ParentStep;
 const ASKS: Array<{ pile: Pile; name: string; next: string }> = [
   { pile: 'stopped', name: 'Started and stopped', next: 'They scanned their child’s card and stopped before the end. Check you know them, then join them.' },
-  { pile: 'same', name: 'Same child?', next: 'A parent named a child on a form, and somebody like them is in class. Is it the same child?' },
+  { pile: 'same', name: 'Which child?', next: 'These parents named a child on a form. Say which learner it is, or add the child.' },
   { pile: 'changes', name: 'Asked for a change', next: 'We keep the first answer until you say yes.' },
 ];
 
@@ -66,9 +69,16 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
   useEffect(() => { void load(); }, [load]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  // What the system will join by itself tonight is not a question for a person.
-  const questions = useMemo(() => (data?.questions ?? []).filter((q) => !q.sure), [data]);
-  const count = (p: Pile) => p === 'stopped' ? data?.stopped.length ?? 0 : p === 'same' ? questions.length : p === 'changes' ? data?.changes.length ?? 0 : rows.filter((r) => r.step === p).length;
+  const named = useMemo(() => data?.named ?? [], [data]);
+  /** What each parent wrote on a form, for a child who is not joined yet. */
+  const wrote = useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const c of named) if (c.email) out.set(c.email.toLowerCase(), [...(out.get(c.email.toLowerCase()) ?? []), c.childName]);
+    return out;
+  }, [named]);
+  // A parent under "Which child?" has one place, so they are not listed again here.
+  const inPile = useCallback((r: ParentSetupRow, p: Pile) => r.step === p && !(p === 'no_child' && wrote.has(r.email)), [wrote]);
+  const count = (p: Pile) => p === 'stopped' ? data?.stopped.length ?? 0 : p === 'same' ? named.length : p === 'changes' ? data?.changes.length ?? 0 : rows.filter((r) => inPile(r, p)).length;
   const piles = [...ASKS, ...STEPS.map((s) => ({ pile: s.step as Pile, name: s.name, next: s.next }))].filter((p) => count(p.pile) > 0 || p.pile === chosen);
   // The first pile with work in it opens by itself.
   const step: Pile = chosen ?? piles[0]?.pile ?? 'not_told';
@@ -77,8 +87,8 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
   const go = (p: Pile) => { setChosen(p); setFind(''); setPicked(new Set()); setMany(FEW); };
   const shown = useMemo(() => {
     const q = find.trim().toLowerCase();
-    return rows.filter((r) => (q ? [r.name, r.email, r.phone, r.school, ...r.children].join(' ').toLowerCase().includes(q) : r.step === step));
-  }, [rows, step, find]);
+    return rows.filter((r) => (q ? [r.name, r.email, r.phone, r.school, ...r.children].join(' ').toLowerCase().includes(q) : inPile(r, step)));
+  }, [rows, step, find, inPile]);
 
   async function act(key: string, body: object, done: (json: any) => string) {
     setBusy(key);
@@ -142,16 +152,7 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
         <h2 className="text-lg font-bold text-foreground">{pile?.name ?? 'Nothing waiting'}</h2>
         <p className="mb-3 text-sm text-muted-foreground">{pile?.next ?? 'Every parent is in place.'}</p>
         {step === 'stopped' && <StoppedParents claims={data.stopped} work={claimWork} busy={busy} />}
-        {step === 'same' && (
-          <ul className="mt-2 divide-y divide-border">
-            {questions.map((q) => (
-              <li key={`${q.leadId}:${q.childIndex}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <p className="min-w-0 text-sm"><b className="text-foreground">{q.formName}</b> on the form of {q.parentName}, <b className="text-foreground">{q.learnerName}</b> in class.<span className="block text-muted-foreground">{q.why}</span></p>
-                <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(q.learnerId, { action: 'join', leadId: q.leadId, learnerId: q.learnerId, parentId: q.parentId }, () => `${q.learnerName} is joined`)}>{busy === q.learnerId ? 'Joining…' : 'Yes, join them'}</button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {step === 'same' && <NumbersToJoin given={named} onChange={load} />}
         {step === 'changes' && (
           <ul className="mt-2 divide-y divide-border">
             {data.changes.map((c) => (
@@ -190,7 +191,8 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
                     {canMail && <input type="checkbox" aria-label={`Pick ${r.name}`} className="h-5 w-5 shrink-0 accent-primary" checked={picked.has(r.id)} disabled={!picked.has(r.id) && picked.size >= MOST} onChange={() => setPicked((old) => { const next = new Set(old); if (!next.delete(r.id)) next.add(r.id); return next; })} />}
                     <div className="min-w-0 flex-1 basis-56 text-sm">
                       <p className="break-words font-bold text-foreground">{r.name}</p>
-                      <p className="break-words text-muted-foreground">{r.children.length ? r.children.join(', ') : 'No child joined'}{r.school ? ` · ${r.school}` : ''}</p>
+                      {namedAfterChild(r.name, r.children) && <ParentNameFix parentId={r.id} onSaved={(name) => { toast.success(`${name} is saved`); void load(); }} />}
+                      <p className="break-words text-muted-foreground">{r.children.length ? `${r.children.length === 1 ? 'Child' : 'Children'}: ${r.children.join(', ')}` : wrote.has(r.email) ? `Wrote ${wrote.get(r.email)!.join(' and ')} on the form` : 'No child joined'}{r.school ? ` · ${r.school}` : ''}</p>
                       <p className="break-words text-muted-foreground">{[r.formAt && `Filled the form ${day(r.formAt)}`, r.lastMailAt ? `Last email ${day(r.lastMailAt)}` : 'No email sent yet', r.invites > 0 && `${r.invites} invitation${r.invites === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
                       {find && <p className="font-semibold text-foreground">{STEPS.find((s) => s.step === r.step)?.name}</p>}
                     </div>

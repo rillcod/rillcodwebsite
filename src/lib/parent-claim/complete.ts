@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/supabase';
 import { resolveStudentFromCode } from './resolve';
 import { looseNameMatch } from './name-match';
+import { namedAfterChild, NAME_IS_THE_CHILDS } from '@/lib/parents/contact';
 import { provisionParentAndLinkChild, autoLinkSiblings } from './provision';
 import { reconcileLeadWithCrm } from '@/lib/crm/reconcile-lead';
 import { deliverResultCheckerCredentials, type CredentialDelivery } from '@/lib/parent-claim/deliver-credentials';
@@ -49,10 +50,15 @@ export interface ClaimResult {
 export async function resolveAndGuardChild(
   admin: Db,
   code: string,
-  details: Partial<Pick<ClaimDetails, 'relationship' | 'childName'>> = {},
-): Promise<{ studentId?: string; error?: string; status?: number }> {
+  details: Partial<Pick<ClaimDetails, 'relationship' | 'childName'>> & { parentName?: string; /** The parent said they truly share the name. */ sameName?: boolean } = {},
+): Promise<{ studentId?: string; error?: string; status?: number; nameIsChilds?: boolean }> {
   const studentId = await resolveStudentFromCode(admin, code);
   if (!studentId) return { error: 'No student record matches this code.', status: 404 };
+
+  if (details.parentName && !details.sameName) {
+    const { data: child } = await admin.from('portal_users').select('full_name').eq('id', studentId).maybeSingle();
+    if (namedAfterChild(details.parentName, [child?.full_name])) return { error: NAME_IS_THE_CHILDS, status: 400, nameIsChilds: true };
+  }
 
   const childName = (details.childName ?? '').trim();
   if (childName.length >= 2) {

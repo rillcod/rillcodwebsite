@@ -2,12 +2,15 @@
 
 import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { OfficeProvider, useOffice } from '@/components/office/OfficeContext';
 import { OfficeCommandBar } from '@/components/office/OfficeCommandBar';
 import { OfficeTabs } from '@/components/office/OfficeTabs';
 import { OfficeNavigation } from '@/components/office/OfficeNavigation';
 import {
+  MONITORING_SYSTEM,
+  movedToMonitoring,
   SETTINGS_SECTIONS,
   type InboxSection,
   type OfficeWorkspace,
@@ -22,8 +25,6 @@ import { OfficeCrmPanel } from '@/components/office/OfficeCrmPanel';
 import { OfficeNewslettersPanel } from '@/components/office/OfficeNewslettersPanel';
 import { AutomationControlsPanel } from '@/components/office/AutomationControlsPanel';
 import { CommunicationTemplatesPanel } from '@/components/office/CommunicationTemplatesPanel';
-import { OperationsHealthPanel } from '@/components/office/OperationsHealthPanel';
-import { OperationsPerformancePanel } from '@/components/office/OperationsPerformancePanel';
 
 function OfficeWorkspaceBody() {
   const { workspace, section, caseId, setWorkspace } = useOffice();
@@ -46,8 +47,6 @@ function OfficeWorkspaceBody() {
           onSelect={(key) => setWorkspace('settings', key as SettingsSection)} />
         {settingsSection === 'automation' ? <AutomationControlsPanel embedded /> : null}
         {settingsSection === 'templates' ? <CommunicationTemplatesPanel embedded /> : null}
-        {settingsSection === 'health' ? <OperationsHealthPanel embedded /> : null}
-        {settingsSection === 'results' ? <OperationsPerformancePanel embedded /> : null}
       </div>
     );
   }
@@ -57,6 +56,9 @@ function OfficeWorkspaceBody() {
 function OfficeCenterInner() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
   const { workspace, summary, duty, setWorkspace } = useOffice();
+  const router = useRouter(), params = useSearchParams();
+  const moved = movedToMonitoring(params.get('workspace'), params.get('section'));
+  useEffect(() => { if (moved) router.replace(MONITORING_SYSTEM); }, [moved, router]);
 
   useEffect(() => {
     const shortcuts: Record<string, () => void> = {
@@ -67,7 +69,7 @@ function OfficeCenterInner() {
       '5': () => setWorkspace('feedback'),
       '6': () => setWorkspace('crm'),
       '7': () => setWorkspace('newsletters'),
-      '8': () => setWorkspace('settings', 'health'),
+      '8': () => setWorkspace('settings'),
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -124,7 +126,7 @@ function OfficeCenterInner() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {[['Accountability', '/dashboard/accountability'], ['Partnerships', '/dashboard/partnerships'], ['Finance', '/dashboard/finance']].map(([label, href]) => (
+            {[['Monitoring', '/dashboard/accountability'], ['Partnerships', '/dashboard/partnerships'], ['Finance', '/dashboard/finance']].map(([label, href]) => (
               <Link key={href} href={href} className="hidden min-h-11 items-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted lg:inline-flex">
                 {label}
               </Link>
@@ -149,7 +151,7 @@ function OfficeCenterInner() {
             { key: 'feedback', label: 'Feedback' },
             { key: 'crm', label: 'Contacts' },
             { key: 'duty', label: 'Duty' },
-            { key: 'settings', label: 'Settings', badge: summary?.failedMessages },
+            { key: 'settings', label: 'Settings' },
           ]} />
         </div>
 

@@ -330,7 +330,8 @@ function transformStatsForAdmin(stats: any) {
     { label: 'School Accounts', value: stats.totalPartners || 0, icon: ShieldCheckIcon, gradient: 'from-primary to-primary' },
     { label: 'Active Teachers', value: stats.totalTeachers || 0, icon: AcademicCapIcon, gradient: 'from-primary to-primary' },
     { label: stats.studentsToCheck ? `Students here this year. ${stats.studentsToCheck} not checked yet` : 'Students here this year', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary' },
-    { label: 'Graded Results', value: stats.totalGraded || 0, icon: ChartBarIcon, gradient: 'from-primary to-primary' },
+    // Exams and homework, not report cards. Those are counted on Monitoring.
+    { label: `Marked this term: ${stats.gradedCbt || 0} exams, ${stats.gradedAssignments || 0} assignments`, value: stats.totalGraded || 0, icon: ChartBarIcon, gradient: 'from-primary to-primary' },
   ];
 }
 

@@ -103,7 +103,7 @@ async function recordOutcome(input: {
             title: `A background job needs attention: ${jobLabel(input.jobName)}`,
             message: `${failures} consecutive failures. ${input.error || `HTTP ${input.statusCode}`}`.slice(0, 500),
             type: 'warning',
-            action_url: '/dashboard/office?workspace=settings&section=health',
+            action_url: '/dashboard/accountability?tab=system',
             is_read: false,
             created_at: now,
             updated_at: now,

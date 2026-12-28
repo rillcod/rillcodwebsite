@@ -1289,7 +1289,7 @@ export async function PATCH(
     // Shared rule with pass-around and paste. Two matching words are not enough:
     // "Samuel Osahon Bello" is not "Samuel Osahon Agha".
     const findNearSchoolDuplicates = (inputName: string) =>
-      rankLearners(inputName, existingPool, { limit: 6 }).filter((m) => m.level !== 'maybe');
+      rankLearners(inputName, existingPool, { limit: 6, lookalikes: true }).filter((m) => m.level !== 'maybe');
 
     for (const rawLine of quickLines) {
       // Optional inline email support: "Ada Okafor, ada@school.com" or "Ada Okafor <ada@school.com>"

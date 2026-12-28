@@ -146,6 +146,9 @@ export function withRegisteredCronJobs(rows: Array<Record<string, unknown>>): Cr
     .sort((a, b) => a.job_name.localeCompare(b.job_name));
 }
 
+/** After a month nobody will send that reminder or remake that week. It is history, not something to do. */
+const tooOldToAct = (at: string | null | undefined, now: number) => Boolean(at) && now - Date.parse(at!) > 30 * 86_400_000;
+
 export type FinanceAutomationStateRow = {
   id: string;
   stream: string;
@@ -169,7 +172,7 @@ function financeWorkKey(row: FinanceAutomationStateRow): string {
  * Keep only the latest state for each stream/entity/stage/channel and surface
  * retry-limit skips because they represent paused work, not a successful skip.
  */
-export function currentFinanceIncidents(rows: FinanceAutomationStateRow[]): FinanceAutomationStateRow[] {
+export function currentFinanceIncidents(rows: FinanceAutomationStateRow[], now = Date.now()): FinanceAutomationStateRow[] {
   const latest = new Map<string, FinanceAutomationStateRow>();
   for (const row of [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))) {
     const key = financeWorkKey(row);
@@ -177,6 +180,7 @@ export function currentFinanceIncidents(rows: FinanceAutomationStateRow[]): Fina
   }
 
   return [...latest.values()]
+    .filter((row) => !tooOldToAct(row.created_at, now))
     .filter((row) => {
       const status = String(row.status || '').toLowerCase();
       return status === 'failed' || (status === 'skipped' && /retry[_ -]?limit/i.test(row.error || ''));
@@ -223,11 +227,12 @@ export type GenerationIncident = {
   generatedAt: string | null;
 };
 
-export function generationIncidentsFromPlans(rows: any[]): GenerationIncident[] {
+export function generationIncidentsFromPlans(rows: any[], now = Date.now()): GenerationIncident[] {
   return rows.flatMap((row) => {
     const errors = row?.metadata?.last_generation_errors;
     if (!errors || typeof errors !== 'object') return [];
     const generatedAt = typeof errors.generated_at === 'string' ? errors.generated_at : null;
+    if (tooOldToAct(generatedAt, now)) return [];
     return ['lessons', 'slides', 'flashcards', 'assignments', 'projects']
       .filter((key) => Array.isArray((errors as Record<string, unknown>)[key]) && ((errors as Record<string, unknown>)[key] as unknown[]).length > 0)
       .map((key) => ({

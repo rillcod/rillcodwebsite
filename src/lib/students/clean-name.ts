@@ -14,6 +14,9 @@ const INDEX_PREFIX = /^\s*\d+\s*[.)\-]\s*/; // "34. ", "7) ", "3 - "
 // the learner's printed report card. Bullets and dashes come from pasted lists.
 const LEADING_JUNK = /^[\s|•·●*#>+_=~–—-]+/;
 
+/** The same marks left at the end: "Ada Bello -" is what a list with an empty last column gives. */
+const TRAILING_JUNK = /[\s|•·●*#>+_=~–—,;:-]+$/;
+
 /** Title-case one name token, keeping hyphens and apostrophes ("Mary-Jane", "O'Brien"). */
 function titleCaseToken(token: string): string {
   return token
@@ -38,6 +41,7 @@ export function cleanStudentName(raw: string | null | undefined): string {
   // Before the index prefix, so "| 3. Alvin" loses both.
   s = s.replace(LEADING_JUNK, '');
   s = s.replace(INDEX_PREFIX, '');
+  s = s.replace(TRAILING_JUNK, '');
   s = s.replace(/\s+/g, ' ').trim();
   // Trailing standalone disambiguator number appended by bulk register when a name
   // collided ("Uche Sunday 5" → "Uche Sunday", "Tara Momah 5" → "Tara Momah"). Only a
