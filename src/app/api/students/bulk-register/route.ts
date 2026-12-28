@@ -19,6 +19,7 @@ import {
   findSchoolNameKeyConflicts,
   loadSchoolStudentsForNameCheck,
   registerCreatedNameInMaps,
+  findLookalikes,
 } from '@/lib/students/duplicate-name-barricade';
 import { reinstateStudentToClass } from '@/lib/students/reinstate-to-class';
 import { findAuthUserIdByEmail } from '@/lib/auth/list-all-users';
@@ -33,6 +34,8 @@ interface StudentEntry {
   class_id?: string | null; // selected canonical section for this student's grade band
   gender?: string | null;
   duplicate_exception_reason?: string | null;
+  /** The learner already in this school that a person said this is. */
+  same_as_id?: string | null;
 }
 
 type ResolvedClass = BulkResolvedClass;
@@ -312,8 +315,24 @@ export async function POST(request: Request) {
 
       // Same-school name duplicate — prefer reinstate into the selected class (keeps records
       // + moves ownership/authorship) instead of creating a second account.
-      const nameDup = findNameDuplicate(nameMaps, full_name);
-      if (nameDup && !hasDuplicateException) {
+      // Only a learner of this school can be named, whatever the page sent.
+      const sameChild = student.same_as_id ? existingStudents.find((s) => s.id === student.same_as_id) : undefined;
+      if (student.same_as_id && !sameChild) {
+        results.push({ full_name, email, password, class_name, status: 'failed', error: 'The learner you chose is no longer in this school. Check the name again.' });
+        continue;
+      }
+      const nameDup = sameChild ? { kind: 'key' as const, hit: sameChild } : findNameDuplicate(nameMaps, full_name);
+      if (!nameDup && !hasDuplicateException) {
+        const near = findLookalikes(existingStudents, full_name);
+        if (near.length) {
+          results.push({
+            full_name, email, password, class_name, status: 'skipped',
+            error: `Not added yet. This may be ${near.map((s) => s.full_name).join(' or ')}, already in this school. Add the name again and say if it is the same child.`,
+          });
+          continue;
+        }
+      }
+      if (nameDup && (sameChild || !hasDuplicateException)) {
         let destClassId: string | null = class_id || batchClassId || null;
         let destGrade: string | null = null;
         try {

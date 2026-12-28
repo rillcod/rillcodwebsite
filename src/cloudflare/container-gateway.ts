@@ -89,6 +89,9 @@ const CONTAINER_ENV_KEYS = [
   "BILLING_LINK_SECRET",
   "BILLING_LINK_LEGACY_UNTIL",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
+  // Parents in the office's Google Contacts.
+  "GOOGLE_CONTACTS_CLIENT_ID",
+  "GOOGLE_CONTACTS_CLIENT_SECRET",
 ] as const;
 
 type GatewayEnv = {

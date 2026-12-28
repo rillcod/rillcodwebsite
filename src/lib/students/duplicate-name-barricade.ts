@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanStudentName, duplicateNameKey } from '@/lib/students/clean-name';
+import { rankLearners } from '@/lib/students/learner-match';
 
 /**
  * True when one name's words are wholly contained in the other's, sharing at
@@ -228,6 +229,14 @@ export function findNameDuplicate(
     }
   }
   return null;
+}
+
+/**
+ * Learners whose name may be a badly copied spelling of this one. Never decided by
+ * the system: brothers and sisters can look alike too, so a person is asked.
+ */
+export function findLookalikes(existing: readonly ExistingNameHit[], fullName: string): ExistingNameHit[] {
+  return rankLearners(fullName, existing, { lookalikes: true, limit: 3 }).filter((m) => m.level === 'likely').map((m) => m.learner);
 }
 
 export function duplicateBlockMessage(kind: NameDuplicateKind, fullName: string, hit: ExistingNameHit): string {

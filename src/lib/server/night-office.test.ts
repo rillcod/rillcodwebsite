@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
 import { classesToPutAway, nightNote } from './night-office';
 
 const terms = [{ start_date: '2026-09-01', end_date: '2026-12-20' }, { start_date: '2027-01-08', end_date: '2027-04-15' }];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildNameLookupMaps,
+  findLookalikes,
   findNameDuplicate,
   registerCreatedNameInMaps,
 } from './duplicate-name-barricade';
@@ -92,5 +93,14 @@ describe('near-duplicate must not block legitimate siblings or twins', () => {
 
   it('allows siblings sharing a surname and a middle name', () => {
     expect(findNameDuplicate(roster('Ebenyi Excel Munachi'), 'Ebenyi Ebenezer Edidiong')).toBeNull();
+  });
+
+  it('asks about a badly copied name, and never decides it', () => {
+    const roll = [
+      { id: 'a', full_name: 'Zubaidat Balogun', email: '' }, { id: 'b', full_name: 'Tobi Balogun', email: '' }, { id: 'c', full_name: 'Chidi Eze', email: '' },
+    ];
+    expect(findNameDuplicate(buildNameLookupMaps(roll), 'Zubiadat Balogun')).toBeNull();
+    expect(findLookalikes(roll, 'Zubiadat Balogun').map((s) => s.id)).toEqual(['a']);
+    expect(findLookalikes(roll, 'Kemi Adeyemi')).toEqual([]);
   });
 });

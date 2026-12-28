@@ -1,4 +1,5 @@
 import { applyFill, loadSettling } from '@/lib/classes/settle-server';
+import { updateEveryGoogle } from '@/lib/server/google-contacts';
 import { stillInside } from '@/lib/classes/still-inside';
 import { logAudit } from '@/lib/audit/log';
 import { makeMissingCards } from '@/lib/cards/missing-cards';
@@ -203,6 +204,7 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   await attempt(() => straightenForms(db), 0);
   const { joined, ask } = await attempt(() => joinFormFamilies(db), { joined: 0, ask: 0 });
   await attempt(() => joinEmailsToPeople(db), 0);
+  await attempt(() => updateEveryGoogle(db), undefined);
   await attempt(async () => { await db.from('email_copies').delete().lt('created_at', new Date(now.getTime() - 60 * DAY).toISOString()); }, undefined);
   const callParents = await attempt(async () => (await loadParentSetup(db, now.getTime())).rows.filter((r) => r.step === 'call' || r.step === 'not_delivered').length, 0);
   // The tidy-up job has just run; its own count is used, but never an old one.

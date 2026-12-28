@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { GoogleContacts } from '@/components/parents/GoogleContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
 import { buildWhatsAppShareHref, normalizeWhatsAppPhone } from '@/lib/finance/smart-communication';
@@ -138,6 +139,7 @@ export function PhoneContacts() {
           {!!book?.contacts.length && <button type="button" className={PLAIN_BUTTON} onClick={() => { setAfter(false); setOpen(true); }}>See the list</button>}
         </div>
       )}
+      <GoogleContacts onUpdated={load} />
       {open && book && <ContactList book={book} oneClass={false} canChange={canChange} after={after} title={title} scope={{}}
         onClose={() => setOpen(false)} onReload={load} onSave={async (list, name) => { const done = await save(list, name); if (done) setAfter(true); }}
         onMark={(phone, on) => setBook({ ...book, contacts: book.contacts.map((c) => (c.phone === phone ? { ...c, onWhatsApp: on } : c)) })} />}

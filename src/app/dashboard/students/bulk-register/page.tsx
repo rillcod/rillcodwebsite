@@ -2,6 +2,7 @@
 'use client';
 
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { SameChildQuestion, type AlreadyHere } from '@/components/people/SameChildQuestion';
 import { printHtml } from '@/lib/print/print-document';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
@@ -81,6 +82,8 @@ function makeEmail(firstName: string, taken: Set<string>, skipEmail?: string): s
   return `${base}${digits}_${i}@rillcod.com`.toLowerCase();
 }
 
+const plainName = (name: unknown) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 // ─── Core parser ─────────────────────────────────────────────────────────────
 
 interface GeneratedStudent {
@@ -94,6 +97,8 @@ interface GeneratedStudent {
   gender?: 'male' | 'female' | '';
   duplicate_exception_reason?: string;
   duplicate_exception_confirmed?: boolean;
+  /** The learner already in the school that this name is. */
+  same_as_id?: string;
 }
 
 interface RegisterResult extends GeneratedStudent {
@@ -330,6 +335,7 @@ export default function BulkRegisterPage() {
   const [dbDupNames, setDbDupNames] = useState<Set<string>>(new Set()); // names already in DB at selected school
   const [dbSwapNames, setDbSwapNames] = useState<Map<string, string>>(new Map()); // incoming name → existing swapped name
   const [dbDupNameKeys, setDbDupNameKeys] = useState<Set<string>>(new Set()); // normalized keys (order/casing/disambiguator)
+  const [dbExisting, setDbExisting] = useState<Map<string, AlreadyHere[]>>(new Map()); // incoming name → learners it may already be
   const [checkingDups, setCheckingDups] = useState(false);
   const [activeTab, setActiveTab] = useState<'register' | 'vault' | 'unified'>('register');
   const [isSingleModalOpen, setIsSingleModalOpen] = useState(false);
@@ -1434,8 +1440,11 @@ export default function BulkRegisterPage() {
         const dupSet = new Set<string>();
         const swapMap = new Map<string, string>();
         const keySet = new Set<string>();
+        const existing = new Map<string, AlreadyHere[]>();
+        for (const c of data.looksLike ?? []) existing.set(plainName(c.full_name), c.existing);
         for (const c of data.nameConflicts ?? []) {
-          const norm = String(c.full_name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+          const norm = plainName(c.full_name);
+          if (norm && c.existing_id) existing.set(norm, [{ id: c.existing_id, full_name: c.existing_full_name }]);
           if (c.name_key) keySet.add(c.name_key);
           if (c.kind === 'swap') {
             if (norm) swapMap.set(norm, c.existing_full_name);
@@ -1446,6 +1455,7 @@ export default function BulkRegisterPage() {
         setDbDupNames(dupSet);
         setDbSwapNames(swapMap);
         setDbDupNameKeys(keySet);
+        setDbExisting(existing);
 
         const emailConflicts = new Map<string, { full_name: string; role: string }>();
         for (const c of data.emailConflicts ?? []) {
@@ -1482,7 +1492,9 @@ export default function BulkRegisterPage() {
 
   /** Update a single field on one row. */
   function updateField(id: number, field: keyof GeneratedStudent, value: string) {
-    setPreview((prev) => prev.map((r) => r.id === id ? { ...r, [field]: value } : r));
+    // An answer about the old name says nothing about a new one.
+    const forget = field === 'full_name' ? { same_as_id: undefined, duplicate_exception_confirmed: undefined, duplicate_exception_reason: undefined } : {};
+    setPreview((prev) => prev.map((r) => r.id === id ? { ...r, ...forget, [field]: value } : r));
   }
 
   /**
@@ -1509,6 +1521,10 @@ export default function BulkRegisterPage() {
       duplicate_exception_confirmed: confirmed,
       duplicate_exception_reason: confirmed ? (row.duplicate_exception_reason ?? '') : undefined,
     } : row));
+  }
+
+  function answerSameChild(id: number, answer: Pick<GeneratedStudent, 'same_as_id' | 'duplicate_exception_confirmed' | 'duplicate_exception_reason'>) {
+    setPreview((prev) => prev.map((row) => row.id === id ? { ...row, same_as_id: undefined, duplicate_exception_confirmed: undefined, duplicate_exception_reason: undefined, ...answer } : row));
   }
 
   function removeRow(id: number) {
@@ -1585,6 +1601,7 @@ export default function BulkRegisterPage() {
     setDbDupNames(new Set());
     setDbSwapNames(new Map());
     setDbDupNameKeys(new Set());
+    setDbExisting(new Map());
     setDbEmailConflicts(new Map());
     setStep('preview');
   }, [
@@ -1825,7 +1842,8 @@ export default function BulkRegisterPage() {
       || (!!key && dbDupNameKeys.has(key))
       || (!!key && (batchNameCounts.get(key) ?? 0) > 1);
   };
-  const unresolvedNameExceptions = preview.filter((row) => hasNameConflict(row) && (
+  const alreadyHere = (row: GeneratedStudent) => dbExisting.get(plainName(row.full_name));
+  const unresolvedNameExceptions = preview.filter((row) => (hasNameConflict(row) || alreadyHere(row)) && !row.same_as_id && (
     !row.duplicate_exception_confirmed || (row.duplicate_exception_reason?.trim().length ?? 0) < 10
   ));
   const incompleteRows = preview.filter((r) => !r.full_name.trim() || !r.email.trim());
@@ -2485,9 +2503,9 @@ Yusuf Ibrahim SS1A`}
                       <div className="flex items-start gap-2">
                         <ExclamationTriangleIcon className="w-4 h-4 text-yellow-600 dark:text-yellow-400 shrink-0 mt-0.5" />
                         <div className="space-y-1">
-                          <p className="text-yellow-600 dark:text-yellow-400 font-bold">{dbDupNames.size} name{dbDupNames.size !== 1 ? 's' : ''} already exist at this school:</p>
+                          <p className="text-yellow-600 dark:text-yellow-400 font-bold">{dbDupNames.size} name{dbDupNames.size !== 1 ? 's are' : ' is'} already in this school:</p>
                           <p className="text-yellow-700 dark:text-yellow-300 font-mono">{[...dbDupNames].map(n => preview.find(s => s.full_name.trim().toLowerCase() === n)?.full_name ?? n).join(', ')}</p>
-                          <p className="text-yellow-600/80 dark:text-yellow-400/80">For a genuine twin or different child, confirm the exception on that student row and enter a distinguishing reason. Otherwise remove the duplicate row.</p>
+                          <p className="text-yellow-600/80 dark:text-yellow-400/80">Answer the question under each of these names in the list.</p>
                         </div>
                       </div>
                     </div>
@@ -2508,7 +2526,7 @@ Yusuf Ibrahim SS1A`}
                               );
                             })}
                           </div>
-                          <p className="text-rose-700/60 dark:text-rose-300/60">This usually means the same student's first and last name were reversed. Confirm a per-student exception only for a genuine twin or different child.</p>
+                          <p className="text-rose-700/60 dark:text-rose-300/60">Usually the first and last names were written the other way round. Answer the question under each of these names in the list.</p>
                         </div>
                       </div>
                     </div>
@@ -2585,7 +2603,14 @@ Yusuf Ibrahim SS1A`}
                                     <span className="shrink-0 px-1.5 py-0.5 bg-yellow-500/20 border border-yellow-500/40 text-yellow-600 dark:text-yellow-400 text-[9px] font-black uppercase tracking-tight rounded-xl" title="Already registered at this school">EXISTS</span>
                                   )}
                                 </div>
-                                {nameConflict && (
+                                {alreadyHere(s) ? (
+                                  <SameChildQuestion options={alreadyHere(s)!} sameId={s.same_as_id} different={!!s.duplicate_exception_confirmed}
+                                    onSame={(learner) => answerSameChild(s.id, { same_as_id: learner.id })}
+                                    onDifferent={() => answerSameChild(s.id, { duplicate_exception_confirmed: true, duplicate_exception_reason: nameConflict ? '' : 'Asked while adding: a different child' })}
+                                    onUndo={() => answerSameChild(s.id, {})}>
+                                    {nameConflict && <><input aria-label="How are they different?" className={inp} value={s.duplicate_exception_reason ?? ''} onChange={(e) => updateField(s.id, 'duplicate_exception_reason', e.target.value)} placeholder="How are they different? For example: twin sister" />{(s.duplicate_exception_reason?.trim().length ?? 0) < 10 && <p>Write how they are different, in 10 letters or more.</p>}</>}
+                                  </SameChildQuestion>
+                                ) : nameConflict && (
                                   <div className="mt-2 space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2">
                                     <label className="flex items-center gap-2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                                       <input type="checkbox" checked={!!s.duplicate_exception_confirmed} onChange={(e) => updateDuplicateException(s.id, e.target.checked)} className="accent-amber-500" />
@@ -2691,7 +2716,14 @@ Yusuf Ibrahim SS1A`}
                             </div>
                             <div className="space-y-2">
                               <input className={inp} value={s.full_name} onChange={(e) => updateField(s.id, 'full_name', e.target.value)} onBlur={(e) => onNameBlur(s.id, e.target.value)} placeholder="Full Name" />
-                              {nameConflict && (
+                              {alreadyHere(s) ? (
+                                <SameChildQuestion options={alreadyHere(s)!} sameId={s.same_as_id} different={!!s.duplicate_exception_confirmed}
+                                  onSame={(learner) => answerSameChild(s.id, { same_as_id: learner.id })}
+                                  onDifferent={() => answerSameChild(s.id, { duplicate_exception_confirmed: true, duplicate_exception_reason: nameConflict ? '' : 'Asked while adding: a different child' })}
+                                  onUndo={() => answerSameChild(s.id, {})}>
+                                  {nameConflict && <><input aria-label="How are they different?" className={inp} value={s.duplicate_exception_reason ?? ''} onChange={(e) => updateField(s.id, 'duplicate_exception_reason', e.target.value)} placeholder="How are they different? For example: twin sister" />{(s.duplicate_exception_reason?.trim().length ?? 0) < 10 && <p>Write how they are different, in 10 letters or more.</p>}</>}
+                                </SameChildQuestion>
+                              ) : nameConflict && (
                                 <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2">
                                   <label className="flex items-center gap-2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                                     <input type="checkbox" checked={!!s.duplicate_exception_confirmed} onChange={(e) => updateDuplicateException(s.id, e.target.checked)} className="accent-amber-500" />
@@ -2700,7 +2732,7 @@ Yusuf Ibrahim SS1A`}
                                   {s.duplicate_exception_confirmed && <input className={inp} value={s.duplicate_exception_reason ?? ''} onChange={(e) => updateField(s.id, 'duplicate_exception_reason', e.target.value)} placeholder="Reason (minimum 10 characters)" />}
                                 </div>
                               )}
-                              <div className="flex gap-2">
+                              <div className="flex flex-wrap gap-2">
                                 <select className={`${inp} font-mono w-28 ${!incomplete && !(s.class_name ?? '').trim() ? 'border-rose-500/60 bg-rose-500/5' : ''}`} value={s.class_name ?? ''} onChange={(e) => updateField(s.id, 'class_name', e.target.value)}>
                                   <option value="">Grade</option>
                                   {SINGLE_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
@@ -2710,7 +2742,7 @@ Yusuf Ibrahim SS1A`}
                                   <option value="male">Male</option>
                                   <option value="female">Female</option>
                                 </select>
-                                <div className="relative flex-1">
+                                <div className="relative w-full">
                                   <input className={`${inp} font-mono pr-6 ${emailDup ? 'border-rose-500/60 bg-rose-500/5 text-rose-700 dark:text-rose-300' : 'text-primary'}`} value={s.email} onChange={(e) => updateField(s.id, 'email', e.target.value)} placeholder="Email" />
                                   {emailDup && <ExclamationTriangleIcon className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />}
                                 </div>
@@ -2764,7 +2796,7 @@ Yusuf Ibrahim SS1A`}
                     <button
                       onClick={handleRegister}
                       disabled={registering || dups.size > 0 || dbEmailConflicts.size > 0 || unresolvedNameExceptions.length > 0 || missingGradeRows.length > 0 || studentsMissingSection.length > 0 || checkingDups || validCount === 0}
-                      className="w-full rounded-xl bg-[#7a0606] px-3 py-3 text-sm font-bold leading-snug text-foreground transition-colors hover:bg-[#9a0808] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="w-full rounded-xl bg-[#7a0606] px-3 py-3 text-sm font-bold leading-snug text-white transition-colors hover:bg-[#9a0808] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {registering
                         ? `Registering ${registerProgress?.done ?? 0} / ${registerProgress?.total ?? validCount}…`
@@ -2775,7 +2807,7 @@ Yusuf Ibrahim SS1A`}
                             : dbEmailConflicts.size > 0
                               ? 'Fix email conflicts first'
                               : unresolvedNameExceptions.length > 0
-                                ? 'Confirm twins & enter a reason'
+                                ? `Answer ${unresolvedNameExceptions.length} name question${unresolvedNameExceptions.length !== 1 ? 's' : ''} first`
                                 : missingGradeRows.length > 0
                                   ? 'Set a grade for every student'
                                   : studentsMissingSection.length > 0

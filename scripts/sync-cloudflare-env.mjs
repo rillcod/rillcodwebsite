@@ -89,6 +89,9 @@ const SECRET_KEYS = [
   "BILLING_LINK_SECRET",
   "BILLING_LINK_LEGACY_UNTIL",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
+  // Parents in the office's Google Contacts.
+  "GOOGLE_CONTACTS_CLIENT_ID",
+  "GOOGLE_CONTACTS_CLIENT_SECRET",
   // Meta WhatsApp Cloud API. WHATSAPP_APP_SECRET signs inbound webhooks — without
   // it every unsigned webhook is rejected, so inbound WhatsApp goes dark.
   "WHATSAPP_APP_SECRET",

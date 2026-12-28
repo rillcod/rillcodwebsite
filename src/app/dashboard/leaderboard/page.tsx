@@ -198,7 +198,7 @@ export default function LeaderboardPage() {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`px-4 py-1.5 rounded-xl text-xs font-bold uppercase transition-all ${filter === f ? 'bg-[#7a0606] text-foreground' : 'bg-card shadow-sm border border-border text-muted-foreground hover:text-foreground'}`}
+                className={`px-4 py-1.5 rounded-xl text-xs font-bold uppercase transition-all ${filter === f ? 'bg-[#7a0606] text-white' : 'bg-card shadow-sm border border-border text-muted-foreground hover:text-foreground'}`}
               >
                 {f === 'all' ? '🌍 All Schools' : '🏫 My School'}
               </button>

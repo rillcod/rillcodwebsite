@@ -440,7 +440,7 @@ export default function StaffQRScanner() {
 
                   {/* Scan next */}
                   <button onClick={scanNext}
-                    className="w-full py-3 bg-[#7a0606]/80 hover:bg-[#7a0606] text-foreground text-sm font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2">
+                    className="w-full py-3 bg-[#7a0606]/80 hover:bg-[#7a0606] text-white text-sm font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2">
                     <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4" stroke="currentColor" strokeWidth="2">
                       <path d="M4 4v5h5M20 20v-5h-5M4 9a9 9 0 0115.8-4.8M20 15a9 9 0 01-15.8 4.8" strokeLinecap="round"/>
                     </svg>

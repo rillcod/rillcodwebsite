@@ -4,6 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { duplicateNameKey } from '@/lib/students/clean-name';
 import {
   buildNameLookupMaps,
+  findLookalikes,
   findNameDuplicate,
   findSchoolNameKeyConflicts,
   loadSchoolStudentsForNameCheck,
@@ -80,11 +81,13 @@ export async function POST(request: Request) {
     const nameConflicts: Array<{
       full_name: string;
       kind: NameDuplicateKind;
+      existing_id: string;
       existing_full_name: string;
       existing_email: string;
       name_key: string;
     }> = [];
 
+    const looksLike: Array<{ full_name: string; existing: Array<{ id: string; full_name: string }> }> = [];
     const seenNorms = new Set<string>();
     for (const fullName of names) {
       if (!fullName?.trim()) continue;
@@ -92,10 +95,15 @@ export async function POST(request: Request) {
       if (seenNorms.has(norm)) continue;
       seenNorms.add(norm);
       const dup = findNameDuplicate(maps, fullName);
-      if (!dup) continue;
+      if (!dup) {
+        const near = findLookalikes(existing, fullName);
+        if (near.length) looksLike.push({ full_name: fullName.trim(), existing: near.map(({ id, full_name }) => ({ id, full_name })) });
+        continue;
+      }
       nameConflicts.push({
         full_name: fullName.trim(),
         kind: dup.kind,
+        existing_id: dup.hit.id,
         existing_full_name: dup.hit.full_name,
         existing_email: dup.hit.email,
         name_key: duplicateNameKey(fullName),
@@ -138,7 +146,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ nameConflicts, emailConflicts });
+    return NextResponse.json({ nameConflicts, looksLike, emailConflicts });
   } catch (err: any) {
     console.error('[check-duplicates]', err);
     return NextResponse.json({ error: err?.message || 'Failed to check duplicates' }, { status: 500 });
