@@ -57,3 +57,16 @@ export function planGoogle(wanted: readonly OurContact[], people: readonly Googl
   }
   return plan;
 }
+
+/** Which parents go under, or come out of, the label of each school. A parent no longer on our list keeps the labels they have. */
+export function planLabels(schoolsOf: ReadonlyMap<string, readonly string[]>, links: ReadonlyArray<{ phone: string; schools: readonly string[] }>): Map<string, { add: string[]; remove: string[] }> {
+  const out = new Map<string, { add: string[]; remove: string[] }>();
+  const at = (school: string) => { const found = out.get(school) ?? { add: [], remove: [] }; out.set(school, found); return found; };
+  for (const { phone, schools } of links) {
+    const want = schoolsOf.get(phone);
+    if (!want) continue;
+    for (const s of want) if (!schools.includes(s)) at(s).add.push(phone);
+    for (const s of schools) if (!want.includes(s)) at(s).remove.push(phone);
+  }
+  return out;
+}

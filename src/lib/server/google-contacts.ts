@@ -1,6 +1,7 @@
 import 'server-only';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { planGoogle, type GoogleLink, type GooglePerson } from '@/lib/parents/google-contacts';
+import { shortSchoolName } from '@/lib/classes/naming';
+import { planGoogle, planLabels, type GoogleLink, type GooglePerson } from '@/lib/parents/google-contacts';
 import { loadPhoneContacts, rememberSaved } from '@/lib/parents/load-phone-contacts';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 
@@ -41,6 +42,7 @@ export function googleConsentUrl(state: string): string {
 }
 
 class StoppedByGoogle extends Error {}
+class NotReady extends Error {}
 async function token(body: Record<string, string>): Promise<any> {
   const res = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: id(), client_secret: secret(), ...body }), signal: AbortSignal.timeout(20_000) });
   const json = await res.json().catch(() => ({}));
@@ -57,7 +59,7 @@ export async function connectGoogle(db: any, ownerId: string, code: string): Pro
   const claims = JSON.parse(Buffer.from(String(got.id_token ?? '').split('.')[1] || 'e30', 'base64url').toString('utf8') || '{}');
   const email = typeof claims.email === 'string' ? claims.email : null;
   const before = must(await db.from('google_contact_links').select('email').eq('owner_id', ownerId).maybeSingle()) as { email: string | null } | null;
-  must(await db.from('google_contact_links').upsert({ owner_id: ownerId, email, locked_key: lock(got.refresh_token), busy_until: null, problem: null, connected_at: new Date().toISOString(), ...(before && before.email === email ? {} : { checked_at: null, last_result: null }) }));
+  must(await db.from('google_contact_links').upsert({ owner_id: ownerId, email, locked_key: lock(got.refresh_token), busy_until: null, problem: null, connected_at: new Date().toISOString(), ...(before && before.email === email ? {} : { checked_at: null, last_result: null, labels: {} }) }));
   // Another account has none of the contacts made in the first one.
   if (before && before.email !== email) must(await db.from('google_contact_people').delete().eq('owner_id', ownerId));
   return 'on';
@@ -85,7 +87,15 @@ async function callGoogle(access: string, path: string, body?: unknown): Promise
   if (res.status === 401) throw new StoppedByGoogle(RECONNECT);
   if (res.status === 429) throw new Error('Google asked us to slow down. The rest will follow tonight.');
   if (res.status === 403) throw new Error('Google did not allow it. Check that the People API is switched on, then connect again.');
-  throw new Error('Google Contacts did not answer as expected. We will try again tonight.');
+  throw new NotReady('Google Contacts did not answer as expected. We will try again tonight.');
+}
+/** A label made a moment ago is not always ready to be filled. */
+async function whenReady<T>(work: () => Promise<T>, waits = [2_000, 5_000]): Promise<T> {
+  for (const wait of waits) {
+    try { return await work(); } catch (cause) { if (!(cause instanceof NotReady)) throw cause; }
+    await new Promise((done) => setTimeout(done, wait));
+  }
+  return work();
 }
 const parts = <T,>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
@@ -99,21 +109,28 @@ async function everybody(access: string): Promise<GooglePerson[]> {
   } while (page);
   return out;
 }
-async function labelId(access: string): Promise<string> {
+/** The person's own labels: name by id. */
+async function ownLabels(access: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
   let page = '';
   do {
     const got = await callGoogle(access, `contactGroups?${new URLSearchParams({ pageSize: '1000', ...(page ? { pageToken: page } : {}) })}`);
-    const found = (got.contactGroups ?? []).find((g: any) => g.name === LABEL && g.groupType !== 'SYSTEM_CONTACT_GROUP');
-    if (found) return found.resourceName;
+    for (const g of got.contactGroups ?? []) if (g.groupType !== 'SYSTEM_CONTACT_GROUP') out.set(g.resourceName, g.name);
     page = got.nextPageToken ?? '';
   } while (page);
-  return (await callGoogle(access, 'contactGroups', { contactGroup: { name: LABEL } })).resourceName;
+  return out;
+}
+async function labelId(access: string, labels: Map<string, string>, name: string): Promise<string> {
+  for (const [found, called] of labels) if (called === name) return found;
+  const made = (await callGoogle(access, 'contactGroups', { contactGroup: { name } })).resourceName as string;
+  labels.set(made, name);
+  return made;
 }
 
 /** Adds new parents and renames ours. Written down after every step, so a run cut short goes on where it stopped. */
 export async function updateGoogle(db: any, me: Me, now = new Date()): Promise<GoogleResult | 'busy' | 'off'> {
   const claimed = must(await db.from('google_contact_links').update({ busy_until: new Date(now.getTime() + 5 * 60_000).toISOString() })
-    .eq('owner_id', me.id).or(`busy_until.is.null,busy_until.lt.${now.toISOString()}`).select('locked_key')) as Array<{ locked_key: string }>;
+    .eq('owner_id', me.id).or(`busy_until.is.null,busy_until.lt.${now.toISOString()}`).select('locked_key, labels')) as Array<{ locked_key: string; labels: Record<string, string> | null }>;
   if (!claimed.length) return must(await db.from('google_contact_links').select('owner_id').eq('owner_id', me.id).maybeSingle()) ? 'busy' : 'off';
   const finish = async (patch: Record<string, unknown>) => { must(await db.from('google_contact_links').update({ busy_until: null, ...patch }).eq('owner_id', me.id)); };
   try {
@@ -123,7 +140,7 @@ export async function updateGoogle(db: any, me: Me, now = new Date()): Promise<G
     const book = await loadPhoneContacts(db, me, {});
     // The same rule as the phone file: a doubtful number, or somebody who asked for quiet, is not sent.
     const wanted = book.contacts.filter((c) => c.number === 'fine' && c.onWhatsApp && !c.quiet).map(({ phone, name }) => ({ phone, name }));
-    const readLinks = async () => must(await allRows<any>(db.from('google_contact_people').select('phone, resource_name, name, labelled, made_at').eq('owner_id', me.id), 1000, 'phone')) as Array<GoogleLink & { labelled: boolean }>;
+    const readLinks = async () => must(await allRows<any>(db.from('google_contact_people').select('phone, resource_name, name, labelled, schools, made_at').eq('owner_id', me.id), 1000, 'phone')) as Array<GoogleLink & { labelled: boolean; schools: string[] }>;
     const [people, links, saves] = await Promise.all([
       everybody(access), readLinks(),
       allRows<any>(db.from('phone_contact_saves').select('phone, name').eq('owner_id', me.id), 1000, 'phone').then(must) as Promise<Array<{ phone: string; name: string }>>,
@@ -144,12 +161,37 @@ export async function updateGoogle(db: any, me: Me, now = new Date()): Promise<G
       await callGoogle(access, 'people:batchUpdateContacts', { updateMask: 'names', readMask: 'names', contacts: Object.fromEntries(some.map((c) => [c.person.resourceName, { etag: c.person.etag, metadata: c.person.metadata, names: [{ givenName: c.name }] }])) });
       await write(some.map((c) => ({ phone: c.phone, name: c.name, resourceName: c.person.resourceName })));
     }
-    const after = await readLinks(), unlabelled = after.filter((l) => !l.labelled);
+    // One taken out of Google by hand is not looked for again.
+    const inGoogle = new Set(people.map((p) => p.resourceName));
+    const after = await readLinks(), there = after.filter((l) => inGoogle.has(l.resource_name) || !had.has(l.phone));
+    const unlabelled = there.filter((l) => !l.labelled);
+    const homeOf = new Map(book.classes.map((c) => [c.id, c.school_id]));
+    const schoolsOf = new Map(book.contacts.map((c) => [c.phone, [...new Set(c.classIds.map((x) => homeOf.get(x)).filter((x): x is string => !!x))]]));
+    const moves = planLabels(schoolsOf, there.map((l) => ({ phone: l.phone, schools: l.schools ?? [] })));
+    const labels = unlabelled.length || moves.size ? await ownLabels(access) : new Map<string, string>();
     if (unlabelled.length) {
-      const label = await labelId(access);
+      const label = await labelId(access, labels, LABEL);
       for (const some of parts(unlabelled, 500)) {
-        await callGoogle(access, `${label}/members:modify`, { resourceNamesToAdd: some.map((l) => l.resource_name) });
+        await whenReady(() => callGoogle(access, `${label}/members:modify`, { resourceNamesToAdd: some.map((l) => l.resource_name) }));
         for (const few of parts(some, 100)) must(await db.from('google_contact_people').update({ labelled: true }).eq('owner_id', me.id).in('phone', few.map((l) => l.phone)));
+      }
+    }
+    const kept: Record<string, string> = { ...claimed[0].labels }, linkOf = new Map(there.map((l) => [l.phone, { ...l, schools: [...(l.schools ?? [])] }]));
+    for (const school of book.schools) {
+      const move = moves.get(school.id);
+      if (!move) continue;
+      // A label somebody deleted stays deleted.
+      if (kept[school.id] && !labels.has(kept[school.id])) continue;
+      if (!kept[school.id]) {
+        kept[school.id] = await labelId(access, labels, `Rillcod ${school.code} ${shortSchoolName(school.name)}`.trim());
+        must(await db.from('google_contact_links').update({ labels: kept }).eq('owner_id', me.id));
+      }
+      const say = (phones: string[]) => phones.map((x) => linkOf.get(x)!.resource_name);
+      for (const some of parts([...move.add.map((phone) => ({ phone, on: true })), ...move.remove.map((phone) => ({ phone, on: false }))], 500)) {
+        const add = some.filter((m) => m.on).map((m) => m.phone), remove = some.filter((m) => !m.on).map((m) => m.phone);
+        await whenReady(() => callGoogle(access, `${kept[school.id]}/members:modify`, { ...(add.length ? { resourceNamesToAdd: say(add) } : {}), ...(remove.length ? { resourceNamesToRemove: say(remove) } : {}) }));
+        const rows = some.map((m) => { const l = linkOf.get(m.phone)!; l.schools = m.on ? [...l.schools, school.id] : l.schools.filter((x) => x !== school.id); return { owner_id: me.id, phone: l.phone, name: l.name, resource_name: l.resource_name, schools: l.schools }; });
+        must(await db.from('google_contact_people').upsert(rows));
       }
     }
     // They come to the phone through Google, so the phone file does not offer them again.

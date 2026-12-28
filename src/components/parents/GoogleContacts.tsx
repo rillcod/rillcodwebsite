@@ -63,7 +63,7 @@ export function GoogleContacts({ onUpdated }: { onUpdated: () => Promise<void> }
         <>
           <p className="mt-0.5 break-words text-muted-foreground">
             {status.email ? `Connected to ${status.email}. ` : 'Connected. '}
-            {busy === 'update' ? 'Sending parents to Google…' : result && status.checked_at ? `${people(result.total)} there, under the label “Rillcod parents”. Last checked ${when(status.checked_at)}.` : 'No parents sent yet.'}
+            {busy === 'update' ? 'Sending parents to Google…' : result && status.checked_at ? `${people(result.total)} there, under the label “Rillcod parents” and a label for each school. Last checked ${when(status.checked_at)}.` : 'No parents sent yet.'}
           </p>
           {result && !busy && (result.added > 0 || result.renamed > 0 || result.left > 0) && (
             <p className="mt-1 text-muted-foreground">

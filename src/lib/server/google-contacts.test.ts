@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
-const book = vi.hoisted(() => ({ contacts: [] as any[], saved: [] as string[] }));
+const book = vi.hoisted(() => ({ contacts: [] as any[], saved: [] as string[], classes: [] as any[], schools: [] as any[] }));
 vi.mock('@/lib/parents/load-phone-contacts', () => ({
-  loadPhoneContacts: async () => ({ contacts: book.contacts }),
+  loadPhoneContacts: async () => ({ contacts: book.contacts, classes: book.classes, schools: book.schools }),
   rememberSaved: async (_db: unknown, _me: unknown, _book: unknown, phones: string[]) => { book.saved = phones; },
 }));
 import { connectGoogle, lock, unlock, updateGoogle } from './google-contacts';
 
 const me = { id: 'office', role: 'admin', school_id: null }, now = new Date('2027-01-10T05:00:00Z');
-const parent = (n: number, extra = {}) => ({ phone: `23480311${String(n).padStart(5, '0')}`, name: `REG Basic4 Child ${n}`, number: 'fine', onWhatsApp: true, quiet: false, ...extra });
+const parent = (n: number, extra = {}) => ({ phone: `23480311${String(n).padStart(5, '0')}`, name: `REG Basic4 Child ${n}`, number: 'fine', onWhatsApp: true, quiet: false, classIds: [] as string[], ...extra });
 
 /** A small stand-in for the two tables and for Google. */
 function world(link: any = { owner_id: 'office', locked_key: lock('key-1'), busy_until: null }) {
@@ -34,7 +34,7 @@ function world(link: any = { owner_id: 'office', locked_key: lock('key-1'), busy
     };
     return q;
   } };
-  const google = { people: [] as any[], label: [] as string[], calls: [] as string[], token: {} as any, failAfter: 99 };
+  const google = { people: [] as any[], label: [] as string[], calls: [] as string[], token: {} as any, failAfter: 99, labelLate: 0, groups: {} as Record<string, { name: string; in: Set<string> }> };
   vi.stubGlobal('fetch', async (url: string, init?: any) => {
     const path = String(url).replace(/^https:\/\/[^/]+\//, '').split('?')[0], say = (body: any, status = 200) => new Response(JSON.stringify(body), { status });
     google.calls.push(path);
@@ -46,8 +46,8 @@ function world(link: any = { owner_id: 'office', locked_key: lock('key-1'), busy
       return say({ createdPeople: body.contacts.map((c: any) => { const p = { resourceName: `people/${google.people.length + 1}`, etag: 'e', names: [{ displayName: c.contactPerson.names[0].givenName }], phoneNumbers: c.contactPerson.phoneNumbers }; google.people.push(p); return { person: { resourceName: p.resourceName } }; }) });
     }
     if (path.endsWith('batchUpdateContacts')) { for (const [id, p] of Object.entries<any>(body.contacts)) google.people.find((x) => x.resourceName === id).names = [{ displayName: p.names[0].givenName }]; return say({}); }
-    if (path.endsWith('members:modify')) { google.label.push(...body.resourceNamesToAdd); return say({}); }
-    if (path.endsWith('contactGroups')) return say(body ? { resourceName: 'contactGroups/r' } : { contactGroups: [] });
+    if (path.endsWith('members:modify')) { if (google.labelLate-- > 0) return say({}, 404); const id = path.replace(/^v1\/|\/members:modify$/g, ''); (body.resourceNamesToAdd ?? []).forEach((x: string) => { google.groups[id].in.add(x); if (google.groups[id].name === 'Rillcod parents') google.label.push(x); }); (body.resourceNamesToRemove ?? []).forEach((x: string) => google.groups[id].in.delete(x)); return say({}); }
+    if (path.endsWith('contactGroups')) { if (!body) return say({ contactGroups: Object.entries(google.groups).map(([resourceName, g]) => ({ resourceName, name: g.name, groupType: 'USER_CONTACT_GROUP' })) }); const id = `contactGroups/${Object.keys(google.groups).length + 1}`; google.groups[id] = { name: body.contactGroup.name, in: new Set() }; return say({ resourceName: id }); }
     return say({}, 404);
   });
   return { db, tables, google };
@@ -82,6 +82,36 @@ describe('parents kept in Google Contacts', () => {
     google.failAfter = 99;
     expect(await updateGoogle(db, me, now)).toMatchObject({ added: 50, total: 250 });
     expect([google.people.length, new Set(google.label).size]).toEqual([250, 250]);
+  });
+  it('waits for a label that was only just made', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const { db, google } = world(); google.labelLate = 2; book.contacts = [parent(1)];
+    const run = updateGoogle(db, me, now);
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ added: 1, total: 1 });
+    expect(google.label).toEqual(['people/1']);
+    vi.useRealTimers();
+  });
+  it('gives each school its own label, and moves a parent when the child changes school', async () => {
+    const { db, google } = world();
+    book.schools = [{ id: 's1', name: 'Regila Model School', code: 'REG' }, { id: 's2', name: 'Hilltop School', code: 'HIL' }];
+    book.classes = [{ id: 'a', school_id: 's1' }, { id: 'b', school_id: 's2' }];
+    book.contacts = [parent(1, { classIds: ['a'] }), parent(2, { classIds: ['b'] }), parent(3, { classIds: ['a', 'b'] })];
+    const inside = () => Object.fromEntries(Object.values(google.groups).map((g) => [g.name.split(' ')[1], [...g.in].map((x) => Number(x.slice(7))).sort()]));
+    await updateGoogle(db, me, now);
+    expect(inside()).toEqual({ parents: [1, 2, 3], REG: [1, 3], HIL: [2, 3] });
+    google.calls.length = 0;
+    await updateGoogle(db, me, now);
+    expect(google.calls.some((c) => /contactGroups/.test(c))).toBe(false);
+    book.contacts[0].classIds = ['b'];
+    await updateGoogle(db, me, now);
+    expect(inside()).toEqual({ parents: [1, 2, 3], REG: [3], HIL: [1, 2, 3] });
+    // A label deleted by hand is not made again.
+    delete google.groups[Object.keys(google.groups).find((k) => google.groups[k].name.includes('REG'))!];
+    book.contacts[1].classIds = ['a'];
+    await updateGoogle(db, me, now);
+    expect(Object.keys(inside())).toEqual(['parents', 'HIL']);
+    book.classes = []; book.schools = [];
   });
   it('does not run twice at once, and says when it is not connected', async () => {
     expect(await updateGoogle(world({ owner_id: 'office', locked_key: 'x', busy_until: '2027-01-10T05:03:00Z' }).db, me, now)).toBe('busy');
