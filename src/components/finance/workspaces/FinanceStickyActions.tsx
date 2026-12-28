@@ -16,20 +16,19 @@ type Action = { href: string; label: string; icon: typeof BanknotesIcon };
  * Never duplicate the current workspace as a no-op primary action.
  */
 export function FinanceStickyActions({ workspace, role }: Props) {
-  if (!roleHasCapability(role, 'view_student_payment_status')) return null;
+  // On Fees the same places are in the row at the top, and the list needs the room.
+  if (workspace === 'paid' || !roleHasCapability(role, 'view_student_payment_status')) return null;
   const isAdmin = roleHasCapability(role, 'manage_finance');
   const isSchool = role === 'school';
 
   const invoices = { href: '/dashboard/finance?workspace=invoices&ops=invoices', label: 'Invoices', icon: DocumentTextIcon };
   const collections = { href: '/dashboard/finance?workspace=collections&ops=approvals', label: 'Collect', icon: BoltIcon };
-  const today = { href: '/dashboard/finance?workspace=today', label: 'Today', icon: BanknotesIcon };
+  const today = { href: '/dashboard/finance?workspace=paid', label: 'Fees', icon: BanknotesIcon };
   const reconcile = { href: '/dashboard/finance?workspace=reconciliation', label: 'Reconcile', icon: BoltIcon };
   const settings = { href: '/dashboard/finance?workspace=settings', label: 'Settings', icon: BanknotesIcon };
 
   let actions: Action[];
-  if (workspace === 'today') {
-    actions = isAdmin ? [invoices, collections, reconcile] : isSchool ? [invoices, settings] : [invoices];
-  } else if (workspace === 'reports') {
+  if (workspace === 'reports') {
     actions = isAdmin ? [invoices, collections, reconcile] : [today, invoices, settings];
   } else if (workspace === 'collections') {
     actions = [today, invoices, reconcile];

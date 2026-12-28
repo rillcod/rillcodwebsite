@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildContacts, classCodes, contactFile, contactState, numberLooksRight, schoolCodes, sharedGrades } from './phone-contacts';
 
-const NAMES = ['ABUNDANT GRACE MONTESSORRI SCHOOL', 'FRANEJ HIGH SCHOOL', 'FRANEJ MONTESSORI SCHOOL', 'FRANEJ MONTESSORRI SCHOOL(GRA)', 'QUINCY ACADEMY', 'QUINCY PREPARATORY SECONDARY SCHOOL', 'St Peter Catholic School', 'St. Bryan Imperial Schools', 'WINROSE GROUP OF SCHOOLS ( BASIC )', 'WINROSE GROUP OF SCHOOLS ( SECONDARY )', 'WORD OF FAITH GROUP OF SCHOOL'];
+const NAMES = ['ABUNDANT GRACE MONTESSORRI SCHOOL', 'FRANEJ HIGH SCHOOL', 'FRANEJ MONTESSORI SCHOOL', 'FRANEJ MONTESSORRI SCHOOL(GRA)', 'QUINCY ACADEMY', 'QUINCY PREPARATORY SECONDARY SCHOOL', 'St Peter Catholic School', 'St. Bryan Imperial Schools', 'WINROSE GROUP OF SCHOOLS ( BASIC )', 'WINROSE GROUP OF SCHOOLS ( SECONDARY )', 'WORD OF FAITH GROUP OF SCHOOLS'];
 
 describe('short names of schools', () => {
   const codes = schoolCodes(NAMES.map((name) => ({ id: name, name })));
   it('are never the same for two schools', () => expect(new Set(codes.values()).size).toBe(NAMES.length));
   it('read like the school', () => {
     expect(codes.get('ABUNDANT GRACE MONTESSORRI SCHOOL')).toBe('ABU');
-    expect(codes.get('WORD OF FAITH GROUP OF SCHOOL')).toBe('WOF');
+    expect(codes.get('WORD OF FAITH GROUP OF SCHOOLS')).toBe('WOF');
     expect(codes.get('FRANEJ HIGH SCHOOL')).toBe('FRAH');
     expect(codes.get('FRANEJ MONTESSORRI SCHOOL(GRA)')).toBe('FRAG');
     expect(codes.get('WINROSE GROUP OF SCHOOLS ( SECONDARY )')).toBe('WINS');

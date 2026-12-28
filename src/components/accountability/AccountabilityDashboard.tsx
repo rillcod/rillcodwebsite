@@ -23,7 +23,6 @@ import {
   AccountabilityTab, Backlog, ClassRow, Coverage, FLAG_LABEL, LearnerRecords, Person,
   SchoolAccountabilityRow, fmtDate, isStudent, isTeacher, normalizeRole, roleMeta,
 } from '@/lib/accountability/types';
-import { PaymentsWatch } from '@/components/finance/who-paid/PaymentsWatch';
 import { computeAccountabilityMetrics, downloadPeopleCsv, generateAccountabilityPdf } from '@/lib/accountability/report';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
@@ -35,7 +34,6 @@ const LABEL = 'text-[10px] font-black uppercase tracking-[0.15em] text-muted-for
 const TABS: { id: AccountabilityTab; label: string; hint: string }[] = [
   { id: 'overview', label: 'Overview', hint: 'How things stand, and what to do' },
   { id: 'schools', label: 'Schools', hint: 'Each school, and moving up a class' },
-  { id: 'payments', label: 'Who has paid', hint: 'Every school, and who wrote it down' },
   { id: 'teachers', label: 'Teachers & Classes', hint: 'Reports still waiting' },
   { id: 'people', label: 'Directory', hint: 'Find anyone, and what is missing' },
   { id: 'comms', label: 'Parents & downloads', hint: 'Message parents, PDF and CSV' },
@@ -820,6 +818,7 @@ export default function AccountabilityDashboard({
           {/* ── OVERVIEW (Streamlined Executive View) ─────────────────── */}
           {tab === 'overview' && (
             <>
+              <Link href="/dashboard/finance?workspace=paid" className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 font-semibold text-foreground hover:border-primary sm:px-5">See who has paid, in every school<span className="shrink-0 text-sm text-primary">Open Fees</span></Link>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className={`${CARD} p-5 sm:p-6 lg:col-span-4 flex flex-col justify-between`}>
                   <div>
@@ -1050,8 +1049,6 @@ export default function AccountabilityDashboard({
               </div>
             </>
           )}
-
-          {tab === 'payments' && <PaymentsWatch />}
 
           {/* ── SCHOOLS SCORECARD (Every School in DB — Zero Omissions) ── */}
           {tab === 'schools' && (

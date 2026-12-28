@@ -26,8 +26,7 @@ import ParentFinancePortal from '@/components/finance/ParentFinancePortal';
 import IndividualFinancePortal from '@/components/finance/IndividualFinancePortal';
 import { FinanceStickyActions } from '@/components/finance/workspaces/FinanceStickyActions';
 import { ReconciliationFindingsPanel } from '@/components/finance/workspaces/ReconciliationFindingsPanel';
-import { SchoolBillingDocsPanel } from '@/components/finance/ops/SchoolBillingDocsPanel';
-import { WhoPaid } from '@/components/finance/who-paid/WhoPaid';
+import { FeesHome } from '@/components/finance/who-paid/FeesHome';
 import { FinanceModalPortal } from '@/components/finance/FinanceModalPortal';
 import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import {
@@ -265,7 +264,6 @@ function KpiCard({ label, value, sub, color }: { label: string; value: string; s
 
 // ─── WORKSPACES (Phase 3 shell; legacy ?tab= still accepted) ─────────────────
 type TabKey =
-  | 'weekly'
   | 'today'
   | 'paid'
   | 'invoices'
@@ -295,9 +293,9 @@ type TabDef = {
 };
 
 const ALL_TABS: TabDef[] = [
+  // For families only: what they owe. Everyone else starts at Fees.
   { key: 'today', label: 'Today', icon: BanknotesIcon },
-  { key: 'weekly', label: 'Weekly check', icon: CalendarDaysIcon },
-  { key: 'paid', label: 'Who has paid', icon: CheckCircleIcon, capability: 'view_student_payment_status' },
+  { key: 'paid', label: 'Fees', icon: BanknotesIcon, capability: 'view_student_payment_status' },
   { key: 'invoices', label: 'Invoices', icon: DocumentTextIcon, capability: 'view_student_payment_status' },
   { key: 'collections', label: 'Collections', icon: BoltIcon, capability: 'manage_finance' },
   { key: 'reconciliation', label: 'Reconciliation', icon: BuildingOfficeIcon, capability: 'manage_finance' },
@@ -321,14 +319,15 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
   money: 'today',
   'school-billing': 'invoices',
   approvals: 'collections',
+  billing: 'paid',
+  weekly: 'reports',
 };
 
 /** Ops values that belong on Collections — never under Invoices. */
 const COLLECTIONS_OPS = new Set(['approvals', 'reminders', 'collect']);
 
-function tabVisible(t: TabDef, role: PortalRole, isAdmin: boolean) {
-  // Adds up every school's money, so it is for the admin alone.
-  if (t.key === 'weekly') return isAdmin;
+function tabVisible(t: TabDef, role: PortalRole) {
+  if (t.key === 'today') return !roleHasCapability(role, 'view_student_payment_status');
   if (t.capability && !roleHasCapability(role, t.capability)) return false;
   return true;
 }
@@ -337,10 +336,9 @@ function pickTab(
   urlTab: string | null,
   workspaceParam: string | null,
   role: PortalRole,
-  isAdmin: boolean,
   opsParam?: string | null,
 ): TabKey {
-  const visible = ALL_TABS.filter(x => tabVisible(x, role, isAdmin));
+  const visible = ALL_TABS.filter(x => tabVisible(x, role));
   const keys = visible.map(x => x.key);
   if (keys.length === 0) return 'today';
 
@@ -2269,13 +2267,15 @@ export default function FinancePage() {
   const tabParam = searchParams.get('tab');
   const workspaceParam = searchParams.get('workspace');
   const opsParam = searchParams.get('ops');
+  const [weekly, setWeekly] = useState(workspaceParam === 'weekly');
 
   // Update URL on workspace change
   function switchTab(key: TabKey) {
     setTab(key);
     const url = new URL(window.location.href);
     url.searchParams.set('workspace', key);
-    url.searchParams.delete('tab');
+    // Each tab starts fresh: Fees shows every school again.
+    for (const old of ['tab', 'school', 'schoolId', 'term', 'remind', 'view']) url.searchParams.delete(old);
     window.history.replaceState({}, '', url.toString());
   }
 
@@ -2285,12 +2285,10 @@ export default function FinancePage() {
 
   useEffect(() => {
     if (!profile) return;
-    const isAdminUser = profile.role === 'admin';
     const next = pickTab(
       tabParam,
       workspaceParam,
       profile.role,
-      isAdminUser,
       opsParam,
     );
     setTab(next);
@@ -2312,6 +2310,7 @@ export default function FinancePage() {
       url.searchParams.set('ops', 'approvals');
     } else if (rawTab && !workspaceParam) {
       url.searchParams.set('workspace', next);
+      if (rawTab === 'billing') url.searchParams.set('view', 'papers');
       if (next === 'invoices' && (!opsParam || COLLECTIONS_OPS.has(opsParam))) {
         url.searchParams.set('ops', 'invoices');
       }
@@ -2332,7 +2331,7 @@ export default function FinancePage() {
   }
 
   const isAdmin = profile.role === 'admin';
-  const visibleTabs = ALL_TABS.filter(t => tabVisible(t, profile.role, isAdmin));
+  const visibleTabs = ALL_TABS.filter(t => tabVisible(t, profile.role));
 
   if (visibleTabs.length === 0) {
     return (
@@ -2371,7 +2370,7 @@ export default function FinancePage() {
                 ? 'See what you owe and pay from here.'
                 : profile.role === 'school'
                 ? 'Track school invoices, receipts, and payment statements.'
-                : 'Invoices, collections, reconciliation, and revenue reports in one hub.'}
+                : 'Who has paid, invoices, payments to check and reports.'}
               {profile.role === 'school' && profile.school_id && (
                 <span className="ml-2 inline-flex items-center gap-1 text-primary font-bold">
                   <BuildingOfficeIcon className="w-3.5 h-3.5" /> Your school
@@ -2379,26 +2378,13 @@ export default function FinancePage() {
               )}
             </p>
           </div>
-          {isAdmin && (
+          {isAdmin && tab === 'invoices' && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => switchTab('invoices')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95"
-              >
-                <PlusIcon className="w-4 h-4" /> Invoices
-              </button>
               <Link
                 href="/dashboard/payments/bulk"
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:border-primary/50"
               >
-                Bulk Billing
-              </Link>
-              <Link
-                href="/dashboard/office"
-                className="inline-flex min-h-10 items-center rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground"
-              >
-                Office HQ
+                Bill many schools
               </Link>
             </div>
           )}
@@ -2439,14 +2425,7 @@ export default function FinancePage() {
               )}
             </>
           )}
-          {tab === 'weekly' && isAdmin && <WeeklyCheck />}
-          {tab === 'paid' && (
-            <div className="space-y-6">
-              <WhoPaid role={profile.role} besidePapers />
-              <h2 className="text-lg font-bold text-foreground">Billing documents</h2>
-              <SchoolBillingDocsPanel />
-            </div>
-          )}
+          {tab === 'paid' && <FeesHome role={profile.role} />}
           {tab === 'invoices' && (
             <div className="space-y-6">
               <OperationsHub embedded workspace="invoices" defaultTab={pickOpsTab(opsParam, 'invoices')} />
@@ -2461,7 +2440,7 @@ export default function FinancePage() {
                 <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Close the books</p>
                 <h2 className="text-xl font-black text-foreground mt-0.5">Reconciliation &amp; settlements</h2>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Find ledger gaps and record school payouts. Glance KPIs live on Today; summaries on Reports.
+                  Find ledger gaps and record school payouts. Totals are under Reports.
                 </p>
               </div>
               <ReconciliationFindingsPanel />
@@ -2470,7 +2449,12 @@ export default function FinancePage() {
           )}
           {tab === 'reports' && (
             <>
-              <OverviewTab profile={profile} />
+              {isAdmin && (
+                <div role="group" aria-label="Reports" className="inline-grid grid-cols-2 gap-1 rounded-xl border border-border p-1">
+                  {([[false, 'Totals'], [true, 'Weekly check']] as const).map(([key, name]) => <button key={name} type="button" aria-pressed={weekly === key} onClick={() => setWeekly(key)} className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${weekly === key ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}>{name}</button>)}
+                </div>
+              )}
+              {isAdmin && weekly ? <WeeklyCheck /> : <OverviewTab profile={profile} />}
             </>
           )}
           {tab === 'settings' && <FinanceSettingsWorkspace profile={profile} isAdmin={isAdmin} />}

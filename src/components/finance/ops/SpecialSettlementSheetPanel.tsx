@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { announceListChange } from '@/lib/finance/learner-list';
 import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { PrinterIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import { printHtml } from '@/lib/print/print-document';
-import { chip, PaperSteps, QUIET, SECTION_NAMES } from './term-papers-ui';
+import { chip, PaperSteps, INLINE, QUIET, SECTION_NAMES } from './term-papers-ui';
 import { ScaledIframePreview } from './ScaledIframePreview';
+import Link from 'next/link';
+import { SplitCard, type NewSplit } from './SplitCard';
 import { joinPrintableDocuments } from '@/lib/billing/join-documents';
-import { documentSetPages, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource, readLayout, schoolSplit, writeLayout, type PaperLayout } from '@/lib/billing/document-set';
+import { documentSetPages, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource, readLayout, saveSchoolSplit, schoolSplit, writeLayout, type PaperLayout } from '@/lib/billing/document-set';
 import { onePaymentHtml, onePaymentTables, receivedFor, type SplitLine } from '@/lib/billing/one-payment';
 import type { River } from '@/lib/finance/school-river';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
@@ -130,10 +133,10 @@ interface SpecialSettlementSheetPanelProps {
   preparedBy?: string;
   logoSrc?: string;
   /** Back to step 1, on the first term picked here. */
-  onEditList?: (term: SettlementTermKey) => void;
+  onEditList?: (term: SettlementTermKey, year?: string) => void;
   onChangeYear?: (year: string) => void;
   /** Open on this section and these terms, e.g. what an import has just saved. */
-  openOn?: { section: SettlementSection; terms: SettlementTermKey[]; others?: Record<number, SettlementTermKey[]>; allSections?: boolean } | null;
+  openOn?: { section: SettlementSection; terms: SettlementTermKey[]; others?: Record<number, SettlementTermKey[]>; allSections?: boolean; changeSplit?: boolean } | null;
   /** The terms were already picked before coming here, so the choice starts folded. */
   choiceFolded?: boolean;
 }
@@ -158,7 +161,6 @@ const SPLIT_KEYS = ['enableDeduction', 'deductionLabel', 'facilitiesPerPupil', '
 const asSplit = ({ pct, keep }: { pct: number; keep: number }) => ({ enableDeduction: keep > 0, facilitiesPerPupil: String(keep), sssFacilitiesPerPupil: String(keep), rillcodPct: String(pct) });
 
 const WOF_DEFAULTS = {
-  documentTitle: 'WORD OF FAITH PRIMARY SCHOOL CODING LESSON',
   grossPerPupil: '20000',
   facilitiesPerPupil: '5000',
   rillcodPct: '65',
@@ -219,7 +221,7 @@ function buildTermsRefCode(activeTerms: SettlementTermKey[]): string {
 
 function buildOfficialHeading(schoolName: string, section: SettlementSection): string {
   const raw = (schoolName || '').trim();
-  const base = raw || 'WORD OF FAITH';
+  const base = raw || 'WORD OF FAITH GROUP OF SCHOOLS';
   const cleaned = base
     .replace(/\b(primary|secondary|junior\s+secondary|senior\s+secondary)\s+school\b/gi, '')
     .replace(/\bcoding\s+lesson\b/gi, '')
@@ -338,7 +340,8 @@ export function SpecialSettlementSheetPanel({
     return () => stop.abort();
   }, [schoolId]);
   const [pullingCount, setPullingCount] = useState(false);
-  const [canvasOpen, setCanvasOpen] = useState(true);
+  // On a phone the pages are too small to read here, so they open when asked for.
+  const [canvasOpen, setCanvasOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 640);
   const [choiceOpen, setChoiceOpen] = useState(!choiceFolded);
   const [figuresOpen, setFiguresOpen] = useState<boolean | null>(null);
   // Which papers of the term set are shown and printed together.
@@ -1725,6 +1728,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     const { enableDeduction, deductionLabel, facilitiesPerPupil, sssFacilitiesPerPupil, rillcodPct, includeSchoolShareDoc, schoolShareRecipients } = from.cfg;
     applySplit({ enableDeduction, deductionLabel, facilitiesPerPupil, sssFacilitiesPerPupil, rillcodPct, includeSchoolShareDoc, schoolShareRecipients }, `Every sheet now uses this split: ${splitWords(from)}.`);
   };
+  /** One change for every term and section shown. For several terms it is also the school's price. */
+  const saveSplit = ({ pct, keep, offices }: NewSplit) => {
+    if (schoolId && setTerms > 1) saveSchoolSplit(schoolId, { pct, keep });
+    applySplit({ ...asSplit({ pct, keep }), ...(hasDoc2 && { schoolShareRecipients: offices.map((o) => ({ ...o })) }) }, setTerms > 1 ? `Saved for all ${setTerms} terms: ${shareWords(pct, keep)}.` : `Saved: ${shareWords(pct, keep)}.`);
+    announceListChange();
+  };
   // With no learner list the figures are typed by hand, so they start open.
   const figuresShown = figuresOpen ?? !hasRegister;
   const pickedCount = Object.values(picked).filter(Boolean).length;
@@ -2154,8 +2163,18 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   );
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-sm">
-      <PaperSteps step={2} onGo={onEditList && editList} />
+    <div className="space-y-4 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:p-5 sm:shadow-sm">
+      {/* Several terms together have no single learner list to go back to. */}
+      {setTerms <= 1 && <PaperSteps step={2} onGo={onEditList && editList} />}
+
+      <SplitCard
+        title={`${setTerms > 1 ? `Settlement for all ${setTerms} terms together` : `Settlement, ${buildTermsSummary(calc.activeTerms)}`}, ${pickName}`}
+        lines={splitLines} received={received} money={(n) => fmtNaira(n, currency)} withOffices={hasDoc2} alsoPrice={setTerms > 1}
+        split={{ pct: calc.rPct, keep: calc.fac, offices: cfg.schoolShareRecipients ?? [] }}
+        startOpen={Boolean(openOn?.changeSplit)}
+        onSave={saveSplit} onPrint={inOne ? printOnePayment : undefined}
+        onList={onEditList && ((year, term) => onEditList(term as SettlementTermKey, String(year)))}
+      />
 
       {/* What to print: any sections, any terms, from any session with a learner list */}
       <details open={choiceOpen} className="rounded-xl border border-border bg-muted/25">
@@ -2224,7 +2243,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
         {sheets.length > 1 && (
           <p className="text-sm text-muted-foreground">
-            {sheets.length} sheets will print together. “Change the figures” below is for {SECTION_NAMES[cfg.section]}, {startYr}/{startYr + 1}.
+            {sheets.length} sheets will print together. “Change one sheet only” below is for {SECTION_NAMES[cfg.section]}, {startYr}/{startYr + 1}.
           </p>
         )}
         </div>
@@ -2239,7 +2258,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             const off = paper.id === 'admin' ? !hasDoc2 : paper.id === 'account' ? false : !hasRegister;
             const saved = savedByPart[paper.id];
             return (
-              <label key={paper.id} className={`flex items-start gap-3 rounded-xl border p-3 ${off ? 'border-dashed border-border opacity-60' : picked[paper.id] ? 'cursor-pointer border-primary bg-primary/5' : 'cursor-pointer border-border'}`}>
+              <label key={paper.id} className={`flex items-center gap-3 rounded-xl border px-3 py-1 sm:items-start sm:py-3 ${off ? 'border-dashed border-border opacity-60' : picked[paper.id] ? 'cursor-pointer border-primary bg-primary/5' : 'cursor-pointer border-border'}`}>
                 <input
                   type="checkbox"
                   checked={picked[paper.id]}
@@ -2249,7 +2268,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-foreground">{paper.name} <span className="font-semibold text-muted-foreground">({paper.code})</span></span>
-                  <span className="block text-xs text-muted-foreground">
+                  <span className={`text-xs text-muted-foreground ${off ? 'block' : 'hidden sm:block'}`}>
                     {off ? (paper.id === 'admin' ? 'Not used on this sheet' : 'Needs a learner list first') : paper.what}
                     {!off && onDocumentPrinted && saved !== 'none' && (saved === 'saved' ? ' · Saved' : ' · Changed since it was saved')}
                   </span>
@@ -2299,7 +2318,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               aria-label="File type for the settlement"
               value={exportFormat}
               onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
-              className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground sm:flex-initial"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground sm:flex-initial"
             >
               <option value="pdf">Settlement in PDF</option>
               <option value="docx">Settlement in Word</option>
@@ -2312,7 +2331,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 else if (exportFormat === 'docx') handleExportDoc();
                 else handleExportXlsx();
               }}
-              className={`${QUIET} inline-flex items-center gap-1.5`}
+              className={`${QUIET} inline-flex shrink-0 items-center gap-1.5`}
             >
               <ArrowDownTrayIcon className="h-4 w-4" /> Download
             </button>
@@ -2321,65 +2340,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         <p className="text-xs text-muted-foreground">Printing also saves the papers. To keep them all in one PDF, press print and choose “Save as PDF”.</p>
       </div>
 
-      {/* Live Consolidated At-a-Glance Summary Strip */}
-      <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 p-3 space-y-2">
-        <p className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
-          {sheets.length > 1 ? `The whole document, ${setTerms} term${setTerms === 1 ? '' : 's'}` : `${SECTION_NAMES[cfg.section]}, ${buildTermsSummary(calc.activeTerms)}`}
-        </p>
-        <div className={`grid grid-cols-2 ${setTotal.facilities > 0 ? 'sm:grid-cols-6' : 'sm:grid-cols-4'} gap-2.5`}>
-          <div>
-            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">
-              Payments
-            </p>
-            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{setTotal.count}</p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Total paid</p>
-            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.amountPaid, currency)}</p>
-          </div>
-          {setTotal.facilities > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Facilities</p>
-              <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.facilities, currency)}</p>
-            </div>
-          )}
-          <div>
-            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Rillcod’s part{splits.length > 1 ? '' : ` (${calc.rPct}%)`}</p>
-            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.rillcod, currency)}</p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">School offices{splits.length > 1 ? '' : ` (${calc.sPct}%)`}</p>
-            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.schoolOthers, currency)}</p>
-          </div>
-          {setTotal.facilities > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">School in all</p>
-              <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.totalSchoolRetained, currency)}</p>
-            </div>
-          )}
-        </div>
-        {inOne && (
-          <div className="flex flex-wrap items-center gap-3 border-t border-emerald-300 pt-3 dark:border-emerald-500/30">
-            <p className="min-w-[14rem] flex-1 text-sm text-emerald-950 dark:text-emerald-100">
-              {received != null && received >= setTotal.rillcod
-                ? <strong>Rillcod’s part is fully paid for these terms.</strong>
-                : <>{setTerms > 1 ? 'Pay Rillcod once' : 'Pay Rillcod'}: <strong>{fmtNaira(setTotal.rillcod - (received ?? 0), currency)}</strong>{received ? ` (${fmtNaira(received, currency)} has been received already)` : ''}. When it comes, record it under Who has paid{setTerms > 1 ? ', one time. It pays the oldest term first' : ''}.</>}
-            </p>
-            <button type="button" onClick={printOnePayment} className={QUIET}>{setTerms > 1 ? 'Print the one-payment record' : 'Print the settlement summary'}</button>
-          </div>
-        )}
-      </div>
-
       {agreed && unlike.length > 0 && (
         <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-3">
           <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-            The school’s price says {shareWords(agreed.pct, agreed.keep)}. {unlike.length === 1 ? 'One sheet is different' : `${unlike.length} sheets are different`}, so the totals will not match Who has paid.
+            The school’s price says {shareWords(agreed.pct, agreed.keep)}. {unlike.length === 1 ? 'One sheet is different' : `${unlike.length} sheets are different`}, so the totals will not match Fees.
           </p>
           <ul className="text-sm text-foreground">
             {unlike.map((x) => <li key={`${x.year}${x.cfg.section}`}><strong>{SECTION_NAMES[x.cfg.section]} {x.year}/{x.year + 1}</strong>: {splitWords(x)}</li>)}
           </ul>
           <button type="button" onClick={() => applySplit(asSplit(agreed), `Every sheet now uses this split: ${shareWords(agreed.pct, agreed.keep)}.`)} className={QUIET}>Use the school’s price on every sheet</button>
-          <p className="text-xs text-muted-foreground">Leave it if that is what was agreed then. To change the school’s price, open Who has paid, then Price and sharing.</p>
+          <p className="text-xs text-muted-foreground">Leave it if that is what was agreed then. </p>
+          {schoolId && <Link href={`/dashboard/finance?workspace=paid&school=${encodeURIComponent(schoolId)}&open=price`} className={INLINE}>Change the school’s price</Link>}
         </div>
       )}
       {!agreed && splits.length > 1 && (
@@ -2515,7 +2486,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           onClick={(e) => { e.preventDefault(); setFiguresOpen(!figuresShown); }}
           className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
         >
-          <span className="text-sm font-bold text-foreground">Change the figures</span>
+          <span className="text-sm font-bold text-foreground">{sheets.length > 1 ? `Change one sheet only: ${SECTION_NAMES[cfg.section]}, ${startYr}/${startYr + 1}` : 'Change the figures'}</span>
           <span className="text-xs text-muted-foreground">Fee, learner numbers, split, offices, title and signatures {figuresShown ? '▴' : '▾'}</span>
         </summary>
         {figuresShown && (
@@ -2936,7 +2907,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <button type="button" className={QUIET} onClick={() => {
                   setCfg((prev) => ({
                     ...prev,
-                    documentTitle: buildOfficialHeading(schoolName || 'WORD OF FAITH', prev.section),
+                    documentTitle: buildOfficialHeading(schoolName, prev.section),
                     enableDeduction: true,
                     deductionLabel: 'LESS FOR SCHOOL FACILITIES',
                     includeSchoolShareDoc: true,

@@ -1,9 +1,8 @@
 'use client';
 
 /**
- * Finance Center — Today workspace.
- * Glance only: KPIs, attention queue, recent ledger.
- * Create / mark-paid / approve / bulk live in Invoices & Collections.
+ * A family sees what it owes and its payments. Staff see only what needs doing,
+ * beside the schools on the Fees page (`brief`).
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -11,22 +10,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import {
-  Wallet, FileText, CheckCircle2, AlertCircle, Download,
-  Clock, Loader2, Search, Receipt, ChevronRight, Banknote,
-} from 'lucide-react';
+import { AlertCircle, ChevronRight, Download, Loader2, Receipt, Search, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from 'sonner';
-import {
-  classifyInvoiceStream,
-  classifyReceiptStream,
-  streamPillClasses,
-  streamLabel,
-  type FinanceStream,
-} from '@/lib/finance/streams';
+import type { FinanceStream } from '@/lib/finance/streams';
 import { FINANCE_ACADEMIC_YEAR_PARAM, FINANCE_TERM_NUMBER_PARAM } from '@/lib/school-reports/finance-links';
 import { billTerm, termName, thisTerm } from '@/lib/finance/invoice-term';
-import { contactDirectorySearchUrl, txPrimaryLabel } from '@/lib/finance/contact-link';
+import { txPrimaryLabel } from '@/lib/finance/contact-link';
 import { invoiceOutstandingAmount, invoiceOverpaidAmount } from '@/lib/finance/invoice-state';
 import { analyzeInvoiceIntelligence } from '@/lib/finance/smart-communication';
 
@@ -77,22 +67,6 @@ interface InvoiceRow {
   resolved_recipient?: { name?: string | null; email?: string | null; phone?: string | null } | null;
 }
 
-function txStream(t: Transaction): FinanceStream {
-  if (t.invoices?.stream === 'school' || t.invoices?.stream === 'individual') return t.invoices.stream;
-  if (t.invoices?.billing_cycle_id) return 'school';
-  return classifyReceiptStream({ school_id: t.school_id, student_id: t.portal_user_id });
-}
-
-function invStream(i: InvoiceRow): FinanceStream {
-  return classifyInvoiceStream({
-    stream: i.stream ?? null,
-    school_id: i.school_id,
-    portal_user_id: i.portal_user_id,
-    billing_cycle_id: i.billing_cycle_id ?? null,
-    metadata: i.metadata,
-  });
-}
-
 const formatMoney = (amount: number, currency = 'NGN') => {
   try {
     return new Intl.NumberFormat('en-NG', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
@@ -121,6 +95,14 @@ const STATUS_STYLES: Record<string, { label: string; cls: string }> = {
   sent: { label: 'Sent', cls: 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300' },
 };
 
+/** How late a bill is, or how long is left. */
+const lateWords = (due?: string | null) => {
+  if (!due) return '';
+  const days = Math.round((new Date(`${due.slice(0, 10)}T00:00:00`).getTime() - new Date(new Date().toDateString()).getTime()) / 86_400_000);
+  if (Number.isNaN(days)) return '';
+  return days === 0 ? 'to be paid today' : `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ${days < 0 ? 'late' : 'left'}`;
+};
+
 /** The invoices of one term. */
 const invoicesAt = (term: string | null) => `/dashboard/finance?workspace=invoices&ops=invoices${term ? `&${FINANCE_ACADEMIC_YEAR_PARAM}=${term.split('-')[0]}&${FINANCE_TERM_NUMBER_PARAM}=${term.split('-')[1]}` : ''}`;
 
@@ -133,7 +115,7 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-export default function MoneyHubPage() {
+export default function MoneyHubPage({ brief = false }: { brief?: boolean }) {
   const { profile, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const role = profile?.role as Role | undefined;
@@ -148,8 +130,6 @@ export default function MoneyHubPage() {
 
   const isAdmin = role === 'admin';
   const isSchool = role === 'school';
-  const isTeacher = role === 'teacher';
-  const isStaff = isAdmin || isSchool || isTeacher;
   const isPayer = role === 'student' || role === 'parent';
 
   const fetchEverything = useCallback(async () => {
@@ -279,11 +259,55 @@ export default function MoneyHubPage() {
     }
   };
 
+  if (brief) {
+    if (authLoading || loading) return <p role="status" className="rounded-2xl border border-border bg-card p-4 text-muted-foreground sm:p-5">Looking for what needs doing…</p>;
+    if (err) return <p role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 font-semibold text-foreground sm:p-5">The invoices could not be opened.<button type="button" onClick={() => { setLoading(true); void fetchEverything(); }} className="min-h-11 font-semibold text-primary">Try again</button></p>;
+    const jobs = [
+      isAdmin && pendingTxs.length > 0 && { says: `${pendingTxs.length} payment${pendingTxs.length === 1 ? '' : 's'} to check`, href: '/dashboard/finance?workspace=collections&ops=approvals' },
+      overdue.length > 0 && { says: `${overdue.length} invoice${overdue.length === 1 ? ' is' : 's are'} late`, href: invoicesAt(null) },
+      !isSchool && totals.overpaidSum > 0 && { says: `${formatMoney(totals.overpaidSum)} paid above the invoice`, href: invoicesAt(null) },
+    ].filter((x): x is { says: string; href: string } => !!x);
+    // A school or teacher with nothing waiting sees no empty box.
+    if (!isAdmin && !jobs.length && !dueLists.length) return null;
+    return (
+      <section aria-label="To do" className="rounded-2xl border border-border bg-card p-4 text-foreground sm:p-5">
+        <h3 className="text-lg font-bold">{isSchool ? 'Your invoices' : 'To do'}</h3>
+        {!jobs.length && !dueLists.length && <p className="mt-1 text-muted-foreground">Nothing is waiting. Every invoice is paid.</p>}
+        {jobs.length > 0 && <ul className="mt-1 divide-y divide-border">{jobs.map((j) => <li key={j.says}><Link href={j.href} className="flex min-h-11 items-center justify-between gap-3 py-2 font-semibold hover:text-primary">{j.says}<ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" /></Link></li>)}</ul>}
+        {/* On a phone each amount is one line, so the list of schools is close. */}
+        {isAdmin && dueLists.map((group) => (
+          <Link key={group.key} href={invoicesAt(group.key === 'now' ? thisTerm() : null)} className="flex min-h-11 items-center justify-between gap-3 border-t border-border py-2 hover:text-primary lg:hidden">
+            <span className="min-w-0 text-sm">Invoices to be paid, {group.name.replace(/^Earlier/, 'earlier')}</span><span className="shrink-0 font-bold tabular-nums">{formatMoney(group.sum)}</span>
+          </Link>
+        ))}
+        {dueLists.map((group) => (
+          <div key={group.key} className={`mt-4 border-t border-border pt-4 ${isAdmin ? 'hidden lg:block' : ''}`}>
+            <p className="text-sm text-muted-foreground">Invoices, {group.name.replace(/^Earlier/, 'earlier')}</p>
+            <p className="text-2xl font-bold tabular-nums">{formatMoney(group.sum)}</p>
+            <p className="text-sm text-muted-foreground">still to be paid</p>
+            {/* On a phone the schools come first, so only the total is shown here. */}
+            <ul className="mt-2 hidden divide-y divide-border lg:block">
+              {group.list.slice(0, 4).map(({ inv, diag }) => (
+                <li key={inv.id}>
+                  <Link href={invoicesAt(billTerm(inv))} className="flex min-h-11 items-start justify-between gap-3 py-2.5 hover:text-primary">
+                    <span className="min-w-0"><span className="block break-words font-semibold">{inv.schools?.name || inv.resolved_recipient?.name || inv.portal_users?.full_name || inv.invoice_number}</span><span className="block text-sm text-muted-foreground">{[group.key === 'older' && billTerm(inv) && termName(billTerm(inv)!), lateWords(inv.due_date)].filter(Boolean).join(', ')}</span></span>
+                    <span className="shrink-0 font-bold tabular-nums">{formatMoney(diag.remaining, inv.currency)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link href={invoicesAt(group.key === 'now' ? thisTerm() : null)} className={`inline-flex min-h-11 items-center text-sm font-semibold text-primary ${group.list.length > 4 ? '' : 'lg:hidden'}`}>See {group.list.length === 1 ? 'the invoice' : `all ${group.list.length}`}</Link>
+          </div>
+        ))}
+      </section>
+    );
+  }
+
   if (authLoading || loading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground gap-3">
         <Loader2 className="w-5 h-5 animate-spin" />
-        <span className="text-xs font-black uppercase tracking-widest">Loading today…</span>
+        <span className="text-xs font-black uppercase tracking-widest">Opening your payments…</span>
       </div>
     );
   }
@@ -303,25 +327,14 @@ export default function MoneyHubPage() {
 
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Today</p>
           <h2 className="text-xl font-black text-foreground mt-0.5">
-            {isAdmin ? 'What needs you now' : isSchool ? 'What needs your school now' : isTeacher ? 'What needs you now' : 'Your money'}
+            Your money
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            {isStaff
-              ? isSchool ? 'Your open invoices and latest payments. Older ones are under Reports.' : 'What to follow up today. Past payments and totals are under Reports.'
-              : 'Balances due and recent payments.'}
+            Balances due and recent payments.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {isStaff && (
-            <Link
-              href="/dashboard/finance?workspace=reports"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:text-foreground"
-            >
-              Reports <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
-          )}
           <button
             type="button"
             onClick={() => { setLoading(true); fetchEverything(); }}
@@ -332,137 +345,11 @@ export default function MoneyHubPage() {
         </div>
       </div>
 
-      {/* Compact attention strip — not the same KPI grid as Reports */}
-      {isStaff ? (
-        <div className="flex flex-wrap gap-2 text-xs">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold ${
-            overdue.length > 0 ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-border text-muted-foreground'
-          }`}>
-            <AlertCircle className="w-3.5 h-3.5" />
-            {overdue.length} late
-          </span>
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold ${
-            pendingTxs.length > 0 ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-border text-muted-foreground'
-          }`}>
-            <Clock className="w-3.5 h-3.5" />
-            {pendingTxs.length} payment{pendingTxs.length === 1 ? '' : 's'} to check
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-bold text-muted-foreground">
-            <FileText className="w-3.5 h-3.5" />
-            {outstanding.length} invoice{outstanding.length === 1 ? '' : 's'} not fully paid
-          </span>
-          {totals.overpaidSum > 0 && (
-            <Link
-              href="/dashboard/finance?workspace=invoices&ops=invoices"
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              +{formatMoney(totals.overpaidSum)} paid too much ({totals.overpaidCount})
-            </Link>
-          )}
-        </div>
-      ) : (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
           <Kpi label="Paid" value={formatMoney(totals.paidSum)} sub={`${totals.paidCount} payments`} tone="emerald" />
           <Kpi label="Pending" value={formatMoney(totals.pendingSum)} sub={`${totals.pendingCount} awaiting`} tone="amber" />
           <Kpi label="Outstanding" value={formatMoney(totals.outstandingSum)} sub={`${totals.outstandingCount} open`} tone="rose" />
         </div>
-      )}
-
-      {/* Attention → workspaces. A school has only its own invoices, which are listed below. */}
-      {isStaff && !isSchool && (
-        <div className="grid sm:grid-cols-3 gap-3">
-          <AttentionCard
-            href="/dashboard/finance?workspace=collections&ops=approvals"
-            icon={Clock}
-            title="Go to Collections"
-            body={
-              pendingTxs.length > 0
-                ? `${pendingTxs.length} payment${pendingTxs.length === 1 ? '' : 's'} need approval`
-                : 'Review proofs and pending transfers'
-            }
-            accent={pendingTxs.length > 0 ? 'amber' : 'muted'}
-          />
-          <AttentionCard
-            href="/dashboard/finance?workspace=invoices&ops=invoices"
-            icon={FileText}
-            title="Go to Invoices"
-            body={
-              overdue.length > 0
-                ? `${overdue.length} overdue · mark paid & remind here`
-                : `${outstanding.length} open invoice${outstanding.length === 1 ? '' : 's'}`
-            }
-            accent={overdue.length > 0 ? 'rose' : 'muted'}
-          />
-          <AttentionCard
-            href="/dashboard/finance?workspace=invoices&ops=invoices"
-            icon={Banknote}
-            title={isAdmin ? 'School invoices' : 'Fee tracker'}
-            body={isAdmin ? 'Term invoices, due status, payments' : 'Mark in-person collections paid'}
-            accent="muted"
-          />
-        </div>
-      )}
-
-      {/* Smart Priority Invoice Queue (staff) */}
-      {isStaff && dueLists.map((group) => (
-        <div key={group.key} className="rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-primary" />
-              <h3 className="text-base font-bold text-foreground">{group.name}: {formatMoney(group.sum)} still to be paid</h3>
-            </div>
-            <Link
-              href="/dashboard/finance?workspace=invoices&ops=invoices"
-              className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1"
-            >
-              See all ({group.list.length}) <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-          <ul className="divide-y divide-border">
-            {group.list.slice(0, 5).map(({ inv, diag }) => {
-              const payerName =
-                inv.schools?.name || inv.resolved_recipient?.name || inv.portal_users?.full_name || 'Client';
-              const badgeCls =
-                diag.urgency === 'overdue'
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                  : diag.urgency === 'due_soon'
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                  : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300';
-              return (
-                <li key={inv.id} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/30">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-mono font-bold text-muted-foreground">#{inv.invoice_number}</span>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${badgeCls}`}>
-                        {diag.urgencyLabel}
-                      </span>
-                      {!isSchool && diag.remindersSentCount > 0 && (
-                        <span className="text-[10px] font-bold text-muted-foreground">
-                          Reminded ×{diag.remindersSentCount}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm font-bold text-foreground truncate mt-0.5">{payerName}</p>
-                    {group.key === 'older' && billTerm(inv) && <p className="text-sm text-muted-foreground">{termName(billTerm(inv)!)}</p>}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-black text-foreground">
-                      {formatMoney(diag.remaining, inv.currency)}
-                    </p>
-                    <Link
-                      href={invoicesAt(billTerm(inv))}
-                      className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline"
-                    >
-                      Open
-                    </Link>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
 
       {/* Payer outstanding strip */}
       {isPayer && outstanding.length > 0 && (
@@ -493,8 +380,6 @@ export default function MoneyHubPage() {
         </div>
       )}
 
-      {/* Payer payment history; staff history belongs in Reports. */}
-      {!isStaff ? (
       <section className="rounded-2xl border border-border bg-card overflow-hidden">
         <div className="px-4 py-3 border-b border-border flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex items-center gap-2 min-w-0">
@@ -518,7 +403,6 @@ export default function MoneyHubPage() {
         ) : (
           <ul className="divide-y divide-border">
             {recentTxs.map((t) => {
-              const stream = txStream(t);
               return (
                 <li key={t.id} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30">
                   <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
@@ -527,11 +411,6 @@ export default function MoneyHubPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <StatusPill status={t.payment_status} />
-                      {isStaff && (
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${streamPillClasses(stream)}`}>
-                          {streamLabel(stream, 'short')}
-                        </span>
-                      )}
                       <span className="text-[11px] font-mono text-muted-foreground truncate">
                         {t.transaction_reference || t.id.slice(0, 8)}
                       </span>
@@ -550,14 +429,6 @@ export default function MoneyHubPage() {
                       {formatDate(t.paid_at || t.created_at)} · {t.payment_method?.replace(/_/g, ' ') || '—'}
                       {t.source ? ` · ${t.source}` : ''}
                     </p>
-                    {isStaff && !isSchool && contactDirectorySearchUrl(t) && (
-                      <Link
-                        href={contactDirectorySearchUrl(t)!}
-                        className="text-[10px] font-bold text-primary hover:underline inline-block mt-0.5"
-                      >
-                        Open in Contact Directory
-                      </Link>
-                    )}
                   </div>
                   <div className="text-right shrink-0 space-y-1">
                     <p className="text-sm font-black">{formatMoney(Number(t.amount), t.currency)}</p>
@@ -578,26 +449,7 @@ export default function MoneyHubPage() {
           </ul>
         )}
 
-        {isStaff && (
-          <div className="px-4 py-3 border-t border-border bg-muted/20 flex flex-wrap gap-3 text-xs">
-            <Link href="/dashboard/finance?workspace=invoices&ops=invoices" className="font-bold text-primary inline-flex items-center gap-1">
-              Open invoices <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
-            {isAdmin && <Link href="/dashboard/finance?workspace=collections&ops=approvals" className="font-bold text-primary inline-flex items-center gap-1">
-              Open collections <ChevronRight className="w-3.5 h-3.5" />
-            </Link>}
-            <Link href="/dashboard/finance?workspace=reports" className="font-bold text-muted-foreground hover:text-primary inline-flex items-center gap-1">
-              Full reports <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
-            {isAdmin && (
-              <Link href="/dashboard/finance?workspace=reconciliation" className="font-bold text-muted-foreground hover:text-primary inline-flex items-center gap-1">
-                Reconciliation <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
-        )}
       </section>
-      ) : null}
     </div>
   );
 }
@@ -625,36 +477,5 @@ function Kpi({
       <p className="text-xl font-black mt-1 text-foreground">{value}</p>
       <p className="text-[11px] text-muted-foreground mt-1">{sub}</p>
     </div>
-  );
-}
-
-function AttentionCard({
-  href,
-  icon: Icon,
-  title,
-  body,
-  accent,
-}: {
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  body: string;
-  accent: 'amber' | 'rose' | 'muted';
-}) {
-  const ring =
-    accent === 'amber'
-      ? 'border-amber-500/30 bg-amber-500/5'
-      : accent === 'rose'
-        ? 'border-rose-500/30 bg-rose-500/5'
-        : 'border-border bg-card';
-  return (
-    <Link href={href} className={`rounded-xl border p-4 hover:border-primary/40 transition-colors ${ring}`}>
-      <div className="flex items-center gap-2 mb-2">
-        <Icon className="w-4 h-4 text-primary" />
-        <span className="text-[11px] font-black uppercase tracking-widest">{title}</span>
-        <ChevronRight className="w-3.5 h-3.5 ml-auto text-muted-foreground" />
-      </div>
-      <p className="text-sm text-muted-foreground leading-snug">{body}</p>
-    </Link>
   );
 }

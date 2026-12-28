@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DocumentTextIcon, PlusIcon, SparklesIcon } from '@/lib/icons';
 import type { DocCoverage } from '@/lib/billing/doc-coverage';
+import { rillcodPartOf } from '@/lib/billing/document-set';
 import type { StatementTerm } from '@/lib/billing/statement-html';
 import { LIST_CHANGED, LIST_TERMS, narrowLists, savedLists, sessionName, TERM_NAMES, type SavedList } from '@/lib/finance/learner-list';
-import { QUIET, SECTION_NAMES } from './term-papers-ui';
+import { INLINE, QUIET, SECTION_NAMES } from './term-papers-ui';
 
 export interface FrontPaper {
   ref: string;
@@ -27,7 +28,7 @@ interface Props<T extends FrontPaper> {
   papers: T[];
   /** Bumped when the database copy replaced what is on this device. */
   version: number;
-  onSeePapers: (lists: SavedList[]) => void;
+  onSeePapers: (lists: SavedList[], changeSplit?: boolean) => void;
   onChangeList: (year: string, term: StatementTerm) => void;
   onImport: () => void;
   onOpenPaper: (paper: T) => void;
@@ -66,6 +67,8 @@ export function PaymentDocumentFront<T extends FrontPaper>({
 
   const money = (n: number) => `${currency === 'USD' ? '$' : '₦'}${n.toLocaleString('en-NG')}`;
   const total = lists.reduce((n, l) => n + l.totalAmount, 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the splits are saved beside the lists
+  const part = useMemo(() => (lists.length ? rillcodPartOf(schoolId, lists) : null), [lists]);
   const payments = lists.reduce((n, l) => n + l.rows.length, 0);
   const current = papers.filter((p) => !p.archived && p.coverage);
   const ofTerm = (l: SavedList) => current.filter((p) => p.coverage!.periods.length === 1 && p.coverage!.periods[0] === periodOf(l));
@@ -97,8 +100,18 @@ export function PaymentDocumentFront<T extends FrontPaper>({
             <p className="mt-1 text-sm text-emerald-900 dark:text-emerald-200">
               {many(payments, 'payment')} from {many(lists.length, 'term')}, added up from the {lists.length === 1 ? 'list' : 'lists'} below.
             </p>
-            <button type="button" onClick={() => onSeePapers(lists)} className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:bg-primary/90 sm:w-auto">
-              <DocumentTextIcon className="h-5 w-5" /> {lists.length === 1 ? 'See and print the document' : 'See and print the whole document'}
+            {part != null && part <= total && (
+              <>
+                <div aria-hidden className="mt-3 flex h-3 gap-0.5 overflow-hidden rounded-full"><span style={{ flexGrow: part }} className="bg-[#3987E5]" /><span style={{ flexGrow: total - part }} className="bg-slate-400 dark:bg-slate-500" /></div>
+                <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-emerald-950 dark:text-emerald-50">
+                  <div><dt className="flex items-center gap-2 text-sm"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#3987E5]" />Rillcod</dt><dd className="text-xl font-bold tabular-nums">{money(part)}</dd></div>
+                  <div><dt className="flex items-center gap-2 text-sm"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-500" />School</dt><dd className="text-xl font-bold tabular-nums">{money(total - part)}</dd></div>
+                </dl>
+                <button type="button" onClick={() => onSeePapers(lists, true)} className={INLINE}>Change the split</button>
+              </>
+            )}
+            <button type="button" onClick={() => onSeePapers(lists)} className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:bg-primary/90 sm:w-auto">
+              <DocumentTextIcon className="h-5 w-5" /> {lists.length === 1 ? 'Open the settlement' : `Open the settlement for all ${lists.length} terms`}
             </button>
           </>
         ) : (
@@ -132,7 +145,7 @@ export function PaymentDocumentFront<T extends FrontPaper>({
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:flex">
               <button type="button" onClick={() => onChangeList(l.year, l.term)} aria-label={`Change the list, ${l.label}`} className={QUIET}>Change the list</button>
-              <button type="button" onClick={() => onSeePapers([l])} aria-label={`See this term, ${l.label}`} className={QUIET}>See and print</button>
+              <button type="button" onClick={() => onSeePapers([l])} aria-label={`See this term, ${l.label}`} className={QUIET}>Only this term</button>
             </div>
             {own.length > 0 && (
               <details className="mt-2 border-t border-border">

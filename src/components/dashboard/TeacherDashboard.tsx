@@ -191,7 +191,7 @@ export default function TeacherDashboard({
           </ul>
         )}
         <nav aria-label="Teaching" className="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {([['Register', '/dashboard/attendance', ClipboardDocumentCheckIcon], ['Mark work', '/dashboard/grades', PencilSquareIcon], ['Write reports', '/dashboard/reports/builder', DocumentChartBarIcon], ['Print results', '/dashboard/results', PrinterIcon], ['Who has paid', '/dashboard/finance?workspace=paid', BanknotesIcon], ['Timetable', '/dashboard/timetable', CalendarDaysIcon]] as const).map(([name, href, Icon]) => <Link key={href} href={href} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl bg-muted px-2 text-center text-sm font-semibold text-foreground hover:bg-muted"><Icon aria-hidden className="h-6 w-6 text-primary" />{name}</Link>)}
+          {([['Register', '/dashboard/attendance', ClipboardDocumentCheckIcon], ['Mark work', '/dashboard/grades', PencilSquareIcon], ['Write reports', '/dashboard/reports/builder', DocumentChartBarIcon], ['Print results', '/dashboard/results', PrinterIcon], ['Fees', '/dashboard/finance?workspace=paid', BanknotesIcon], ['Timetable', '/dashboard/timetable', CalendarDaysIcon]] as const).map(([name, href, Icon]) => <Link key={href} href={href} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl bg-muted px-2 text-center text-sm font-semibold text-foreground hover:bg-muted"><Icon aria-hidden className="h-6 w-6 text-primary" />{name}</Link>)}
         </nav>
       </section>
 

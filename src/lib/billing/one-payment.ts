@@ -1,4 +1,5 @@
 import type { River } from '@/lib/finance/school-river';
+import { schoolWithSection } from './statement-html';
 
 /** One section of one term, already shared out. */
 export interface SplitLine {
@@ -71,7 +72,7 @@ export function onePaymentHtml(input: {
   const facilities = total.facilities > 0;
   const figures = (g: typeof total) => `<td class="r">${g.count}</td>${facilities ? cells(g.amountPaid, g.facilities, g.balance) : cells(g.amountPaid)}${cells(g.rillcod, g.offices)}`;
   const top = (title: string) => `<div class="top"><div><b>RILLCOD TECHNOLOGIES</b><span class="muted">www.rillcod.com</span></div><div><b>${title}</b><span class="muted">${new Date().toLocaleDateString('en-GB')}</span></div></div>
-<h1>${esc(input.schoolName)}</h1><div class="muted">${esc(input.sections)}, ${terms.length} term${terms.length === 1 ? '' : 's'}: ${terms.map((t) => t.name).join(', ')}</div>`;
+<h1>${esc(schoolWithSection(input.schoolName, input.sections))}</h1><div class="muted">${esc(input.sections)}, ${terms.length} term${terms.length === 1 ? '' : 's'}: ${terms.map((t) => t.name).join(', ')}</div>`;
   const sign = `<div class="sign">${([['Prepared by', input.signed.prepared], ['Checked by', input.signed.audited], ['Approved by', input.signed.approved]] as const).map(([what, who]) => `<div><i></i><b>${esc(who || '')}&nbsp;</b><span class="muted">${what}, sign and date</span></div>`).join('')}</div>`;
   const addAll = (own: readonly SplitLine[]) => ({ count: sum(own, 'count'), amountPaid: sum(own, 'amountPaid'), facilities: sum(own, 'facilities'), balance: sum(own, 'balance'), rillcod: sum(own, 'rillcod'), offices: sum(own, 'offices') });
   // Primary and secondary are kept apart, so either can be paid on its own.
@@ -129,7 +130,7 @@ export function onePaymentTables(input: { schoolName: string; sections: string; 
   const many = terms.length > 1;
   const subtitle = `${input.sections}, ${terms.map((t) => t.name).join(', ')}`;
   const first = {
-    title: `${input.schoolName}: ${many ? 'settlement, one payment' : 'settlement summary'}`, subtitle,
+    title: `${schoolWithSection(input.schoolName, input.sections)}: ${many ? 'settlement, one payment' : 'settlement summary'}`, subtitle,
     summaryItems: [
       { label: 'Payments', value: String(total.count) }, { label: 'Total paid', value: money(total.amountPaid) }, { label: 'School’s part', value: money(school) },
       { label: input.received ? 'Left to pay Rillcod' : many ? 'Pay Rillcod once' : 'Pay Rillcod', value: money(left) },
@@ -144,7 +145,7 @@ export function onePaymentTables(input: { schoolName: string; sections: string; 
   if (!input.offices || !offices.length) return [first];
   const row = (name: string, of: (key: string) => number, all: number, account = ''): Cell[] => [name, ...terms.map((t) => of(t.key)), ...(many ? [all] : []), account];
   return [first, {
-    title: `${input.schoolName}: school’s part`, subtitle,
+    title: `${schoolWithSection(input.schoolName, input.sections)}: school’s part`, subtitle,
     summaryItems: [{ label: 'Offices', value: money(total.offices) }, { label: 'Facilities', value: money(total.facilities) }, { label: 'School’s part in all', value: money(school) }],
     head: ['Office', ...terms.map((t) => t.name), ...(many ? ['Pay once'] : []), 'Account number'],
     body: [

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deriveDocCoverage, findDuplicateDocs, registerRole } from './doc-coverage';
-import { buildDocumentSet, readTermBuckets, setDocumentsToSave, type SetSource } from './document-set';
+import { buildDocumentSet, readTermBuckets, rillcodPartOf, saveSchoolSplit, schoolSplit, setDocumentsToSave, type SetSource } from './document-set';
+import { savedLists } from '@/lib/finance/learner-list';
 
 const row = (uid: string, full_name: string, class_label: string, amount: number, receipt_no: string) =>
   ({ uid, student_id: null, full_name, class_label, amount, receipt_no, payment_date: '2026-05-05', on_system: false });
@@ -50,5 +51,29 @@ describe('SBS + CS + settlement together', () => {
       coverage: deriveDocCoverage({ doc_ref, metadata: { variant: 'manual_sheet', coverage: { section: 'all', periods: ['2025-T3'] } } }),
     });
     expect(findDuplicateDocs(['WF-25T3-SEC-STMT', 'WF-25T3-SEC-COLL', 'WF-25T3-JNR-STMT', 'WF-25T3-SNR-STMT'].map(doc)).size).toBe(0);
+  });
+});
+
+describe('the split of all the terms together', () => {
+  const sheet = (section: string, split: object) => localStorage.setItem(`rillcod_special_settlement_s1_2025_${section}`, JSON.stringify(split));
+
+  it('says nothing until a split is known, then follows the school’s price', () => {
+    expect(rillcodPartOf('s1', savedLists('s1'))).toBeNull();
+    saveSchoolSplit('s1', { pct: 65, keep: 5000 });
+    expect(schoolSplit('s1')).toMatchObject({ pct: 65, keep: 5000 });
+    // 65% of 10,000, of 15,000 and of 20,000
+    expect(rillcodPartOf('s1', savedLists('s1'))).toBe(6500 + 9750 + 13000);
+  });
+
+  it('uses the split saved on a sheet before the school’s price', () => {
+    saveSchoolSplit('s1', { pct: 65, keep: 5000 });
+    sheet('primary', { rillcodPct: '15', facilitiesPerPupil: '5000', enableDeduction: false });
+    expect(rillcodPartOf('s1', savedLists('s1'))).toBe(2250 + 9750 + 13000);
+  });
+
+  it('keeps the other prices of the school when the split changes', () => {
+    localStorage.setItem('rillcod_manual_sheet_pricing_s1', JSON.stringify({ fee: '20000', keep: 5000, rillcodPct: '65' }));
+    saveSchoolSplit('s1', { pct: 60, keep: 4000 });
+    expect(JSON.parse(localStorage.getItem('rillcod_manual_sheet_pricing_s1')!)).toMatchObject({ fee: '20000', keep: 4000, rillcodPct: '60' });
   });
 });

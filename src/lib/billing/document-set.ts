@@ -75,6 +75,30 @@ export function schoolSplit(schoolId: string): { pct: number; keep: number } | n
   return keep == null || rillcodPct == null ? null : { keep: Number(keep) || 0, pct: Number(rillcodPct) || 0 };
 }
 
+/** Keeps the school's one price in step when the split of all its terms is changed on the papers. */
+export function saveSchoolSplit(schoolId: string, { pct, keep }: { pct: number; keep: number }): void {
+  const now = schoolSplit(schoolId);
+  if (now?.pct === pct && now.keep === keep) return;
+  financeStore.setItem(`rillcod_manual_sheet_pricing_${schoolId}`, JSON.stringify({ ...readPrices(schoolId), keep, rillcodPct: String(pct) }));
+}
+
+/** Rillcod's part of saved lists, with the split each sheet uses. Null when a sheet has no split yet. */
+export function rillcodPartOf(schoolId: string, lists: ReadonlyArray<{ year: string; term: string; rows: ReadonlyArray<Pick<ManualSheetEntry, 'class_label' | 'amount'>> }>): number | null {
+  const read = (key: string): Record<string, unknown> | null => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+  const price = schoolSplit(schoolId), usual = read(`rillcod_special_settlement_template_${schoolId}`);
+  let part = 0;
+  for (const l of lists) for (const section of ['primary', 'junior_secondary', 'senior_secondary'] as const) {
+    const rows = l.rows.filter((r) => inSection(r.class_label, section));
+    if (!rows.length) continue;
+    const sheet = read(`rillcod_special_settlement_${schoolId}_${l.year}_${section === 'primary' ? 'primary' : 'secondary'}`) ?? usual ?? {};
+    const pct = sheet.rillcodPct ?? price?.pct, kept = (section === 'senior_secondary' ? sheet.sssFacilitiesPerPupil : null) ?? sheet.facilitiesPerPupil ?? price?.keep;
+    if (pct == null || kept == null) return null;
+    const keep = sheet.enableDeduction === false ? 0 : Number(kept) || 0;
+    part += Math.round((Math.max(0, rows.reduce((n, r) => n + (Number(r.amount) || 0), 0) - keep * rows.length) * (Number(pct) || 0)) / 100);
+  }
+  return part;
+}
+
 /** How this school likes its papers. The usual look stays until somebody changes it. */
 export interface PaperLayout {
   totals: StatementInput['summaryPlacement'];

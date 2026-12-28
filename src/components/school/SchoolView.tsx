@@ -151,7 +151,7 @@ export function SchoolView({ schoolId, above, today }: { schoolId?: string; abov
           </select>
           <button type="button" className={QUIET} disabled={!shown.length} onClick={() => void savePdf(data, shown)}>Save as PDF</button>
           <Link href="/dashboard/results" className={QUIET}>Report cards</Link>
-          <Link href="/dashboard/finance?workspace=paid" className={QUIET}>Who has paid</Link>
+          <Link href="/dashboard/finance?workspace=paid" className={QUIET}>Rillcod fees</Link>
         </>} />
       {error && <p role="alert" className="rounded-2xl border border-border bg-card p-4 font-semibold text-foreground">{error}</p>}
 

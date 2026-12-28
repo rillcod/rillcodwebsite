@@ -65,12 +65,12 @@ function PaymentLine({ payment, onOpen }: { payment: Payment; onOpen?: () => voi
   );
 }
 
-/** Who has paid, class by class. The same page in the Finance Centre, Accountability and for a school. */
-export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolId?: string; role: string; /** The billing documents are on the same page and share this list. */ besidePapers?: boolean }) {
+/** The fees of one school: who has paid, class by class. */
+export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onOpened, onPapers }: { schoolId?: string; role: string; /** Opens another school. */ onPick?: (id: string) => void; /** Says which school is on the page. */ onOpened?: (id: string) => void; /** Opens the settlement and papers of this school. */ onPapers?: () => void; /** The billing documents are on the same page and share this list. */ besidePapers?: boolean }) {
   const mine = useRef(false);
   // An alert opens the school and the term it is about.
   const asked = useSearchParams();
-  const [school, setSchool] = useState(schoolId || asked.get('school') || '');
+  const [school, setSchool] = useState(schoolId || asked.get('school') || asked.get('schoolId') || '');
   const [term, setTerm] = useState(asked.get('term') ?? '');
   const [schools, setSchools] = useState<Array<{ id: string; name: string }>>([]);
   const [data, setData] = useState<WhoPaidData | null>(null);
@@ -92,6 +92,16 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
     // eslint-disable-next-line react-hooks/set-state-in-effect -- opens what the notice is about
     if (role === 'admin' || role === 'teacher') setOpen({ sheet: 'remind', start: 'whatsapp' });
   }, [data, role]);
+  // A link beside the figures elsewhere opens the price here. It is taken off the address, so it can be pressed again.
+  const wantsPrice = asked.get('open') === 'price';
+  useEffect(() => {
+    if (!data || !wantsPrice) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('open');
+    window.history.replaceState(null, '', url.toString());
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- opens what the link is about
+    if (role === 'admin') setOpen({ sheet: 'price' });
+  }, [data, role, wantsPrice]);
   const [undo, setUndo] = useState<{ says: string; back: () => Promise<unknown> } | null>(null);
 
   const load = useCallback(async () => {
@@ -99,9 +109,9 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
     try {
       const { response, data: json } = await fetchActionJson<{ data: { schools: Array<{ id: string; name: string }>; page: WhoPaidData | null }; error?: string }>(`/api/finance/who-paid?${new URLSearchParams({ ...(school && { school }), ...(term && { term }) })}`);
       if (!response.ok || !json.data) throw new Error(json.error || 'The payments could not be opened. Please try again.');
-      setSchools(json.data.schools); setData(json.data.page);
+      setSchools(json.data.schools); setData(json.data.page); if (json.data.page) onOpened?.(json.data.page.schoolId);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'The payments could not be opened. Please try again.'); } finally { setBusy(false); }
-  }, [school, term]);
+  }, [school, term, onOpened]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the payments again when the school or term changes
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -172,7 +182,7 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
       <section aria-label="Payments" className="overflow-hidden rounded-3xl border border-border bg-card text-foreground">
         <div className="space-y-5 p-5 sm:p-8">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {schools.length > 1 && !schoolId && <select aria-label="School" value={data.schoolId} disabled={busy} onChange={(e) => { setSchool(e.target.value); setTerm(''); clear(); }} className={PICK_ONE}>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+            {schools.length > 1 && !schoolId && <select aria-label="School" value={data.schoolId} disabled={busy} onChange={(e) => { if (onPick) return onPick(e.target.value); setSchool(e.target.value); setTerm(''); clear(); }} className={PICK_ONE}>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
             <select aria-label="Term" value={data.term.key} disabled={busy} onChange={(e) => { setTerm(e.target.value); clear(); }} className={PICK_ONE}>{data.choices.map((c) => <option key={c.key} value={c.key}>{c.label}{c.payments ? `: ${c.payments} paid` : ''}</option>)}</select>
             <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex">
               {role === 'admin' && <button type="button" className={QUIET} onClick={() => setOpen({ sheet: 'price' })}>Price and sharing</button>}
@@ -222,6 +232,7 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
                     <div><dt className="flex items-center gap-2 text-sm text-muted-foreground"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-500" />School</dt><dd className="text-lg font-bold tabular-nums">{naira(sums.school)}</dd></div>
                     <div><dt className="text-sm text-muted-foreground">Still to come</dt><dd className="text-lg font-bold tabular-nums">{naira(sums.toCome)}</dd></div>
                   </dl>
+                  {onPapers && <button type="button" onClick={onPapers} className="mt-1 min-h-11 text-sm font-semibold text-primary underline underline-offset-4 hover:no-underline">See the settlement for all terms</button>}
                 </>}
                 {!bend && sums.received <= 0 && sums.toCome > 0 && <p className="mt-1 text-muted-foreground">{naira(sums.toCome)} still to come</p>}
               </div>

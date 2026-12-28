@@ -10,6 +10,9 @@ export const chip = (on: boolean) => `inline-flex min-h-11 items-center gap-1.5 
 
 export const QUIET = 'min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted';
 
+/** A link beside the figure it is about. */
+export const INLINE = 'inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4 hover:no-underline';
+
 /** Where the person is: the list first, then the papers made from it. */
 export function PaperSteps({ step, onGo }: { step: 1 | 2; onGo?: () => void }) {
   return (

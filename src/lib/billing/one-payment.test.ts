@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { schoolWithSection } from './statement-html';
 import { addUpSplits, onePaymentHtml, onePaymentTables, receivedFor, type SplitLine } from './one-payment';
 
 const money = (n: number) => `₦${n.toLocaleString('en-NG')}`;
@@ -51,5 +52,16 @@ describe('three terms paid once', () => {
     for (const r of [...one.body, ...two.body]) expect(r).toHaveLength(r.length > 5 ? one.head.length : two.head.length);
     expect(two.body.at(-1)).toEqual(['School’s part in all', 379_250, 71_750, 451_000, '']);
     expect(onePaymentTables({ schoolName: 'A', sections: '', lines, money, offices: false })).toHaveLength(1);
+  });
+});
+
+describe('the school’s name on a paper of one section', () => {
+  it('says the section, and only when the paper is for one', () => {
+    const name = 'Word of Faith Group of Schools';
+    expect(schoolWithSection(name, 'Primary')).toBe('Word of Faith Group of Schools (Primary Section)');
+    expect(schoolWithSection(name, 'secondary')).toBe('Word of Faith Group of Schools (Secondary Section)');
+    expect(schoolWithSection(name, 'junior_secondary')).toBe('Word of Faith Group of Schools (Junior Secondary Section)');
+    expect(schoolWithSection(name, 'All sections')).toBe(name);
+    expect(schoolWithSection('Quincy (Primary Section)', 'primary')).toBe('Quincy (Primary Section)');
   });
 });

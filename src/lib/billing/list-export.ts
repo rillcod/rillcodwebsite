@@ -2,6 +2,7 @@ import { groupBillingRowsByClass, normalizeCollectionClass } from './class-group
 import { formatPaymentDateShort, type ManualSheetEntry, type StatementTermBucket } from './statement-html';
 import type { XlsxSheetSpec } from '@/lib/finance/export-xlsx';
 import type { PdfTableSection } from './office-export';
+import { schoolWithSection } from './statement-html';
 
 /** The learner list as Excel, Word, PDF or a WhatsApp message. All four are made from the same rows. */
 export interface ListExport {
@@ -30,7 +31,7 @@ export function listWorkbook(x: ListExport): XlsxSheetSpec[] {
   const cur = x.currency === 'USD' ? '$' : '₦';
   const sheets: XlsxSheetSpec[] = x.lists.map((l) => ({
     name: l.label.replace(/[\\/?*[\]:]/g, '-').slice(0, 31),
-    title: `${x.schoolName}, ${l.label}`,
+    title: `${schoolWithSection(x.schoolName, x.part)}, ${l.label}`,
     subtitle: [x.part, `${l.rows.length} learners`, `${receipted(l.rows)} with receipts`].filter(Boolean).join(' · '),
     headers: ['#', 'Learner', 'Class', `Amount (${cur})`, 'Receipt No.', 'Date paid'],
     rows: l.rows.map((r, i) => [i + 1, r.full_name, cls(r), Number(r.amount) || 0, r.receipt_no || '', day(r)]),
@@ -49,7 +50,7 @@ export function listWorkbook(x: ListExport): XlsxSheetSpec[] {
     const more = (amount: number) => (x.split.show ? [parts(x, amount).school, parts(x, amount).rillcod] : []);
     sheets.push({
       name: 'By class',
-      title: `${x.schoolName}, by class`,
+      title: `${schoolWithSection(x.schoolName, x.part)}, by class`,
       headers: ['Class', 'Learners', `Total (${cur})`, ...(x.split.show ? [`School ${s.rest}% (${cur})`, `Rillcod ${s.pct}% (${cur})`] : [])],
       rows: groups.map((g) => [g.classLabel, g.studentCount, g.totalAmount, ...more(g.totalAmount)]),
       totalsRow: ['TOTAL', all(x).length, total(x), ...more(total(x))],
@@ -75,7 +76,7 @@ export function listPages(x: ListExport): PdfTableSection[] {
     body.push(['', `School (${s.rest}%)`, '', money(x, s.school), '', ''], ['', `Rillcod (${s.pct}%)`, '', money(x, s.rillcod), '', '']);
   }
   return [{
-    title: `${x.schoolName.toUpperCase()}: LEARNER LIST`,
+    title: `${schoolWithSection(x.schoolName, x.part).toUpperCase()}: LEARNER LIST`,
     subtitle: [x.lists.map((l) => l.label).join(', '), x.part].filter(Boolean).join(' · '),
     leftLogoUrl: x.logoSrc || undefined,
     summaryItems: [

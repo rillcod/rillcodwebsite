@@ -522,7 +522,7 @@ function fmtDmy(input?: string | Date | null): string {
   return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 }
 
-export function SchoolBillingDocsPanel() {
+export function SchoolBillingDocsPanel({ forSchool = '' }: { /** The school already chosen on the page. Its papers are the only ones shown. */ forSchool?: string } = {}) {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
@@ -590,7 +590,7 @@ export function SchoolBillingDocsPanel() {
   // Bumped when the database copy of this school's registers / receipts replaced the device copy.
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [listOnAll, setListOnAll] = useState(false);
-  const [openSetOn, setOpenSetOn] = useState<{ section: SettlementSection; terms: Array<'1' | '2' | '3'>; others?: Record<number, Array<'1' | '2' | '3'>>; allSections: boolean } | null>(null);
+  const [openSetOn, setOpenSetOn] = useState<{ section: SettlementSection; terms: Array<'1' | '2' | '3'>; others?: Record<number, Array<'1' | '2' | '3'>>; allSections: boolean; changeSplit?: boolean } | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
   const [archiveQuery, setArchiveQuery] = useState('');
@@ -904,7 +904,9 @@ export function SchoolBillingDocsPanel() {
         const isOnlineName = (name?: string | null) => /\bonline\s*school\b/i.test(name || '');
         const profileSchool = loadedSchools.find((s) => s.id === profile?.school_id);
         const savedSchool = loadedSchools.find((s) => s.id === savedSchoolId);
-        if (urlSchoolId && loadedSchools.some((s) => s.id === urlSchoolId)) {
+        if (forSchool && loadedSchools.some((s) => s.id === forSchool)) {
+          setSchoolId(forSchool);
+        } else if (urlSchoolId && loadedSchools.some((s) => s.id === urlSchoolId)) {
           setSchoolId(urlSchoolId);
         } else if (savedSchool && !isOnlineName(savedSchool.name)) {
           setSchoolId(savedSchool.id);
@@ -2935,10 +2937,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
   return (
     <div ref={formTopRef} className="max-w-6xl mx-auto space-y-5 pb-6">
-      <h2 className="text-lg font-bold text-foreground">School documents</h2>
+      {!forSchool && <h2 className="text-lg font-bold text-foreground">School documents</h2>}
 
       {/* ── Overdue schools alert ──────────────────────────────────── */}
-      {overdueSchools.length > 0 && !inDocument && (
+      {overdueSchools.length > 0 && !inDocument && !forSchool && (
         <details className="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
           <summary className="flex cursor-pointer list-none items-center gap-2">
             <span className="text-red-600 dark:text-red-400 text-sm">⚠ </span>
@@ -2977,10 +2979,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </details>
       )}
 
-      {/* Which school */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5">
+      {/* Which school. When the page has chosen it, the payment document needs nothing here. */}
+      <div className={forSchool && inDocument && schoolId === forSchool ? 'hidden' : 'rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5'}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="sm:col-span-2 lg:col-span-5">
+          {(!forSchool || schoolId !== forSchool) && <div className="sm:col-span-2 lg:col-span-5">
             <DocsLbl>School</DocsLbl>
             <DocsSelect
               value={schoolId}
@@ -2998,7 +3000,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <option value="">Choose a school</option>
               {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </DocsSelect>
-          </div>
+          </div>}
 
           {!inDocument && docType !== 'attendance_roster' && (
             <>
@@ -3038,7 +3040,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         const tabs = [
               {
                 id: 'settlement' as const,
-                label: 'Payment document',
+                label: 'Payments',
                 hint: 'Who paid in each term, the total, and every paper made from it.',
                 active: inDocument,
                 onPick: goToFront,
@@ -3089,9 +3091,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         const otherOpen = showOtherBills || tabs.some((x) => x.active && !main.includes(x.id));
         const shown = [...tabs.filter((x) => main.includes(x.id)), ...(otherOpen ? tabs.filter((x) => !main.includes(x.id)) : [])];
         return (
-          <div className="space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+          <div className={inDocument && !atFront ? 'hidden' : 'space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4'}>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:inline-flex sm:flex-wrap">
+              <div className={`grid gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:inline-flex sm:flex-wrap ${otherOpen ? 'grid-cols-2' : 'grid-cols-3'}`}>
                 {shown.map((tab) => (
                   <button
                     key={tab.id}
@@ -3104,7 +3106,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   </button>
                 ))}
                 {!otherOpen && (
-                  <button type="button" aria-expanded={false} onClick={() => setShowOtherBills(true)} className="col-span-2 min-h-11 rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">
+                  <button type="button" aria-expanded={false} onClick={() => setShowOtherBills(true)} className="min-h-11 rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">
                     Other bills
                   </button>
                 )}
@@ -3117,7 +3119,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <SparklesIcon className="h-4 w-4" /> Import a list
               </button>
             </div>
-            <p className="text-sm text-muted-foreground">{tabs.find((x) => x.active)?.hint}</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">{tabs.find((x) => x.active)?.hint}</p>
+              {forSchool && inDocument && <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="min-h-11 shrink-0 rounded-xl border border-border bg-background px-2 text-sm font-semibold text-foreground"><option value="NGN">₦</option><option value="USD">$</option></select>}
+            </div>
           </div>
         );
       })()}
@@ -3261,7 +3266,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             years={YEAR_OPTIONS.map(String)}
             papers={recentDocs.filter((d) => !d.schoolId || d.schoolId === schoolId)}
             version={workspaceVersion + aiSyncVersion}
-            onSeePapers={(lists) => {
+            onSeePapers={(lists, changeSplit) => {
               const last = lists[lists.length - 1];
               const rows = lists.flatMap((l) => l.rows);
               const primary = rows.filter((r) => classifyBillingSection(r.class_label) === 'primary').length;
@@ -3274,6 +3279,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 terms: lists.filter((l) => l.year === last.year).map((l) => l.term),
                 others,
                 allSections: primary > 0 && primary < rows.length,
+                changeSplit,
               });
               setDocType('settlement_pack');
             }}
@@ -3907,7 +3913,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 });
               }
             }}
-            onEditList={(term) => {
+            onEditList={(term, year) => {
+              if (year) setAcademicYear(year);
               setTermNumber(term);
               setListOnAll(false);
               setDocType('manual_sheet');
@@ -3920,7 +3927,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 ref: info.ownTerm ? info.ref : (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
                 ownTerm: info.ownTerm,
                 type: 'settlement_pack',
-                school: school?.name || info.config.documentTitle || 'Word of Faith Primary School',
+                school: school?.name || info.config.documentTitle || 'School',
                 schoolId: schoolId || undefined,
                 term: info.config.scopeMode === 'single_term'
                   ? `${info.config.activeTerm === '1' ? 'First' : info.config.activeTerm === '2' ? 'Second' : 'Third'} Term · ${info.config.sessionLabel}`

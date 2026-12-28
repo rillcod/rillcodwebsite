@@ -103,7 +103,7 @@ export function FinanceWorkspaceSyncBar({ schoolId, schoolName, onRecordsChanged
     <>
       <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 ${view.tone}`} role="status" aria-live="polite">
         <view.Icon className={`w-4 h-4 shrink-0 ${view.spin ? 'animate-spin' : ''}`} />
-        <p className="text-xs font-semibold flex-1 min-w-[12rem]">
+        <p className="min-w-0 flex-1 text-xs font-semibold">
           {view.text}
           {status.pending > 0 && status.state !== 'saving' ? ` (${status.pending} waiting)` : ''}
         </p>
@@ -119,9 +119,9 @@ export function FinanceWorkspaceSyncBar({ schoolId, schoolName, onRecordsChanged
         <button
           type="button"
           onClick={() => setHistoryOpen(true)}
-          className="min-h-9 px-3 rounded-lg border border-border bg-card text-foreground text-[11px] font-black uppercase tracking-wider hover:border-primary inline-flex items-center gap-1.5"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:border-primary sm:min-h-9"
         >
-          <ClockIcon className="w-3.5 h-3.5" /> Saved records &amp; history
+          <ClockIcon className="w-3.5 h-3.5" /> Earlier versions
         </button>
       </div>
       {historyOpen && (

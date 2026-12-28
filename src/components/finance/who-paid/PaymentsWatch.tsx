@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WhoPaid } from '@/components/finance/who-paid/WhoPaid';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FIELD, naira } from '@/components/finance/who-paid/WhoPaidSheets';
 import { PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { fetchActionJson } from '@/lib/async-timeout';
@@ -19,7 +18,7 @@ const flags = (r: Watched) => [
 ].filter((x): x is string => !!x);
 
 /** Every school on one page: who has paid, what the school is holding, and who wrote it down last. */
-export function PaymentsWatch() {
+export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, term: string, view?: 'papers') => void; /** What needs doing, beside the schools. */ children?: ReactNode }) {
   const [start, setStart] = useState<{ schools: Array<{ id: string; name: string }>; now: string; terms: Array<{ key: string; label: string }> } | null>(null);
   const [term, setTerm] = useState('');
   const [rows, setRows] = useState<Watched[]>([]);
@@ -27,7 +26,6 @@ export function PaymentsWatch() {
   const [error, setError] = useState('');
   const [find, setFind] = useState('');
   const [order, setOrder] = useState<Order>('money');
-  const [open, setOpen] = useState('');
   const [stopping, setStopping] = useState('');
   const turn = useRef(0);
 
@@ -54,7 +52,7 @@ export function PaymentsWatch() {
     } catch (cause) { if (mine === turn.current) setError(cause instanceof Error ? cause.message : 'The payments could not be opened. Please try again.'); }
   }, [term]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the schools again when the term changes
-  useEffect(() => { if (!open) void load(); return () => { turn.current++; }; }, [load, open]);
+  useEffect(() => { void load(); return () => { turn.current++; }; }, [load]);
 
   const active = useMemo(() => rows.filter((r) => r.payers > 0 || r.received > 0), [rows]);
   const shown = useMemo(() => {
@@ -73,7 +71,6 @@ export function PaymentsWatch() {
   };
   const silent = active.filter((r) => !r.received && !r.paid).length;
 
-  if (open) return <div className="space-y-4"><button type="button" className={PLAIN_BUTTON} onClick={() => setOpen('')}>Back to all schools</button><WhoPaid key={open} schoolId={open} role="admin" /></div>;
   return (
     <div className="space-y-4">
       <section className="rounded-3xl border border-border bg-card p-5 text-foreground sm:p-8">
@@ -88,13 +85,9 @@ export function PaymentsWatch() {
         </dl>
         {left > 0 && !error && <p role="status" className="mt-4 text-sm text-muted-foreground">Reading {left} more school{left === 1 ? '' : 's'}…</p>}
       </section>
-      {weekly.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <h3 className="font-bold text-foreground">Weekly emails are going to {weekly.length === 1 ? 'one school' : `${weekly.length} schools`}</h3>
-          <ul className="divide-y divide-border">{weekly.map((r) => <li key={r.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 break-words text-foreground"><span className="font-semibold">{r.name}</span>{typeof r.weekly === 'object' && r.weekly && <span className="block text-sm text-muted-foreground">Turned on by {r.weekly.name}, {day(r.weekly.on)}</span>}</span><button type="button" className={PLAIN_BUTTON} disabled={!!stopping} onClick={() => void stop(r.id)}>{stopping === r.id ? 'Stopping…' : 'Stop'}</button></li>)}</ul>
-          <Link href="/dashboard/office" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Control all automatic messages</Link>
-        </section>
-      )}
+      <div className={children ? 'grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start' : ''}>
+      {children && <div className="min-w-0 lg:order-2">{children}</div>}
+      <div className="min-w-0 space-y-4">
       {error && <p role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 font-semibold text-foreground">{error}<button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button></p>}
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -105,15 +98,25 @@ export function PaymentsWatch() {
         <ul className="mt-2 divide-y divide-border">
           {shown.map((r) => (
             <li key={r.id}>
-              <button type="button" onClick={() => setOpen(r.id)} className="grid w-full gap-x-6 gap-y-2 rounded-lg px-2 py-4 text-left hover:bg-muted/60 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_9rem] md:items-center">
+              <button type="button" onClick={() => onOpen(r.id, term)} className="grid w-full gap-x-6 gap-y-2 rounded-lg px-2 py-4 text-left hover:bg-muted/60 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_9rem] md:items-center">
                 <span className="min-w-0"><span className="block break-words font-bold text-foreground">{r.name}</span><span className="block text-sm text-muted-foreground">{r.last ? `Last written by ${r.last.name}, ${day(r.last.on)}` : r.received || r.paid ? 'Written before names were kept' : 'Nothing written yet'}</span>{flags(r).length > 0 && <span className="block text-sm font-semibold text-amber-900 dark:text-amber-300">{flags(r).join('. ')}</span>}</span>
                 <span className="min-w-0"><span className="block text-sm font-semibold tabular-nums text-foreground">{r.paid} of {r.payers} paid</span><span aria-hidden className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-muted"><span style={{ width: `${r.payers ? (r.paid / r.payers) * 100 : 0}%` }} className="bg-blue-700 dark:bg-blue-400" /><span style={{ width: `${r.payers ? (r.part / r.payers) * 100 : 0}%` }} className="bg-amber-600 dark:bg-amber-400" /></span></span>
                 <span className="md:text-right"><span className="text-lg font-bold tabular-nums text-foreground">{naira(r.withSchool)}</span><span className="block text-sm text-muted-foreground">still with the school</span></span>
               </button>
+              <button type="button" aria-label={`Settlement and papers, ${r.name}`} onClick={() => onOpen(r.id, term, 'papers')} className="mb-2 ml-2 min-h-11 text-sm font-semibold text-primary underline underline-offset-4 hover:no-underline">Settlement and papers</button>
             </li>
           ))}
         </ul>
       </section>
+      {weekly.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <h3 className="font-bold text-foreground">Weekly emails are going to {weekly.length === 1 ? 'one school' : `${weekly.length} schools`}</h3>
+          <ul className="divide-y divide-border">{weekly.map((r) => <li key={r.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 break-words text-foreground"><span className="font-semibold">{r.name}</span>{typeof r.weekly === 'object' && r.weekly && <span className="block text-sm text-muted-foreground">Turned on by {r.weekly.name}, {day(r.weekly.on)}</span>}</span><button type="button" className={PLAIN_BUTTON} disabled={!!stopping} onClick={() => void stop(r.id)}>{stopping === r.id ? 'Stopping…' : 'Stop'}</button></li>)}</ul>
+          <Link href="/dashboard/office" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Control all automatic messages</Link>
+        </section>
+      )}
+      </div>
+      </div>
     </div>
   );
 }

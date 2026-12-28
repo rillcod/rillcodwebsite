@@ -3486,7 +3486,7 @@ export default function ClassDetailPage() {
                             {cls?.school_id && (
                               <Link href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} className={JOB}>
                                 <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                                Who has paid
+                                Fees
                               </Link>
                             )}
                             <Link href={`/dashboard/showcase?class=${id}&add=class`} className={JOB}>

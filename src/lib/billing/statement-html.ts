@@ -106,6 +106,16 @@ export function formatPaymentDateShort(iso?: string | null): string {
   return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 }
 
+/** One section's paper carries it in the school's name: Hilltop Group of Schools (Primary Section). */
+export function schoolWithSection(schoolName: string, section: string): string {
+  const [word, tag] = /^primary/i.test(section) ? ['primary', 'Primary Section']
+    : /^(jss|junior)/i.test(section) ? ['junior', 'Junior Secondary Section']
+      : /^(sss|senior)/i.test(section) ? ['senior', 'Senior Secondary Section']
+        : /^secondary/i.test(section) ? ['secondary', 'Secondary Section'] : ['', ''];
+  // A school whose own name already says it is left as it is.
+  return !schoolName || !word || schoolName.toLowerCase().includes(word) ? schoolName : `${schoolName} (${tag})`;
+}
+
 export function statementSectionLabel(scope: StatementSection): string {
   switch (scope) {
     case 'primary':
@@ -771,8 +781,7 @@ tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f17
 </div>
 
 <div class="meta-line keep">
-<div><strong>School:</strong> ${escapeHtml(schoolName || '____________________________')}</div>
-${sectionScopeLabel ? `<div><strong>Section:</strong> ${escapeHtml(sectionScopeLabel)}</div>` : ''}
+<div><strong>School:</strong> ${escapeHtml(schoolWithSection(schoolName, sectionScope) || '____________________________')}</div>
 <div><strong>Session &amp; Term:</strong> ${escapeHtml(isCombinedMaster ? (() => {
     const byYr = new Map<string, string[]>();
     for (const b of combinedBuckets) {
