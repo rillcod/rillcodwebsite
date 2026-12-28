@@ -2071,7 +2071,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Terms</p>
             {savedRegisterYears.reduce((n, y) => n + y.terms.length, 0) > 1 && (
-              <button type="button" onClick={pickEveryTerm} className="min-h-11 px-2 text-sm font-bold text-primary underline">Pick every term</button>
+              <button type="button" onClick={pickEveryTerm} className="min-h-11 px-2 text-sm font-bold text-primary">Pick every term</button>
             )}
           </div>
           <div className="space-y-2">
@@ -2091,7 +2091,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     );
                   })}
                   {!open && onChangeYear && (
-                    <button type="button" onClick={() => openYear(year)} className="min-h-11 px-2 text-sm font-bold text-primary underline">Edit its figures</button>
+                    <button type="button" onClick={() => openYear(year)} className="min-h-11 px-2 text-sm font-bold text-primary">Edit its figures</button>
                   )}
                 </div>
               );

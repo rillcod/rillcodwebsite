@@ -66,7 +66,6 @@ export default function SchoolsPage() {
     enrollmentTypes: ['school'] as string[],
     rillcodQuotaPercent: '0',
     programmeStanding: 'optional',
-    sessionsPerWeek: '2',
     examCapture: 'physical',
     testCapture: 'physical',
   });
@@ -247,7 +246,6 @@ export default function SchoolsPage() {
         enrollment_types: createForm.enrollmentTypes.length ? createForm.enrollmentTypes : ['school'],
         rillcod_quota_percent: parseFloat(createForm.rillcodQuotaPercent) || 0,
         programme_standing: createForm.programmeStanding === 'compulsory' ? 'compulsory' : 'optional',
-        sessions_per_week: createForm.sessionsPerWeek === '1' ? 1 : 2,
         exam_capture: createForm.examCapture === 'cbt' ? 'cbt' : 'physical',
         test_capture: createForm.testCapture === 'cbt' ? 'cbt' : 'physical',
         is_active: true,
@@ -325,8 +323,7 @@ export default function SchoolsPage() {
         enrollmentTypes: ['school'],
         rillcodQuotaPercent: '0',
         programmeStanding: 'optional',
-        sessionsPerWeek: '2',
-        examCapture: 'physical',
+            examCapture: 'physical',
         testCapture: 'physical',
       });
     } catch (e: any) {
@@ -397,7 +394,6 @@ export default function SchoolsPage() {
       enrollmentTypes: school.enrollment_types || ['school'],
       rillcodQuotaPercent: (school as any).rillcod_quota_percent?.toString() || '0',
       programmeStanding: school.programme_standing === 'compulsory' ? 'compulsory' : 'optional',
-      sessionsPerWeek: school.sessions_per_week === 1 ? '1' : '2',
       examCapture: school.exam_capture === 'cbt' ? 'cbt' : 'physical',
       testCapture: school.test_capture === 'cbt' ? 'cbt' : 'physical',
     });
@@ -938,7 +934,6 @@ export default function SchoolsPage() {
                     {[
                       { label: 'School Type', value: detail.school_type },
                       { label: 'Result pathway', value: detail.programme_standing === 'compulsory' ? 'School papers — First Test, Second Test and Examination' : 'Rillcod evidence — classwork, projects and Rillcod assessments' },
-                      { label: 'Teaching sessions / week', value: detail.sessions_per_week === 1 ? 'Once' : 'Twice' },
                       { label: 'Test sitting', value: detail.programme_standing === 'compulsory' ? (detail.test_capture === 'cbt' ? 'CBT' : 'Printed paper') : null },
                       { label: 'Exam sitting', value: detail.programme_standing === 'compulsory' ? (detail.exam_capture === 'cbt' ? 'CBT (advanced labs)' : 'Printed paper') : null },
                       { label: 'Contact Person', value: detail.contact_person },
@@ -1283,17 +1278,6 @@ export default function SchoolsPage() {
                     <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
                       One central switch for this school. It changes future drafts and teaching tools; published reports keep the pathway recorded when they were released.
                     </p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Teaching sessions per week</label>
-                    <select
-                      value={createForm.sessionsPerWeek}
-                      onChange={(e) => setCreateForm(prev => ({ ...prev, sessionsPerWeek: e.target.value }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary appearance-none"
-                    >
-                      <option value="2">Twice (most schools)</option>
-                      <option value="1">Once</option>
-                    </select>
                   </div>
                   {createForm.programmeStanding === 'compulsory' ? (
                     <>

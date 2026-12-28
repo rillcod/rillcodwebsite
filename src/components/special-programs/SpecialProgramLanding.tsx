@@ -499,7 +499,7 @@ if (isNativeApp) {
                   {attempted && !form.email.trim() && <p className="text-rose-600 dark:text-rose-400 text-[10px] font-bold mt-1">Parent's email is required for credentials and receipt delivery</p>}
                   {emailHint && (
                     <div className="bg-primary/10 border border-primary/20 rounded-xl px-4 py-2 mt-2 flex items-center justify-between">
-                      <p className="text-xs text-primary font-bold">Did you mean <span className="underline select-all">{emailHint}</span>?</p>
+                      <p className="text-xs text-primary font-bold">Did you mean <span className="select-all text-primary font-semibold">{emailHint}</span>?</p>
                       <button
                         type="button"
                         onClick={() => {

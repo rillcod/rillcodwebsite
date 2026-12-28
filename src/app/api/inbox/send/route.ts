@@ -5,7 +5,8 @@ import { evaluateAndTrackMessage, loadCommunicationPolicy } from '@/lib/communic
 import { sendWhatsAppDetailed } from '@/lib/whatsapp/send';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
 import { mayOpenOffice } from '@/lib/inbox/list';
-import { tellReader } from '@/lib/inbox/tell-reader';
+import { teachersOf } from '@/lib/inbox/people';
+import { tellOffice, tellReader } from '@/lib/inbox/tell-reader';
 import { rateLimitproxy } from '@/proxies/rateLimit.proxy';
 
 function adminClient() {
@@ -114,15 +115,18 @@ export async function POST(req: NextRequest) {
         last_message_preview: message.trim().slice(0, 100),
         updated_at: new Date().toISOString(),
       }).eq('id', conversation_id);
+      await tellOffice(admin, { from: callerProfile!.full_name, chatId: conversation_id, writerId: callerProfile!.id });
       try {
-        await recordCommunicationCaseEvent(admin, {
+        const ownTeacher = callerProfile!.primary_teacher_id ?? (role === 'student' ? (await teachersOf(admin, [callerProfile!.id]))[0] : null) ?? null;
+        const request = await recordCommunicationCaseEvent(admin, {
           requesterId: callerProfile!.id,
           requesterName: callerProfile!.full_name,
           requesterEmail: callerProfile!.email ?? null,
           requesterPhone: callerProfile!.phone ?? conv.phone_number ?? null,
           schoolId: callerProfile!.school_id ?? null,
-          classOwnerId: callerProfile!.primary_teacher_id ?? null,
+          classOwnerId: ownTeacher,
           assignedTo: conv.assigned_staff_id ?? null,
+          officeTold: true,
           subject: 'Message in the app',
           body: message.trim(),
           category: 'general',
@@ -132,6 +136,10 @@ export async function POST(req: NextRequest) {
           sourceId: newMessage.id,
           actorId: callerProfile!.id,
         });
+        // Whoever is asked to answer must be able to open the chat.
+        if (request.assignedTo && !conv.assigned_staff_id) {
+          await admin.from('whatsapp_conversations').update({ assigned_staff_id: request.assignedTo }).eq('id', conversation_id).is('assigned_staff_id', null);
+        }
       } catch (caseError) {
         console.error('[inbox/send] unable to create communication case:', caseError);
       }

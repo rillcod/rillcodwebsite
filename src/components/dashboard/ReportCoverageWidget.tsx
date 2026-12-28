@@ -128,7 +128,6 @@ export default function ReportCoverageWidget() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-bold text-foreground">What each class can show this term</h2>
-              <p className="text-sm text-muted-foreground">These records feed the School Performance Report. Classes with the most missing come first.</p>
             </div>
             <Link href="/dashboard/school-reports" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted">School Performance Report</Link>
           </div>

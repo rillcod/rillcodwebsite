@@ -48,10 +48,10 @@ export async function fetchRowsByIds<T>(
  * Rows are also ordered by id last, so no row is skipped or repeated between pages.
  * Only for tables that have an `id` column. The query's own `count` is kept.
  */
-export async function allRows<R extends { data: any; error: any }>(query: PromiseLike<R>, pageSize = 1000): Promise<R> {
+export async function allRows<R extends { data: any; error: any }>(query: PromiseLike<R>, pageSize = 1000, /** A column that tells rows apart, for a table without an id. */ key = 'id'): Promise<R> {
   const builder = query as any;
   if (typeof builder.range !== 'function' || typeof builder.order !== 'function') return query;
-  const ordered = builder.order('id', { ascending: true });
+  const ordered = builder.order(key, { ascending: true });
   const rows: unknown[] = [];
   for (let from = 0; ; from += pageSize) {
     const result = (await ordered.range(from, from + pageSize - 1)) as R;

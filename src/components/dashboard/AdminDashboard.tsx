@@ -79,9 +79,6 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
               <p className="text-[9px] font-black text-brand-red-accent uppercase tracking-[0.4em]">Subsidized Tracks</p>
               <h2 className="text-xl font-black text-foreground uppercase tracking-tight mt-0.5">Partner Schools Track Overview</h2>
             </div>
-            <div className="text-xs text-muted-foreground font-medium">
-              Showing active programs & fee settlements
-            </div>
           </div>
 
           {dataLoading ? (
@@ -189,7 +186,6 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
             <div className="text-center py-10 border border-dashed border-border rounded-xl">
               <BanknotesIcon className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">No school invoices yet</p>
-              <p className="text-xs text-muted-foreground mt-1">Generate school invoices from the Finance Center</p>
             </div>
           ) : (
             <div className="overflow-x-auto">

@@ -43,14 +43,14 @@ export default function RouteDeniedNotice({
             type="button"
             onClick={onAction}
             disabled={actionBusy}
-            className="inline-flex min-h-11 items-center text-xs font-black uppercase tracking-widest text-primary underline underline-offset-4 disabled:cursor-wait disabled:opacity-60"
+            className="inline-flex min-h-11 items-center text-xs font-black uppercase tracking-widest text-primary disabled:cursor-wait disabled:opacity-60"
           >
             {actionBusy ? 'Checking account…' : actionLabel}
           </button>
         ) : (
           <Link
             href={homeHref}
-            className="inline-flex min-h-11 items-center text-xs font-black uppercase tracking-widest text-primary hover:text-primary underline underline-offset-4"
+            className="inline-flex min-h-11 items-center text-xs font-black uppercase tracking-widest text-primary hover:text-primary"
           >
             {actionLabel}
           </Link>

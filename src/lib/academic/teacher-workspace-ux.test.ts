@@ -51,12 +51,12 @@ describe('central teacher workspace UX', () => {
     expect(teachingWorkspace).not.toContain('Class records and results');
     expect(teachingWorkspace).toContain('aria-label="For this class"');
     expect(teachingWorkspace).not.toContain('Edit individual learning items');
-    expect(teachingWorkspace).toContain('Teaching sessions');
-    expect(teachingWorkspace).toContain('Content for this teaching session');
-    expect(teachingWorkspace).toContain('to prepare');
-    expect(teachingWorkspace).toContain('Next teacher action');
+    expect(teachingWorkspace).toContain('All lessons');
+    expect(teachingWorkspace).toContain('Ready for this lesson');
+    expect(teachingWorkspace).toContain('Still to do');
+    expect(teachingWorkspace).toContain('Next lesson');
     expect(teachingWorkspace).not.toContain('One connected workflow');
-    expect(teachingWorkspace).toContain('Review & share');
+    expect(teachingWorkspace).toContain('Check and share');
     expect(teachingWorkspace).toContain('Open class materials');
     expect(teachingWorkspace).not.toContain('View full teaching order');
     expect(teachingWorkspace).toContain('Retry missing content');

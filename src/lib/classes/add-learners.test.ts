@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type ClassLearner } from './add-learners';
+import { gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type ClassLearner } from './add-learners';
 import { joiningRange, parseBandLabel } from './naming';
 
 const person = (id: string, full_name: string, extra: Partial<ClassLearner> = {}): ClassLearner => ({ id, full_name, grade: 'Basic 2', class_id: 'c2', ...extra });
@@ -54,6 +54,38 @@ describe('typed names', () => {
     expect(splitTypedNames('1. Ada Obi - Basic 2\n2) Samuel Agha, Chinedu Eze\nada obi - basic 2')).toEqual(['Ada Obi - Basic 2', 'Samuel Agha', 'Chinedu Eze']);
     expect(splitTypedNames('Ada Obi, JSS 2, ada@x.com')).toEqual(['Ada Obi, JSS 2, ada@x.com']);
     expect(readTypedLine('Ada Obi, JSS 2, ada@x.com')).toEqual({ name: 'Ada Obi', grade: 'JSS 2' });
+  });
+});
+
+describe('a name and its class written together', () => {
+  it('reads the class however it is written', () => {
+    const read = (line: string) => plan(line).map((r) => [r.name, r.grade, r.arm]);
+    for (const line of ['Uche Dan JSS 2', 'Uche Dan jss2', 'Uche Dan, JSS Two', 'Uche Dan (JSS II)', 'Uche Dan in J.S.S 2', 'JSS 2 Uche Dan', 'Uche Dan class JSS 2']) expect(read(line), line).toEqual([['Uche Dan', 'JSS 2', null]]);
+    expect(read('Uche Dan jss two b')).toEqual([['Uche Dan', 'JSS 2', 'B']]);
+    expect(read('Uche Dan primary four')).toEqual([['Uche Dan', 'Basic 4', null]]);
+    expect(read('Grace Victor')).toEqual([['Grace Victor', null, null]]);
+  });
+  it('keeps boy or girl out of the name', () => {
+    const read = (line: string) => plan(line).map((r) => [r.name, r.grade, r.sex]);
+    for (const line of ['Uche Dan, JSS 2, F', 'Uche Dan JSS 2 F', 'Uche Dan, Female, JSS 2', 'Uche Dan - JSS 2 (girl)', 'JSS 2\nUche Dan, F']) expect(read(line), line).toEqual([['Uche Dan', 'JSS 2', 'female']]);
+    expect(read('Uche Dan')).toEqual([['Uche Dan', null, null]]);
+    expect(read('Musa F')).toEqual([['Musa F', null, null]]);
+    expect(plan('Uche Dan, JSS 2, F').map((r) => r.line)).toEqual(plan(plan('Uche Dan, JSS 2, F')[0].line).map((r) => r.line));
+  });
+  it('tells two learners with one name apart by the class written', () => {
+    const two = (a: string | null, b: string | null) => planAdditions({ text: 'Uche Dan JSS 2', roster: [], school: [{ id: 'a', full_name: 'Uche Dan', grade: a }, { id: 'b', full_name: 'Dan Uche', grade: b }] })[0];
+    expect(two('Basic 2', 'JSS 1')).toMatchObject({ status: 'move', person: { id: 'b' } });
+    expect(two('JSS 2', 'JSS 1').status).toBe('ask');
+    expect(two('JSS 2', null).status).toBe('ask');
+    expect(two('Basic 2', 'Basic 3').status).toBe('ask');
+  });
+  it('finds the class each name belongs to, and asks when two would do', () => {
+    const cls = (id: string, name: string, canAdd = true) => ({ id, name, band: joiningRange({ name }), canAdd });
+    const teen = cls('t', 'Test · Teen Dev · JSS 1-3');
+    expect(homesFor('JSS 2', 'Test · Young Innov · Basic 4-6', [teen, cls('y', 'Test · Young Innov · Basic 1-3')]).sure?.id).toBe('t');
+    expect(homesFor('JSS 2', 'Test · Young Innov · Basic 4-6', [teen, cls('r', 'Test · Robotics · JSS 2')])).toMatchObject({ sure: null, options: [{ id: 't' }, { id: 'r' }] });
+    expect(homesFor('JSS 2', 'Test · Robotics · Basic 4-6', [teen, cls('r', 'Test · Robotics · JSS 2')]).sure?.id).toBe('r');
+    expect(homesFor('JSS 2', 'Test · Young Innov · Basic 4-6', [cls('t', teen.name, false)])).toEqual({ sure: null, options: [] });
   });
 });
 

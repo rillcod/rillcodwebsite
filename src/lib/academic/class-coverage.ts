@@ -29,6 +29,7 @@ export function classCoverageFromRows(
   plannedSlots?: readonly Pick<DeliveryRow, "week_number" | "session_number">[] | null,
 ): ClassCoverage {
   const statusBySlot = new Map<string, string>();
+  const plannedWeeks = new Set((plannedSlots ?? []).map((row) => Number(row.week_number)));
   // The delivery table only contains a row after a teacher records a meeting.
   // Seed the same map with the plan's expected meetings so a brand-new class
   // reports 0/N rather than the misleading "no weeks recorded" state.
@@ -43,6 +44,8 @@ export function classCoverageFromRows(
     if (!Number.isFinite(week)) continue;
     const key = planMeetingLookupKey(week, row.session_number);
     const seen = statusBySlot.get(key);
+    // Project time in the second period is recorded, but it is not another topic.
+    if (!seen && plannedWeeks.has(week)) continue;
     if (row.status === "delivered" || !seen) statusBySlot.set(key, row.status);
   }
   const statuses = [...statusBySlot.values()];

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ask, Face, listTime, plainWords } from '@/components/inbox/parts';
 import { useAuth } from '@/contexts/auth-context';
-import { chatLink } from '@/lib/inbox/tell-reader';
+import { chatLink } from '@/lib/inbox/chat-link';
 import type { InboxChat } from '@/lib/inbox/types';
 
 /** The newest chats on the home page. The same list as the Inbox, so the two never disagree. */

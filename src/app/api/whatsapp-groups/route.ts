@@ -120,6 +120,11 @@ export async function POST(req: NextRequest) {
     resolvedSchoolName = (sc as any)?.name ?? null;
   }
 
+  if (!linkedClass && group_type === 'parents' && resolvedSchoolId) {
+    const { data: already } = await admin.from('whatsapp_groups').select('name').eq('school_id', resolvedSchoolId).is('class_id', null).eq('group_type', 'parents').eq('status', 'active').limit(1);
+    if (already?.length) return NextResponse.json({ error: `This school already has a group for all parents: ${(already[0] as { name: string }).name}. Change its link instead.` }, { status: 409 });
+  }
+
   const { data, error } = await admin.from('whatsapp_groups').insert({
     name: name.trim(),
     link,

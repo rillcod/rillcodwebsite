@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fairChange, schoolHeadline, scoreBands, termHistory, type PublishedResult } from './picture';
+import { bandOf, fairChange, schoolHeadline, termHistory, type PublishedResult } from './picture';
 
 const r = (id: string, term: string, period: string, score: number | null): PublishedResult => ({ student_id: id, report_term: term, report_period: period, overall_score: score });
 const both = ['a', 'b', 'c', 'd', 'e'].flatMap((id) => [r(id, 'Third Term', '2025/2026', 50), r(id, 'First Term', '2026/2027', 60)]);
@@ -18,6 +18,6 @@ describe('what a school owner sees', () => {
     expect(schoolHeadline({ learners: 9, classes: 2, history: termHistory(both), change: fairChange(both) })).toContain('went up by 10');
   });
   it('keeps learners with no result in the count', () => {
-    expect(scoreBands([80, 60, 20, null]).map((b) => b.count)).toEqual([1, 1, 1, 1]);
+    expect([80, 60, 20, null].map(bandOf)).toEqual(['top', 'good', 'help', 'none']);
   });
 });

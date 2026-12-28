@@ -227,7 +227,7 @@ export function buildNotificationUrl(type: NotificationType, resourceId?: string
     case 'assignment_graded':
       return resourceId ? `/dashboard/assignments/${resourceId}` : '/dashboard/assignments';
     case 'support_ticket':
-      return resourceId ? `/dashboard/support/${resourceId}` : '/dashboard/support';
+      return resourceId ? `/dashboard/feedback/${resourceId}` : '/dashboard/feedback';
     case 'announcement':
       return '/dashboard/notifications';
     case 'streak_reminder':

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { newsletterPlainText } from '@/lib/newsletter-markdown';
-import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, STATUS_LABELS, showDate, statusOf, type Newsletter, type StatusFilter } from './types';
+import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, STATUS_LABELS, newsLink, showDate, statusOf, type Newsletter, type StatusFilter } from './types';
 
 const BADGE: Record<Exclude<StatusFilter, 'all'>, string> = {
   draft: 'bg-amber-500/15 text-amber-900 dark:text-amber-200',
@@ -110,6 +110,7 @@ export function NewsletterList({ items, loading, problem, canWrite, busyId, onOp
                     {status === 'scheduled' && (
                       <button type="button" disabled={busyId === item.id} onClick={() => onUnschedule(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-foreground hover:bg-muted disabled:opacity-50">Stop sending</button>
                     )}
+                    {newsLink(item) && <a href={newsLink(item)!} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 flex-1 touch-manipulation items-center justify-center px-2 text-primary hover:bg-muted">WhatsApp</a>}
                     <button type="button" disabled={busyId === item.id} onClick={() => onCopy(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-foreground hover:bg-muted disabled:opacity-50">Use again</button>
                     <button type="button" disabled={busyId === item.id} onClick={() => onDelete(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-rose-700 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-300">Delete</button>
                   </div>

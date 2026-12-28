@@ -433,10 +433,10 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
                 </p>
                 {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
               </div>
-              {detailNote === 'failed' && <p role="alert" className="text-sm text-amber-900 dark:text-amber-300">Parent phones and some other details could not be loaded. <button type="button" className="font-bold underline" onClick={() => void loadDetails()}>Try again</button></p>}
+              {detailNote === 'failed' && <p role="alert" className="text-sm text-amber-900 dark:text-amber-300">Parent phones and some other details could not be loaded. <button type="button" className="font-bold text-primary" onClick={() => void loadDetails()}>Try again</button></p>}
               {problems.map((id) => (
                 <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-                  {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold underline" onClick={() => void loadStudents(id)}>Try again</button>
+                  {nameOf(id)}: {failed[keyOf(id)]} <button type="button" className="font-bold text-primary" onClick={() => void loadStudents(id)}>Try again</button>
                 </p>
               ))}
               {ready && <iframe title="List preview" sandbox="" srcDoc={shown} className="h-[420px] w-full rounded-lg border border-border bg-white" />}

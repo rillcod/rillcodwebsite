@@ -20,7 +20,7 @@ import {
   type CanonicalBand,
 } from '@/lib/classes/naming';
 import { cleanStudentName } from '@/lib/students/clean-name';
-import { parseBulkGrade, stripBulkGrade } from '@/lib/students/bulk-grade';
+import { parseBulkGrade, stripBulkGrade, takeSex } from '@/lib/students/bulk-grade';
 import { logAudit } from '@/lib/audit/log';
 import {
   loadSchoolStudentsForClaim,
@@ -497,7 +497,7 @@ export async function GET(
   const { data: schoolClasses } = cls?.school_id
     ? await allRows((admin as any)
       .from('classes')
-      .select('id, name, qa_grade_key, qa_grade_band, status')
+      .select('id, name, teacher_id, qa_grade_key, qa_grade_band, status')
       .eq('school_id', cls.school_id)
       .or('status.is.null,status.not.in.(completed,archived,cancelled,inactive)')
       .order('name'))
@@ -554,7 +554,8 @@ export async function GET(
       class_grade: classGrade,
       feeder_grade: feederGrade,
       feeder_grades: feederGrades,
-      school_classes: schoolClasses ?? [],
+      // The same rule POST and PUT follow: a teacher adds only to their own class, unless the school lets them.
+      school_classes: (schoolClasses ?? []).map(({ teacher_id, ...c }: any) => ({ ...c, can_add: caller.role !== 'teacher' || !teacher_id || teacher_id === caller.id || claimMode })),
       may_take: claimMode,
     },
     { headers: { 'Cache-Control': 'no-store' } },
@@ -918,6 +919,9 @@ export async function PUT(
     });
   }
 
+  const sexes = body?.studentSexes && typeof body.studentSexes === 'object' ? body.studentSexes : {};
+  await Promise.all(enrolledIds.filter((sid: string) => sexes[sid]).map((sid: string) => fillSex(admin, sid, sexes[sid])));
+
   return NextResponse.json({
     enrolled: enrolledIds.length,
     enrolledIds,
@@ -1086,6 +1090,16 @@ export async function DELETE(
 //  • quickAddNames?: string[] | string
 //  • defaultGrade?: string
 // ─────────────────────────────────────────────────────────────────────────────
+/** Boy or girl from a class list. It only fills a blank: what is already on record stays. */
+async function fillSex(admin: any, studentId: string, sex: unknown) {
+  if (sex !== 'male' && sex !== 'female') return;
+  const results = await Promise.all([
+    admin.from('portal_users').update({ gender: sex }).eq('id', studentId).eq('role', 'student').is('gender', null),
+    admin.from('students').update({ gender: sex }).eq('user_id', studentId).is('gender', null),
+  ]);
+  for (const { error } of results) if (error) console.error('[enroll] gender not saved', error.message);
+}
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
@@ -1286,6 +1300,8 @@ export async function PATCH(
         explicitEmail = emailMatch[0].toLowerCase();
         lineWithoutEmail = rawLine.replace(emailMatch[0], ' ').replace(/[<>]/g, ' ').replace(/,\s*$/, '').trim();
       }
+      const { line: lineWithoutSex, sex } = takeSex(lineWithoutEmail);
+      lineWithoutEmail = lineWithoutSex;
       const parsedInline = parseBulkGrade(lineWithoutEmail);
       const stripped = stripBulkGrade(lineWithoutEmail);
       const cleanedName = cleanStudentName(stripped || lineWithoutEmail) || parsePastedStudentNames([lineWithoutEmail])[0];
@@ -1365,6 +1381,7 @@ export async function PATCH(
         });
 
         if (reinstate.ok) {
+          await fillSex(admin, matchedCandidate.id, sex);
           await ensureStudentCardIssued(admin as any, {
             holderId: matchedCandidate.id,
             schoolId: cls.school_id ?? null,
@@ -1487,6 +1504,8 @@ export async function PATCH(
         classArm: parsedInline?.arm ?? null,
         forceCrossTeacher: true,
       });
+
+      await fillSex(admin, provisioned.studentId, sex);
 
       await ensureStudentCardIssued(admin as any, {
         holderId: provisioned.studentId,

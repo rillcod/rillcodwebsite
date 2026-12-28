@@ -57,7 +57,7 @@ export function SavedReportFinder({ onOpen, onClose, learners = [], onOpenLearne
         </div>
 
         {error ? (
-          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error} <button type="button" className="font-bold underline" onClick={() => void load()}>Try again</button></p>
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error} <button type="button" className="font-bold text-primary" onClick={() => void load()}>Try again</button></p>
         ) : !records ? <p className="py-8 text-center text-sm text-muted-foreground">Loading saved reports…</p> : (
           <>
             <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">

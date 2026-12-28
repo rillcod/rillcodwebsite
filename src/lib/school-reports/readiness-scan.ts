@@ -24,6 +24,11 @@ export function readinessSummary(preflight: ReportPreflightResult): string {
   return 'Preflight blocked — resolve failed data sources before generating.';
 }
 
+/** A book with no learners or no results in it can be made, but it is not worth telling anybody about. */
+export function hasSomethingToShow(preflight: Pick<ReportPreflightResult, 'checks'>): boolean {
+  return ['learners', 'results'].every((key) => preflight.checks.find((check) => check.key === key)?.status === 'pass');
+}
+
 export function shouldNotifyReadiness(
   reportId: string,
   status: ReadinessStatus,
@@ -49,7 +54,7 @@ export function readinessNotificationCopy(input: {
   const term = [input.termLabel, input.academicYear].filter(Boolean).join(' · ');
   return {
     title: `${input.schoolName} report book is ready`,
-    message: `Preflight passed for ${term || 'this term'}. Open the editor to review and publish.`,
+    message: `The learners and results for ${term || 'this term'} are in. Open it to check and publish.`,
     href: `/dashboard/school-reports/${input.reportId}`,
   };
 }

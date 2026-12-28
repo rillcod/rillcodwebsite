@@ -99,7 +99,7 @@ export function ClassPromotionPanel({
   const applyPromotion = async () => {
     if (!plan || plan.promotable_count === 0) return;
     if (plan.has_programme_bridge && !programmeBridgeConfirmed) {
-      setError('Confirm the Young Innovators → Teen Developers graduation before running.');
+      setError('Tick the box to say yes to Teen Developers first.');
       return;
     }
     const intel = plan.intelligence;
@@ -110,14 +110,14 @@ export function ClassPromotionPanel({
       ? `${bridgeMove.from_grade} → ${bridgeMove.to_grade}`
       : 'programme transition';
     const bridgeNote = plan.has_programme_bridge
-      ? `\n\n${plan.programme_transition_count} learner${plan.programme_transition_count === 1 ? '' : 's'} will graduate from Young Innovators to Teen Developers (${bridgeRoute}).`
+      ? `\n\n${plan.programme_transition_count} learner${plan.programme_transition_count === 1 ? '' : 's'} will go from Young Innovators to Teen Developers (${bridgeRoute}).`
       : '';
     if (
       !confirm(
-        `Run smart promotion for ${plan.promotable_count} learner${plan.promotable_count === 1 ? '' : 's'} → ${destLabel}?${bridgeNote}\n\n`
-        + `${intel.full} full (class + curriculum when eligible)\n`
-        + `${intel.class_only} class only\n`
-        + `${intel.hold} held\n\n`
+        `Move ${plan.promotable_count} learner${plan.promotable_count === 1 ? '' : 's'} up to ${destLabel}?${bridgeNote}\n\n`
+        + `${intel.full} to the next class and course\n`
+        + `${intel.class_only} to the next class only\n`
+        + `${intel.hold} kept back\n\n`
         + 'Published report cards stay on their saved terms.',
       )
     ) {
@@ -172,10 +172,9 @@ export function ClassPromotionPanel({
       >
         <SparklesIcon className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-black text-foreground">Smart promote — new session</p>
+          <p className="text-sm font-bold text-foreground">Move up to the next class</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Moves learners up one grade, into the right class. Anyone already moved up or placed this
-            session is left where they are.
+            For a new session. Learners go up one grade. Those already moved stay where they are.
           </p>
         </div>
         <ChevronDownIcon className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -183,14 +182,14 @@ export function ClassPromotionPanel({
 
       {open && (
         <div className="mt-4 space-y-3 border-t border-emerald-500/20 pt-4">
-          <div className="flex flex-wrap gap-2 text-[10px]">
+          <div className="flex flex-wrap gap-2 text-xs">
             <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-background px-2.5 py-1.5 font-bold">
               <input type="checkbox" checked={smartMode} onChange={(e) => setSmartMode(e.target.checked)} />
-              Smart gates
+              Look at results first
             </label>
             <label className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 font-bold">
               <input type="checkbox" checked={strictGate} onChange={(e) => setStrictGate(e.target.checked)} disabled={!smartMode} />
-              Strict (hold below pass)
+              Keep back anyone below the pass mark
             </label>
             <select
               value={advanceCurriculum}
@@ -198,13 +197,13 @@ export function ClassPromotionPanel({
               className="rounded-lg border border-border bg-background px-2.5 py-1.5 font-bold"
               disabled={!smartMode}
             >
-              <option value="auto">Curriculum: when eligible</option>
-              <option value="always">Curriculum: always</option>
-              <option value="never">Curriculum: never</option>
+              <option value="auto">Next course: when ready</option>
+              <option value="always">Next course: always</option>
+              <option value="never">Next course: never</option>
             </select>
           </div>
 
-          <label className="flex min-h-10 items-center gap-2 text-xs">
+          <label className="flex min-h-11 items-center gap-2 text-xs">
             <input type="checkbox" checked={includeSettled} onChange={(e) => setIncludeSettled(e.target.checked)} />
             Also move learners who are already placed this session
           </label>
@@ -212,33 +211,32 @@ export function ClassPromotionPanel({
           {loading && !plan ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <ArrowPathIcon className="h-4 w-4 animate-spin" />
-              Scanning reports, attendance, destinations…
+              Checking results, attendance and classes…
             </div>
           ) : null}
 
           {plan && (
             <>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-lg border border-border bg-background px-2.5 py-1 font-black uppercase tracking-wider">
+                <span className="rounded-lg border border-border bg-background px-2.5 py-1 font-bold">
                   {plan.source_grade_anchor ?? 'Grade ?'}
                 </span>
                 <ChevronRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-200">
+                <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-800 dark:text-emerald-200">
                   {nextGrade ?? 'Next'}
                 </span>
-                <span className="text-muted-foreground">· {plan.promotable_count} moving</span>
+                <span className="text-muted-foreground">{plan.promotable_count} moving</span>
               </div>
 
               {plan.has_programme_bridge ? (
                 <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
-                  <p className="flex items-start gap-2 font-black text-amber-900 dark:text-amber-100">
+                  <p className="flex items-start gap-2 font-bold text-amber-900 dark:text-amber-100">
                     <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                    Programme graduation — Young Innovators → Teen Developers
+                    These learners go from Young Innovators to Teen Developers
                   </p>
                   <p className="mt-1.5 leading-relaxed text-amber-950/90 dark:text-amber-50/90">
                     {plan.programme_transition_count} learner
-                    {plan.programme_transition_count === 1 ? '' : 's'} move into the Teen Developers
-                    category at {nextGrade ?? 'JSS 1'}. This is a category change, not program speed.
+                    {plan.programme_transition_count === 1 ? '' : 's'} will be in Teen Developers from {nextGrade ?? 'JSS 1'}.
                   </p>
                   <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-amber-500/30 bg-background/80 p-2.5">
                     <input
@@ -248,29 +246,29 @@ export function ClassPromotionPanel({
                       onChange={(e) => setProgrammeBridgeConfirmed(e.target.checked)}
                     />
                     <span className="font-bold leading-snug">
-                      I confirm graduating these learners from Young Innovators to Teen Developers
+                      Yes, move them to Teen Developers
                     </span>
                   </label>
                 </div>
               ) : null}
 
               {intel && smartMode ? (
-                <div className="flex flex-wrap gap-2 text-[10px] font-black uppercase tracking-wider">
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
                   <span className="rounded-lg bg-emerald-500/15 px-2 py-1 text-emerald-800 dark:text-emerald-200">
-                    {intel.full} class + curriculum
+                    {intel.full} to the next class and course
                   </span>
                   <span className="rounded-lg bg-amber-500/15 px-2 py-1 text-amber-800 dark:text-amber-200">
-                    {intel.class_only} class only
+                    {intel.class_only} to the next class only
                   </span>
                   {intel.hold > 0 ? (
                     <span className="rounded-lg bg-rose-500/15 px-2 py-1 text-rose-800 dark:text-rose-200">
-                      {intel.hold} held
+                      {intel.hold} kept back
                     </span>
                   ) : null}
                   {intel.fast_track_hints > 0 ? (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2 py-1 text-primary">
                       <BoltIcon className="h-3 w-3" />
-                      {intel.fast_track_hints} fast-track
+                      {intel.fast_track_hints} doing very well
                     </span>
                   ) : null}
                 </div>
@@ -278,15 +276,15 @@ export function ClassPromotionPanel({
 
               {destinations.length > 0 && (
                 <label className="block space-y-1">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                    Destination class
+                  <span className="text-xs font-bold text-muted-foreground">
+                    Which class?
                   </span>
                   <select
                     value={destinationId}
                     onChange={(e) => onDestinationChange(e.target.value)}
                     className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold"
                   >
-                    <option value="">Auto — best match at this school</option>
+                    <option value="">The best match in this school</option>
                     {destinations.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -312,7 +310,7 @@ export function ClassPromotionPanel({
 
               {plan.promotable_count > 0 && (
                 <details className="text-xs text-muted-foreground">
-                  <summary className="flex min-h-10 cursor-pointer items-center font-bold text-foreground">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-bold text-foreground">
                     See the {plan.promotable_count} who will move
                   </summary>
                   <ul className="mt-1 max-h-60 divide-y divide-border overflow-y-auto">
@@ -344,12 +342,12 @@ export function ClassPromotionPanel({
               )}
 
               {intel && intel.fast_track_hints > 0 && (
-                <p className="text-[11px] text-primary">
-                  {intel.fast_track_hints} high scorer{intel.fast_track_hints === 1 ? '' : 's'} — use{' '}
-                  <Link href="/dashboard/learner-progress?view=decisions" className="font-bold underline">
+                <p className="text-xs text-primary">
+                  {intel.fast_track_hints} high scorer{intel.fast_track_hints === 1 ? '' : 's'}. In{' '}
+                  <Link href="/dashboard/learner-progress?view=decisions" className="font-bold text-primary">
                     Learner Progress
                   </Link>{' '}
-                  to jump extra ladder steps mid-year.
+                  you can move them further ahead.
                 </p>
               )}
 
@@ -362,28 +360,28 @@ export function ClassPromotionPanel({
                     || (plan.has_programme_bridge && !programmeBridgeConfirmed)
                   }
                   onClick={() => void applyPromotion()}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
                 >
                   {applying ? (
                     <ArrowPathIcon className="h-4 w-4 animate-spin" />
                   ) : (
                     <AcademicCapIcon className="h-4 w-4" />
                   )}
-                  Run smart promote ({plan.promotable_count})
+                  Move up {plan.promotable_count} learner{plan.promotable_count === 1 ? '' : 's'}
                 </button>
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void loadPreview(destinationId || undefined)}
-                  className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2.5 text-xs font-black uppercase tracking-wider"
+                  className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2.5 text-xs font-bold"
                 >
-                  Rescan
+                  Check again
                 </button>
                 <Link
                   href="/dashboard/classes/add"
                   className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2.5 text-xs font-bold text-primary"
                 >
-                  Create missing class
+                  Make a new class
                 </Link>
               </div>
             </>

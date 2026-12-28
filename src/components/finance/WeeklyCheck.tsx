@@ -90,7 +90,7 @@ export default function WeeklyCheck() {
     return (
       <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
         <p className="font-semibold">{error}</p>
-        <button type="button" onClick={() => void load(term)} className="mt-2 min-h-11 font-bold underline">
+        <button type="button" onClick={() => void load(term)} className="mt-2 min-h-11 font-bold text-primary">
           Try again
         </button>
       </div>

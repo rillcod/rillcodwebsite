@@ -72,7 +72,7 @@ describe('parent navigation', () => {
     const hrefs = parentHrefs();
     // Consent is the one place a parent is asked to *do* something.
     expect(hrefs).toContain('/dashboard/consent-forms');
-    expect(hrefs).toContain('/dashboard/support');
+    expect(hrefs).toContain('/dashboard/feedback');
     expect(hrefs).toContain('/dashboard/profile');
   });
 

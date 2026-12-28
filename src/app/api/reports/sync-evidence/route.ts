@@ -1,3 +1,5 @@
+import { projectMark } from '@/lib/projects/project-mark';
+import { teamFacts } from '@/lib/teams/term-teams';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -35,6 +37,8 @@ export interface PulledStudentEvidence {
   assignments: number | null;
   attendance: number | null;
   projects: number | null;
+  /** Where the project mark came from, in words. */
+  projectsFrom: string | null;
   cbtCount: number;
   examCount: number;
   assignmentCount: number;
@@ -130,7 +134,7 @@ export async function POST(req: NextRequest) {
 
     const term = await loadAcademicTermBounds(db, termId);
 
-    const [cbtRes, examAttRes, subRes, attRes, labRes, portRes, practiceRes] = await Promise.all([
+    const [cbtRes, examAttRes, subRes, attRes, teamOf, practiceRes] = await Promise.all([
       db
         .from('cbt_sessions')
         .select('id, user_id, score, status, needs_grading, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
@@ -142,7 +146,7 @@ export async function POST(req: NextRequest) {
         .eq('status', 'graded'),
       db
         .from('assignment_submissions')
-        .select('portal_user_id, grade, status, submitted_at, assignments!assignment_id(max_points, class_id, course_id, term_id, metadata)')
+        .select('portal_user_id, grade, status, submitted_at, assignments!assignment_id(assignment_type, max_points, class_id, course_id, term_id, metadata)')
         .in('portal_user_id', allowedStudentIds)
         .eq('status', 'graded'),
       // A full class for a term is well over 1,000 rows, so read every page.
@@ -151,14 +155,11 @@ export async function POST(req: NextRequest) {
         if (termId) query = query.eq('term_id', termId);
         return query.order('id', { ascending: true }).range(from, to);
       }),
-      db
-        .from('lab_projects')
-        .select('id, user_id')
-        .in('user_id', allowedStudentIds),
-      db
-        .from('portfolio_projects')
-        .select('id, user_id')
-        .in('user_id', allowedStudentIds),
+      // How far each learner's team has come. Without it, marked projects still count.
+      teamFacts(db, allowedStudentIds, termId).catch((error) => {
+        console.error('[sync-evidence] teams', error);
+        return new Map<string, { done: string[]; due: string[] }>();
+      }),
       fetchAllReportRows<any>((from, to) => db
         .from('practice_results')
         .select('student_id, stars, lesson_plans!inner(term_id)')
@@ -306,6 +307,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Process assignments
     const subMap = new Map<string, number[]>();
+    const projectMarks = new Map<string, number[]>();
     for (const row of (subRes.data ?? []) as any[]) {
       const uid = row.portal_user_id as string | undefined;
       const work = Array.isArray(row.assignments) ? row.assignments[0] : row.assignments;
@@ -316,9 +318,9 @@ export async function POST(req: NextRequest) {
       const outOf = Number(work?.max_points) > 0 ? Number(work.max_points) : 100;
       const g = (Number(row.grade) / outOf) * 100;
       if (!Number.isFinite(g)) continue;
-      const list = subMap.get(uid) ?? [];
-      list.push(Math.max(0, Math.min(100, Math.round(g))));
-      subMap.set(uid, list);
+      // A project is marked as a project, not as homework.
+      const pile = work?.assignment_type === 'project' ? projectMarks : subMap;
+      pile.set(uid, [...(pile.get(uid) ?? []), Math.max(0, Math.min(100, Math.round(g)))]);
     }
 
     // Home practice counts as homework. Only practice that was done is on record, so a home
@@ -338,14 +340,6 @@ export async function POST(req: NextRequest) {
       attMap.set(uid, [...(attMap.get(uid) ?? []), String(row.status ?? '')]);
     }
 
-    // 5. Process projects
-    const projCountMap = new Map<string, number>();
-    for (const row of [...(labRes.data ?? []), ...(portRes.data ?? [])] as any[]) {
-      const uid = row.user_id as string | undefined;
-      if (!uid) continue;
-      projCountMap.set(uid, (projCountMap.get(uid) ?? 0) + 1);
-    }
-
     const result: Record<string, PulledStudentEvidence> = {};
     let studentsWithEvidence = 0;
 
@@ -358,8 +352,7 @@ export async function POST(req: NextRequest) {
       const assignments = subs.length > 0 ? Math.round(subs.reduce((a, b) => a + b, 0) / subs.length) : null;
       const att = attendanceRate(attMap.get(uid) ?? []);
       const attendance = att.counted > 0 ? Math.round(att.percentage) : null;
-      const projCount = projCountMap.get(uid) ?? 0;
-      const projects = projCount > 0 ? Math.min(100, 65 + projCount * 10) : null;
+      const project = projectMark({ marked: projectMarks.get(uid) ?? [], team: teamOf.get(uid) ?? null });
 
       const cbtCount = cbtCountMap.get(uid) ?? 0;
       const examCount = examCountMap.get(uid) ?? 0;
@@ -369,6 +362,7 @@ export async function POST(req: NextRequest) {
       if (second_test) summaryParts.push(`2nd ${second_test.earned}/${second_test.max}`);
       if (examination) summaryParts.push(`Exam ${examination.earned}/${examination.max}`);
       if (assignments != null) summaryParts.push(`Assign ${assignments}%`);
+      if (project) summaryParts.push(`Projects ${project.mark}%`);
       if (attendance != null) summaryParts.push(`Att ${attendance}%`);
 
       if (summaryParts.length > 0) studentsWithEvidence += 1;
@@ -379,7 +373,8 @@ export async function POST(req: NextRequest) {
         examination,
         assignments,
         attendance,
-        projects,
+        projects: project?.mark ?? null,
+        projectsFrom: project?.words ?? null,
         cbtCount,
         examCount,
         assignmentCount: subs.length,

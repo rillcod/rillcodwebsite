@@ -377,10 +377,10 @@ export function parentMessageLinks(site: string): Record<string, string> {
   return {
     access_link: `${site}/dashboard/parent-results`,
     claim_link: `${site}/parent-claim`,
-    meeting_link: `${site}/dashboard/parent-feedback`,
+    meeting_link: `${site}/dashboard/feedback`,
     payment_link: `${site}/dashboard/parent-invoices`,
     receipt_link: `${site}/dashboard/parent-invoices`,
-    absence_link: `${site}/dashboard/parent-feedback`,
+    absence_link: `${site}/dashboard/feedback`,
     rsvp_link: `${site}/events`,
     portal_url: `${site}/login`,
     direct_login_link: `${site}/login`,

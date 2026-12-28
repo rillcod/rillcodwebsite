@@ -955,9 +955,6 @@ function AttendanceContent() {
           <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl space-y-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-teal-600 dark:text-teal-400">Choose Attendance Scope</p>
-              <p className="text-sm text-muted-foreground">
-                Select the class before reviewing attendance. Program and term are shown to avoid mixing records.
-              </p>
             </div>
             <div className="relative">
               <select
@@ -1262,7 +1259,7 @@ function AttendanceContent() {
                       0 students confirmed for the current session in this class ({unconfirmedStudents.length} carried over from 3rd Term).
                     </p>
                     <p className="text-muted-foreground text-xs max-w-md mx-auto">
-                      Confirm or promote returning students on the class page first so attendance only tracks active current-session learners.
+                      First say who is back, on the class page.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                       {selectedClass && (

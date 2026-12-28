@@ -36,7 +36,7 @@ export async function POST(
       .eq('id', user.id)
       .maybeSingle();
 
-    if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
+    if (!caller || !['admin', 'teacher'].includes(caller.role)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 

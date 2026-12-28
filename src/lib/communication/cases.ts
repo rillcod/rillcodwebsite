@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadDutyCapacity } from './duty-assignment';
 import { resolveApprovedTemplate } from './template-registry';
 import { resolveCustomerKey } from './identity';
+import { requestLink, teacherMayAnswer } from './case-link';
 import { classifyCommunicationSensitivity, requiresRestrictedHumanHandling } from './sensitivity';
 
 type AnyClient = SupabaseClient<any>;
@@ -31,14 +32,24 @@ export interface RecordCaseEventInput {
   automated?: boolean;
   /** False when the inbox already told them. An urgent message is always told. */
   tellAssignee?: boolean;
+  /** True when every administrator was already told, so an administrator who is asked to answer is not told twice. */
+  officeTold?: boolean;
   templateKey?: string | null;
   externalThreadId?: string | null;
+}
+
+const FRESH_WAIT = 7 * 24 * 3600000;
+
+/** A new message on an old request starts a new wait. Without this it was "overdue" by months the moment it arrived. */
+export function startsNewWait(request: { status?: string | null; last_inbound_at?: string | null }, now: Date): boolean {
+  if (request.status !== 'open' && request.status !== 'reopened') return true;
+  return !request.last_inbound_at || now.getTime() - new Date(request.last_inbound_at).getTime() > FRESH_WAIT;
 }
 
 export async function recordCommunicationCaseEvent(
   admin: AnyClient,
   input: RecordCaseEventInput,
-): Promise<{ caseId: string; eventId: string | null }> {
+): Promise<{ caseId: string; eventId: string | null; assignedTo?: string | null }> {
   if (input.sourceType && input.sourceId) {
     const { data: existingEvent } = await admin
       .from('communication_case_events')
@@ -83,9 +94,14 @@ export async function recordCommunicationCaseEvent(
   const sensitivity = classifyCommunicationSensitivity(input.subject, input.body);
   const restricted = input.restrictedToAdmin === true || requiresRestrictedHumanHandling(sensitivity);
   let assignedTo = openCase?.assigned_to ?? input.assignedTo ?? null;
-  if (restricted || (!openCase && !assignedTo)) {
-    const capacity = await loadDutyCapacity(admin, { targetSchoolId: input.schoolId, classOwnerId: input.classOwnerId, requiredSkill: restricted ? null : 'customer_care', restrictedToAdmin: restricted });
-    assignedTo = capacity.selected?.id ?? null;
+  // Nobody is asked to answer their own message.
+  const askedThemselves = !!assignedTo && assignedTo === requesterId;
+  if (askedThemselves) assignedTo = null;
+  if (restricted || askedThemselves || (!openCase && !assignedTo)) {
+    const { data: requester } = requesterId ? await admin.from('portal_users').select('role').eq('id', requesterId).maybeSingle() : { data: null };
+    const officeOnly = restricted || !teacherMayAnswer(requester?.role);
+    const capacity = await loadDutyCapacity(admin, { targetSchoolId: input.schoolId, classOwnerId: input.classOwnerId, requiredSkill: officeOnly ? null : 'customer_care', restrictedToAdmin: officeOnly });
+    assignedTo = (capacity.selected?.id === requesterId ? capacity.ranked.find((person) => person.id !== requesterId) : capacity.selected)?.id ?? null;
   }
 
   const now = new Date();
@@ -135,8 +151,14 @@ export async function recordCommunicationCaseEvent(
   if (eventError) throw new Error(`Unable to record case event: ${eventError.message}`);
   const eventId = (insertedEvent?.id as string) || null;
   const channels = Array.from(new Set([...(openCase?.channels ?? []), input.channel]));
-  const updates: Record<string, unknown> = { channels, updated_at: now.toISOString(), ...(restricted ? { assigned_to: assignedTo } : {}) };
-  if (input.direction === 'inbound') { updates.last_inbound_at = now.toISOString(); updates.status = 'open'; }
+  const updates: Record<string, unknown> = { channels, updated_at: now.toISOString(), ...(restricted || askedThemselves ? { assigned_to: assignedTo } : {}) };
+  if (input.direction === 'inbound') {
+    updates.last_inbound_at = now.toISOString(); updates.status = 'open';
+    if (openCase && startsNewWait(openCase, now)) {
+      const due = new Date(now.getTime() + (restricted ? 2 : 4) * 3600000).toISOString();
+      Object.assign(updates, { first_response_due_at: due, next_action_due_at: due, next_follow_up_at: null });
+    }
+  }
   if (input.direction === 'outbound') { updates.last_outbound_at = now.toISOString(); updates.first_responded_at = openCase?.first_responded_at ?? now.toISOString(); updates.status = 'pending_customer'; }
   await admin.from('communication_cases').update(updates).eq('id', caseId);
   if (restricted) {
@@ -151,6 +173,7 @@ export async function recordCommunicationCaseEvent(
     }, { onConflict: 'case_id' });
   }
   if (createdNewCase && input.direction === 'inbound' && requesterId) {
+    const { data: requester } = await admin.from('portal_users').select('role').eq('id', requesterId).maybeSingle();
     const reference = `CASE-${caseId.slice(0, 8)}`;
     const receipt = await resolveApprovedTemplate(admin, 'case_receipt', {
       customer_name: input.requesterName || 'Customer',
@@ -161,7 +184,7 @@ export async function recordCommunicationCaseEvent(
       type: 'info',
       title: receipt?.subject || 'We have your message',
       message: receipt?.body || `Somebody from Rillcod will reply to you. If you call us about it, the number is ${reference}.`,
-      action_url: `/dashboard/cases?id=${caseId}`,
+      action_url: requestLink(requester?.role, caseId),
       is_read: false,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
@@ -171,10 +194,11 @@ export async function recordCommunicationCaseEvent(
   if (input.direction === 'inbound' && assignedTo && assignedTo !== input.actorId && (input.tellAssignee !== false || restricted)) {
     const { data: assignee } = await admin.from('portal_users').select('role').eq('id', assignedTo).maybeSingle();
     const assigneeIsAdmin = assignee?.role === 'admin';
-    const link = assigneeIsAdmin ? `/dashboard/office?workspace=cases&id=${caseId}` : `/dashboard/cases?id=${caseId}`;
+    const alreadyKnows = assigneeIsAdmin && input.officeTold === true && !restricted;
+    const link = requestLink(assignee?.role, caseId);
     // While an earlier line about this request is unread, a second one adds nothing. Urgent ones always show.
     const { data: waiting } = restricted ? { data: [] } : await admin.from('notifications').select('id').eq('user_id', assignedTo).eq('action_url', link).eq('is_read', false).limit(1);
-    if (!waiting?.length) await admin.from('notifications').insert({
+    if (!waiting?.length && !alreadyKnows) await admin.from('notifications').insert({
       user_id: assignedTo,
       type: restricted ? 'warning' : 'info',
       title: restricted ? `Urgent message from ${input.requesterName || 'a customer'}` : `New message from ${input.requesterName || 'a customer'}`,
@@ -186,5 +210,5 @@ export async function recordCommunicationCaseEvent(
     });
   }
 
-  return { caseId, eventId };
+  return { caseId, eventId, assignedTo };
 }

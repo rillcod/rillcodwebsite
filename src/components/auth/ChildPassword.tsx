@@ -39,13 +39,13 @@ export function ChildPassword({ token, need, onAgain }: { token: string; need: s
         <p className="text-sm text-muted-foreground">Sign in with <b className="break-all text-foreground">{done.login}</b> and the password you just chose.</p>
         {done.asked && <p className="text-sm text-muted-foreground">We sent your correction to the office to check.</p>}
         <Link href={`/login?type=student&email=${encodeURIComponent(done.login)}`} className={BUTTON}>Sign in as your child</Link>
-        <Link href="/login?type=parent" className="flex min-h-11 items-center justify-center text-sm font-semibold text-primary underline underline-offset-4">Open your own parent page</Link>
+        <Link href="/login?type=parent" className="flex min-h-11 items-center justify-center text-sm font-semibold text-primary">Open your own parent page</Link>
       </div>
     );
   }
   return (
     <form onSubmit={save} className="space-y-4">
-      {problem && <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2.5 text-sm font-medium text-destructive">{problem.text}{problem.expired && <button type="button" onClick={onAgain} className="mt-1 block min-h-11 font-bold underline">Ask for a new link</button>}</div>}
+      {problem && <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2.5 text-sm font-medium text-destructive">{problem.text}{problem.expired && <button type="button" onClick={onAgain} className="mt-1 block min-h-11 font-bold text-primary">Ask for a new link</button>}</div>}
       <label className="block text-sm font-semibold text-foreground">New password
         <input type={show ? 'text' : 'password'} required minLength={8} autoComplete="new-password" value={said.password} onChange={put('password')} className={FIELD} />
       </label>
@@ -55,7 +55,7 @@ export function ChildPassword({ token, need, onAgain }: { token: string; need: s
       {need.includes('birthday') && <label className="block text-sm font-semibold text-foreground">Birthday<input type="date" value={said.date_of_birth} onChange={put('date_of_birth')} className={FIELD} /></label>}
       {wrongName
         ? <label className="block text-sm font-semibold text-foreground">What is the child’s correct full name?<input value={said.full_name} onChange={put('full_name')} className={FIELD} /><span className="mt-1 block font-normal text-muted-foreground">The office will check it before it changes.</span></label>
-        : <button type="button" onClick={() => setWrongName(true)} className="min-h-11 text-left text-sm font-semibold text-primary underline underline-offset-4">Is the name in our email wrong? Correct it</button>}
+        : <button type="button" onClick={() => setWrongName(true)} className="min-h-11 text-left text-sm font-semibold text-primary">Is the name in our email wrong? Correct it</button>}
       <button type="submit" disabled={busy || said.password.length < 8} className={BUTTON}>{busy ? 'Saving…' : 'Save'}</button>
     </form>
   );

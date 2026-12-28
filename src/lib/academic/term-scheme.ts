@@ -3,6 +3,7 @@
  * It is read from the class's own published plan, so there is one plan and one truth.
  * Teacher notes, answers and assignments stay with staff.
  */
+import { lessonsInWeek, projectPeriodWeek } from '@/lib/academic/week-periods';
 import { brandContact } from '@/config/brand';
 import { partLabel, partOf } from '@/lib/academic/course-part';
 import { calendarHasStarted, currentTermWeek } from '@/lib/academic/delivery-calendar';
@@ -311,11 +312,12 @@ const topics = (n: number) => `${n} ${n === 1 ? 'topic' : 'topics'}`;
 const isTopic = (week: SchemeWeek) => week.kind === 'lesson' || week.kind === 'project';
 
 /** A week is taught when every lesson it has was taught, not just the first. */
-export function taughtWeeks(rows: readonly { week_number: number; session_number?: number | null }[], sessions: unknown): number[] {
+export function taughtWeeks(rows: readonly { week_number: number; session_number?: number | null }[], plan: { plan_data?: unknown; sessions_per_week?: unknown }): number[] {
+  const each = lessonsInWeek(plan.plan_data, plan.sessions_per_week);
   const held = new Map<number, Set<number>>();
   for (const row of rows) held.set(row.week_number, (held.get(row.week_number) ?? new Set()).add(Number(row.session_number) || 1));
-  const each = Math.max(1, Number(sessions) || 1);
-  return [...held].filter(([, lessons]) => lessons.size >= each).map(([week]) => week);
+  // A second period is project time: it does not make a week taught by itself.
+  return [...held].filter(([, lessons]) => [...lessons].filter((n) => n <= each).length >= each).map(([week]) => week);
 }
 
 /** What last term's plan leaves for this one: topics passed on, and topics nobody decided about. */
@@ -450,11 +452,13 @@ export interface HeldLesson { week: number; session: number; classSessionId?: st
  * which of its lessons this is. A register already answered gives its own week back.
  */
 export function lessonToRecord(
-  scheme: Pick<TermScheme, 'weeks' | 'carriedIn'>, held: readonly HeldLesson[], sessions: number, classSessionId: string,
-): { recorded: HeldLesson | null; week: number | null; session: number } {
+  scheme: Pick<TermScheme, 'weeks' | 'carriedIn'>, held: readonly HeldLesson[], sessions: number, classSessionId: string, periods = 1,
+): { recorded: HeldLesson | null; week: number | null; session: number; project: boolean } {
   const recorded = held.find((row) => row.classSessionId === classSessionId) ?? null;
+  const projectWeek = sessions === 1 ? projectPeriodWeek(scheme.weeks, held, periods) : null;
+  if (projectWeek !== null) return { recorded, week: projectWeek, session: nextLesson(held, projectWeek, periods), project: true };
   const week = scheme.weeks.find((row) => !row.taught && !row.carried)?.week ?? null;
-  return { recorded, week, session: week === null ? 1 : nextLesson(held, week, sessions) };
+  return { recorded, week, session: week === null ? 1 : nextLesson(held, week, sessions), project: false };
 }
 
 /** The first lesson of a week that has not been held yet. */

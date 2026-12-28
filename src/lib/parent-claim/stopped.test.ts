@@ -18,6 +18,11 @@ describe('parents who stopped halfway', () => {
     expect(find([tried('new@x.test', '01')], [mum])).toMatchObject([{ parentId: 'p1', parentEmail: 'old@x.test' }]);
     expect(find([tried('new@x.test', '01')], [mum, { ...mum, id: 'p2', email: 'b@x.test' }])).toMatchObject([{ parentId: null }]);
   });
+  it('stays off the list after "Not the parent", until the parent tries again', () => {
+    const list = (day: string) => stoppedClaims({ attempts: [tried('mum@x.test', day)], children: [child], parents: [], held: new Set(), aside: new Map([['ada:mum@x.test', '2026-11-05']]) });
+    expect(list('01')).toEqual([]);
+    expect(list('09')).toHaveLength(1);
+  });
   it('leaves out a child who already has a parent', () => {
     expect(find([tried('mum@x.test', '01')], [], ['r-ada'])).toEqual([]);
   });

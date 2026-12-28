@@ -2839,7 +2839,7 @@ function BlockMarkdown({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary underline decoration-primary/30 hover:decoration-primary underline-offset-2 transition-all"
+              className="text-primary hover:decoration-primary transition-all font-semibold"
             >
               {children}
             </a>
@@ -3665,7 +3665,7 @@ function MarkdownNotes({ content }: { content: string }) {
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-primary underline decoration-primary/30 hover:decoration-primary underline-offset-2 transition-all"
+            className="text-primary hover:decoration-primary transition-all font-semibold"
           >
             {children}
           </a>
@@ -3832,7 +3832,7 @@ export default function LessonDetailPage() {
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
   const [earned, setEarned] = useState(0);
-  const savedPercent = useRef(0);
+  const savedPercent = useRef(-1);
   /** Keeps the furthest step a learner reached, so the teacher sees who has started. */
   const saveProgress = (percent: number) => {
     if (profile?.role !== "student" || completed || percent <= savedPercent.current || percent >= 100) return;
@@ -3843,6 +3843,8 @@ export default function LessonDetailPage() {
       body: JSON.stringify({ progressPercentage: percent, timeSpentMinutes: Math.round((Date.now() - startTimeRef) / 60000) }),
     }).catch((err) => console.warn("[lesson] progress not saved", err));
   };
+  // The server notes when the lesson was opened, so finishing it means something.
+  useEffect(() => { if (lesson?.id && !loading && !completed) saveProgress(0); }, [lesson?.id, loading, completed]); // eslint-disable-line react-hooks/exhaustive-deps
   const [viewerItem, setViewerItem] = useState<ResourceItem | null>(null);
   const [examLock, setExamLock] = useState<{
     locked: boolean;

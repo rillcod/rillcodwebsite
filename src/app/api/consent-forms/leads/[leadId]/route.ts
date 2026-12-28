@@ -31,7 +31,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ leadI
     .eq('id', user.id)
     .single();
 
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -134,7 +134,7 @@ export async function DELETE(_req: NextRequest, context: { params: Promise<{ lea
     .eq('id', user.id)
     .single();
 
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

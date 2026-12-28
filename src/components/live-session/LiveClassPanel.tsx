@@ -212,7 +212,7 @@ export default function LiveClassPanel({ sessionId, canManage, userId, live, que
           {lesson.slides && <Link href={buildLessonSlidesHref({ lessonId: lesson.lesson.id })} target="_blank" className={`${SOFT} inline-flex items-center`}>Open the slides</Link>}
         </div>
       )}
-      {failed && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">The questions could not be loaded. <button type="button" onClick={() => void reload()} className="min-h-11 font-semibold underline">Try again</button></p>}
+      {failed && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">The questions could not be loaded. <button type="button" onClick={() => void reload()} className="min-h-11 font-semibold text-primary">Try again</button></p>}
 
       <section aria-label="Questions for the class" className="space-y-3">
         <h3 className="text-sm font-bold">{canManage ? 'Ask the class' : 'From your teacher'}</h3>

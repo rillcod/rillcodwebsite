@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { requestLink } from './case-link';
 import { resolveApprovedTemplate } from './template-registry';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 import { mayRemindAgain, reminderGapMs } from './reminder-pace';
@@ -21,12 +22,6 @@ function inboxActionUrl(role: string | undefined, conversationId: string) {
   return role === 'admin'
     ? `/dashboard/office?workspace=inbox&section=chats&conversation=${conversationId}`
     : `/dashboard/inbox?conversation=${conversationId}`;
-}
-
-function caseActionUrl(role: string | undefined, caseId: string) {
-  return role === 'admin'
-    ? `/dashboard/office?workspace=cases&id=${caseId}`
-    : `/dashboard/cases?id=${caseId}`;
 }
 
 export async function runCommunicationFollowup(admin: SupabaseClient<any>): Promise<CommunicationFollowupResult> {
@@ -58,7 +53,6 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
     if (!recipientIds.size) { failures.push(row.conversation_id); continue; }
 
     const roles = await roleMapForUsers(admin, [...recipientIds]);
-    const reference = `WA-${String(row.conversation_id).slice(0, 8)}`;
     // reminder_count is incremented after this write, so a failure between the
     // two makes the next run chase the same conversation again. Versioned by
     // the count, so reminder 2 still speaks up while a retry of reminder 1 does
@@ -68,8 +62,8 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
       [...recipientIds].map((userId) => ({
         user_id: userId,
         type: shouldEscalate ? 'warning' : 'info',
-        title: shouldEscalate ? `Overdue communication escalated - ${reference}` : `Communication follow-up due - ${reference}`,
-        message: `${conversation?.contact_name || conversation?.phone_number || 'Customer'} is waiting for a response.`,
+        title: `${conversation?.contact_name || conversation?.phone_number || 'Somebody'} is still waiting for a reply`,
+        message: 'Nobody has answered yet. Open the chat to reply.',
         action_url: inboxActionUrl(roles.get(userId), row.conversation_id),
         is_read: false,
         created_at: now.toISOString(),
@@ -96,7 +90,7 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
 
   const { data: caseRows, error: caseError } = await admin
     .from('communication_cases')
-    .select('id, subject, requester_name, assigned_to, first_response_due_at, next_follow_up_at')
+    .select('id, subject, requester_id, requester_name, assigned_to, first_response_due_at, next_follow_up_at')
     .in('status', ['open', 'in_progress'])
     .not('first_response_due_at', 'is', null)
     .lte('first_response_due_at', now.toISOString())
@@ -114,7 +108,8 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
       subject: caseRow.subject,
     });
     if (caseRow.assigned_to) recipientIds.add(caseRow.assigned_to);
-    if (shouldEscalate) for (const adminRow of admins ?? []) recipientIds.add(adminRow.id);
+    if (shouldEscalate || caseRow.assigned_to === caseRow.requester_id) for (const adminRow of admins ?? []) recipientIds.add(adminRow.id);
+    recipientIds.delete(caseRow.requester_id);
     if (!recipientIds.size) { failures.push(caseRow.id); continue; }
     const roles = await roleMapForUsers(admin, [...recipientIds]);
     // next_follow_up_at is pushed forward after this write. Versioned by its
@@ -124,9 +119,9 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
       admin,
       [...recipientIds].map((userId) => ({
         user_id: userId, type: shouldEscalate ? 'warning' : 'info',
-        title: shouldEscalate ? `Overdue: ${reminder?.subject || `case ${reference}`}` : reminder?.subject || `Case response due - ${reference}`,
-        message: reminder?.body || `${caseRow.requester_name || 'Customer'} is waiting: ${caseRow.subject}`,
-        action_url: caseActionUrl(roles.get(userId), caseRow.id),
+        title: reminder?.subject || `${caseRow.requester_name || 'Somebody'} is still waiting for a reply`,
+        message: reminder?.body || `Nobody has answered yet. It is about: ${caseRow.subject}.`,
+        action_url: requestLink(roles.get(userId), caseRow.id),
         is_read: false, created_at: now.toISOString(), updated_at: now.toISOString(),
       })),
       {

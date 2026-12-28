@@ -1,3 +1,4 @@
+import { lessonsInWeek } from '@/lib/academic/week-periods';
 import { learnerViews } from '@/lib/programmes/places';
 import { partOfPlan } from '@/lib/academic/course-part';
 import { planProgress, schemePosition, schemeWeeks, taughtWeeks } from '@/lib/academic/term-scheme';
@@ -54,8 +55,8 @@ export async function learnerCourses(admin: any, studentIds: string[]): Promise<
   return learners.flatMap((learner) => (byClass.get(learner.class_id ?? '') ?? []).map((plan): LearnerCourse => {
     const term = termOf.get(plan.term_id);
     const start = plan.term_start ?? term?.start_date ?? null;
-    const weeks = schemeWeeks(plan.plan_data, start, taughtWeeks(lessons.filter((row) => row.lesson_plan_id === plan.id), plan.sessions_per_week));
-    const progress = planProgress({ weeks, ...schemePosition(weeks, start) }, plan.sessions_per_week);
+    const weeks = schemeWeeks(plan.plan_data, start, taughtWeeks(lessons.filter((row) => row.lesson_plan_id === plan.id), plan));
+    const progress = planProgress({ weeks, ...schemePosition(weeks, start) }, lessonsInWeek(plan.plan_data, plan.sessions_per_week));
     const mode = hidden.find((row) => row.student_id === learner.id)?.mode ?? hidden.find((row) => !row.student_id && row.class_id === learner.class_id)?.mode;
     const result = results.find((row) => row.student_id === learner.id && row.term_id === plan.term_id && (!row.course_id || row.course_id === plan.course_id));
     const part = term ? partOfPlan(plan.plan_data, term.term_number) : null;

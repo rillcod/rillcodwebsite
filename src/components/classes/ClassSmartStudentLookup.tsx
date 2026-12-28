@@ -79,7 +79,7 @@ export function ClassSmartStudentLookup({
             <button
               type="button"
               onClick={() => onSetCheckedIds(new Set())}
-              className="text-[10px] font-bold text-muted-foreground hover:text-foreground underline"
+              className="text-[10px] font-bold text-muted-foreground hover:text-foreground"
             >
               Clear
             </button>

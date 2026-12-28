@@ -84,7 +84,7 @@ export function NoScoresYetNotice({ compact }: { compact?: boolean }) {
       </p>
       <p className={`mt-1 text-amber-800/90 dark:text-amber-200/90 ${compact ? 'text-[11px] leading-5' : 'text-xs leading-5'}`}>
         No marked work was found for this term yet. Use{' '}
-        <Link href="/dashboard/academic/results" className="font-bold underline underline-offset-2">
+        <Link href="/dashboard/academic/results" className="font-bold text-primary">
           Pull Scores
         </Link>{' '}
         after marking, or type scores in Write Reports before publishing.

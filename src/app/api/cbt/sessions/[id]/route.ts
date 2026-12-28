@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -115,6 +116,7 @@ export async function PATCH(
   try {
     const caller = await getCaller();
     if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     const { id } = await context.params;
     const admin = adminClient();
@@ -436,6 +438,7 @@ export async function DELETE(
     if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     const { id } = await context.params;
     const admin = adminClient();
@@ -582,6 +585,7 @@ export async function POST(
     if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     const body = await request.json().catch(() => ({}));
     if (body?.action !== 'force_submit') {

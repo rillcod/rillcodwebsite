@@ -26,6 +26,7 @@ import IndividualFinancePortal from '@/components/finance/IndividualFinancePorta
 import { FinanceStickyActions } from '@/components/finance/workspaces/FinanceStickyActions';
 import { ReconciliationFindingsPanel } from '@/components/finance/workspaces/ReconciliationFindingsPanel';
 import { SchoolBillingDocsPanel } from '@/components/finance/ops/SchoolBillingDocsPanel';
+import { WhoPaid } from '@/components/finance/who-paid/WhoPaid';
 import { FinanceModalPortal } from '@/components/finance/FinanceModalPortal';
 import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import {
@@ -265,6 +266,7 @@ function KpiCard({ label, value, sub, color }: { label: string; value: string; s
 type TabKey =
   | 'weekly'
   | 'today'
+  | 'paid'
   | 'invoices'
   | 'collections'
   | 'reconciliation'
@@ -294,6 +296,7 @@ type TabDef = {
 const ALL_TABS: TabDef[] = [
   { key: 'today', label: 'Today', icon: BanknotesIcon },
   { key: 'weekly', label: 'Weekly check', icon: CalendarDaysIcon },
+  { key: 'paid', label: 'Who has paid', icon: CheckCircleIcon, capability: 'view_student_payment_status' },
   { key: 'invoices', label: 'Invoices', icon: DocumentTextIcon, capability: 'view_student_payment_status' },
   { key: 'collections', label: 'Collections', icon: BoltIcon, capability: 'manage_finance' },
   { key: 'reconciliation', label: 'Reconciliation', icon: BuildingOfficeIcon, capability: 'manage_finance' },
@@ -2335,10 +2338,10 @@ export default function FinancePage() {
           </div>
           <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
             <p className="font-bold text-foreground">No finance tools for this account</p>
-            <p className="mt-2">Use <Link className="text-primary underline font-semibold" href="/dashboard/finance?workspace=today">Today</Link> for your ledger, or{' '}
-              <Link className="text-primary underline font-semibold" href="/dashboard/my-payments">My payments</Link> /{' '}
-              <Link className="text-primary underline font-semibold" href="/dashboard/parent-invoices">Invoices &amp; payments</Link> to pay.</p>
-            <Link href="/dashboard" className="inline-block mt-4 text-primary font-bold underline">Back to dashboard</Link>
+            <p className="mt-2">Use <Link className="text-primary font-semibold" href="/dashboard/finance?workspace=today">Today</Link> for your ledger, or{' '}
+              <Link className="text-primary font-semibold" href="/dashboard/my-payments">My payments</Link> /{' '}
+              <Link className="text-primary font-semibold" href="/dashboard/parent-invoices">Invoices &amp; payments</Link> to pay.</p>
+            <Link href="/dashboard" className="inline-block mt-4 text-primary font-bold">Back to dashboard</Link>
           </div>
         </div>
       </div>
@@ -2430,21 +2433,16 @@ export default function FinancePage() {
             </>
           )}
           {tab === 'weekly' && isAdmin && <WeeklyCheck />}
+          {tab === 'paid' && (
+            <div className="space-y-6">
+              <WhoPaid role={profile.role} besidePapers />
+              <h2 className="text-lg font-bold text-foreground">Billing documents</h2>
+              <SchoolBillingDocsPanel />
+            </div>
+          )}
           {tab === 'invoices' && (
             <div className="space-y-6">
               <OperationsHub embedded workspace="invoices" defaultTab={pickOpsTab(opsParam, 'invoices')} />
-              {(profile.role === 'teacher' || profile.role === 'school') && (
-                <div className="space-y-3 pt-4 border-t border-border">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">School Billing Registers</p>
-                    <h3 className="text-lg font-black text-foreground mt-0.5">Payment Registers &amp; Collection Sheets</h3>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Generate class-grouped payment registers, record manual receipt numbers, and print collection sheets for your school.
-                    </p>
-                  </div>
-                  <SchoolBillingDocsPanel />
-                </div>
-              )}
             </div>
           )}
           {tab === 'collections' && (
@@ -2466,18 +2464,6 @@ export default function FinancePage() {
           {tab === 'reports' && (
             <>
               <OverviewTab profile={profile} />
-              {isAdmin && (
-                <div className="space-y-3">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Billing Docs</p>
-                    <h3 className="text-lg font-black text-foreground mt-0.5">School invoice documents</h3>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Generate, print, and email payment registers, attendance rosters, billing statements, and fee slips.
-                    </p>
-                  </div>
-                  <SchoolBillingDocsPanel />
-                </div>
-              )}
             </>
           )}
           {tab === 'settings' && <FinanceSettingsWorkspace profile={profile} isAdmin={isAdmin} />}

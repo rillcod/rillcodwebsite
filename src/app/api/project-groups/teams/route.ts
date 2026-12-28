@@ -8,7 +8,7 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { nextStep, readProgress, TEAM_KINDS } from '@/lib/teams/teams';
 import { isReady } from '@/lib/teams/team-work';
-import { catchingUp, changeProgress, classLessons, clearUnstarted, placeClass, startWithLeaders, stillHere, teamsOf, type TeamRoom } from '@/lib/teams/term-teams';
+import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, type TeamRoom } from '@/lib/teams/term-teams';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -27,7 +27,6 @@ async function openClass(classId: unknown) {
   const staff = found && me?.is_active && !me.is_deleted;
   const allowed = staff && (me.role === 'admin' || (me.role === 'teacher' && (found.teacher_id === me.id || (await getTeacherSchoolIds(me.id, me.school_id)).includes(found.school_id))));
   if (!allowed) return stop('Only a teacher of this class can do this.', 403);
-  if (!found.term_id) return stop('This class has no school term, so it has no term teams. You can still create a group yourself.', 400);
   return { problem: null, db, me, room: { id: found.id, name: found.name, school_id: found.school_id, term_id: found.term_id, school: found.schools?.name ?? null, course: found.courses?.title ?? '' } as TeamRoom };
 }
 
@@ -41,7 +40,7 @@ async function overview() {
   const db = createAdminClient() as any;
   const { data: me } = await db.from('portal_users').select('id, role, school_id, is_active, is_deleted').eq('id', user.id).maybeSingle();
   if (!me?.is_active || me.is_deleted || !['admin', 'teacher'].includes(me.role)) return reply({ error: 'Only teachers can open class teams.' }, 403);
-  let query = db.from('classes').select('id, name, status, end_date, teacher_id, schools(name), academic_terms!inner(id, is_current, start_date)').not('term_id', 'is', null);
+  let query = db.from('classes').select('id, name, status, end_date, teacher_id, schools(name), academic_terms(id, is_current, start_date)');
   if (me.role === 'teacher') {
     const schools = await getTeacherSchoolIds(me.id, me.school_id);
     query = schools.length ? query.or(`teacher_id.eq.${me.id},school_id.in.(${schools.join(',')})`) : query.eq('teacher_id', me.id);
@@ -53,12 +52,12 @@ async function overview() {
   if (!ids.length) return reply({ data: [] });
   const [learners, groups] = await Promise.all([
     allRows<{ data: any[] | null; error: any }>(db.from('portal_users').select('id, class_id').in('class_id', ids).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false')),
-    allRows<{ data: any[] | null; error: any }>(db.from('project_groups').select('id, class_id, term_id, progress').in('class_id', ids).not('term_id', 'is', null)),
+    allRows<{ data: any[] | null; error: any }>(db.from('project_groups').select('id, class_id, term_id, progress').in('class_id', ids)),
   ]);
   if (learners.error) throw learners.error;
   if (groups.error) throw groups.error;
   return reply({ data: rooms.map((room) => {
-    const teams = (groups.data ?? []).filter((team) => team.class_id === room.id && team.term_id === room.academic_terms.id).map((team) => readProgress(team.progress));
+    const teams = (groups.data ?? []).filter((team) => team.class_id === room.id && team.term_id === (room.academic_terms?.id ?? null)).map((team) => readProgress(team.progress));
     const last = teams.length ? teams.reduce((low, team) => (team.done.length < low.done.length ? team : low)) : null;
     const steps = teams.reduce((sum, team) => sum + TEAM_KINDS[team.kind].steps.length, 0);
     return {
@@ -87,9 +86,9 @@ export async function GET(req: NextRequest) {
       }) });
     }
     const [groups, learners, term, lessons] = await Promise.all([
-      db.from('project_groups').select('id, name, progress, project_group_members(student_id, joined_at, portal_users!project_group_members_student_id_fkey(full_name, grade, is_active, is_deleted))').eq('class_id', room.id).eq('term_id', room.term_id).order('name'),
+      inTerm(db.from('project_groups').select('id, name, progress, project_group_members(student_id, joined_at, portal_users!project_group_members_student_id_fkey(full_name, grade, is_active, is_deleted))').eq('class_id', room.id), room.term_id).order('name'),
       db.from('portal_users').select('id, full_name, grade').eq('class_id', room.id).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false'),
-      db.from('academic_terms').select('term_label').eq('id', room.term_id).maybeSingle(),
+      room.term_id ? db.from('academic_terms').select('term_label').eq('id', room.term_id).maybeSingle() : { data: null, error: null },
       classLessons(db, room.id, room.term_id),
     ]);
     for (const result of [groups, learners, term]) if (result.error) throw result.error;
@@ -153,7 +152,7 @@ export async function PATCH(req: NextRequest) {
       const { data: child, error: childError } = await learnersOf(db, room.school_id).eq('id', body.learner).maybeSingle();
       if (childError) throw childError;
       if (!child) return reply({ error: 'This learner is not in this school now.' }, 400);
-      const now = team.term_id ? (await teamsOf(db, [child.id], team.term_id)).get(child.id) : undefined;
+      const now = (await teamsOf(db, [child.id], team.term_id)).get(child.id);
       if (now?.group_id === body.team) return reply({ data: { ok: true } });
       // One team for the term: joining this one leaves the other.
       const { error } = now
@@ -169,7 +168,7 @@ export async function PATCH(req: NextRequest) {
       change.name = name;
     } else {
       const { problem: stop } = await changeProgress(db, body.team, (now) => (TEAM_KINDS[now.kind].steps.some(([key]) => key === body.step)
-        ? { progress: { ...now, done: body.done ? [...new Set([...now.done, body.step])] : now.done.filter((key) => key !== body.step) } }
+        ? { progress: { ...now, done: body.done ? [...new Set([...now.done, body.step])] : now.done.filter((key) => key !== body.step), auto: (now.auto ?? []).filter((key) => key !== body.step) } }
         : { problem: 'Choose a step.' }));
       return stop ? reply({ error: stop }, 400) : reply({ data: { ok: true } });
     }

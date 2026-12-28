@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, XMarkIcon } from '@/lib/icons';
-import { bandCoversGrade, canonicalGrade, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
-import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, suggestLearners, type AddRow, type ClassLearner } from '@/lib/classes/add-learners';
+import { bandCoversGrade, canonicalGrade, joiningRange, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
+import { gradeStep, gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type AddRow, type ClassLearner, type SchoolClass } from '@/lib/classes/add-learners';
 import { GradeSelect } from '@/components/classes/GradeSelect';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 
@@ -18,8 +18,8 @@ export type SchoolLearner = ClassLearner & {
 /** What must survive when the teacher goes on to the next class: names not yet used, and new logins. */
 export type CarryOver = { text: string; logins: Added[]; busy: boolean; changed: boolean };
 export type Added = { id: string; name: string; grade: string | null; isNew: boolean; email?: string; password?: string | null };
-type Before = { id: string; name: string; classId: string | null; grade: string | null; arm?: string | null };
-type Result = { added: Added[]; problems: string[]; before: Before[] };
+type Before = { id: string; name: string; /** The class they were just put in. */ to: string; classId: string | null; grade: string | null; arm?: string | null };
+type Result = { /** How many went to each class, when there was more than one. */ where: Array<{ name: string; count: number }>; added: Added[]; problems: string[]; before: Before[] };
 
 const count = (n: number) => `${n} learner${n === 1 ? '' : 's'}`;
 
@@ -30,7 +30,7 @@ async function send(url: string, method: string, body: object) {
   return json;
 }
 
-export function AddLearners({ classId, className, band, keyboardOpen = false, school: everyone, roster: inClass, seatsLeft, mayTake, carry, otherClasses, onOpenClass, loading, onClose, onChanged }: {
+export function AddLearners({ classId, className, band, keyboardOpen = false, school: everyone, roster: inClass, seatsLeft, mayTake, carry, otherClasses, loading, onClose, onChanged }: {
   classId: string;
   className: string;
   band: CanonicalBand | null;
@@ -41,8 +41,7 @@ export function AddLearners({ classId, className, band, keyboardOpen = false, sc
   seatsLeft: number;
   mayTake: boolean;
   carry: CarryOver;
-  otherClasses: Array<{ id: string; name: string; band: CanonicalBand | null }>;
-  onOpenClass: (classId: string) => void;
+  otherClasses: SchoolClass[];
   /** The school's learners are still on their way. Typing can start already. */
   loading: boolean;
   onClose: () => void;
@@ -57,6 +56,8 @@ onChanged: () => Promise<void>;
   /** The line being typed now. Its suggestions show under the box until the teacher moves on. */
   const [draft, setDraft] = useState<number | null>(null);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
+  /** Another class chosen by hand for a name, by its row key. */
+  const [homes, setHomes] = useState<Record<string, string>>({});
   /** Grades the teacher changed by hand, by learner id or typed name. */
   const [grades, setGrades] = useState<Record<string, string>>({});
   const [logins, setLogins] = useState<Added[]>(carry.logins);
@@ -88,12 +89,16 @@ onChanged: () => Promise<void>;
 
   // ── Suggestions while a name is being typed ──────────────────────────────
   const draftLine = draft === null ? '' : (text.split('\n')[draft] ?? '').trim();
-  const draftName = draftLine && !draftLine.includes(',') ? readTypedLine(draftLine).name : '';
+  const draftEntries = draftLine ? splitTypedNames(draftLine) : [];
+  const draftTyped = draftEntries.length === 1 ? readTypedLine(draftEntries[0]) : null;
+  const draftName = draftTyped?.name ?? '';
   const searching = draftName.length >= 2;
   const rosterIds = useMemo(() => new Set(roster.map((r) => r.id)), [roster]);
+  const draftGrade = draftTyped?.grade ?? null;
   const suggestions = useMemo(
-    () => (searching ? suggestLearners<SchoolLearner>(draftName, [...school, ...roster.filter((r) => !school.some((s) => s.id === r.id))], band, rosterIds) : []),
-    [searching, draftName, school, roster, band, rosterIds],
+    // A class typed with the name says who is meant, so learners in that class come first.
+    () => (searching ? suggestLearners<SchoolLearner>(draftName, [...school, ...roster.filter((r) => !school.some((s) => s.id === r.id))], draftGrade ? joiningRange({ name: draftGrade }) : band, rosterIds) : []),
+    [searching, draftName, draftGrade, school, roster, band, rosterIds],
   );
   const draftRow = searching ? rows.find((r) => r.name.toLowerCase() === draftName.toLowerCase()) : undefined;
 
@@ -121,9 +126,20 @@ onChanged: () => Promise<void>;
   type Group = (typeof groups.first)[number];
   const isOpen = (id: string) => opened[id] ?? id === groups.first[0]?.id;
 
-  /** Pasted for a class with other grades. Left alone unless the teacher picks a grade here. */
-  const otherClass = (row: AddRow) => Boolean(band && row.grade && !bandCoversGrade(band, row.grade)
-    && (row.status === 'new' ? !grades[row.key] : row.status === 'move' && row.person && !grades[row.person.id]));
+  /** The grade a typed name will have: the one picked in the list, or the one written. */
+  const gradeOf = (row: AddRow) => grades[row.person?.id ?? row.key] ?? row.grade;
+  /** Has a grade this class does not have. Goes to the class that has it, unless the teacher keeps them here. */
+  const otherClass = (row: AddRow) => {
+    const grade = gradeOf(row);
+    return Boolean(band && grade && !bandCoversGrade(band, grade) && homes[row.key] !== classId && (row.status === 'new' || (row.status === 'move' && row.person)));
+  };
+
+  const homeOf = (row: AddRow) => {
+    const { sure, options } = homesFor(gradeOf(row)!, className, otherClasses);
+    return { to: options.find((c) => c.id === homes[row.key]) ?? sure, options };
+  };
+  /** Already in the class their grade belongs to, so there is nothing to do. */
+  const settled = (row: AddRow) => Boolean(row.person?.class_id && homeOf(row).to?.id === row.person.class_id);
 
   // ── Everything that one press of the button will do ──────────────────────
   const moving = new Map<string, string>();
@@ -134,12 +150,22 @@ onChanged: () => Promise<void>;
   for (const row of rows) if (row.status === 'move' && row.person && !otherClass(row)) moving.set(row.person.id, joinGrade(row.person.id, row.person.grade, row.grade));
   const arms = Object.fromEntries(rows.filter((r) => r.status === 'move' && r.person && r.arm).map((r) => [r.person!.id, r.arm]));
   const creating = rows.filter((r) => r.status === 'new' && !otherClass(r));
-  const elsewhere = rows.filter(otherClass);
-  /** Classes in this school that take the grades left over. */
-  const nextClasses = otherClasses.filter((c) => c.band && elsewhere.some((r) => bandCoversGrade(c.band!, r.grade!)));
+  /** Names for the school's other classes, each going to its own. */
+  const trips = new Map<string, { to: SchoolClass; rows: AddRow[] }>();
+  const elsewhere: AddRow[] = [];
+  for (const row of rows.filter(otherClass)) {
+    if (settled(row)) continue;
+    const { to } = homeOf(row);
+    if (!to) { elsewhere.push(row); continue; }
+    const trip = trips.get(to.id) ?? { to, rows: [] };
+    trip.rows.push(row);
+    trips.set(to.id, trip);
+  }
+  const away = [...trips.values()].reduce((n, t) => n + t.rows.length, 0);
   const asking = rows.filter((r) => r.status === 'ask').length;
-  const total = moving.size + creating.length;
-  const tooMany = total > seatsLeft;
+  const here = moving.size + creating.length;
+  const total = here + away;
+  const tooMany = here > seatsLeft;
   const noGrade = creating.filter((r) => !newGrade(r)).length;
   const untold = creating.filter((r) => !r.grade);
 
@@ -150,7 +176,7 @@ onChanged: () => Promise<void>;
   });
   /** Change or remove one name in the list. The box is rewritten to match, each name with its own grade. */
   const rewrite = (row: AddRow, name: string | null) => {
-    const line = name ? `${name}${row.grade ? ` - ${row.grade}${row.arm ?? ''}` : ''}${row.email ? `, ${row.email}` : ''}` : null;
+    const line = name ? `${name}${row.grade ? ` - ${row.grade}${row.arm ?? ''}` : ''}${row.email ? `, ${row.email}` : ''}${row.sex ? `, ${row.sex}` : ''}` : null;
     if (line && grades[row.key]) setGrades((prev) => ({ ...prev, [line.toLowerCase()]: prev[row.key] }));
     setText(rows.flatMap((r) => (r.key === row.key ? (line ? [line] : []) : [r.line])).join('\n'));
   };
@@ -161,7 +187,15 @@ onChanged: () => Promise<void>;
   });
   /** Take one suggestion, clear what was typed, and leave the box ready for the next name. */
   const pick = (s: SchoolLearner) => {
-    const typed = readTypedLine(draftLine).grade;
+    const typed = draftTyped?.grade;
+    // Typed with a grade of another class: this is who was meant, and that class is where they go.
+    if (typed && band && !bandCoversGrade(band, typed) && draftRow && !rosterIds.has(s.id)) {
+      answer(draftRow.key, s.id);
+      setText(`${text.split('\n').filter((l) => l.trim()).join('\n')}\n`);
+      setDraft(null);
+      boxRef.current?.focus({ preventScroll: true });
+      return;
+    }
     if (!rosterIds.has(s.id)) {
       setTicked((prev) => new Set(prev).add(s.id));
       setPicked((prev) => [s.id, ...prev.filter((id) => id !== s.id)]);
@@ -202,9 +236,9 @@ onChanged: () => Promise<void>;
         defaultGrade: '',
         availableStudents: school.map((s) => ({ id: s.id, full_name: s.full_name, grade: s.grade || null, current_class_name: s.current_class_name || null })),
       });
-      const found: Array<{ extractedName: string; grade: string | null; matchedStudentId: string | null }> = Array.isArray(json.students) ? json.students : [];
+      const found: Array<{ extractedName: string; grade: string | null; sex?: string | null; matchedStudentId: string | null }> = Array.isArray(json.students) ? json.students : [];
       if (!found.length) { toast.error('No names were found in that list.'); return; }
-      const lines = found.map((f) => (f.grade ? `${f.extractedName} - ${f.grade}` : f.extractedName));
+      const lines = found.map((f) => `${f.extractedName}${f.grade ? ` - ${f.grade}` : ''}${f.sex ? `, ${f.sex}` : ''}`);
       // Where our own name rule is sure, it wins; the reader's match is only offered as a question.
       const plain = planAdditions({ text: lines.join('\n'), school, roster, mayTake });
       const unsure = new Set(plain.filter((r) => r.status === 'new' || r.status === 'ask').map((r) => r.key));
@@ -264,17 +298,32 @@ onChanged: () => Promise<void>;
     if (!total || tooMany || noGrade) return;
     setBusy('adding');
     setDoneSoFar(0);
-const nameOf = new Map(school.map((s) => [s.id, s]));
-    const done: Result = { added: [], problems: [], before: [] };
-    const keep = new Set(rows.filter((r) => r.status === 'ask' || r.status === 'locked' || otherClass(r)).map((r) => r.key));
+    const nameOf = new Map(school.map((s) => [s.id, s]));
+    const done: Result = { added: [], problems: [], before: [], where: [] };
+    const keep = new Set([...rows.filter((r) => r.status === 'ask' || r.status === 'locked'), ...elsewhere].map((r) => r.key));
     const nextHints: Record<string, string[]> = { ...hints };
 
+    type Stop = { id: string; name: string; moving: Map<string, string>; arms: Record<string, string | null>; creating: AddRow[] };
+    const stops: Stop[] = [{ id: classId, name: className, moving, arms, creating }];
+    for (const { to, rows: going } of trips.values()) {
+      const movers = going.filter((r) => r.person);
+      stops.push({
+        id: to.id,
+        name: to.name,
+        moving: new Map(movers.map((r) => [r.person!.id, gradeOf(r)!])),
+        arms: Object.fromEntries(movers.filter((r) => r.arm).map((r) => [r.person!.id, r.arm])),
+        creating: going.filter((r) => !r.person),
+      });
+    }
+    const addTo = async ({ id: to, name: toName, moving, arms, creating }: Stop) => {
+    const already = done.added.length;
     if (moving.size) {
       try {
-        const json = await send(`/api/classes/${classId}/enroll`, 'PUT', {
+        const json = await send(`/api/classes/${to}/enroll`, 'PUT', {
           studentIds: [...moving.keys()],
           gradeAction: 'fit',
           studentArms: arms,
+          studentSexes: Object.fromEntries(rows.filter((r) => r.sex && r.person && moving.has(r.person.id)).map((r) => [r.person!.id, r.sex])),
 studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit'])),
         });
         const joined = new Set<string>(Array.isArray(json.enrolledIds) ? json.enrolledIds : []);
@@ -284,14 +333,14 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
           if (!s) continue;
           if (joined.has(id)) {
             done.added.push({ id, name: s.full_name, grade: g || null, isNew: false, email: s.email || undefined });
-            done.before.push({ id, name: s.full_name, classId: s.class_id ?? null, grade: s.grade ?? null, ...(json.previousArms && id in json.previousArms ? { arm: json.previousArms[id] } : {}) });
+            done.before.push({ id, name: s.full_name, to, classId: s.class_id ?? null, grade: s.grade ?? null, ...(json.previousArms && id in json.previousArms ? { arm: json.previousArms[id] } : {}) });
           } else {
             done.problems.push(`${s.full_name}: ${reasons.get(id) || 'belongs to another school or teacher, so was not moved.'}`);
           }
         }
       } catch (e: any) {
         done.problems.push(`The ${count(moving.size)} already in the school: ${e?.message}`);
-        rows.filter((r) => r.status === 'move').forEach((r) => keep.add(r.key));
+        rows.filter((r) => r.status === 'move' && r.person && moving.has(r.person.id)).forEach((r) => keep.add(r.key));
       }
     }
 
@@ -299,15 +348,15 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
       const group = creating.slice(at, at + 6);
       setDoneSoFar(done.added.length);
       try {
-        const json = await send(`/api/classes/${classId}/enroll`, 'PATCH', {
-          quickAddNames: group.map((r) => (grades[r.key] ? `${r.name} - ${grades[r.key]}${r.arm ?? ''}${r.email ? `, ${r.email}` : ''}` : r.line)),
+        const json = await send(`/api/classes/${to}/enroll`, 'PATCH', {
+          quickAddNames: group.map((r) => (grades[r.key] ? `${r.name} - ${grades[r.key]}${r.arm ?? ''}${r.email ? `, ${r.email}` : ''}${r.sex ? `, ${r.sex}` : ''}` : r.line)),
           forceCreateNames: group.filter((r) => answers[r.key] === NEW_LEARNER).map((r) => r.name),
         });
         for (const a of json.quickAdded ?? []) {
           const isNew = a.mode === 'created';
           const s = nameOf.get(a.studentId);
           done.added.push({ id: a.studentId, name: a.fullName, grade: a.grade, isNew, email: a.email, password: a.password });
-          done.before.push({ id: a.studentId, name: a.fullName, classId: s?.class_id ?? null, grade: s?.grade ?? null });
+          done.before.push({ id: a.studentId, name: a.fullName, to, classId: s?.class_id ?? null, grade: s?.grade ?? null });
         }
         const rowFor = (input: string) => group.find((r) => r.name.toLowerCase() === input.toLowerCase())
           ?? group.find((r) => r.line.toLowerCase().includes(input.toLowerCase()));
@@ -326,6 +375,10 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
         group.forEach((r) => keep.add(r.key));
       }
     }
+    if (done.added.length > already) done.where.push({ name: toName, count: done.added.length - already });
+    };
+    // One class after another, so a full class or a lost line stops only its own names.
+    for (const stop of stops) await addTo(stop);
 
     // Names still needing an answer stay in the box; the rest are finished with.
     setText(rows.filter((r) => keep.has(r.key)).map((r) => r.line).join('\n'));
@@ -334,11 +387,13 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
     setPicked([]);
     setDraft(null);
     setGrades({});
+    setHomes({});
     setResult(done);
     setLogins((prev) => [...prev, ...done.added.filter((a) => a.isNew && a.password)]);
     if (done.added.length) {
       carry.changed = true;
-      setJoined((prev) => [...prev, ...done.added.map((a) => ({ id: a.id, full_name: a.name, grade: a.grade, class_id: classId }))]);
+      const came = new Set(done.before.filter((b) => b.to === classId).map((b) => b.id));
+      setJoined((prev) => [...prev, ...done.added.filter((a) => came.has(a.id)).map((a) => ({ id: a.id, full_name: a.name, grade: a.grade, class_id: classId }))]);
     }
     setBusy(null);
     topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -352,14 +407,14 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
     const failed: string[] = [];
     for (const b of result.before) {
       try {
-        if (b.classId && b.classId !== classId) {
+        if (b.classId && b.classId !== b.to) {
           await send(`/api/classes/${b.classId}/enroll`, 'POST', { studentId: b.id, gradeAction: 'retain', targetGrade: b.grade || undefined });
         } else {
-          await send(`/api/classes/${classId}/enroll`, 'DELETE', { studentId: b.id });
-          if (b.grade) await send(`/api/classes/${classId}/enroll`, 'PATCH', { updateStudent: { studentId: b.id, grade: b.grade } });
+          await send(`/api/classes/${b.to}/enroll`, 'DELETE', { studentId: b.id });
+          if (b.grade) await send(`/api/classes/${b.to}/enroll`, 'PATCH', { updateStudent: { studentId: b.id, grade: b.grade } });
         }
       if (b.arm !== undefined) {
-          await send(`/api/classes/${b.classId || classId}/enroll`, 'PATCH', { updateStudent: { studentId: b.id, class_arm: b.arm } });
+          await send(`/api/classes/${b.classId || b.to}/enroll`, 'PATCH', { updateStudent: { studentId: b.id, class_arm: b.arm } });
         }
       } catch (e: any) {
         failed.push(`${b.name}: ${e?.message}`);
@@ -368,7 +423,7 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
     const gone = new Set(result.before.map((b) => b.id));
     setJoined((prev) => prev.filter((j) => !gone.has(j.id)));
 if (!failed.length) setLogins((prev) => prev.filter((a) => !gone.has(a.id)));
-    setResult(failed.length ? { added: [], before: [], problems: failed.map((f) => `Not undone. ${f}`) } : null);
+    setResult(failed.length ? { added: [], before: [], where: [], problems: failed.map((f) => `Not undone. ${f}`) } : null);
     if (!failed.length) toast.success('Undone. Everyone is back where they were.');
     setBusy(null);
     void onChanged();
@@ -461,15 +516,24 @@ const person = (s: SchoolLearner) => (
   const typedRow = (row: (typeof rows)[number]) => {
     const canChange = row.status !== 'ask' && (answers[row.key] || (row.status === 'move' && row.canBeNew));
     const who = row.person;
+    const other = otherClass(row);
+    const home = other ? homeOf(row) : null;
+    const what = who ? from(who) : 'New learner. A login will be made';
     const note = row.status === 'here' ? 'Already in this class'
-      : otherClass(row) ? `${row.grade} is not in this class. Left for the next class`
+      : home ? (settled(row) ? `Already in ${home.to!.name}` : home.to ? `${what}. Goes to ${home.to.name}` : home.options.length ? `Which ${gradeOf(row)} class?` : `No class of yours here takes ${gradeOf(row)}`)
         : row.status === 'new' ? 'New learner. A login will be made'
         : row.status === 'locked' && who ? `${from(who)}. With ${who.current_teacher_name || 'another teacher'}`
           : row.status === 'move' && who ? from(who) : 'Which one is it?';
+    // The same name with a class far from the old one may be another child.
+    const jump = who && row.status === 'move' ? gradeStep(who.grade, gradeOf(row)) : null;
+    const odd = jump !== null && (jump > 2 || jump < -1);
+    const details = [note, row.arm && (row.status === 'move' || row.status === 'new') && `Arm ${row.arm}`, row.sex && row.status !== 'here' && (row.sex === 'male' ? 'Boy' : 'Girl'), odd && 'The class is very different. Check it is the same child'].filter(Boolean).join('. ');
     return (
       <li key={row.key} className="px-4 py-2">
         <div className="flex min-h-10 items-center gap-3">
-          <Words name={who?.full_name ?? row.name} onRename={who ? undefined : (name) => rewrite(row, name)} note={row.arm && (row.status === 'move' || row.status === 'new') ? `${note}. Arm ${row.arm}` : note} strong={row.status === 'ask' || otherClass(row)}>
+          <Words name={who?.full_name ?? row.name} onRename={who ? undefined : (name) => rewrite(row, name)} note={details} strong={row.status === 'ask' || odd || (other && !home?.to)}>
+            {other && !settled(row) && <button type="button" disabled={!!busy} onClick={() => setHomes((prev) => ({ ...prev, [row.key]: classId }))} className="mr-4 min-h-8 text-xs font-bold text-primary hover:underline">Keep in this class</button>}
+            {homes[row.key] === classId && <button type="button" disabled={!!busy} onClick={() => setHomes(({ [row.key]: _, ...rest }) => rest)} className="mr-4 min-h-8 text-xs font-bold text-primary hover:underline">Put in their own class</button>}
             {canChange && (
               <button type="button" onClick={() => answer(row.key, answers[row.key] ? null : NEW_LEARNER)} className="min-h-8 text-xs font-bold text-primary hover:underline">
                 {answers[row.key] ? 'Change' : 'Someone else?'}
@@ -484,6 +548,12 @@ const person = (s: SchoolLearner) => (
             <XMarkIcon className="h-4 w-4" />
           </button>
         </div>
+        {home && home.options.length > 1 && !settled(row) && (
+          <select aria-label={`Class for ${who?.full_name ?? row.name}`} value={home.to?.id ?? ''} disabled={!!busy} onChange={(e) => setHomes((prev) => ({ ...prev, [row.key]: e.target.value }))} className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-2 text-sm text-foreground">
+            {!home.to && <option value="" disabled>Choose a class</option>}
+            {home.options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
         {row.status === 'ask' && (
           <div className="mt-1 divide-y divide-border/60 rounded-lg border border-border">
             {row.options.map((o) => (
@@ -545,8 +615,10 @@ const person = (s: SchoolLearner) => (
   const help = searching ? '' : tooMany ? `This class has only ${seatsLeft} place${seatsLeft === 1 ? '' : 's'} left.`
     : noGrade ? (noGrade === 1 ? 'Choose a grade for the new learner.' : `Choose a grade for the ${noGrade} new learners.`)
       : asking ? (asking === 1 ? 'One name still needs your answer.' : `${asking} names still need your answer.`)
-        : elsewhere.length ? `${elsewhere.length === 1 ? 'One name is' : `${elsewhere.length} names are`} for another class.${total ? ' Add these first.' : nextClasses.length ? ' Open it to add them:' : ' Choose that class at the top.'}`
+        : elsewhere.length ? `${elsewhere.length === 1 ? 'One name has' : `${elsewhere.length} names have`} no class yet.${total ? ' The rest can be added now.' : ''}`
           : '';
+  /** What the button will do, in words, when the names go to more than one class. */
+  const plan = !help && away ? [...(here ? [`${here} to this class`] : []), ...[...trips.values()].map((t) => `${t.rows.length} to ${t.to.name}`)].join(', ') : '';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -560,6 +632,7 @@ const person = (s: SchoolLearner) => (
               <button type="button" disabled={!!busy} onClick={() => void undo()} className={link}>{busy === 'undo' ? 'Undoing…' : 'Undo'}</button>
             )}
           </div>
+          {result.where.length > 1 && <p className="mt-1 text-muted-foreground">{result.where.map((w) => `${w.count} in ${w.name}`).join(', ')}</p>}
           {result.problems.map((p) => <p key={p} className="mt-1 text-amber-800 dark:text-amber-300">{p}</p>)}
         </div>
       )}
@@ -581,27 +654,30 @@ const person = (s: SchoolLearner) => (
         <textarea
           ref={boxRef}
           id="learner-names"
-          rows={Math.min(3, Math.max(keyboardOpen ? 1 : 2, text.split('\n').length))}
+          rows={Math.min(3, Math.max(keyboardOpen ? 1 : text ? 2 : 3, text.split('\n').length))}
           value={text}
           onChange={(e) => {
             const { value, selectionStart } = e.target;
             const how = (e.nativeEvent as InputEvent).inputType ?? '';
+            const pasted = /paste|drop/i.test(how);
             setText(value);
-            setDraft(/paste|drop/i.test(how) ? null : value.slice(0, selectionStart).split('\n').length - 1);
+            // A table or a paragraph is read at once. The words stay in the box if that fails.
+            if (pasted && looksUntidy(value) && !busy && !loading) void readList(value);
+            setDraft(pasted ? null : value.slice(0, selectionStart).split('\n').length - 1);
           }}
           onBlur={() => setDraft(null)}
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="words"
           spellCheck={false}
-          placeholder="Search a name, or paste a list"
+          placeholder={'Name and class, one on each line:\nAda Obi JSS 2\nSam Agha Basic 4'}
           className="block w-full resize-none lg:min-h-0 lg:flex-1 rounded-xl border border-border bg-background p-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
         />
         <div className={`flex items-center justify-between gap-4 ${keyboardOpen && !looksUntidy(text) ? 'hidden' : ''}`}>
-          <input ref={fileRef} type="file" accept=".pdf,.docx,.doc,.pptx,.ppt,.csv,.txt" onChange={(e) => void readFile(e)} className="hidden" aria-label="Upload a class list" />
+          <input ref={fileRef} type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.csv,.txt,image/*" onChange={(e) => void readFile(e)} className="hidden" aria-label="Upload a class list" />
           {busy === 'reading' ? <span role="status" className={link}>Reading the list…</span>
             : looksUntidy(text) ? <button type="button" disabled={!!busy} onClick={() => void readList(text)} className={link}>Pick out the names for me</button>
-              : <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()} className={link}>Or upload a list</button>}
+              : <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()} className={link}>Or upload a list or a photo of it</button>}
           {text.trim() && <button type="button" disabled={!!busy} onClick={() => { setText(''); setAnswers({}); setHints({}); }} className={link}>Clear</button>}
         </div>
       </div>
@@ -664,9 +740,7 @@ const person = (s: SchoolLearner) => (
         {!loading && !searching && sameGrade}
         <div aria-live="polite" className="min-w-0 empty:hidden sm:flex-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
           {!loading && help && <p>{help}</p>}
-          {!loading && !total && !asking && nextClasses.slice(0, 4).map((c) => (
-            <button key={c.id} type="button" disabled={!!busy} onClick={() => onOpenClass(c.id)} className={`${link} mr-4 text-left`}>{c.name}</button>
-          ))}
+          {!loading && !searching && plan && <p className="text-foreground">{plan}</p>}
         </div>
         <div className="flex shrink-0 gap-2 sm:justify-end">
           <button type="button" disabled={busy === 'adding' || busy === 'undo'} onClick={onClose} className="min-h-11 flex-1 rounded-xl border border-border px-5 group-data-[keyboard=open]/window:hidden text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50 sm:flex-none">

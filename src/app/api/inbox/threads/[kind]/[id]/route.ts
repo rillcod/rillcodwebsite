@@ -56,14 +56,16 @@ export async function POST(req: NextRequest, context: Context) {
         : ((await db.from('portal_users').select('id').eq('role', 'school').eq('school_id', thread.school_id).eq('is_active', true).neq('is_deleted', true)).data ?? []).map((person: any) => person.id);
     await Promise.all(readers.map((userId: string | undefined) => tellReader(db, { userId, from: caller.full_name, chatId: id })));
 
-    if (kind === 'parent') {
+    // An unanswered family message is chased, and the office hears of it. A learner's message counts the same as a parent's.
+    if (kind !== 'school') {
+      const writerId = kind === 'parent' ? thread.parent_id : thread.student_id;
       try {
-        const { data: parent } = await db.from('portal_users').select('full_name, email, phone, school_id').eq('id', thread.parent_id).maybeSingle();
+        const { data: parent } = await db.from('portal_users').select('full_name, email, phone, school_id').eq('id', writerId).maybeSingle();
         await recordCommunicationCaseEvent(db, {
-          requesterId: thread.parent_id, requesterName: parent?.full_name ?? null, requesterEmail: parent?.email ?? null, requesterPhone: parent?.phone ?? null,
+          requesterId: writerId, requesterName: parent?.full_name ?? null, requesterEmail: parent?.email ?? null, requesterPhone: parent?.phone ?? null,
           schoolId: parent?.school_id ?? null, classOwnerId: thread.teacher_id, assignedTo: thread.teacher_id, tellAssignee: false,
-          subject: 'Parent and teacher chat', body, category: 'academic', channel: 'in_app', direction: fromTeacher ? 'outbound' : 'inbound',
-          sourceType: 'parent_teacher_message', sourceId: row.id, actorId: caller.id, metadata: { thread_id: id, student_id: thread.student_id },
+          subject: kind === 'parent' ? 'Parent and teacher chat' : 'Learner and teacher chat', body, category: 'academic', channel: 'in_app', direction: fromTeacher ? 'outbound' : 'inbound',
+          sourceType: `${kind}_teacher_message`, sourceId: row.id, actorId: caller.id, metadata: { thread_id: id, student_id: thread.student_id },
         });
       } catch (cause) { console.error('[inbox/thread] help request not updated:', cause); }
     }

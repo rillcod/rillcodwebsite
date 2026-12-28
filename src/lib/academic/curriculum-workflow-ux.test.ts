@@ -49,22 +49,21 @@ describe("curriculum to class-plan workflow UX", () => {
     expect(classWorkspace).toContain("Ready for review");
     expect(classWorkspace).toContain("<ConfirmModal");
     expect(classWorkspace).not.toContain("nextActionInView");
-    expect(classWorkspace).toContain("learning items still needed");
+    expect(classWorkspace).toContain("still to make");
     expect(classWorkspace).toContain("Ready for class");
     expect(classWorkspace).not.toContain("IntersectionObserver");
     expect(classWorkspace).not.toContain("var(--app-bottom-nav-height)");
-    expect(classWorkspace).toContain("Next teacher action");
+    expect(classWorkspace).toContain("Next lesson");
     expect(classWorkspace).not.toContain("From approved curriculum to the classroom");
     expect(classWorkspace).not.toContain("Curriculum → sessions");
     expect(classWorkspace).toContain("will become visible together");
   });
 
   it("shows learners the same connected package after the teacher shares it", () => {
-    expect(learnerWorkspace).toContain("Your Week ${thisWeekNumber} class package");
-    expect(learnerWorkspace).toContain("shared lesson and learning tools stay together");
+    expect(learnerWorkspace).toContain("`Week ${week}`");
     expect(learnerWorkspace).toContain("lesson.learner_package?.[key] === true");
-    expect(learnerWorkspace).toContain("Open complete package");
-    expect(learnerWorkspace).toContain("Earlier shared weeks");
+    expect(learnerWorkspace).toContain("Open my lesson");
+    expect(learnerWorkspace).toContain("Weeks before");
     expect(learnerWorkspace).not.toContain("ðŸ");
     expect(learnerWorkspace).not.toContain("â€”");
   });

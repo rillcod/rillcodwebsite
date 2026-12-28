@@ -33,7 +33,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ leadI
 
   const { data: profile } = await supabase
     .from('portal_users').select('role, school_id, full_name').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

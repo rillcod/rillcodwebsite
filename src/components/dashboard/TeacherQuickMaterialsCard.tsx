@@ -508,7 +508,7 @@ export default function TeacherQuickMaterialsCard({
         {/* Step 1: Structured Destination Selectors */}
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
-            1. Choose Destination (Program → Course → Lesson)
+            Which lesson?
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <label className="block space-y-1">
@@ -619,7 +619,7 @@ export default function TeacherQuickMaterialsCard({
         {/* Step 2: Material Title, Visibility & Upload */}
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
-            2. Label, Protection &amp; Upload (PDF, PPTX, DOCX, Images)
+            Choose the file
           </p>
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
             <input
@@ -772,9 +772,6 @@ export default function TeacherQuickMaterialsCard({
             <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
               Publish Exam &amp; Lesson Study Materials
             </h2>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Channel PDFs, PPTX slides, DOCX notes, or images directly to a Program, Course &amp; Lesson — auto-locks during live exams.
-            </p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">

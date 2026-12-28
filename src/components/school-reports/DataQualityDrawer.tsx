@@ -171,7 +171,7 @@ export function DataQualityDrawer({
                           <li key={reason}>{reason}</li>
                         ))}
                       </ul>
-                      <a href={row.editHref} className="mt-1 inline-block text-[11px] font-black text-primary underline">
+                      <a href={row.editHref} className="mt-1 inline-block text-[11px] font-black text-primary">
                         Open in Finance Center
                       </a>
                     </div>
@@ -179,7 +179,7 @@ export function DataQualityDrawer({
                 </div>
               ) : null}
               {finance.billingHref ? (
-                <a href={finance.billingHref} className="mt-3 inline-block text-[11px] font-black text-primary underline">
+                <a href={finance.billingHref} className="mt-3 inline-block text-[11px] font-black text-primary">
                   Open Finance Center
                 </a>
               ) : null}

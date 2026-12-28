@@ -8,6 +8,7 @@ import { ensureCurrentTermSchoolReportBooks } from '@/lib/school-reports/book-au
 import { runReportPreflight } from '@/lib/school-reports/preflight';
 import {
   classifyReadinessStatus,
+  hasSomethingToShow,
   readinessNotificationCopy,
   shouldNotifyReadiness,
 } from '@/lib/school-reports/readiness-scan';
@@ -119,6 +120,7 @@ async function handleRequest(req: NextRequest) {
       }
 
       if (
+        hasSomethingToShow(preflight) &&
         shouldNotifyReadiness(report.id, status, recentLogs ?? []) &&
         report.created_by
       ) {
@@ -142,7 +144,7 @@ async function handleRequest(req: NextRequest) {
             title: copy.title,
             message: copy.message,
             type: 'success',
-            action_url: `/dashboard/school-performance-reports/${report.id}`,
+            action_url: copy.href,
             is_read: false,
             created_at: now,
             updated_at: now,

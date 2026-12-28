@@ -109,7 +109,7 @@ export function validateLessonPlanForGeneration(
       detail:
         'The plan is not linked to both a course and a school, so there is no syllabus to generate from.',
       action_href: planHref,
-      action_label: planHref ? 'Open advanced plan tools' : undefined,
+      action_label: planHref ? 'Open the lesson plan' : undefined,
     };
   }
   return null;

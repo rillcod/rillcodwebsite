@@ -140,9 +140,12 @@ export class AttendanceService {
             throw new AppError('Class not found', 404);
         }
 
+        // A lesson counts once its register is taken. The timetable makes registers ahead of time, and an
+        // empty one must not count against a learner.
         let sessionQuery = supabase
             .from('class_sessions')
-            .select('id')
+            .select('id, attendance!inner(id)')
+            .limit(1, { referencedTable: 'attendance' })
             .eq('class_id', classId);
         const effectiveTermId = termId ?? (cls as any).term_id ?? null;
         if (effectiveTermId) sessionQuery = sessionQuery.eq('term_id', effectiveTermId);

@@ -3,25 +3,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
+import { WriteToGroups } from '@/components/messages/WriteToGroups';
+import { PhoneContacts } from '@/components/parents/PhoneContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
 import { groupLinkFrom } from '@/lib/whatsapp/group-link';
-import { NEWSLETTER_TPLS, tplDefaults, workMessage, type NewsletterTpl, type ShareableWork } from '@/lib/whatsapp/group-messages';
 
 type Group = {
   id: string; name: string; link: string; description: string | null; group_type: string; class_id: string | null; class_name: string | null;
   status: string; member_count: number | null; last_broadcast_at: string | null; school_id: string | null; school_name: string | null; can_change?: boolean;
 };
 type SchoolClass = { id: string; name: string; school_id: string | null; teacher_id: string | null; schools?: { name: string } | null };
-type Sent = { id: string; sent_by_name: string | null; message: string; sent_at: string };
-type Saved = { id: string; title: string; body: string; category: string };
 
 /** Who is in a group that is not for one class. The old kinds stay so saved groups keep their meaning. */
 const KINDS = [
   ['parents', 'All parents of a school'], ['announcements', 'Notices only'], ['teachers', 'Teachers'], ['staff', 'All staff'],
   ['students', 'Learners'], ['emergency', 'Urgent notices'], ['general', 'Other'],
 ] as const;
-const SAVED_KEY = 'rillcod_wa_tpl_v2';
 const FIELD = 'mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground outline-none focus:border-primary';
 
 function when(iso: string | null) {
@@ -125,10 +123,11 @@ export default function WhatsAppGroupsPage() {
         <div className="mx-auto max-w-3xl space-y-4 p-4">
           <div>
             <h1 className="text-xl font-bold">Parents&apos; WhatsApp groups</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Paste the group link for a class once. Its parents then see a “Join the class group” button on their page.</p>
+            <p className="mt-1 text-sm text-muted-foreground">One group for each school is enough. Make it from inside any class of that school.</p>
           </div>
           {note && <p role="status" className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">{note}</p>}
           {problem && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm"><span>{problem}</span><button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button></div>}
+          <PhoneContacts />
           {(schoolList.length > 1 || classes.length + groups.length > 8) && (
             <div className="grid gap-2 sm:grid-cols-2">
               {schoolList.length > 1 && <select aria-label="School" className={FIELD} value={school} onChange={(event) => { setSchool(event.target.value); setPicked([]); }}><option value="">All schools</option>{schoolList.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
@@ -176,7 +175,7 @@ export default function WhatsAppGroupsPage() {
         </div>
       )}
       {editing && <EditGroup {...editing} schools={schools.length ? schools : schoolList.map(([id, name]) => ({ id, name }))} onClose={() => setEditing(null)} onSaved={changed} />}
-      {writing && <WriteToGroups groups={writing} role={me.role} onClose={() => setWriting(null)}
+      {writing && <WriteToGroups groups={writing} onClose={() => setWriting(null)}
         onSent={(id) => setGroups((now) => now.map((group) => group.id === id ? { ...group, last_broadcast_at: new Date().toISOString() } : group))} />}
     </div>
   );
@@ -240,124 +239,6 @@ function EditGroup({ group, forClass, schools, onClose, onSaved }: {
         </div>
       </details>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
-    </Sheet>
-  );
-}
-
-function WriteToGroups({ groups, role, onClose, onSent }: { groups: Group[]; role: string; onClose: () => void; onSent: (id: string) => void }) {
-  const [text, setText] = useState('');
-  const [help, setHelp] = useState<'' | 'ready' | 'work'>('');
-  const [ready, setReady] = useState<NewsletterTpl | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState<Saved[]>([]);
-  const [work, setWork] = useState<ShareableWork[] | null>(null);
-  const [opened, setOpened] = useState<string[]>([]);
-  const [sent, setSent] = useState<Sent[] | null>(null);
-  const [problem, setProblem] = useState('');
-  const [note, setNote] = useState('');
-  const [sureClear, setSureClear] = useState(false);
-  const one = groups.length === 1 ? groups[0] : null;
-
-  useEffect(() => {
-    // Private browsing refuses this. No saved messages is then the right answer.
-    try { setSaved(JSON.parse(localStorage.getItem(SAVED_KEY) || '[]')); } catch { /* none saved */ }
-  }, []);
-  const keep = (list: Saved[]) => { setSaved(list); try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { setProblem('This phone does not allow saving messages.'); } };
-
-  const pick = (id: string) => {
-    const mine = saved.find((row) => row.id === id);
-    if (mine) { setReady(null); setText(mine.body); return; }
-    const next = NEWSLETTER_TPLS.find((row) => row.id === id) ?? null;
-    setReady(next);
-    if (!next) return;
-    const start = tplDefaults(next.fields);
-    setValues(start); setText(next.build(start));
-  };
-  const openWork = async () => {
-    setHelp('work');
-    if (work) return;
-    try { setWork((await call('/api/assignments?limit=40&is_active=true')).data ?? []); }
-    catch (error) { setProblem(error instanceof Error ? error.message : 'The list did not load.'); setHelp(''); }
-  };
-  const openSent = async () => {
-    if (!one || sent) return;
-    try { setSent((await call(`/api/whatsapp-groups/broadcasts?group_id=${one.id}&limit=40`)).data ?? []); }
-    catch (error) { setProblem(error instanceof Error ? error.message : 'Earlier messages did not load.'); }
-  };
-  /** Runs on the tap itself, so phones let WhatsApp open. The message is copied and a record is kept. */
-  const go = (group: Group) => {
-    setProblem(''); setOpened((now) => [...new Set([...now, group.id])]);
-    const message = text.trim();
-    if (!message) return;
-    void navigator.clipboard?.writeText(message).then(() => setNote('Copied. Paste it in the group and send.')).catch(() => setProblem('The phone did not copy the message. Please copy it by hand.'));
-    void call('/api/whatsapp-groups/broadcasts', { method: 'POST', body: JSON.stringify({ group_id: group.id, message }) })
-      .then((json) => { onSent(group.id); setSent((now) => now && json.data ? [json.data, ...now] : now); })
-      .catch(() => setProblem(`WhatsApp opened, but we could not keep a record for ${group.name}.`));
-  };
-  const Open = ({ group, label }: { group: Group; label: string }) => {
-    const link = groupLinkFrom(group.link);
-    return link
-      ? <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`${label} ${group.name}`} onClick={(event) => { if (!text.trim()) { event.preventDefault(); setProblem('Please write a message first.'); return; } go(group); }} className={opened.includes(group.id) && groups.length > 1 ? PLAIN_BUTTON : MAIN_BUTTON}>{opened.includes(group.id) && groups.length > 1 ? 'Opened ✓' : label}</a>
-      : <span className="text-destructive">The link is not right. Please change it.</span>;
-  };
-
-  return (
-    <Sheet title={one ? one.class_name || one.name : `Write to ${groups.length} groups`} note="We copy the message and open WhatsApp. You paste it and send." onClose={onClose}
-      foot={one ? <Open group={one} label="Copy and open WhatsApp" /> : undefined}>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={help === 'ready'} className={PLAIN_BUTTON} onClick={() => setHelp(help === 'ready' ? '' : 'ready')}>Ready messages</button>
-        <button type="button" aria-pressed={help === 'work'} className={PLAIN_BUTTON} onClick={() => help === 'work' ? setHelp('') : void openWork()}>Share home practice</button>
-      </div>
-      {help === 'ready' && (
-        <div className="space-y-3 rounded-xl border border-border p-3">
-          <label className="block font-medium">Choose a message
-            <select className={FIELD} value={ready?.id ?? ''} onChange={(event) => pick(event.target.value)}>
-              <option value="">Choose</option>
-              {saved.length > 0 && <optgroup label="Saved by you">{saved.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</optgroup>}
-              {[...new Set(NEWSLETTER_TPLS.map((row) => row.category))].map((category) => <optgroup key={category} label={category}>{NEWSLETTER_TPLS.filter((row) => row.category === category).map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</optgroup>)}
-            </select>
-          </label>
-          {ready?.fields?.map((field) => (
-            <label key={field.key} className="block font-medium">{field.label}
-              <input className={FIELD} type={field.type ?? 'text'} placeholder={field.placeholder} value={values[field.key] ?? ''}
-                onChange={(event) => { const next = { ...values, [field.key]: event.target.value }; setValues(next); setText(ready.build(next)); }} />
-            </label>
-          ))}
-          {saved.length > 0 && <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Remove a saved message</summary><ul>{saved.map((row) => <li key={row.id} className="flex items-center justify-between gap-2"><span className="min-w-0 break-words">{row.title}</span><button type="button" aria-label={`Remove ${row.title}`} className="min-h-11 px-2 font-semibold text-destructive" onClick={() => keep(saved.filter((item) => item.id !== row.id))}>Remove</button></li>)}</ul></details>}
-        </div>
-      )}
-      {help === 'work' && (work === null ? <p className="text-muted-foreground">Loading…</p> : work.length === 0 ? <p className="text-muted-foreground">No home practice is open now.</p> : (
-        <label className="block font-medium">Choose the home practice
-          <select className={FIELD} defaultValue="" onChange={(event) => { const found = work.find((row) => row.id === event.target.value); if (found) { setReady(null); setText(workMessage(found)); } }}>
-            <option value="">Choose</option>{work.map((row) => <option key={row.id} value={row.id}>{[row.title, row.metadata?.target_class_name].filter(Boolean).join(' · ')}</option>)}
-          </select>
-        </label>
-      ))}
-      <label className="block font-medium">Message<textarea aria-label="Message" rows={7} className={FIELD} value={text} onChange={(event) => { setText(event.target.value); setNote(''); }} /></label>
-      {text.trim() && !saved.some((row) => row.body === text.trim()) && <button type="button" className="min-h-11 font-semibold text-primary underline" onClick={() => { const body = text.trim(); keep([...saved, { id: String(Date.now()), title: body.replace(/[*_]/g, '').split('\n')[0].slice(0, 50), body, category: 'General' }]); setNote('Saved on this phone, under Ready messages.'); }}>Save this message to use again</button>}
-      {note && <p role="status">{note}</p>}
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      {!one && <ul className="divide-y divide-border rounded-xl border border-border">{groups.map((group) => <li key={group.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><span className="min-w-0 flex-1 break-words font-medium">{group.class_name || group.name}</span><Open group={group} label="Copy and open" /></li>)}</ul>}
-      {one && (
-        <details onToggle={(event) => { if ((event.target as HTMLDetailsElement).open) void openSent(); }}>
-          <summary className="min-h-11 cursor-pointer py-3 font-semibold">Earlier messages</summary>
-          {sent === null ? <p className="text-muted-foreground">Loading…</p> : sent.length === 0 ? <p className="text-muted-foreground">None yet.</p> : (
-            <>
-              <ul className="space-y-2">
-                {sent.map((row) => (
-                  <li key={row.id} className="rounded-xl border border-border p-3">
-                    <p className="whitespace-pre-wrap break-words">{row.message}</p>
-                    <p className="mt-1 text-muted-foreground">{row.sent_by_name || 'Staff'}, {new Date(row.sent_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
-                    <button type="button" className="min-h-11 pr-4 font-semibold text-primary" onClick={() => { setText(row.message); setReady(null); }}>Use again</button>
-                    <button type="button" className="min-h-11 font-semibold text-destructive" onClick={() => void call(`/api/whatsapp-groups/broadcasts?id=${row.id}`, { method: 'DELETE' }).then(() => setSent((now) => now?.filter((item) => item.id !== row.id) ?? now)).catch((error) => setProblem(error.message))}>Remove</button>
-                  </li>
-                ))}
-              </ul>
-              {(role === 'admin' || one.can_change) && <button type="button" className="min-h-11 font-semibold text-destructive" onClick={() => sureClear ? void call(`/api/whatsapp-groups/broadcasts?group_id=${one.id}`, { method: 'DELETE' }).then(() => { setSent([]); setSureClear(false); }).catch((error) => setProblem(error.message)) : setSureClear(true)}>{sureClear ? 'Yes, remove all of them' : 'Remove all'}</button>}
-            </>
-          )}
-        </details>
-      )}
     </Sheet>
   );
 }

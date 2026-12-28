@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { answerReply, loadReplies } from '@/lib/consent/reply-actions';
-import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { getCallerSchoolIds } from '@/lib/crm/scope';
 import { joinFormFamilies } from '@/lib/parents/form-families';
 
 export const dynamic = 'force-dynamic';
 
 async function scope() {
-  const { caller, db } = await requireCustomerBookCaller();
+  const { caller, db } = await requireCrmStaff();
   const schools = await getCallerSchoolIds(db as any, caller);
   return { caller, db: db as any, only: { schoolIds: schools === 'all' ? undefined : schools } };
 }

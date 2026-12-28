@@ -1,183 +1,71 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { BadgePill } from '@/components/badges/BadgeCard';
 
-/**
- * A learner's own progress, in the order they care about it.
- *
- * What to do next comes first and largest. The old screen led with a points
- * total, which tells a beginner nothing they can act on — and with the first
- * level 500 points away, the number sat still for a term. Points are here, but
- * as supporting detail, not the headline.
- */
-
+/** A learner's own progress: what they can do now, how far they have come, and what to reach next. */
 type Milestone = { key: string; label: string; icon: string; stage: string; how: string };
 type Skill = { name: string; level: 'introduced' | 'practising' | 'confident'; timesShown: number; bestScore: number | null };
-
 type Engagement = {
-  progress: {
-    points: number; level: string; levelTitle: string; levelIcon: string; levelMeaning: string;
-    nextLevel: string | null; nextLevelTitle: string | null;
-    pointsToNextLevel: number; percentToNextLevel: number;
-  };
+  progress: { points: number; levelTitle: string; levelIcon: string; levelMeaning: string; nextLevelTitle: string | null; pointsToNextLevel: number; percentToNextLevel: number };
   nextStep: string;
   streak: { current: number; longest: number };
   activity: { lessonsCompleted: number; assignmentsSubmitted: number; quizzesPassed: number; portfolioProjects: number };
-  skills: Skill[];
-  skillsSummary: string;
+  skills: Skill[]; skillsSummary: string;
   milestones: { earned: Milestone[]; next: Milestone | null };
 };
-
-const SKILL_TONE: Record<Skill['level'], string> = {
-  confident: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
-  practising: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25',
-  introduced: 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25',
-};
-
-const SKILL_WORD: Record<Skill['level'], string> = {
-  confident: 'Confident',
-  practising: 'Practising',
-  introduced: 'Just started',
+type Badge = { badge_key: string; badge_label: string; badge_icon: string };
+const CARD = 'rounded-3xl border border-border bg-card p-5';
+const SKILL: Record<Skill['level'], [string, string]> = {
+  confident: ['You can do it', 'border-emerald-600/50 bg-emerald-500/10'], practising: ['Getting there', 'border-amber-500/50 bg-amber-500/10'], introduced: ['Just started', 'border-sky-500/50 bg-sky-500/10'],
 };
 
 export default function MyProgressPanel({ userId }: { userId?: string }) {
-  const [data, setData] = useState<Engagement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/user-points${userId ? `?user_id=${userId}` : ''}`);
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || 'Could not load your progress');
-        if (!cancelled) setData(json.engagement ?? null);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load your progress');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+  const [data, setData] = useState<{ me: Engagement; badges: Badge[]; points: boolean } | null>(null);
+  const [problem, setProblem] = useState(false);
+  const load = useCallback(async () => {
+    setProblem(false);
+    try {
+      const res = await fetch(`/api/user-points${userId ? `?user_id=${userId}` : ''}`);
+      const json = await res.json();
+      if (!res.ok || !json.engagement) throw new Error('progress');
+      setData({ me: json.engagement, badges: json.badges ?? [], points: json.showPoints !== false });
+    } catch { setProblem(true); }
   }, [userId]);
+  useEffect(() => { void load(); }, [load]);
 
-  if (loading) {
-    return <div className="h-40 rounded-2xl border border-white/10 bg-white/[0.02] animate-pulse" />;
-  }
-  if (error || !data) {
-    return (
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-sm text-muted-foreground">
-        {error || 'No progress yet.'}
-      </div>
-    );
-  }
-
-  const { progress, milestones } = data;
-
+  if (problem) return <p role="status" className={CARD}>Your progress did not open. <button type="button" onClick={() => void load()} className="min-h-11 font-bold text-primary">Try again</button></p>;
+  if (!data) return <div className="h-40 animate-pulse rounded-3xl bg-muted motion-reduce:animate-none" />;
+  const { me, badges, points } = data;
+  const { progress, milestones, activity } = me;
+  const counts = ([['lesson', activity.lessonsCompleted], ['piece of work', activity.assignmentsSubmitted], ['quiz passed', activity.quizzesPassed], ['project', activity.portfolioProjects]] as const).filter(([, n]) => n > 0);
+  const many: Record<string, string> = { lesson: 'lessons', 'piece of work': 'pieces of work', 'quiz passed': 'quizzes passed', project: 'projects' };
   return (
-    <div className="space-y-4">
-      {/* What to do next — the headline, because it is the only part that is actionable. */}
-      <div className="rounded-2xl border border-primary/25 bg-primary/5 p-5 space-y-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary">Your next step</p>
-        <p className="text-lg font-black text-foreground">{data.nextStep}</p>
-
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-[11px] font-bold">
-            <span className="text-muted-foreground">
-              <span className="mr-1">{progress.levelIcon}</span>
-              {progress.levelTitle} · {progress.levelMeaning}
-            </span>
-            <span className="text-foreground">
-              {progress.nextLevelTitle
-                ? `${progress.pointsToNextLevel} points to ${progress.nextLevelTitle}`
-                : 'Top level reached'}
-            </span>
-          </div>
-          <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-primary transition-all"
-              style={{ width: `${progress.percentToNextLevel}%` }}
-            />
-          </div>
-          <p className="text-[10px] text-muted-foreground">{progress.points} points earned so far</p>
+    <section className="space-y-3">
+      <h2 className="text-xl font-bold">How far I have come</h2>
+      {points && (
+        <div className={`${CARD} space-y-3`}>
+          <div className="flex items-center gap-4"><span aria-hidden="true" className="text-5xl">{progress.levelIcon}</span><div><p className="text-2xl font-bold">{progress.levelTitle}</p><p className="text-muted-foreground">{progress.levelMeaning}. {progress.points} points</p></div></div>
+          <div aria-hidden="true" className="h-4 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${progress.percentToNextLevel}%` }} /></div>
+          <p className="text-lg font-semibold">{me.nextStep}</p>
         </div>
-      </div>
-
-      {/* What they have done. Counts, not points — a learner recognises these. */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        {([
-          ['Lessons', data.activity.lessonsCompleted],
-          ['Hand-ins', data.activity.assignmentsSubmitted],
-          ['Quizzes passed', data.activity.quizzesPassed],
-          ['Projects', data.activity.portfolioProjects],
-        ] as const).map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-            <p className="text-xl font-black tabular-nums text-foreground">{value}</p>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-0.5">{label}</p>
-          </div>
-        ))}
-      </div>
-
-      {data.streak.current > 1 && (
-        <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
-          🔥 {data.streak.current} days in a row
-          {data.streak.longest > data.streak.current && ` · best ${data.streak.longest}`}
-        </p>
       )}
-
-      {/* Skills — what they can now do, which points never told them. */}
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">What you can do</p>
-          <p className="text-sm font-bold text-foreground mt-1">{data.skillsSummary}</p>
+      {counts.length > 0 && <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">{counts.map(([label, n]) => <li key={label} className={CARD}><span className="block text-3xl font-bold tabular-nums">{n}</span>{n === 1 ? label : many[label]}</li>)}</ul>}
+      {me.streak.current > 1 && <p className={`${CARD} text-lg font-bold`}><span aria-hidden="true">🔥 </span>{me.streak.current} learning days in a row{me.streak.longest > me.streak.current && <span className="font-normal text-muted-foreground">. Your best is {me.streak.longest}</span>}</p>}
+      {me.skills.length > 0 && (
+        <div className={`${CARD} space-y-3`}>
+          <h3 className="text-lg font-bold">What I can do</h3>
+          <p>{me.skillsSummary}</p>
+          <ul className="flex flex-wrap gap-2">{me.skills.map((skill) => <li key={skill.name} className={`rounded-2xl border px-3 py-2 ${SKILL[skill.level][1]}`}><span className="font-semibold">{skill.name}</span><span className="block text-sm">{SKILL[skill.level][0]}</span></li>)}</ul>
         </div>
-        {data.skills.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {data.skills.slice(0, 12).map((skill) => (
-              <li
-                key={skill.name}
-                className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${SKILL_TONE[skill.level]}`}
-                title={`Shown in ${skill.timesShown} piece${skill.timesShown === 1 ? '' : 's'} of marked work`}
-              >
-                {skill.name}
-                <span className="ml-1.5 opacity-70 font-medium">{SKILL_WORD[skill.level]}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {/* Milestones. The next one is shown as a target, not hidden until earned. */}
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Milestones</p>
-
-        {milestones.next && (
-          <div className="rounded-xl border border-dashed border-white/20 px-3 py-2.5 flex items-center gap-3">
-            <span className="text-2xl opacity-40">{milestones.next.icon}</span>
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground">{milestones.next.label}</p>
-              <p className="text-[11px] text-muted-foreground">{milestones.next.how}</p>
-            </div>
-          </div>
-        )}
-
-        {milestones.earned.length > 0 ? (
-          <ul className="flex flex-wrap gap-2">
-            {milestones.earned.map((m) => (
-              <li
-                key={m.key}
-                className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400"
-                title={m.how}
-              >
-                <span className="mr-1">{m.icon}</span>{m.label}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-[11px] text-muted-foreground">None yet — the first one is a single lesson away.</p>
-        )}
-      </div>
-    </div>
+      )}
+      {(milestones.earned.length > 0 || badges.length > 0 || milestones.next) && (
+        <div className={`${CARD} space-y-3`}>
+          <h3 className="text-lg font-bold">My stars</h3>
+          {(milestones.earned.length > 0 || badges.length > 0) && <ul className="flex flex-wrap gap-2">{milestones.earned.map((one) => <li key={one.key} className="rounded-2xl border border-emerald-600/50 bg-emerald-500/10 px-3 py-2 font-semibold"><span aria-hidden="true">{one.icon} </span>{one.label}</li>)}{badges.map((one) => <li key={one.badge_key}><BadgePill badgeKey={one.badge_key} badgeIcon={one.badge_icon} badgeLabel={one.badge_label} /></li>)}</ul>}
+          {milestones.next && <p className="flex items-center gap-3"><span aria-hidden="true" className="text-3xl grayscale">{milestones.next.icon}</span><span><strong>Next: {milestones.next.label}.</strong> {milestones.next.how}</span></p>}
+        </div>
+      )}
+    </section>
   );
 }

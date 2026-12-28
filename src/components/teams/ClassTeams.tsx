@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { joinNames } from '@/lib/attendance/behind';
 import { buildSchemeHref } from '@/lib/curriculum/href';
 import { isChoosing, PickTeams } from '@/components/teams/PickTeams';
-import { answersFor, currentStep, hasBegun, isReady } from '@/lib/teams/team-work';
+import { answersFor, currentStep, hasBegun, helpedWith, isReady } from '@/lib/teams/team-work';
 import { teamRoles, TEAM_KINDS, type TeamProgress } from '@/lib/teams/teams';
 
 type Person = { id: string; name: string; grade: string | null; room: string | null; team: { id: string; name: string } | null };
@@ -50,7 +50,7 @@ function AddMember({ room, team, onPick }: { room: string; team: string; onPick:
 }
 const About = ({ person }: { person: Person }) => <span className="min-w-0 break-words">{person.name}<span className="block text-xs text-muted-foreground">{[person.grade, person.room, person.team && `now in ${person.team.name}`].filter(Boolean).join(' · ')}</span></span>;
 
-type Glance = { id: string; name: string; school: string; mine: boolean; learners: number; teams: number; percent: number; next: string | null; ready?: number };
+type Glance = { id: string; name: string; school: string; mine: boolean; learners: number; teams: number; percent: number; next: string | null; ready?: number; behind?: number };
 const MAIN = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl bg-primary px-5 text-center text-[15px] font-semibold text-primary-foreground disabled:opacity-50';
 const SIDE = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl border border-border bg-background px-4 text-center text-[15px] font-semibold text-foreground disabled:opacity-50';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -62,7 +62,7 @@ function Classes({ rooms, onOpen }: { rooms: Glance[]; onOpen: (id: string) => v
   const shown = rooms.filter((one) => `${one.name} ${one.school}`.toLowerCase().includes(words.trim().toLowerCase()));
   return (
     <div className="space-y-3">
-      <div><h2 className="text-xl font-bold">Project teams</h2><p className="mt-1 text-[15px] text-muted-foreground">Teams of about five build one project together, a step after each lesson. Choose a class.</p></div>
+      <div><h2 className="text-xl font-bold">Project teams</h2><p className="mt-1 text-[15px] text-muted-foreground">Teams build one project together, a step after each lesson. The system makes the teams, checks each step and opens the next one.</p></div>
       {rooms.length > 8 && <input aria-label="Find a class" placeholder="Find a class or school" value={words} onChange={(event) => setWords(event.target.value)} className={`${FIELD} lg:max-w-md`} />}
       {!shown.length && <p className="text-[15px] text-muted-foreground">{rooms.length ? 'No class has that name.' : 'No open class has learners yet. Teams show here when a class has learners.'}</p>}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -70,7 +70,7 @@ function Classes({ rooms, onOpen }: { rooms: Glance[]; onOpen: (id: string) => v
           <li key={one.id}>
             <button type="button" onClick={() => onOpen(one.id)} className="flex h-full w-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-left hover:border-primary">
               <span><span className="block break-words text-[15px] font-bold">{one.name}</span><span className="block text-sm text-muted-foreground">{[one.school, plural(one.learners, 'learner')].filter(Boolean).join(' · ')}</span></span>
-              {one.teams ? <span className="block w-full space-y-2"><Bar percent={one.percent} label={`Work done by ${one.name}`} /><span className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{one.next ? `Next: ${one.next}` : 'Ready to show'}</span><span className="shrink-0 font-semibold text-primary">{plural(one.teams, 'team')}</span></span></span>
+              {one.teams ? <span className="block w-full space-y-2"><Bar percent={one.percent} label={`Work done by ${one.name}`} /><span className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{one.next ? `Next: ${one.next}` : 'Ready to show'}</span><span className="shrink-0 font-semibold text-primary">{plural(one.teams, 'team')}</span></span>{(one.ready ?? 0) > 0 && <span className="block text-sm font-semibold text-emerald-800 dark:text-emerald-300">{plural(one.ready ?? 0, 'team')} waiting for you to look</span>}</span>
                 : <span className="text-[15px] font-semibold text-primary">{one.learners > 1 ? 'Make the teams' : 'Open'}</span>}
             </button>
           </li>
@@ -191,6 +191,7 @@ export function ClassTeams() {
             const work = answersFor(team.progress);
             const written = work.filter((item) => item.answer);
             const ready = isReady(team.progress);
+            const stuck = helpedWith(team.progress);
             const undoing = undo?.team === team.id ? undo.step : null;
             return (
               <li key={team.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
@@ -203,7 +204,9 @@ export function ClassTeams() {
                     <dl className="space-y-2 text-[15px]">{written.map((item) => <div key={item.key}><dt className="text-sm text-muted-foreground">{item.ask}</dt><dd className="break-words">{item.answer}</dd></div>)}</dl>
                   </div>
                 )}
+                {(team.progress.auto ?? []).length > 0 && <p className="text-sm text-muted-foreground">Checked by the system: {all.filter(([key]) => team.progress.auto?.includes(key)).map(([, label]) => label).join(', ')}. Not right? Open “Change this team” and tap the step to open it again.</p>}
                 {next && !written.length && <p className="text-sm text-muted-foreground">Nothing written yet. No phone? Open their page on the class computer.</p>}
+                {stuck.length > 0 && <p className="text-sm font-semibold">They asked for help with: {stuck.join(' ')}</p>}
                 {late.length > 0 && <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Taught but not finished: {late.map(([, label]) => label).join(', ')}</p>}
                 {away.length > 0 && <p className="text-sm text-muted-foreground">Do not wait for {joinNames(away)}. They missed or did not finish the last two lessons, so they help until they are back.</p>}
                 <div className="mt-auto flex flex-col gap-2 pt-1">

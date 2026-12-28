@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { ClassGroup } from '@/components/parents/ClassGroup';
 import {
   ArrowLeftIcon,
   ArrowsPointingOutIcon,
@@ -1292,39 +1293,6 @@ export function ClassIntakeAndSessionPanel({
     } catch {
       toast.error('Could not copy to clipboard.');
     }
-  };
-
-  const downloadWhatsAppVCard = () => {
-    const entries = students
-      .map((s) => ({ student: s, digits: formatWhatsAppDigits(s.parent_phone) }))
-      .filter((item): item is { student: IntakeStudentRow; digits: string } => Boolean(item.digits));
-    if (entries.length === 0) {
-      toast.error('No parent phone numbers captured in this class yet.');
-      return;
-    }
-    const vcf = entries
-      .map(({ student, digits }) => {
-        const label = `Parent of ${student.full_name} (${student.grade || className})`;
-        return [
-          'BEGIN:VCARD',
-          'VERSION:3.0',
-          `FN:${label}`,
-          `N:${label};;;;`,
-          `TEL;TYPE=CELL,VOICE:+${digits}`,
-          `ORG:Rillcod Technologies - ${className}`,
-          `NOTE:Student: ${student.full_name} | Class: ${className} | Session: ${currentSession}`,
-          'END:VCARD',
-        ].join('\r\n');
-      })
-      .join('\r\n');
-    const blob = new Blob([vcf], { type: 'text/vcard;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${className.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-whatsapp-parents.vcf`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Downloaded ${entries.length} WhatsApp contact${entries.length === 1 ? '' : 's'} (.vcf) — open on phone to import into Contacts.`);
   };
 
   const exportIntakeCsv = () => {
@@ -2868,7 +2836,7 @@ export function ClassIntakeAndSessionPanel({
                             Match found: <strong>{smartSuggestion.full_name}</strong> ({smartSuggestion.grade || smartSuggestion.section_class || 'In school'})
                             {bestMatch ? ` · ${bestMatch.reason}` : ''}
                           </span>
-                          <button type="button" className="min-h-9 px-2 text-xs font-bold text-foreground underline"
+                          <button type="button" className="min-h-9 px-2 text-xs font-bold text-foreground"
                             onClick={() => setPendingQueue((prev) => prev.map((row) => (row.localId === entry.localId ? { ...row, is_new: true } : row)))}>
                             Different learner
                           </button>
@@ -2927,15 +2895,8 @@ export function ClassIntakeAndSessionPanel({
                   </div>
                 </div>
 
+                <ClassGroup classId={classId} className={className} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={downloadWhatsAppVCard}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-white shadow-sm"
-                  >
-                    <PhoneIcon className="w-3.5 h-3.5" />
-                    WhatsApp (.vcf)
-                  </button>
                   <button
                     type="button"
                     onClick={() => {

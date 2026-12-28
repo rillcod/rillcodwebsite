@@ -12,6 +12,8 @@ import {
     UserGroupIcon, ArrowsRightLeftIcon,
 } from '@/lib/icons';
 import { liveAcademicSession } from '@/lib/reports/academic-period';
+import { LessonTimes, putLessonTimes } from '@/components/classes/LessonTimes';
+import { meetingsProblem, type Meeting } from '@/lib/timetable/class-times';
 import { ClassRangeEditor } from '@/components/classes/ClassRangeEditor';
 
 type AcademicTermOption = {
@@ -39,6 +41,9 @@ export default function EditClassPage() {
     const [qaGradeBand, setQaGradeBand] = useState<string | null>(null);
 
     const [loading, setLoading] = useState(true);
+    /** Null until someone changes them, so saving other details never touches the timetable. */
+    const [meetings, setMeetings] = useState<Meeting[] | null>(null);
+    const [savedTimes, setSavedTimes] = useState<Meeting[]>([]);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +58,6 @@ export default function EditClassPage() {
         start_date: '',
         end_date: '',
         term_id: '',
-        schedule: '',
         status: 'scheduled',
     });
 
@@ -78,6 +82,8 @@ export default function EditClassPage() {
                 const clsApiRes = await fetch(`/api/classes/${id}`, { cache: 'no-store' });
                 if (!clsApiRes.ok) { const j = await clsApiRes.json(); throw new Error(j.error || 'Class not found'); }
                 const { data: cls } = await clsApiRes.json();
+                const timesRes = await fetch(`/api/class-times?class_id=${id}`, { cache: 'no-store' }).catch(() => null);
+                if (timesRes?.ok) setSavedTimes((await timesRes.json()).data?.[0]?.meetings ?? []);
                 setQaGradeBand(cls.qa_grade_band ?? null);
 
                 // class_id FK is the enrollment key — no need to track originalName
@@ -92,7 +98,6 @@ export default function EditClassPage() {
                     start_date: cls.start_date || '',
                     end_date: cls.end_date || '',
                     term_id: cls.term_id || '',
-                    schedule: cls.schedule || '',
                     status: cls.status || 'scheduled',
                 });
 
@@ -155,6 +160,8 @@ export default function EditClassPage() {
             setError('Class name and programme are required.');
             return;
         }
+        const timeProblem = meetings ? meetingsProblem(meetings) : null;
+        if (timeProblem) { setError(`Lesson days: ${timeProblem}`); return; }
         setSaving(true);
         setError(null);
         try {
@@ -166,7 +173,6 @@ export default function EditClassPage() {
                 current_course_id: form.current_course_id || null,
                 max_students: parseInt(form.max_students) || 20,
                 status: form.status,
-                schedule: form.schedule.trim() || null,
                 term_id: form.term_id || null,
                 updated_at: new Date().toISOString(),
             };
@@ -183,6 +189,11 @@ export default function EditClassPage() {
                 body: JSON.stringify(payload),
             });
             if (!patchRes.ok) { const j = await patchRes.json(); throw new Error(j.error || 'Failed to update class'); }
+
+            if (meetings) {
+                const { problem } = await putLessonTimes([{ classId: String(id), meetings }]);
+                if (problem) throw new Error(`Class details saved, but not the lesson days. ${problem}`);
+            }
 
             const visibilityRes = await fetch('/api/progression/path-visibility', {
                 method: 'PUT',
@@ -234,7 +245,6 @@ export default function EditClassPage() {
                         <div>
                             <p className="text-xs font-bold text-primary">Class setup</p>
                             <h1 className="text-2xl font-black tracking-tight text-foreground">Edit class</h1>
-                            <p className="mt-1 text-sm text-muted-foreground">Update class identity, teaching period, schedule and learning-path settings.</p>
                         </div>
                     </div>
                 </div>
@@ -281,9 +291,6 @@ export default function EditClassPage() {
                                 );
                             })}
                         </select>
-                        <p className="text-[10px] text-muted-foreground mt-1.5">
-                            Changing this affects new roster, attendance, lesson-plan and report activity for this class. Existing historical reports remain preserved.
-                        </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -330,14 +337,10 @@ export default function EditClassPage() {
                                 <option key={c.id} value={c.id}>{c.title}{c.is_active === false ? ' (Inactive)' : ''}</option>
                             ))}
                         </select>
-                        <p className="text-[10px] text-muted-foreground mt-1.5">Write opens with this course selected for the class.</p>
                     </div>
 
                     <fieldset className="rounded-xl border border-border bg-muted/20 p-4">
                         <legend className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Student learning path</legend>
-                        <p className="mb-3 text-xs leading-5 text-muted-foreground">
-                            Choose the default view for this whole class. A rare learner-specific exception can be changed only from that learner’s expanded roster row.
-                        </p>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             {([
                                 { mode: 'full' as const, label: 'Full details', detail: 'Show activities, progress and supporting detail.' },
@@ -399,11 +402,8 @@ export default function EditClassPage() {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Schedule</label>
-                            <input type="text" value={form.schedule}
-                                onChange={e => setForm(f => ({ ...f, schedule: e.target.value }))}
-                                placeholder="e.g. Mon / Wed 9am"
-                                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary" />
+                            <span className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Lesson days</span>
+                            <LessonTimes value={meetings ?? savedTimes} onChange={setMeetings} disabled={saving} />
                         </div>
                         <div>
                             <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Max Students</label>
@@ -440,7 +440,6 @@ export default function EditClassPage() {
                     <section className="space-y-2">
                         <div>
                             <h2 className="text-base font-black text-foreground">Grade coverage</h2>
-                            <p className="text-xs text-muted-foreground">Used to match the correct curriculum and reporting range.</p>
                         </div>
                         <ClassRangeEditor classId={id} initialRange={qaGradeBand} canEdit />
                     </section>

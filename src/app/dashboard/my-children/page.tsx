@@ -706,7 +706,7 @@ export default function MyChildrenPage() {
               Claim my child
             </Link>
             <Link
-              href="/dashboard/support"
+              href="/dashboard/feedback"
               className="inline-flex items-center justify-center px-4 py-2.5 bg-muted border border-border text-foreground text-xs font-black rounded-xl hover:bg-muted/80 transition-colors"
             >
               Contact support
@@ -981,7 +981,7 @@ export default function MyChildrenPage() {
       {!loading && children.length > 0 && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>Not seeing a child?</span>
-          <Link href="/dashboard/inbox" className="text-primary hover:text-primary font-bold underline underline-offset-2">
+          <Link href="/dashboard/inbox" className="text-primary hover:text-primary font-bold">
             Message the admin
           </Link>
           <span>to link their account to yours.</span>

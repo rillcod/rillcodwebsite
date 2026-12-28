@@ -167,9 +167,6 @@ export default function LessonsPage() {
             </div>
             <p className="text-xs font-black uppercase tracking-[0.2em] text-primary">Connected academic workspace</p>
             <h1 className="mt-2 text-2xl font-black text-foreground sm:text-4xl">Lessons live inside a class plan</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-              Open a class and its class plan to prepare lessons, resources, assignments and learner release in one place. This prevents separate lesson lists from drifting apart.
-            </p>
           </div>
           <div className="grid gap-3 p-6 sm:grid-cols-4 sm:p-10">
             {['Class', 'Class plan', 'Week & session', 'Lesson delivery'].map((label, index) => (
@@ -213,7 +210,7 @@ export default function LessonsPage() {
         <div className="flex items-center gap-3 p-4 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-sm rounded-xl">
           <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">{error}</span>
-          <button onClick={() => window.location.reload()} className="text-xs underline hover:text-rose-700 dark:hover:text-rose-300">Retry</button>
+          <button onClick={() => window.location.reload()} className="text-xs hover:text-rose-700 dark:hover:text-rose-300 font-semibold">Retry</button>
         </div>
       )}
 

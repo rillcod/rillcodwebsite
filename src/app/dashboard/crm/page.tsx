@@ -1236,7 +1236,7 @@ export default function CRMPage() {
 
                 {selected.past_family && <p className="mt-2 text-sm text-foreground">Past family. {selected.family!.map((child) => [child.name, child.school, child.className].filter(Boolean).join(', ')).join('; ')}. This changes by itself if a child comes back.</p>}
                 {['parent', 'lead'].includes(selected.role) && (
-                  <button type="button" onClick={() => void setQuiet(selected, selected.metadata?.quiet !== true)} className="mt-1 min-h-11 text-sm font-semibold text-primary underline">
+                  <button type="button" onClick={() => void setQuiet(selected, selected.metadata?.quiet !== true)} className="mt-1 min-h-11 text-sm font-semibold text-primary">
                     {selected.metadata?.quiet === true ? 'They asked us to stop writing. Allow messages again' : 'They asked us to stop writing'}
                   </button>
                 )}

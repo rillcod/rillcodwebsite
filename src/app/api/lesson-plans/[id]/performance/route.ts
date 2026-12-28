@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/supabase';
@@ -95,6 +96,7 @@ export async function POST(
   if (!profile || !['admin', 'teacher', 'school'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  if (profile.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
   const {
     student_id,

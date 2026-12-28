@@ -508,8 +508,10 @@ export async function POST(request: Request) {
       };
     }
     const parsedSessions = Number(sessions_per_week);
-    const effectiveSessions = Number.isFinite(parsedSessions)
-      ? Math.max(1, Math.floor(parsedSessions))
+    // A school class has one topic a week. Only a holiday or special programme has a lesson for every meeting.
+    const intensive = ["special", "in_person"].includes(classEnrollmentType ?? "");
+    const effectiveSessions = intensive && Number.isFinite(parsedSessions)
+      ? Math.max(1, Math.min(7, Math.floor(parsedSessions)))
       : 1;
     if (canonicalTermId && classAcademicTerm) {
       const input = {

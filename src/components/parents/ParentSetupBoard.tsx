@@ -9,6 +9,7 @@ import { fetchActionJson } from '@/lib/async-timeout';
 import { whatsappShare } from '@/lib/people/login-share';
 import { FIELD_NAME, sayValue, type ChangeRequest } from '@/lib/students/change-requests';
 import type { StoppedClaim } from '@/lib/parent-claim/stopped';
+import { StoppedParents, type ClaimWork } from '@/components/parents/StoppedParents';
 import type { ParentSetupRow, ParentStep, SchoolContacts } from '@/lib/parents/parent-setup';
 
 type Question = { leadId: string; childIndex: number; learnerId: string; parentId: string; formName: string; learnerName: string; parentName: string; sure: boolean; why: string };
@@ -24,6 +25,15 @@ const STEPS: Array<{ step: ParentStep; name: string; next: string }> = [
 ];
 const day = (value: string | null) => (value ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const MOST = 25;
+const FEW = 20;
+
+/** Work that needs one answer from a person, then the parents by where they stand. */
+type Pile = 'stopped' | 'same' | 'changes' | ParentStep;
+const ASKS: Array<{ pile: Pile; name: string; next: string }> = [
+  { pile: 'stopped', name: 'Started and stopped', next: 'They scanned their child’s card and stopped before the end. Check you know them, then join them.' },
+  { pile: 'same', name: 'Same child?', next: 'A parent named a child on a form, and somebody like them is in class. Is it the same child?' },
+  { pile: 'changes', name: 'Asked for a change', next: 'We keep the first answer until you say yes.' },
+];
 
 function hello(row: ParentSetupRow): string {
   const who = row.children.map((c) => c.trim().split(/\s+/)[0]).join(' and ') || 'your child';
@@ -34,7 +44,8 @@ function hello(row: ParentSetupRow): string {
 export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void }) {
   const [data, setData] = useState<Setup | null>(null);
   const [error, setError] = useState('');
-  const [step, setStep] = useState<ParentStep>('not_told');
+  const [chosen, setChosen] = useState<Pile | null>(null);
+  const [many, setMany] = useState(FEW);
   const [find, setFind] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
@@ -55,7 +66,15 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
   useEffect(() => { void load(); }, [load]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const count = (s: ParentStep) => rows.filter((r) => r.step === s).length;
+  // What the system will join by itself tonight is not a question for a person.
+  const questions = useMemo(() => (data?.questions ?? []).filter((q) => !q.sure), [data]);
+  const count = (p: Pile) => p === 'stopped' ? data?.stopped.length ?? 0 : p === 'same' ? questions.length : p === 'changes' ? data?.changes.length ?? 0 : rows.filter((r) => r.step === p).length;
+  const piles = [...ASKS, ...STEPS.map((s) => ({ pile: s.step as Pile, name: s.name, next: s.next }))].filter((p) => count(p.pile) > 0 || p.pile === chosen);
+  // The first pile with work in it opens by itself.
+  const step: Pile = chosen ?? piles[0]?.pile ?? 'not_told';
+  const pile = piles.find((p) => p.pile === step);
+  const isAsk = ASKS.some((a) => a.pile === step);
+  const go = (p: Pile) => { setChosen(p); setFind(''); setPicked(new Set()); setMany(FEW); };
   const shown = useMemo(() => {
     const q = find.trim().toLowerCase();
     return rows.filter((r) => (q ? [r.name, r.email, r.phone, r.school, ...r.children].join(' ').toLowerCase().includes(q) : r.step === step));
@@ -79,7 +98,27 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
     void act('invite', { action: 'invite', parentIds: ids }, (j) => `Sent to ${j.sent}${j.notSent ? `. ${j.notSent} could not be sent` : ''}`);
   };
 
-  if (error) return <div role="alert" className="rounded-2xl border border-border bg-card p-6 text-center"><p className="font-semibold text-foreground">{error}</p><button type="button" className={`${PLAIN_BUTTON} mt-3`} onClick={() => void load()}>Try again</button></div>;
+  const claimWork: ClaimWork = async (body) => {
+    setBusy(body.key); setChosen('stopped');
+    try {
+      const post = (json: object) => fetchActionJson<any>('/api/parents/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) });
+      const { response, data: json } = await post(body);
+      if (!response.ok) throw new Error(json.error || 'It did not work. Try again.');
+      setData((old) => old && { ...old, stopped: old.stopped.filter((c) => c.key !== body.key) });
+      if (body.action === 'set_aside_claim') {
+        toast.success('Taken off the list', { action: { label: 'Undo', onClick: () => void post({ action: 'bring_back_claim', key: body.key }).then(load) } });
+      } else void load();
+      return null;
+    } catch (e) {
+      const problem = e instanceof Error ? e.message : 'It did not work. Try again.';
+      if (body.action === 'set_aside_claim') toast.error(problem);
+      return problem;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (error && !data) return <div role="alert" className="rounded-2xl border border-border bg-card p-6 text-center"><p className="font-semibold text-foreground">{error}</p><button type="button" className={`${PLAIN_BUTTON} mt-3`} onClick={() => void load()}>Try again</button></div>;
   if (!data) return <p className="rounded-2xl border border-border bg-card p-10 text-center text-muted-foreground">Loading the parents…</p>;
 
   const learners = data.schools.reduce((n, s) => n + s.learners, 0);
@@ -89,7 +128,93 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
   const inviteable = shown.filter((r) => r.email && r.children.length && !r.opened);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <div role="group" aria-label="Choose what to work on" className="flex flex-wrap gap-2">
+        {piles.map((p) => (
+          <button key={p.pile} type="button" aria-pressed={step === p.pile} onClick={() => go(p.pile)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${step === p.pile ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+            {p.name}<span className="tabular-nums">{count(p.pile)}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <h2 className="text-lg font-bold text-foreground">{pile?.name ?? 'Nothing waiting'}</h2>
+        <p className="mb-3 text-sm text-muted-foreground">{pile?.next ?? 'Every parent is in place.'}</p>
+        {step === 'stopped' && <StoppedParents claims={data.stopped} work={claimWork} busy={busy} />}
+        {step === 'same' && (
+          <ul className="mt-2 divide-y divide-border">
+            {questions.map((q) => (
+              <li key={`${q.leadId}:${q.childIndex}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <p className="min-w-0 text-sm"><b className="text-foreground">{q.formName}</b> on the form of {q.parentName}, <b className="text-foreground">{q.learnerName}</b> in class.<span className="block text-muted-foreground">{q.why}</span></p>
+                <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(q.learnerId, { action: 'join', leadId: q.leadId, learnerId: q.learnerId, parentId: q.parentId }, () => `${q.learnerName} is joined`)}>{busy === q.learnerId ? 'Joining…' : 'Yes, join them'}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {step === 'changes' && (
+          <ul className="mt-2 divide-y divide-border">
+            {data.changes.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <p className="min-w-[14rem] flex-1 text-sm"><b className="text-foreground">{c.learnerName}</b>{c.school && `, ${c.school}`}
+                  <span className="block text-foreground">{FIELD_NAME[c.field]}: {sayValue(c.field, c.from)} → <b>{sayValue(c.field, c.to)}</b></span>
+                  <span className="block text-muted-foreground">Asked by {c.askedBy} on {day(c.at)}</span>
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(c.id, { action: 'answer_change', id: c.id, yes: true }, () => `${FIELD_NAME[c.field]} changed`)}>Yes, change it</button>
+                  <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(c.id, { action: 'answer_change', id: c.id, yes: false }, () => 'Kept as it was')}>No</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {isAsk && count(step) === 0 && <p className="py-8 text-center text-muted-foreground">All done here. Choose another one above.</p>}
+        {!isAsk && <>
+          <input type="search" aria-label="Find a parent" value={find} onChange={(e) => { setFind(e.target.value); setPicked(new Set()); setMany(FEW); }} placeholder="Find a parent, child, phone or school…" className="min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground" />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">{shown.length === 1 ? '1 parent' : `${shown.length} parents`}</p>
+            <div className="flex flex-wrap gap-2">
+              {step === 'no_child' && !find && <button type="button" className={MAIN_BUTTON} onClick={onLinkByHand}>Join a child by hand</button>}
+              {(mayInvite || find) && inviteable.length > 0 && <>
+                <button type="button" className={PLAIN_BUTTON} onClick={() => setPicked(picked.size ? new Set() : new Set(inviteable.slice(0, MOST).map((r) => r.id)))}>{picked.size ? 'Clear' : `Pick ${Math.min(MOST, inviteable.length)}`}</button>
+                <button type="button" disabled={!picked.size || Boolean(busy)} className={MAIN_BUTTON} onClick={() => invite([...picked])}>{busy === 'invite' ? 'Sending…' : `Email ${picked.size || ''} picked`}</button>
+              </>}
+            </div>
+          </div>
+          {shown.length === 0 ? <p className="py-8 text-center text-muted-foreground">Nobody here.</p> : (
+            <ul className="mt-2 divide-y divide-border">
+              {shown.slice(0, many).map((r) => {
+                const canMail = Boolean(r.email && r.children.length && !r.opened);
+                return (
+                  <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
+                    {canMail && <input type="checkbox" aria-label={`Pick ${r.name}`} className="h-5 w-5 shrink-0 accent-primary" checked={picked.has(r.id)} disabled={!picked.has(r.id) && picked.size >= MOST} onChange={() => setPicked((old) => { const next = new Set(old); if (!next.delete(r.id)) next.add(r.id); return next; })} />}
+                    <div className="min-w-0 flex-1 basis-56 text-sm">
+                      <p className="break-words font-bold text-foreground">{r.name}</p>
+                      <p className="break-words text-muted-foreground">{r.children.length ? r.children.join(', ') : 'No child joined'}{r.school ? ` · ${r.school}` : ''}</p>
+                      <p className="break-words text-muted-foreground">{[r.formAt && `Filled the form ${day(r.formAt)}`, r.lastMailAt ? `Last email ${day(r.lastMailAt)}` : 'No email sent yet', r.invites > 0 && `${r.invites} invitation${r.invites === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
+                      {find && <p className="font-semibold text-foreground">{STEPS.find((s) => s.step === r.step)?.name}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {canMail && <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => invite([r.id])}>Email</button>}
+                      {r.phone && <a className={PLAIN_BUTTON} target="_blank" rel="noopener noreferrer" href={whatsappShare(hello(r), r.phone)}>WhatsApp</a>}
+                      {r.phone && <a className={PLAIN_BUTTON} href={`tel:${r.phone}`}>Call</a>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {shown.length > many && <button type="button" className={`${PLAIN_BUTTON} mt-2 w-full`} onClick={() => setMany((n) => n + FEW)}>Show more ({shown.length - many} left)</button>}
+        </>}
+      </section>
+
+      <details className="group rounded-2xl border border-border bg-card">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+          <span>We can reach the family of {total('reachable')} of {learners} learners. See the numbers</span>
+          <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-180">▾</span>
+        </summary>
+        <div className="space-y-4 border-t border-border p-4">
+          {data.automatic !== null && <p className="text-sm text-muted-foreground">{data.automatic ? 'The system invites up to 15 parents each morning, 3 emails each at most.' : 'Automatic invitations are off.'} <Link className="font-semibold text-primary" href="/dashboard/office?workspace=settings&section=automation">Change this</Link></p>}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
           <h2 className="font-bold text-foreground">From learner to parent</h2>
@@ -111,109 +236,8 @@ export function ParentSetupBoard({ onLinkByHand }: { onLinkByHand: () => void })
           </div>
         </section>
       </div>
-
-      {data.changes.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <h2 className="font-bold text-foreground">Changes families asked for ({data.changes.length})</h2>
-          <p className="text-sm text-muted-foreground">We keep the first answer until you say yes.</p>
-          <ul className="mt-2 divide-y divide-border">
-            {data.changes.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <p className="min-w-[14rem] flex-1 text-sm"><b className="text-foreground">{c.learnerName}</b>{c.school && `, ${c.school}`}
-                  <span className="block text-foreground">{FIELD_NAME[c.field]}: {sayValue(c.field, c.from)} → <b>{sayValue(c.field, c.to)}</b></span>
-                  <span className="block text-muted-foreground">Asked by {c.askedBy} on {day(c.at)}</span>
-                </p>
-                <div className="flex gap-2">
-                  <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(c.id, { action: 'answer_change', id: c.id, yes: true }, () => `${FIELD_NAME[c.field]} changed`)}>Yes, change it</button>
-                  <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(c.id, { action: 'answer_change', id: c.id, yes: false }, () => 'Kept as it was')}>No</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {data.stopped.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <h2 className="font-bold text-foreground">Parents who started and stopped ({data.stopped.length})</h2>
-          <p className="text-sm text-muted-foreground">They scanned their child’s card but did not finish. Check that you know them, then join them. Their login is sent to their email.</p>
-          <ul className="mt-2 divide-y divide-border">
-            {data.stopped.map((c) => (
-              <li key={c.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <p className="min-w-[14rem] flex-1 text-sm"><b className="text-foreground">{c.name}</b>{c.relationship && ` (${c.relationship.toLowerCase()})`} for <b className="text-foreground">{c.learnerName}</b>{c.school && `, ${c.school}`}.
-                  <span className="block break-words text-muted-foreground">{[new Date(c.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), c.email, c.phone].filter(Boolean).join(' · ')}</span>
-                  {c.parentId && <span className="block text-muted-foreground">They already have a parent account, so that one is used.</span>}
-                  {c.needsEmail && <span className="block font-semibold text-foreground">They typed a school login, so the code never reached them. Call and ask for their own email.</span>}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {c.phone && <a className={PLAIN_BUTTON} href={`tel:${c.phone}`}>Call</a>}
-                  {!c.needsEmail && <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(c.key, { action: 'finish_claim', key: c.key }, () => `${c.name} is joined to ${c.learnerName}`)}>{busy === c.key ? 'Joining…' : 'Join them'}</button>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {data.questions.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <h2 className="font-bold text-foreground">Is this the same child?</h2>
-          <p className="text-sm text-muted-foreground">A parent named a child on a form, and we found somebody like them in class.</p>
-          <ul className="mt-2 divide-y divide-border">
-            {data.questions.map((q) => (
-              <li key={`${q.leadId}:${q.childIndex}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <p className="min-w-0 text-sm"><b className="text-foreground">{q.formName}</b> on the form of {q.parentName}, <b className="text-foreground">{q.learnerName}</b> in class.<span className="block text-muted-foreground">{q.sure ? 'This will be joined tonight.' : q.why}</span></p>
-                <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => void act(q.learnerId, { action: 'join', leadId: q.leadId, learnerId: q.learnerId, parentId: q.parentId }, () => `${q.learnerName} is joined`)}>{busy === q.learnerId ? 'Joining…' : 'Yes, join them'}</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-        <h2 className="font-bold text-foreground">Where each parent stopped</h2>
-        {data.automatic !== null && <p className="text-sm text-muted-foreground">{data.automatic ? 'The system invites up to 15 parents each morning, 3 emails each at most.' : 'Automatic invitations are off.'} <Link className="font-semibold text-primary underline" href="/dashboard/office?workspace=settings&section=automation">Change this</Link></p>}
-        <div className="mt-3">
-          <BarList label="Parents at each step. Press one to see them" rows={STEPS.filter((s) => count(s.step) > 0 || s.step === step).map((s) => ({ key: s.step, label: s.name, value: count(s.step), of: rows.length, says: String(count(s.step)), on: !find && step === s.step, onOpen: () => { setStep(s.step); setFind(''); setPicked(new Set()); } }))} />
         </div>
-
-        <div className="mt-4 border-t border-border pt-4">
-          <input type="search" aria-label="Find a parent" value={find} onChange={(e) => { setFind(e.target.value); setPicked(new Set()); }} placeholder="Find a parent, child, phone or school…" className="min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground" />
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">{find ? `${shown.length} found` : STEPS.find((s) => s.step === step)?.next}</p>
-            <div className="flex flex-wrap gap-2">
-              {step === 'no_child' && !find && <button type="button" className={MAIN_BUTTON} onClick={onLinkByHand}>Join a child by hand</button>}
-              {(mayInvite || find) && inviteable.length > 0 && <>
-                <button type="button" className={PLAIN_BUTTON} onClick={() => setPicked(picked.size ? new Set() : new Set(inviteable.slice(0, MOST).map((r) => r.id)))}>{picked.size ? 'Clear' : `Pick ${Math.min(MOST, inviteable.length)}`}</button>
-                <button type="button" disabled={!picked.size || Boolean(busy)} className={MAIN_BUTTON} onClick={() => invite([...picked])}>{busy === 'invite' ? 'Sending…' : `Email ${picked.size || ''} picked`}</button>
-              </>}
-            </div>
-          </div>
-          {shown.length === 0 ? <p className="py-8 text-center text-muted-foreground">Nobody here.</p> : (
-            <ul className="mt-2 divide-y divide-border">
-              {shown.map((r) => {
-                const canMail = Boolean(r.email && r.children.length && !r.opened);
-                return (
-                  <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
-                    {canMail && <input type="checkbox" aria-label={`Pick ${r.name}`} className="h-5 w-5 shrink-0 accent-primary" checked={picked.has(r.id)} disabled={!picked.has(r.id) && picked.size >= MOST} onChange={() => setPicked((old) => { const next = new Set(old); if (!next.delete(r.id)) next.add(r.id); return next; })} />}
-                    <div className="min-w-0 flex-1 basis-56 text-sm">
-                      <p className="break-words font-bold text-foreground">{r.name}</p>
-                      <p className="break-words text-muted-foreground">{r.children.length ? r.children.join(', ') : 'No child joined'}{r.school ? ` · ${r.school}` : ''}</p>
-                      <p className="break-words text-muted-foreground">{[r.formAt && `Filled the form ${day(r.formAt)}`, r.lastMailAt ? `Last email ${day(r.lastMailAt)}` : 'No email sent yet', r.invites > 0 && `${r.invites} invitation${r.invites === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
-                      {find && <p className="font-semibold text-foreground">{STEPS.find((s) => s.step === r.step)?.name}</p>}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {canMail && <button type="button" disabled={Boolean(busy)} className={PLAIN_BUTTON} onClick={() => invite([r.id])}>Email</button>}
-                      {r.phone && <a className={PLAIN_BUTTON} target="_blank" rel="noopener noreferrer" href={whatsappShare(hello(r), r.phone)}>WhatsApp</a>}
-                      {r.phone && <a className={PLAIN_BUTTON} href={`tel:${r.phone}`}>Call</a>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </section>
+      </details>
     </div>
   );
 }

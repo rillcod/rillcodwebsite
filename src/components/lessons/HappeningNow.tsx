@@ -5,7 +5,7 @@ import { monthOf, type TechStory } from '@/lib/lessons/tech-now';
 import { Remember } from './LessonParts';
 
 export function StorySource({ story }: { story: TechStory }) {
-  return <p className="mt-2 text-sm text-muted-foreground"><a href={story.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-foreground underline underline-offset-2">{story.title}</a><br />{story.source}, {monthOf(story.date)}</p>;
+  return <p className="mt-2 text-sm text-muted-foreground"><a href={story.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-foreground">{story.title}</a><br />{story.source}, {monthOf(story.date)}</p>;
 }
 
 /** The newest true story for this topic. It keeps an older lesson current. Nothing shows when none fits. */

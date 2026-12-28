@@ -532,7 +532,7 @@ function ReportBuilderInner() {
         assignmentAvg: 0,
         evalScore: 0,
         assignmentPct: 0,
-        projects: 0,
+        projects: 0, projectsMark: null as number | null, projectsFrom: null as string | null,
         pendingCbt: 0,
         pendingCbtSessionId: null as string | null,
         pendingCbtExamId: null as string | null,
@@ -2163,7 +2163,7 @@ function ReportBuilderInner() {
         courseId: opts?.session?.course_id || report?.course_id || sessionConfig.course_id || null,
         schoolId: sessionConfig.school_id || s.school_id || null,
         // Marks saved on the report always win, so a full report needs no papers read again.
-        needPapers: !Object.values(hostPapersFromMetrics((report as any)?.engagement_metrics ?? {})).every(Boolean),
+        needPapers: !Object.values(hostPapersFromMetrics((report as any)?.engagement_metrics ?? {})).every(Boolean) || isUnsetScore((report as any)?.practical_score),
     });
     const getReady = async (s?: PortalUser) => {
         if (!s?.id || /^(manual|students)-/.test(s.id)) return;
@@ -2188,7 +2188,7 @@ function ReportBuilderInner() {
         setStudentStats({
             attendance: 0, totalSessions: 0, assignments: 0, totalAssignments: 0,
             cbtScore: 0, assignmentAvg: 0, evalScore: 0, assignmentPct: 0,
-            projects: 0, pendingCbt: 0,
+            projects: 0, projectsMark: null, projectsFrom: null, pendingCbt: 0,
             pendingCbtSessionId: null, pendingCbtExamId: null, pendingCbtTitle: null,
             firstTest: null, secondTest: null,
             examination: null, hostTotal: null, hostPapers: emptyHostPaperMarks(),
@@ -2603,7 +2603,7 @@ function ReportBuilderInner() {
                 const pendingCbtRows = scopedCbt.filter((row: any) => !isScoreReadyCbt(row));
                 const pendingCbt = pendingCbtRows.length;
                 const firstPendingRow = pendingCbtRows.find((row: any) => row?.id && row?.cbt_exams?.id) ?? null;
-                const asgnGrades = subRes.data?.filter((x: any) => x.grade != null).map(assignmentPctOf) as number[] || [];
+                const asgnGrades = subRes.data?.filter((x: any) => x.grade != null && x.assignments?.assignment_type !== 'project').map(assignmentPctOf) as number[] || [];
                 const assignmentAvg = asgnGrades.length > 0
                     ? Math.round(asgnGrades.reduce((a, b) => a + b, 0) / asgnGrades.length)
                     : 0;
@@ -2628,6 +2628,8 @@ function ReportBuilderInner() {
                     evalScore,
                     assignmentPct,
                     projects: projectCount,
+                    projectsMark: ev?.projects ?? null,
+                    projectsFrom: ev?.projectsFrom ?? null,
                     pendingCbt,
                     pendingCbtSessionId: firstPendingRow?.id ? String(firstPendingRow.id) : null,
                     pendingCbtExamId: firstPendingRow?.cbt_exams?.id ? String(firstPendingRow.cbt_exams.id) : null,
@@ -3963,7 +3965,7 @@ function ReportBuilderInner() {
     };
     const habitRows = [
         habitRow('classwork_score', 'Exercises in class', studentStats.assignmentAvg > 0 ? `Marked work: ${studentStats.assignmentAvg}%` : null, 'participation_grade', CLASSWORK_PICKS, studentStats.assignmentAvg > 0 ? studentStats.assignmentAvg : null),
-        habitRow('practical_score', 'Practical and projects', null, 'projects_grade', PROJECTS_PICKS),
+        habitRow('practical_score', 'Practical and projects', studentStats.projectsFrom, 'projects_grade', PROJECTS_PICKS, studentStats.projectsMark),
         habitRow('attendance_score', 'Homework', studentStats.totalAssignments > 0 ? `${studentStats.assignments} of ${studentStats.totalAssignments} handed in` : 'No homework set this term', 'homework_grade', HOMEWORK_PICKS, studentStats.totalAssignments > 0 ? studentStats.assignmentPct : null),
         habitRow('participation_score', 'Attendance', registerPercent !== null ? `Present for ${studentStats.attendance} of ${studentStats.totalSessions} lessons` : 'No register taken this term', undefined, [], registerPercent),
     ];

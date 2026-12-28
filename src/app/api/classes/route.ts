@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
@@ -340,6 +341,7 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const caller = await getCaller();
   if (!caller) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
   const body = await request.json().catch(() => ({}));
   if (typeof body.class_id !== 'string' || typeof body.hidden !== 'boolean') {
     return NextResponse.json({ error: 'Choose a class to hide or show.' }, { status: 400 });
@@ -364,6 +366,7 @@ export async function POST(request: NextRequest) {
   try {
     const caller = await getCaller();
     if (!caller) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     if (!['admin', 'teacher'].includes(caller.role)) {
       return NextResponse.json({ error: 'Only admins and teachers can create classes' }, { status: 403 });

@@ -188,7 +188,7 @@ export function resolveMobileScreenTitle(
   if (clean === '/dashboard/profile') return 'Profile';
   if (clean === '/dashboard/my-card') return 'Digital Access Card';
   if (clean === '/dashboard/notifications') return 'Notifications';
-  if (clean === '/dashboard/support') return 'Support Desk';
+  if (clean === '/dashboard/support' || clean === '/dashboard/feedback') return 'Help and feedback';
   if (clean === '/dashboard/students/bulk-register') return 'Bulk Register';
   if (clean === '/dashboard/parents/add') return 'Add Parent';
   if (/^\/dashboard\/parents\/edit\//.test(clean)) return 'Edit Parent';

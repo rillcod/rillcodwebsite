@@ -31,8 +31,9 @@ describe('covering the scheme without gaps', () => {
   });
   it('counts a week as taught only when all its lessons were', () => {
     const rows = [{ week_number: 1, session_number: 1 }, { week_number: 1, session_number: 2 }, { week_number: 2, session_number: 1 }];
-    expect(taughtWeeks(rows, 2)).toEqual([1]);
-    expect(taughtWeeks(rows, 1)).toEqual([1, 2]);
+    const two = { plan_data: { weeks: [{ week: 1, session: 1 }, { week: 1, session: 2 }] } };
+    expect(taughtWeeks(rows, two)).toEqual([1]);
+    expect(taughtWeeks(rows, { sessions_per_week: 2 })).toEqual([1, 2]);
   });
   it('does not treat a test week as a topic, but gives it its week', () => {
     const weeks = [...five([1, 2, 3, 4]), week(6, { kind: 'exam' })];
@@ -61,7 +62,7 @@ describe('covering the scheme without gaps', () => {
 describe('recording what was taught from the register', () => {
   const held = (w: number, session = 1, classSessionId: string | null = null) => ({ week: w, session, classSessionId });
   it('offers the first topic still open, and the lesson of it that is next', () => {
-    expect(lessonToRecord({ weeks: five([1]) }, [held(1), held(2)], 2, 'reg')).toEqual({ recorded: null, week: 2, session: 2 });
+    expect(lessonToRecord({ weeks: five([1]) }, [held(1), held(2)], 2, 'reg')).toEqual({ recorded: null, week: 2, session: 2, project: false });
     expect(lessonToRecord({ weeks: five([1], [2]) }, [], 1, 'reg').week).toBe(3);
     expect(lessonToRecord({ weeks: five([1, 2, 3, 4, 5]) }, [], 1, 'reg').week).toBeNull();
   });

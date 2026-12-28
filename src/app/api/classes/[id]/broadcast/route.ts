@@ -15,7 +15,7 @@ async function requireStaff(): Promise<Caller | null> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   const { data } = await adminClient().from('portal_users').select('role, id, school_id, full_name').eq('id', user.id).maybeSingle();
-  return data && ['admin', 'teacher', 'school'].includes(data.role) ? data as Caller : null;
+  return data && ['admin', 'teacher'].includes(data.role) ? data as Caller : null;
 }
 async function contextFor(classId: string) {
   const caller = await requireStaff();

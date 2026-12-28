@@ -18,8 +18,8 @@ describe('class workspace resilience and focus', () => {
     expect(classPage).toContain(`/api/classes/${'${id}'}/assessment-workspace`);
     expect(classPage).toContain("activeOperation === 'roster'");
     expect(classPage).toContain("?light=1");
-    expect(classPage).toContain('View class roster');
-    expect(classPage).toContain('Tests, CBT & results');
+    expect(classPage).toContain('See the class list');
+    expect(classPage).toContain('Tests, exams, results');
     expect(classPage).not.toContain("supabase.from('assignments')");
     expect(classPage).not.toContain("supabase.from('cbt_exams')");
   });
@@ -54,8 +54,8 @@ describe('class workspace resilience and focus', () => {
   it('does not duplicate the teaching next action in a page-level alert strip', () => {
     expect(classPage).not.toContain('classPriorities');
     expect(classPage).not.toContain('aria-label="Class priorities"');
-    expect(teachingWorkspace).toContain('Next teacher action');
-    expect(teachingWorkspace).toContain('Class plan source');
+    expect(teachingWorkspace).toContain('Next lesson');
+    expect(teachingWorkspace).toContain('Course for this class');
     expect(classPage).toContain('ready to review');
   });
 

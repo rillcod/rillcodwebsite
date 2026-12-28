@@ -44,6 +44,8 @@ describe('partner school scope', () => {
     for (const route of [
       '/dashboard/customer-book',
       '/dashboard/crm',
+      // Joining a parent to a child and sending them a login is our own staff's work.
+      '/dashboard/parent-claims',
       '/dashboard/office',
       '/dashboard/cases',
       '/dashboard/accountability',
@@ -90,9 +92,6 @@ describe('partner school scope', () => {
       '/dashboard/school-billing',
       '/dashboard/finance',
       '/dashboard/consent-forms',
-      // Their own QR claim queue — named close to the parent routes above, and
-      // must not be caught by a prefix meant for those.
-      '/dashboard/parent-claims',
     ]) {
       expect(isDashboardPathBlockedForSchool(route), `${route} is school work`).toBe(false);
     }

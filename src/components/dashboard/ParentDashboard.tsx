@@ -258,7 +258,7 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
               Claim my child
             </Link>
             <Link
-              href="/dashboard/support"
+              href="/dashboard/feedback"
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-muted px-4 py-2.5 text-xs font-black text-foreground transition-colors hover:bg-muted/80"
             >
               Contact support

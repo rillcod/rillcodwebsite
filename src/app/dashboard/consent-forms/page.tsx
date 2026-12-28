@@ -1,6 +1,5 @@
 'use client';
 
-import { ReplyFamilies } from '@/components/consent/ReplyFamilies';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { externalQrPrintUrl, HD_QR_DISPLAY_PX, HD_QR_PRINT_LARGE_PX, HD_QR_PRINT_PX } from '@/lib/qr/hd-qr';
 import { downloadQrCard } from '@/lib/qr-card';
@@ -1451,7 +1450,7 @@ export default function ConsentFormsPage() {
             profile?.role === 'teacher'
               ? 'Review parent submissions, follow up, and share the right form without leaving this workspace.'
               : isStaff
-                ? 'Create, share, and manage consent forms for parents.'
+                ? (isEditor ? 'Create, share, and manage consent forms for parents.' : 'Share the forms with your parents and see who has answered.')
                 : 'Sign consent forms from your school.'
           }
           icon={ClipboardDocumentCheckIcon}
@@ -1476,7 +1475,7 @@ export default function ConsentFormsPage() {
               >
                 <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
-              {isStaff && (
+              {isEditor && (
                 <button
                   type="button"
                   onClick={() => setShowCreate(true)}
@@ -1488,8 +1487,6 @@ export default function ConsentFormsPage() {
             </div>
           }
         />
-        {isStaff && <ReplyFamilies onChanged={loadForms} />}
-
         {/* ── Create modal ─────────────────────────────────────────────── */}
         <AnimatePresence>
           {showCreate && (
@@ -2139,7 +2136,7 @@ export default function ConsentFormsPage() {
             <ClipboardDocumentCheckIcon className="w-12 h-12 mx-auto text-muted-foreground/30 mb-3" />
             <p className="font-bold text-foreground">No consent forms yet</p>
             <p className="text-muted-foreground text-sm mt-1">
-              {isStaff ? 'Create your first form and share it publicly or with parents.' : 'No forms from your school yet.'}
+              {isEditor ? 'Create your first form and share it publicly or with parents.' : 'No forms from your school yet.'}
             </p>
           </div>
         ) : visibleForms.length === 0 ? (
@@ -2300,7 +2297,7 @@ export default function ConsentFormsPage() {
                           </summary>
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:flex md:flex-wrap gap-px border-t border-border/40 bg-border/30 text-[10px]">
 
-                          <button
+                          {isEditor && <button
                             onClick={() => togglePublic(cf.id, cf.is_public)}
                             disabled={togglingPublicId === cf.id}
                             className={`flex items-center justify-center gap-1.5 min-h-10 px-2.5 py-2 font-black uppercase tracking-widest transition-colors disabled:opacity-50 ${
@@ -2315,7 +2312,7 @@ export default function ConsentFormsPage() {
                               : cf.is_public
                                 ? <><GlobeAltIcon className="w-3.5 h-3.5" /> Public</>
                                 : <><LockClosedIcon className="w-3.5 h-3.5" /> Private</>}
-                          </button>
+                          </button>}
 
                           {isEditor && (
                             <button
@@ -2401,7 +2398,7 @@ export default function ConsentFormsPage() {
                             <ArrowDownTrayIcon className="w-3 h-3" /> CSV
                           </button>
 
-                          <button
+                          {isEditor && <button
                             onClick={() => openCloneModal(cf)}
                             disabled={cloningId === cf.id}
                             className="flex items-center justify-center gap-1.5 min-h-10 px-2.5 py-2 bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors font-bold disabled:opacity-40"
@@ -2409,7 +2406,7 @@ export default function ConsentFormsPage() {
                           >
                             <DocumentDuplicateIcon className="w-3 h-3" />
                             {cloningId === cf.id ? 'Copying…' : 'Copy to School'}
-                          </button>
+                          </button>}
                           </div>
                         </details>
                       )}

@@ -305,7 +305,7 @@ export default function MoneyHubPage() {
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
             {isStaff
-              ? 'Action queue only. Historical payments, KPIs, and exports live under Reports.'
+              ? isSchool ? 'Your open invoices and latest payments. Older ones are under Reports.' : 'Action queue only. Historical payments, KPIs, and exports live under Reports.'
               : 'Balances due and recent payments.'}
           </p>
         </div>
@@ -370,8 +370,8 @@ export default function MoneyHubPage() {
         </div>
       )}
 
-      {/* Attention → workspaces (staff only) */}
-      {isStaff && (
+      {/* Attention → workspaces. A school has only its own invoices, which are listed below. */}
+      {isStaff && !isSchool && (
         <div className="grid sm:grid-cols-3 gap-3">
           <AttentionCard
             href="/dashboard/finance?workspace=collections&ops=approvals"
@@ -398,8 +398,8 @@ export default function MoneyHubPage() {
           <AttentionCard
             href="/dashboard/finance?workspace=invoices&ops=invoices"
             icon={Banknote}
-            title={isAdmin || isSchool ? 'School invoices' : 'Fee tracker'}
-            body={isAdmin || isSchool ? 'Term invoices, due status, payments' : 'Mark in-person collections paid'}
+            title={isAdmin ? 'School invoices' : 'Fee tracker'}
+            body={isAdmin ? 'Term invoices, due status, payments' : 'Mark in-person collections paid'}
             accent="muted"
           />
         </div>
@@ -412,14 +412,14 @@ export default function MoneyHubPage() {
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-primary" />
               <h3 className="text-[11px] font-black uppercase tracking-widest text-foreground">
-                Smart Collection Queue
+                {isSchool ? 'Invoices to pay' : 'Smart Collection Queue'}
               </h3>
             </div>
             <Link
               href="/dashboard/finance?workspace=invoices&ops=invoices"
               className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1"
             >
-              Manage all ({outstanding.length}) <ChevronRight className="w-3.5 h-3.5" />
+              {isSchool ? 'See all' : 'Manage all'} ({outstanding.length}) <ChevronRight className="w-3.5 h-3.5" />
             </Link>
           </div>
           <ul className="divide-y divide-border">
@@ -440,7 +440,7 @@ export default function MoneyHubPage() {
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${badgeCls}`}>
                         {diag.urgencyLabel}
                       </span>
-                      {diag.remindersSentCount > 0 && (
+                      {!isSchool && diag.remindersSentCount > 0 && (
                         <span className="text-[10px] font-bold text-muted-foreground">
                           Reminded ×{diag.remindersSentCount}
                         </span>
@@ -456,7 +456,7 @@ export default function MoneyHubPage() {
                       href="/dashboard/finance?workspace=invoices&ops=invoices"
                       className="text-[10px] font-black uppercase tracking-widest text-primary hover:underline"
                     >
-                      Collect / Remind →
+                      {isSchool ? 'Open' : 'Collect / Remind'} →
                     </Link>
                   </div>
                 </li>
@@ -552,7 +552,7 @@ export default function MoneyHubPage() {
                       {formatDate(t.paid_at || t.created_at)} · {t.payment_method?.replace(/_/g, ' ') || '—'}
                       {t.source ? ` · ${t.source}` : ''}
                     </p>
-                    {isStaff && contactDirectorySearchUrl(t) && (
+                    {isStaff && !isSchool && contactDirectorySearchUrl(t) && (
                       <Link
                         href={contactDirectorySearchUrl(t)!}
                         className="text-[10px] font-bold text-primary hover:underline inline-block mt-0.5"
@@ -585,9 +585,9 @@ export default function MoneyHubPage() {
             <Link href="/dashboard/finance?workspace=invoices&ops=invoices" className="font-bold text-primary inline-flex items-center gap-1">
               Open invoices <ChevronRight className="w-3.5 h-3.5" />
             </Link>
-            <Link href="/dashboard/finance?workspace=collections&ops=approvals" className="font-bold text-primary inline-flex items-center gap-1">
+            {isAdmin && <Link href="/dashboard/finance?workspace=collections&ops=approvals" className="font-bold text-primary inline-flex items-center gap-1">
               Open collections <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
+            </Link>}
             <Link href="/dashboard/finance?workspace=reports" className="font-bold text-muted-foreground hover:text-primary inline-flex items-center gap-1">
               Full reports <ChevronRight className="w-3.5 h-3.5" />
             </Link>

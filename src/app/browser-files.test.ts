@@ -55,9 +55,10 @@ function serverCodeInBrowser(): { problems: string[]; browserFiles: number } {
   const problems: string[] = [];
   const seen = new Set<string>();
   let browserFiles = 0;
-  const queue = (fs.readdirSync(path.join(SRC, 'app'), { recursive: true }) as string[])
+  // Components are checked on their own too, so one that no page uses yet is still safe to use.
+  const queue = ['app', 'components'].flatMap((folder) => (fs.readdirSync(path.join(SRC, folder), { recursive: true }) as string[])
     .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|(^|[\\/])route\.ts$/.test(file))
-    .map((file) => ({ file: path.join(SRC, 'app', file), browser: false, trail: [] as string[] }));
+    .map((file) => ({ file: path.join(SRC, folder, file), browser: false, trail: [] as string[] })));
   while (queue.length) {
     const { file, browser: fromBrowser, trail } = queue.shift()!;
     const { directives, imports } = read(file);

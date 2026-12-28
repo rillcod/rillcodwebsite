@@ -33,6 +33,10 @@ export interface ManualSheetEntry {
   /** ISO YYYY-MM-DD date when the payment was actually made */
   payment_date?: string;
   on_system: boolean;
+  /** Photo of the paper receipt, kept with the payment */
+  photo?: string;
+  /** Paid with the school fees, so there is no receipt */
+  via?: 'school' | 'online';
 }
 
 export type StatementSort = 'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc';

@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { notYet } from '@/lib/learning/finish-lesson';
 import { learnerInClass } from '@/lib/programmes/places';
 import { isCourseLockingOn, isAutoCertificatesOn } from '@/lib/server/lms-policy';
 import { NextRequest, NextResponse } from 'next/server';
@@ -31,13 +32,13 @@ export async function POST(
     }
 
     // 1. Validate inputs
-    const minutes = Math.max(0, Number(timeSpentMinutes) || 0);
+    const minutes = Math.min(600, Math.max(0, Math.round(Number(timeSpentMinutes) || 0)));
     const progress = Math.min(100, Math.max(0, Math.round(Number(progressPercentage ?? 100) || 0)));
 
     // 2. Check if lesson exists and get course context
     const { data: lesson, error: lessonError } = await supabase
       .from('lessons')
-      .select('id, title, course_id, order_index, lesson_plan_id, courses!course_id(program_id), lesson_plans(class_id)')
+      .select('id, title, course_id, order_index, content_layout, lesson_notes, lesson_plan_id, courses!course_id(program_id), lesson_plans(class_id)')
       .eq('id', lessonId)
       .single();
 
@@ -91,12 +92,14 @@ export async function POST(
     }
 
     // Check if already completed
-    const { data: existing } = await supabase
+    const { data: existing, error: readError } = await admin
       .from('lesson_progress')
-      .select('id, completed_at, progress_percentage')
+      .select('id, completed_at, progress_percentage, created_at')
       .eq('portal_user_id', profile.id)
       .eq('lesson_id', lessonId)
       .maybeSingle();
+
+    if (readError) throw readError;
 
     if (existing?.completed_at) {
       return NextResponse.json({ 
@@ -109,20 +112,28 @@ export async function POST(
     // Part of the way through: remember the furthest step, and finish nothing yet.
     if (progress < 100) {
       const { error: partError } = existing
-        ? await supabase.from('lesson_progress')
-            .update({ progress_percentage: Math.max(progress, existing.progress_percentage ?? 0), time_spent_minutes: minutes, last_accessed_at: now, updated_at: now })
+        ? await admin.from('lesson_progress')
+            .update({ status: 'in_progress', progress_percentage: Math.max(progress, existing.progress_percentage ?? 0), time_spent_minutes: minutes, last_accessed_at: now, updated_at: now })
             .eq('id', existing.id)
-        : await supabase.from('lesson_progress')
-            .insert({ portal_user_id: profile.id, lesson_id: lessonId, progress_percentage: progress, time_spent_minutes: minutes, last_accessed_at: now });
+        : await admin.from('lesson_progress')
+            .insert({ portal_user_id: profile.id, lesson_id: lessonId, status: 'in_progress', progress_percentage: progress, time_spent_minutes: minutes, last_accessed_at: now });
       if (partError) throw partError;
       return NextResponse.json({ success: true, progress });
     }
 
+    const wait = notYet(existing ? { openedAt: existing.created_at, percent: existing.progress_percentage ?? 0 } : null, { blocks: (lesson as any).content_layout, notes: (lesson as any).lesson_notes }, Date.now());
+    if (wait) {
+      // Someone whose opening was not saved starts now, so they are never stuck.
+      if (!existing) await admin.from('lesson_progress').insert({ portal_user_id: profile.id, lesson_id: lessonId, status: 'in_progress', progress_percentage: 50, last_accessed_at: now });
+      return NextResponse.json({ error: wait }, { status: 409 });
+    }
+
     // Mark lesson as complete in progress table
     if (existing) {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await admin
         .from('lesson_progress')
         .update({
+          status: 'completed',
           completed_at: now,
           progress_percentage: progress || 100,
           time_spent_minutes: minutes,
@@ -131,9 +142,10 @@ export async function POST(
         .eq('id', existing.id);
       if (updateError) throw updateError;
     } else {
-      const { error: insertError } = await supabase
+      const { error: insertError } = await admin
         .from('lesson_progress')
         .insert({
+          status: 'completed',
           portal_user_id: profile.id,
           lesson_id: lessonId,
           completed_at: now,

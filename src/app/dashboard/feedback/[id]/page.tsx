@@ -1,33 +1,18 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
+import { FeedbackThread } from '@/components/feedback/FeedbackThread';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
-import FeedbackDetailStandalone from './FeedbackDetailStandalone';
 
-function FeedbackDetailGate() {
-  const params = useParams<{ id: string }>();
-  const redirecting = useOfficeAdminRedirect({
-    workspace: 'feedback',
-    preserveFeedbackId: true,
-    feedbackIdFromPath: params.id,
-  });
-
-  if (redirecting) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground mobile-page-root">
-        Opening feedback in Office Center...
-      </div>
-    );
-  }
-
-  return <FeedbackDetailStandalone />;
+function OneMessage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const redirecting = useOfficeAdminRedirect({ workspace: 'feedback', preserveFeedbackId: true, feedbackIdFromPath: id });
+  if (redirecting) return <p className="p-6 text-sm text-muted-foreground">Opening…</p>;
+  return <div className="mx-auto max-w-2xl p-4"><FeedbackThread id={id} onBack={() => router.push('/dashboard/feedback')} /></div>;
 }
 
 export default function FeedbackDetailPage() {
-  return (
-    <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading feedback...</div>}>
-      <FeedbackDetailGate />
-    </Suspense>
-  );
+  return <Suspense fallback={<p className="p-6 text-sm text-muted-foreground">Opening…</p>}><OneMessage /></Suspense>;
 }

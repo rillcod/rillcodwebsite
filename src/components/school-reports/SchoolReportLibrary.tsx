@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRightIcon, DocumentArrowDownIcon, TrashIcon } from "@/lib/icons";
+import { DocumentArrowDownIcon, TrashIcon } from "@/lib/icons";
 import type { ReportListItem } from "@/lib/school-reports/ui/types";
 import { isDraftSnapshotStale } from "@/lib/school-reports/source-query";
 
@@ -103,10 +103,9 @@ export function SchoolReportLibrary({
                 <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
                   <Link
                     href={primaryHref}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary/10 px-3 py-2 text-xs font-black text-primary hover:bg-primary/20 transition-colors"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
                   >
-                    <span>{role === "school" ? "Open Book" : report.status === "published" ? "View / Manage" : "Edit Draft"}</span>
-                    <ArrowRightIcon className="h-3.5 w-3.5" />
+                    <span>{role === "school" ? "Open the report" : report.status === "published" ? "Open" : "Continue"}</span>
                   </Link>
 
                   <div className="flex items-center gap-1.5">
@@ -114,7 +113,7 @@ export function SchoolReportLibrary({
                       href={`/api/school-performance-reports/${report.id}/pdf`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
                       title="Download PDF"
                     >
                       <DocumentArrowDownIcon className="h-3.5 w-3.5 shrink-0" />

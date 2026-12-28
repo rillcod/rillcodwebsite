@@ -42,7 +42,8 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
   const isAssignedTeacher = actor.profile.role === 'teacher' && feedback.assigned_to === actor.user.id && feedback.type !== 'complaint';
   if (!isAdmin && !isOwner && !isAssignedTeacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-  return NextResponse.json({ data: feedback, canRespond: isAdmin || isAssignedTeacher });
+  const { data: linked } = isAdmin ? await actor.admin.from('communication_case_events').select('case_id').eq('source_type', 'feedback').eq('source_id', id).limit(1).maybeSingle() : { data: null };
+  return NextResponse.json({ data: feedback, canRespond: isAdmin || isAssignedTeacher, caseId: linked?.case_id ?? null });
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -97,7 +98,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   if (ownerCanReopen) {
     updates.reopened_count = Number(existing.reopened_count || 0) + 1;
     updates.reopened_at = now;
-    updates.admin_response = existing.admin_response;
+    updates.outcome = typeof body.outcome === 'string' ? body.outcome.trim().slice(0, 1000) || null : null;
+    updates.satisfaction_score = null;
   }
   if (ownerCanRate) {
     updates.satisfaction_score = satisfactionScore;
@@ -119,7 +121,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     try {
       const caseResult = await recordCommunicationCaseEvent(actor.admin, {
         requesterId: existing.user_id, requesterName: existing.user_name, requesterEmail: existing.user_email,
-        subject: existing.subject, body: 'Customer reopened this request for further help.', category: existing.type,
+        subject: existing.subject, body: String(updates.outcome || 'They still need help with this.'), category: existing.type,
         channel: 'feedback', direction: 'inbound', sourceType: 'feedback_reopened', sourceId: `${id}:${now}`,
         restrictedToAdmin: existing.type === 'complaint',
       });
@@ -177,7 +179,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       const { error: notificationError } = await actor.admin.from('notifications').insert({
         user_id: existing.user_id,
         type: 'info',
-        title: `Response to feedback FB-${id.slice(0, 8)}`,
+        title: 'We have answered you',
         message: responseText.slice(0, 500),
         action_url: `/dashboard/feedback/${id}`,
         is_read: false,
@@ -203,7 +205,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         });
         const dispatch = await notificationsService.sendExternalEmail({
           to: existing.user_email,
-          subject: `Rillcod response - FB-${id.slice(0, 8)}`,
+          subject: `Our answer: ${existing.subject}`,
           html,
           automated: false,
           eventType: 'staff_feedback_response',

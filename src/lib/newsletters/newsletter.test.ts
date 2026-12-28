@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { newsletterPlainText, renderMarkdown } from '@/lib/newsletter-markdown';
 import { newsletterFileName, newsletterHtml, pageCuts, unfilledGaps } from './document';
 import { linkAddress, pageToText, textToPage } from './editor';
-import { NEWSLETTER_STARTERS } from './starters';
+import { NEWSLETTER_STARTERS } from '@/lib/messages/ready';
 
 describe('newsletter text', () => {
   it('makes safe links only, and keeps typed markup as text', () => {

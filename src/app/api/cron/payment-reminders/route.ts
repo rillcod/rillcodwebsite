@@ -31,9 +31,11 @@ export const dynamic = 'force-dynamic';
 //   • BALANCE_REMINDER_EVERY_DAYS env var, else 5.
 const DEFAULT_REMIND_EVERY_DAYS = Number(process.env.BALANCE_REMINDER_EVERY_DAYS) || 5;
 
-// Stop chasing the same parent forever — cap the total reminders sent (configurable via
-// BALANCE_REMINDER_MAX). After the cap they're left alone until staff follow up manually.
+// How many reminders go at the usual pace (configurable via BALANCE_REMINDER_MAX).
 const MAX_REMINDERS = Number(process.env.BALANCE_REMINDER_MAX) || 4;
+
+/** How often a family is reminded once it has had the chosen number of reminders. */
+const SLOW_DAYS = 30;
 
 function remindCount(notes: string | null): number {
   const m = (notes || '').match(/\[BalanceRemindCount:\s*(\d+)\]/i);
@@ -107,6 +109,10 @@ async function handle(req: NextRequest) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Controls unavailable' }, { status: 503 });
   }
 
+  // Schools whose teacher switched weekly reminders on for families with no payment written down.
+  const { runWeeklyReminders } = await import('@/lib/finance/remind-families');
+  const weekly = governance.notify_email ? await runWeeklyReminders(admin, Date.now() + 20_000) : { schools: 0, sent: 0, failed: 0 };
+
   const settings = {
     enabled: cfg.enabled,
     everyDays: Math.min(60, Math.max(1, Number(cfg.every_days) || DEFAULT_REMIND_EVERY_DAYS)),
@@ -115,7 +121,7 @@ async function handle(req: NextRequest) {
     channelWhatsapp: cfg.channel_whatsapp,
   };
   if (!settings.enabled) {
-    return NextResponse.json({ success: true, disabled: true, scanned: 0, remindedEmail: 0, remindedWhatsapp: 0, skipped: 0, capped: 0 });
+    return NextResponse.json({ success: true, disabled: true, weekly, scanned: 0, remindedEmail: 0, remindedWhatsapp: 0, skipped: 0, capped: 0 });
   }
 
   // ?everyDays=N still overrides the cadence per scheduler call (clamped 1–60).
@@ -165,13 +171,13 @@ async function handle(req: NextRequest) {
     // Paused by an admin from the control panel → never remind.
     if (/\[BalanceRemindPaused\]/i.test(p.notes || '')) { report.skipped++; continue; }
 
-    // Cap: stop after the configured max so a parent is never chased indefinitely.
-    const sentSoFar = remindCount(p.notes);
-    if (sentSoFar >= maxReminders) { report.capped++; continue; }
+    // After the chosen number they slow to once a month, and go on until the balance is paid.
+    const sentSoFar = remindCount(p.notes), slow = sentSoFar >= maxReminders;
+    if (slow) report.capped++;
 
     // De-dupe: skip if reminded within the window.
     const last = lastRemindedAt(p.notes);
-    if (last && last.getTime() > cutoff) { report.skipped++; continue; }
+    if (last && last.getTime() > (slow ? Math.min(cutoff, Date.now() - SLOW_DAYS * 86400000) : cutoff)) { report.skipped++; continue; }
 
     const to = (p.parent_email || p.email || '').trim().toLowerCase();
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(to)) { report.skipped++; continue; }
@@ -228,7 +234,7 @@ async function handle(req: NextRequest) {
             bodyHtml: governedEmail
               ? `<p style="margin:0 0 16px;">${escapeHtml(governedEmail.body)}</p>`
               : `<p style="margin:0 0 10px;">Dear ${escapeHtml(parentName)}, thank you for enrolling <strong>${escapeHtml(p.full_name)}</strong> in ${escapeHtml(programmeLabel)}.</p>
-          <p style="margin:0 0 16px;">This is a friendly reminder that <strong>${amountStr}</strong> remains on your installment plan. Clearing it keeps your child's seat and access uninterrupted.</p>
+          <p style="margin:0 0 16px;">This is a friendly reminder that <strong>${amountStr}</strong> remains on your installment plan. You can pay all of it or part of it. Thank you.</p>
           <div style="text-align:center;margin:0 0 8px;"><a href="${payLink}" style="display:inline-block;padding:13px 28px;background:#7c3aed;color:#fff;font-size:14px;font-weight:800;text-decoration:none;border-radius:8px;">Pay Balance Online →</a></div>`,
             summaryRows: [
               { label: 'Student', value: p.full_name },
@@ -321,5 +327,5 @@ async function handle(req: NextRequest) {
   });
   Object.assign(report, termReport);
 
-  return NextResponse.json({ success: true, ...report });
+  return NextResponse.json({ success: true, weekly, ...report });
 }

@@ -1864,7 +1864,7 @@ function ResultsPageInner() {
                                                 : `Export ${selectedIds.size}`}
                                         </span>
                                     </button>
-                                    <button
+                                    {isEditor && <button
                                         onClick={sendBulkReportEmails}
                                         disabled={isBulkEmailing || isBatchDownloading || isBulkPrinting}
                                         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-sky-700 px-3.5 py-2.5 text-xs font-bold text-white transition-all hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60"
@@ -1877,7 +1877,7 @@ function ResultsPageInner() {
                                                 ? `${batchProgress.current}/${batchProgress.total}`
                                                 : `Email ${selectedIds.size}`}
                                         </span>
-                                    </button>
+                                    </button>}
                                 </>
                             )}
                             {isStaff && staffPeriodReady && students.length > 0 && (() => {
@@ -2157,9 +2157,6 @@ function ResultsPageInner() {
                     <div className="bg-card border border-dashed border-border rounded-3xl p-8 sm:p-12 text-center">
                         <AcademicCapIcon className="w-14 h-14 mx-auto text-muted-foreground/40 mb-4" />
                         <h2 className="text-lg font-black text-foreground">Confirm Academic Year And Term</h2>
-                        <p className="text-sm text-muted-foreground mt-2 max-w-xl mx-auto">
-                            Select the exact academic year and term above. The centre will then load only matching reports, so reports from other terms cannot mix into printing, export, or parent email workflows.
-                        </p>
                     </div>
                 )}
 
@@ -2394,7 +2391,7 @@ function ResultsPageInner() {
                             {filterNotice && (
                                 <div role="status" className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 text-xs text-foreground">
                                     <p>{filterNotice}</p>
-                                    <button type="button" onClick={() => setFilterNotice(null)} className="shrink-0 font-bold underline">OK</button>
+                                    <button type="button" onClick={() => setFilterNotice(null)} className="shrink-0 font-bold text-primary">OK</button>
                                 </div>
                             )}
                             {!termLoadError && unloadedGradeIds.size > 0 && (
@@ -2696,7 +2693,7 @@ function ResultsPageInner() {
                                                     >
                                                         <PrinterIcon className="h-3.5 w-3.5 flex-shrink-0" /> Print
                                                     </button>
-                                                    <button
+                                                    {profile?.role !== 'school' && <button
                                                         type="button"
                                                         disabled={!selectedReport.is_published}
                                                         title={selectedReport.is_published ? 'Send published report via email' : 'Publish this report before emailing it'}
@@ -2709,7 +2706,7 @@ function ResultsPageInner() {
                                                     >
                                                         <svg className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round"/></svg>
                                                         <span>Email</span>
-                                                    </button>
+                                                    </button>}
                                                     <details className="relative">
                                                         <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
                                                             <span>More</span>
@@ -2792,7 +2789,7 @@ function ResultsPageInner() {
                                     </div>
 
                                     {/* Email Activity Strip */}
-                                    {isStaff && reportToDisplay && !loadingReport && (
+                                    {isEditor && reportToDisplay && !loadingReport && (
                                         <details key={reportToDisplay.id} className="border-t border-border bg-muted/10">
                                             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-foreground">Email history</summary>
                                             <div className="flex items-center justify-between px-3 py-1.5">
@@ -3036,7 +3033,6 @@ function ResultsPageInner() {
                             <div className="flex flex-col items-center justify-center min-h-[500px] bg-card shadow-sm border border-border rounded-xl gap-3">
                                 <AcademicCapIcon className="w-14 h-14 text-muted-foreground" />
                                 <p className="text-muted-foreground text-sm font-semibold">Select a student to view their report</p>
-                                <p className="text-muted-foreground text-xs">Or select multiple students and click Download PDFs</p>
                                 {isEditor && (
                                     <Link
                                         href={

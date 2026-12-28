@@ -4,13 +4,13 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import {
   AcademicCapIcon, ClockIcon, StarIcon, XMarkIcon,
-  PlusIcon, ArrowPathIcon, TrashIcon, SparklesIcon,
-  BookOpenIcon, EyeIcon, DocumentTextIcon,
+  PlusIcon, TrashIcon, EyeIcon, DocumentTextIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
+import { MyCards } from '@/components/flashcards/MyCards';
 import EnhancedFlashcardBuilder from '@/components/flashcards/EnhancedFlashcardBuilder';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import { MOBILE_PAGE_BOTTOM, MOBILE_TOUCH_BTN } from '@/components/mobile/mobile-styles';
@@ -28,6 +28,16 @@ interface Deck {
 }
 
 export default function FlashcardsPage() {
+  const { profile, loading, profileLoading } = useAuth();
+  const params = useSearchParams();
+  if (loading || profileLoading || !profile) return null;
+  if (profile.role !== 'student') return <StaffDecks />;
+  const asked = new URLSearchParams();
+  for (const key of ['course_id', 'lesson_id']) { const value = params.get(key); if (value) asked.set(key, value); }
+  return <MyCards query={asked.size ? `?${asked}` : ''} />;
+}
+
+function StaffDecks() {
   const { profile } = useAuth();
   const searchParams = useSearchParams();
   const returnClassId = searchParams.get('return_class_id');
@@ -39,7 +49,6 @@ export default function FlashcardsPage() {
   const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
-  const [dueCount, setDueCount] = useState<number>(0);
 
   // Context from curriculum/lesson pipeline
   const programIdParam = searchParams.get('program_id') ?? '';
@@ -72,11 +81,6 @@ export default function FlashcardsPage() {
       const json = await res.json();
       setDecks(json.data ?? []);
 
-      if (profile?.role === 'student') {
-        const statsRes = await fetch('/api/flashcards/stats');
-        const statsJson = await statsRes.json();
-        setDueCount(statsJson.data?.due_today ?? 0);
-      }
     } catch (error) {
       console.error('Failed to load decks:', error);
     } finally {
@@ -159,9 +163,6 @@ export default function FlashcardsPage() {
           stats={[
             { label: 'Decks', value: decks.length },
             { label: 'Cards', value: totalCards, tone: 'primary' },
-            ...(profile?.role === 'student' && dueCount > 0
-              ? [{ label: 'Due today', value: dueCount, tone: 'emerald' as const }]
-              : []),
           ]}
           actions={
             isTeacher ? (
@@ -189,84 +190,6 @@ export default function FlashcardsPage() {
             ) : undefined
           }
         />
-
-        {/* Enhanced Stats Cards — desktop; hero covers mobile summary */}
-        {!loading && (
-          <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl hover:border-primary/30 transition-all"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-primary/10 flex items-center justify-center">
-                  <BookOpenIcon className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-2xl font-black text-foreground">{decks.length}</p>
-                  <p className="text-xs text-muted-foreground">Total Decks</p>
-                </div>
-              </div>
-            </motion.div>
-            
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl hover:border-primary/30 transition-all"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-primary/10 flex items-center justify-center">
-                  <StarIcon className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-2xl font-black text-foreground">
-                    {decks.reduce((sum, deck) => sum + (deck.flashcard_cards?.[0]?.count ?? 0), 0)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Total Cards</p>
-                </div>
-              </div>
-            </motion.div>
-            
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl hover:border-emerald-500/30 transition-all"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-emerald-500/10 flex items-center justify-center">
-                  <SparklesIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div>
-                  <p className="text-2xl font-black text-foreground">
-                    {profile?.role === 'student' ? dueCount : 'Ready'}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {profile?.role === 'student' ? 'Due Today' : 'AI assistance'}
-                  </p>
-                </div>
-              </div>
-            </motion.div>
-            
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl hover:border-purple-500/30 transition-all"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-purple-500/10 flex items-center justify-center">
-                  <DocumentTextIcon className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                </div>
-                <div>
-                  <p className="text-2xl font-black text-foreground">6</p>
-                  <p className="text-xs text-muted-foreground">Templates</p>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
 
         {/* Decks Grid */}
         {loading ? (
@@ -318,18 +241,18 @@ export default function FlashcardsPage() {
                           {deck.title}
                         </h3>
                         {isTeacher && (
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-1">
                             <button
                               onClick={() => openBuilder(deck.id)}
                               className="p-2 hover:bg-muted rounded-xl transition-colors"
-                              title="Open Builder"
+                              title="Open Builder" aria-label={`Edit ${deck.title}`}
                             >
                               <DocumentTextIcon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                             </button>
                             <button
                               onClick={() => deleteDeck(deck.id, deck.title)}
                               className="p-2 hover:bg-rose-500/10 rounded-xl transition-colors"
-                              title="Delete Deck"
+                              title="Delete Deck" aria-label={`Delete ${deck.title}`}
                             >
                               <TrashIcon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                             </button>
@@ -360,16 +283,6 @@ export default function FlashcardsPage() {
                     {/* Card Actions */}
                     <div className="px-6 pb-6">
                       <div className="flex gap-2">
-                        {profile?.role === 'student' && cardCount > 0 && (
-                          <Link 
-                            href={`/dashboard/flashcards/${deck.id}/review`}
-                            className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary hover:bg-primary text-white text-sm font-bold rounded-xl transition-colors"
-                          >
-                            <ArrowPathIcon className="w-4 h-4" />
-                            Start Review
-                          </Link>
-                        )}
-                        
                         {isTeacher && (
                           <>
                             <button
@@ -382,18 +295,13 @@ export default function FlashcardsPage() {
                             <Link 
                               href={`/dashboard/flashcards/${deck.id}`}
                               className="px-4 py-3 bg-card hover:bg-muted border border-border text-muted-foreground text-sm font-bold rounded-xl transition-colors"
-                              title="View Details"
+                              title="View Details" aria-label={`See ${deck.title}`}
                             >
                               <EyeIcon className="w-4 h-4" />
                             </Link>
                           </>
                         )}
                         
-                        {profile?.role === 'student' && cardCount === 0 && (
-                          <div className="flex-1 flex items-center justify-center py-3 bg-muted/50 text-muted-foreground text-sm font-bold rounded-xl">
-                            No Cards Yet
-                          </div>
-                        )}
                       </div>
                     </div>
                   </motion.div>

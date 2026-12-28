@@ -8,8 +8,8 @@ import { courseFamily } from '@/lib/practice/code-questions';
 
 export type TeamKind = 'film' | 'project';
 /** `leader` is the learner who chose the team, when leaders chose. */
-/** `work` is what the team wrote on its page, by step and question. */
-export type TeamProgress = { kind: TeamKind; done: string[]; leader?: string; work?: Record<string, Record<string, string>> };
+/** `work` is what the team wrote on its page, by step and question. `auto` are the finished steps the system checked by itself. `helped` are the questions, as step.key, where they asked for help. `autoDay` is the last day the system opened a step. */
+export type TeamProgress = { kind: TeamKind; done: string[]; auto?: string[]; autoDay?: string; helped?: string[]; leader?: string; work?: Record<string, Record<string, string>> };
 export type Teammate = { id: string; full_name: string; grade: string | null };
 
 /** For someone doing it for the first time: what to open, what to do, and how to know it is finished. */
@@ -56,7 +56,10 @@ export function readProgress(value: unknown): TeamProgress {
     const said = Object.entries(raw.work?.[key] ?? {}).filter((entry) => typeof entry[1] === 'string' && entry[1]);
     return said.length ? [[key, Object.fromEntries(said)]] : [];
   }));
-  return { kind, done: known.filter((key) => Array.isArray(raw.done) && raw.done.includes(key)), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}), ...(Object.keys(work).length ? { work } : {}) };
+  const done = known.filter((key) => Array.isArray(raw.done) && raw.done.includes(key));
+  const auto = done.filter((key) => Array.isArray(raw.auto) && raw.auto.includes(key));
+  const helped = Array.isArray(raw.helped) ? raw.helped.filter((mark) => typeof mark === 'string' && known.includes(mark.split('.')[0])) : [];
+  return { kind, done, ...(typeof raw.autoDay === 'string' ? { autoDay: raw.autoDay } : {}), ...(helped.length ? { helped } : {}), ...(auto.length ? { auto } : {}), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}), ...(Object.keys(work).length ? { work } : {}) };
 }
 const following = ({ kind, done }: TeamProgress) => TEAM_KINDS[kind].steps.find(([key]) => !done.includes(key));
 export const nextStep = (progress: TeamProgress): string | null => following(progress)?.[1] ?? null;

@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createEngagementAdminClient as adminClient } from '@/lib/supabase/admin';
 import {
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
   const caller = await requireAuth();
   if (!caller || ['student', 'parent'].includes(caller.role ?? ''))
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
   const body = await request.json();
   const {

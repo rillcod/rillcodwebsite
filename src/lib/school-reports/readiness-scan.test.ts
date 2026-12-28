@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReportPreflightResult } from './preflight';
 import {
   classifyReadinessStatus,
+  hasSomethingToShow,
   readinessNotificationCopy,
   readinessSummary,
   shouldNotifyReadiness,
@@ -27,6 +28,16 @@ function preflight(overrides: Partial<ReportPreflightResult> = {}): ReportPrefli
 }
 
 describe('readiness scan helpers', () => {
+  it('tells nobody about a book with no results in it', () => {
+    expect(hasSomethingToShow(preflight())).toBe(false);
+    const checks = (results: 'pass' | 'warn') => [
+      { key: 'learners', label: 'Learners', status: 'pass' as const, detail: '' },
+      { key: 'results', label: 'Results', status: results, detail: '' },
+    ];
+    expect(hasSomethingToShow({ checks: checks('warn') } as ReportPreflightResult)).toBe(false);
+    expect(hasSomethingToShow({ checks: checks('pass') } as ReportPreflightResult)).toBe(true);
+  });
+
   it('marks ready when preflight passes without failures', () => {
     expect(classifyReadinessStatus(preflight())).toBe('ready');
   });

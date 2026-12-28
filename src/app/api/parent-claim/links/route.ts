@@ -12,7 +12,7 @@ import { canAccessSchool } from '@/lib/auth/school-scope';
 
 export const dynamic = 'force-dynamic';
 
-const STAFF_ROLES = new Set(['admin', 'teacher', 'school']);
+const STAFF_ROLES = new Set(['admin', 'teacher']);
 
 async function requireStaff() {
   const supabase = await createClient();

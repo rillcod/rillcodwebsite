@@ -9,7 +9,7 @@ const consumers = [
   'src/app/dashboard/attendance/page.tsx',
   'src/app/dashboard/parent-attendance/page.tsx',
   'src/app/dashboard/leaderboard/page.tsx',
-  'src/app/dashboard/school-overview/page.tsx',
+  'src/lib/school/load-picture.ts',
   'src/lib/progression/promotion-settings.ts',
   'src/lib/school-reports/progress-report.ts',
   'src/services/attendance.service.ts',
@@ -18,7 +18,7 @@ const consumers = [
 describe('one attendance policy across product surfaces', () => {
   it.each(consumers)('%s consumes the shared attendance policy', (path) => {
     const source = readFileSync(join(process.cwd(), path), 'utf8');
-    expect(source).toMatch(/attendanceRate|measuredAttendancePercentage/);
+    expect(source).toMatch(/countsAsAttended|attendanceRate|measuredAttendancePercentage/);
   });
 
   it('keeps parent activity language aligned with late and excused policy', () => {

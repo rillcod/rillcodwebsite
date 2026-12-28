@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { backfillDroppedPayers } from '@/lib/crm/sync-dropped-payer';
 
 /** POST /api/customer-book/sync-dropped-payers — backfill Contact Book from unpaid registrations */
 export async function POST(_req: NextRequest) {
   try {
-    const { caller, db } = await requireCustomerBookCaller();
+    const { caller, db } = await requireCrmStaff();
     if (caller.role !== 'admin') {
       return NextResponse.json({ error: 'Admin only' }, { status: 403 });
     }

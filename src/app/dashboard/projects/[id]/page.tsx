@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { TeamCard } from '@/components/projects/MyProjects';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -470,7 +471,6 @@ export default function ProjectBuilderPage() {
     // data
     const [activity, setActivity]         = useState<any>(null);
     const [mySubmission, setMySubmission]  = useState<any>(null);
-    const [myGroupTask, setMyGroupTask]    = useState<string | null>(null);
     const [myGroup, setMyGroup]            = useState<any | null>(null);
     const [activityGroups, setActivityGroups] = useState<any[]>([]);
     const [loading, setLoading]            = useState(true);
@@ -551,16 +551,7 @@ export default function ProjectBuilderPage() {
                     const grRes = await fetch(`/api/project-groups?assignment_id=${id}`, { cache: 'no-store' });
                     const grJ   = await grRes.json();
                     if (grJ.groups && profile?.id) {
-                        for (const grp of grJ.groups) {
-                            const member = (grp.project_group_members || []).find(
-                                (m: any) => m.student_id === profile.id
-                            );
-                            if (member) {
-                                setMyGroup(grp);
-                                setMyGroupTask(member.task_description || null);
-                                break;
-                            }
-                        }
+                        setMyGroup(grJ.groups[0] ?? null);
                     }
                 } catch { /* optional */ }
             } else {
@@ -949,50 +940,7 @@ export default function ProjectBuilderPage() {
                                             studentMode
                                         />
                                     )}
-                                    {myGroup && (
-                                        <div className="border border-border bg-muted/50">
-                                            <div className="px-3 py-2 border-b border-border flex items-center gap-2">
-                                                <UserGroupIcon className="w-3 h-3 text-primary" />
-                                                <p className="text-xs font-bold text-primary/80 flex-1 truncate">{myGroup.name}</p>
-                                                {myGroup.is_graded && myGroup.group_score != null && myGroup.evaluation_type === 'group' && (
-                                                    <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5">{myGroup.group_score}/100</span>
-                                                )}
-                                            </div>
-                                            <div className="divide-y divide-border">
-                                                {(myGroup.project_group_members || []).map((m: any) => {
-                                                    const isMe = m.student_id === profile?.id;
-                                                    const name = m.portal_users?.full_name || 'Unknown';
-                                                    return (
-                                                        <div key={m.id} className={`px-3 py-2.5 ${isMe ? 'bg-primary/[0.06]' : ''}`}>
-                                                            <div className="flex items-center gap-2 mb-0.5">
-                                                                <div className={`w-4 h-4 flex items-center justify-center text-xs font-bold flex-shrink-0 ${isMe ? 'bg-primary text-white' : 'bg-muted/50 text-muted-foreground'}`}>
-                                                                    {name[0].toUpperCase()}
-                                                                </div>
-                                                                <p className={`text-xs font-bold flex-1 ${isMe ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                                                    {name}{isMe ? ' (You)' : ''}
-                                                                </p>
-                                                                {m.individual_score != null && (
-                                                                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">{m.individual_score}/100</span>
-                                                                )}
-                                                            </div>
-                                                            {m.task_description && (
-                                                                <p className={`text-xs leading-relaxed pl-6 ${isMe ? 'text-primary/70' : 'text-muted-foreground'}`}>{m.task_description}</p>
-                                                            )}
-                                                            {isMe && m.individual_feedback && (
-                                                                <p className="text-xs pl-6 mt-1 text-emerald-600/70 dark:text-emerald-400/70 italic">"{m.individual_feedback}"</p>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                            {myGroup.group_feedback && (
-                                                <div className="px-3 py-2 border-t border-border bg-emerald-500/[0.04]">
-                                                    <p className="text-xs font-bold text-emerald-600/70 dark:text-emerald-400/70 mb-0.5">To the whole team</p>
-                                                    <p className="text-xs text-emerald-700/60 dark:text-emerald-300/60 italic">"{myGroup.group_feedback}"</p>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
+                                    {myGroup && <TeamCard team={myGroup} />}
                                 </div>
                             )}
                         </div>
@@ -1343,7 +1291,7 @@ export default function ProjectBuilderPage() {
                                                     {subLinks.length > 0 && (
                                                         <div>
                                                             <p className={LABEL}>Links</p>
-                                                            {subLinks.map((l, i) => <a key={i} href={l} target="_blank" rel="noreferrer" className="block text-sm text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 underline truncate">{l}</a>)}
+                                                            {subLinks.map((l, i) => <a key={i} href={l} target="_blank" rel="noreferrer" className="block text-sm text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 truncate font-semibold">{l}</a>)}
                                                         </div>
                                                     )}
                                                     {subCode && (

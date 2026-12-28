@@ -1,5 +1,6 @@
 import { finishEmailHtml } from '@/lib/email/rillcod-transactional-email';
 import { checkFlood, HELD_REASON_TEXT } from '@/lib/communication/flood-guard';
+import { mayKeepWords } from '@/lib/communication/plain-delivery';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/config/env';
@@ -640,6 +641,11 @@ export class NotificationsService {
                 error: error ?? null,
                 metadata: { subject: payload.subject, event_type: payload.eventType ?? null, reference_id: payload.referenceId ?? null },
             });
+            // An address can bounce hours later, so the words are kept now. Not keeping them never stops a message.
+            if (status !== 'suppressed' && mayKeepWords(payload)) {
+                const { error: copyError } = await db.from('email_copies').upsert({ delivery_id: data.id, html: payload.html });
+                if (copyError) console.warn('[notifications] words of the email not kept:', copyError.message);
+            }
             return data.id;
         } catch (logError) {
             console.error('[notifications] unable to record email delivery:', logError);

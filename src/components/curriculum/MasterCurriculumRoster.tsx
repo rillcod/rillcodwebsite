@@ -527,7 +527,7 @@ export function MasterCurriculumRoster({
               <li key={`${e.id}-${e.error}`} className="text-xs text-foreground bg-card/70 border border-border rounded-xl px-3 py-2">
                 <button
                   type="button"
-                  className="font-mono text-primary underline mr-2"
+                  className="font-mono text-primary mr-2 font-semibold"
                   onClick={() => {
                     setSearch(e.id);
                     void loadBlockers(e.id);

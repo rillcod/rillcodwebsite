@@ -226,7 +226,7 @@ export default function BalanceRemindersPanel({
             </label>
             <label className="space-y-1.5">
               <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                Max reminders per parent
+                Reminders before slowing to once a month
               </span>
               <input
                 type="number"

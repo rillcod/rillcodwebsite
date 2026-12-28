@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { STARTER_CODE } from '@/lib/lab/starter-code';
 import { createClient } from '@/lib/supabase/client';
+import { progressFor } from '@/lib/engagement/progress';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
@@ -45,21 +46,9 @@ const HTML_SNIPPETS = [
   { name: 'Footer',     cat: 'UI',  code: '<footer style="margin-top:3rem;padding-top:2rem;border-top:1px solid rgba(255,255,255,.1);text-align:center;color:rgba(255,255,255,.4);font-size:.8rem"><p>© 2026 Rillcod Technologies 🚀</p></footer>' },
 ];
 
-const XP = { run_code: 5, save_project: 10, submit_assignment: 25, first_run: 20 };
-
 interface LabProject { id: string; title: string; language: string; code: string; blocks_xml?: string; updated_at: string; }
 interface UserPoints  { total_points: number; achievement_level: string; }
 interface Leader      { portal_user_id: string; total_points: number; portal_users: { full_name: string }; }
-
-// ─── XP Toast ────────────────────────────────────────────────
-function XPToast({ xp, reason }: { xp: number; reason: string }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-amber-500/20 to-primary/20 border border-amber-500/30 rounded-xl shadow-xl">
-      <span className="text-2xl animate-bounce">⚡</span>
-      <div><p className="text-xs font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">+{xp} XP</p><p className="text-[10px] text-amber-700/70 dark:text-amber-300/70">{reason}</p></div>
-    </div>
-  );
-}
 
 // ─── Robot Simulator ─────────────────────────────────────────
 function RobotSimulator({ code, isRunning, onFinish, commands: propCmds }: { code: string; isRunning: boolean; onFinish: () => void; commands?: any[] }) {
@@ -166,7 +155,6 @@ export default function CodeStudioPage() {
   const [runStreak, setRunStreak]           = useState(0);
   const [totalRuns, setTotalRuns]           = useState(0);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const hasRunOnce = useRef(false);
 
   // ── UI ──
   const [sidebarOpen, setSidebarOpen]     = useState(true);
@@ -181,19 +169,6 @@ export default function CodeStudioPage() {
   const pyodideRef = useRef<any>(null);
 
   const isTeacher = profile?.role === 'teacher' || profile?.role === 'admin';
-
-  // ── XP award ──
-  const awardXP = useCallback(async (activity_type: string, description: string, xp: number) => {
-    if (!profile) return;
-    try {
-      await fetch('/api/user-points', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ portal_user_id: profile.id, points: xp, activity_type, description }),
-      });
-      setUserPoints(prev => prev ? { ...prev, total_points: prev.total_points + xp } : { total_points: xp, achievement_level: 'Bronze' });
-      toast.custom(() => <XPToast xp={xp} reason={description} />, { duration: 2500 });
-    } catch { /* silent */ }
-  }, [profile]);
 
   // ── Load user points ──
   useEffect(() => {
@@ -369,9 +344,7 @@ import json; robot=Robot()`);
       try { setConsoleLogs(await runJS(code)); } catch (e: any) { setConsoleLogs([`❌ ${e.message}`]); }
       setRunning(false);
     }
-    if (!hasRunOnce.current) { hasRunOnce.current = true; await awardXP('first_run', '🎉 First code run!', XP.first_run); }
-    else await awardXP('run_code', `Ran ${lang} code`, XP.run_code);
-  }, [lang, code, view, profile, totalRuns, runJS, awardXP]);
+  }, [lang, code, view, profile, totalRuns, runJS]);
 
   // ── Submit assignment ──
   const submitToAssignment = useCallback(async () => {
@@ -382,11 +355,11 @@ import json; robot=Robot()`);
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ portal_user_id: profile.id, submission_text: `\`\`\`${lang}\n${code}\n\`\`\`\n\nOutput:\n${consoleLogs.join('\n')}` }),
       });
-      if (r.ok) { setMySubmission((await r.json()).data); setAssignmentSubmitted(true); toast.success('Submitted! 🎉'); await awardXP('submit_assignment', '📝 Assignment submitted', XP.submit_assignment); }
+      if (r.ok) { setMySubmission((await r.json()).data); setAssignmentSubmitted(true); toast.success('Submitted! 🎉'); }
       else toast.error((await r.json()).error || 'Submission failed');
     } catch { toast.error('Submission failed'); }
     finally { setSubmittingAssignment(false); }
-  }, [assignmentId, profile, code, lang, consoleLogs, awardXP]);
+  }, [assignmentId, profile, code, lang, consoleLogs]);
 
   // ── Save project ──
   const saveProject = useCallback(async () => {
@@ -398,15 +371,15 @@ import json; robot=Robot()`);
     try {
       if (activeProject) {
         const r = await fetch(`/api/lab/projects/${activeProject.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (r.ok) { toast.success('Saved ✅'); await awardXP('save_project', '💾 Project saved', XP.save_project); }
+        if (r.ok) { toast.success('Saved ✅'); }
       } else {
         const r = await fetch('/api/lab/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const d = await r.json();
-        if (r.ok) { setActiveProject(d.data); setProjects(p => [d.data, ...p]); toast.success('Project created! 🚀'); await awardXP('save_project', '🆕 New project', XP.save_project); }
+        if (r.ok) { setActiveProject(d.data); setProjects(p => [d.data, ...p]); toast.success('Project created! 🚀'); }
       }
     } catch { toast.error('Save failed'); }
     setIsSaving(false);
-  }, [profile, activeProject, lessonId, assignmentId, lang, code, editorMode, blocksXml, awardXP]);
+  }, [profile, activeProject, lessonId, assignmentId, lang, code, editorMode, blocksXml]);
 
   const saveToVault = useCallback(async () => {
     if (!code.trim()) { toast.error('Code snippet is empty'); return; }
@@ -424,11 +397,11 @@ import json; robot=Robot()`);
       }]);
       if (error) throw error;
       toast.success('Snippet saved to Code Vault! 🔐');
-      await awardXP('save_project', '💾 Code Vault saved', XP.save_project);
+     
     } catch (e: any) {
       toast.error(e.message || 'Failed to save to Code Vault');
     }
-  }, [profile, code, lang, activeProject, awardXP]);
+  }, [profile, code, lang, activeProject]);
 
   const createNew    = useCallback(() => { setActiveProject(null); setCode(STARTER_CODE[lang] || ''); setBlocksXml(''); setEditorMode('code'); }, [lang]);
   const loadProject  = useCallback((p: LabProject) => { setActiveProject(p); setLang(p.language); setCode(p.code); setBlocksXml(p.blocks_xml || ''); setEditorMode(p.blocks_xml ? 'blocks' : 'code'); }, []);
@@ -479,13 +452,10 @@ import json; robot=Robot()`);
   // ── Level info ──
   const levelInfo = useMemo(() => {
     const pts = userPoints?.total_points ?? 0;
-    const next = pts >= 5000 ? 10000 : pts >= 2000 ? 5000 : pts >= 500 ? 2000 : 500;
-    const prev = pts >= 5000 ? 5000 : pts >= 2000 ? 2000 : pts >= 500 ? 500 : 0;
-    const pct  = Math.min(100, Math.round(((pts - prev) / (next - prev)) * 100));
-    if (pts >= 5000) return { label: 'Platinum', color: 'text-cyan-700 dark:text-cyan-300',   bar: 'bg-cyan-400',   emoji: '💎', pts, pct };
-    if (pts >= 2000) return { label: 'Gold',     color: 'text-amber-700 dark:text-amber-300',  bar: 'bg-amber-400',  emoji: '🥇', pts, pct };
-    if (pts >= 500)  return { label: 'Silver',   color: 'text-slate-700 dark:text-slate-300',  bar: 'bg-slate-400',  emoji: '🥈', pts, pct };
-    return               { label: 'Bronze',   color: 'text-primary', bar: 'bg-primary', emoji: '🥉', pts, pct };
+    // The same ladder as the learner's own progress page.
+    const at = progressFor(pts);
+    const look = { Platinum: { color: 'text-cyan-700 dark:text-cyan-300', bar: 'bg-cyan-400' }, Gold: { color: 'text-amber-700 dark:text-amber-300', bar: 'bg-amber-400' }, Silver: { color: 'text-slate-700 dark:text-slate-300', bar: 'bg-slate-400' }, Bronze: { color: 'text-primary', bar: 'bg-primary' } }[at.level];
+    return { label: at.levelTitle, emoji: at.levelIcon, pts, pct: at.percentToNextLevel, ...look };
   }, [userPoints]);
 
   const activeLang = useMemo(() => LANGUAGES.find(l => l.id === lang) || LANGUAGES[0], [lang]);

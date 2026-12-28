@@ -59,7 +59,7 @@ async function getHandler(req: Request, ctx: ApiContext) {
 }
 
 async function postHandler(req: Request, ctx: ApiContext) {
-    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'school' && ctx.user?.role !== 'teacher') {
+    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'teacher') {
         throw new AppError('Not authorized to create courses', 403, true);
     }
 

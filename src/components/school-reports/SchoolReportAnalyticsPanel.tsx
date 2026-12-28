@@ -305,11 +305,11 @@ export function SchoolReportAnalyticsPanel({
                   <td className="p-3">
                     <div className="flex flex-wrap gap-3">
                       {invoice.editHref ? (
-                        <Link className="font-black text-primary underline" href={invoice.editHref}>
+                        <Link className="font-black text-primary" href={invoice.editHref}>
                           Edit
                         </Link>
                       ) : null}
-                      <a className="font-black text-primary underline" href={`/api/invoices/${invoice.id}/pdf`} target="_blank">
+                      <a className="font-black text-primary" href={`/api/invoices/${invoice.id}/pdf`} target="_blank">
                         PDF
                       </a>
                     </div>

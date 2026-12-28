@@ -253,7 +253,7 @@ export function ClassPaperMarking({ examId, title, where, names, onClose }: {
                 ? <p className="text-sm text-muted-foreground">Nothing was written.</p>
                 : <p className="whitespace-pre-wrap break-words text-base">{answer.text}</p>}
               {answer.attachments.map((file) => (
-                <a key={file.url} href={file.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">Open {file.name}</a>
+                <a key={file.url} href={file.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary">Open {file.name}</a>
               ))}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {quickMarks(max).map((mark) => (

@@ -109,9 +109,6 @@ export default function NameHealthPanel() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-lg font-black text-foreground">Student Name &amp; Duplicate Health</h3>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Clean script-damaged names, resync phantom registry rows, and merge duplicate accounts keeping the one with results.
-          </p>
         </div>
         <button
           onClick={runScan}

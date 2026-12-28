@@ -987,7 +987,7 @@ export default function CardStudioPage() {
           id:r.id,name:r.full_name||'Unknown',email:r.email||'N/A',roleLabel:'Parent',
           school:r.children?.[0]?.school_name||(r as any).school_name||'Rillcod Technologies',
           badge:r.children?`${r.children.length} child${r.children.length===1?'':'ren'}`:'Parent',
-          gradeLevel:'', sectionClass:'', profileUrl:`${window.location.origin}/dashboard/parent-feedback`,schoolId:null,
+          gradeLevel:'', sectionClass:'', profileUrl:`${window.location.origin}/dashboard/my-children`,schoolId:null,
           isHidden: !!(r as any).is_deleted,
         })));
       } else {

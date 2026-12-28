@@ -276,7 +276,7 @@ export default function DashboardNavigation() {
           ) : (
             <a
               href="/login"
-              className="text-xs font-bold text-primary hover:text-violet-700 dark:hover:text-violet-300 transition-colors underline underline-offset-2"
+              className="text-xs font-bold text-primary hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
             >
               Sign in
             </a>
@@ -526,7 +526,7 @@ export default function DashboardNavigation() {
             icon: ClipboardDocumentListIcon,
           },
           {
-            name: "Communication Delivery",
+            name: "Messages we sent",
             href: "/dashboard/email-log",
             icon: EnvelopeIcon,
           },
@@ -732,6 +732,8 @@ export default function DashboardNavigation() {
             href: "/dashboard/assignments",
             icon: ClipboardDocumentListIcon,
           },
+          { name: "My Projects", href: "/dashboard/projects", icon: RocketLaunchIcon },
+          { name: "Practice Cards", href: "/dashboard/flashcards", icon: AcademicCapIcon },
           { name: "CBT Exams", href: "/dashboard/cbt", icon: CommandLineIcon },
           {
             name: "Live Sessions",
@@ -779,8 +781,8 @@ export default function DashboardNavigation() {
             icon: BellIcon,
           },
           {
-            name: "Support",
-            href: "/dashboard/support",
+            name: "Help and feedback",
+            href: "/dashboard/feedback",
             icon: QuestionMarkCircleIcon,
           },
           {
@@ -796,140 +798,32 @@ export default function DashboardNavigation() {
       case "school":
         return [
           { name: "Dashboard", href: "/dashboard", icon: HomeIcon },
+
           { divider: true, label: "My School" },
-          {
-            name: "School Overview",
-            href: "/dashboard/school-overview",
-            icon: ChartBarIcon,
-          },
-          {
-            name: "Records",
-            href: "/dashboard/records",
-            icon: ClipboardDocumentListIcon,
-          },
-          {
-            name: "My Students",
-            href: "/dashboard/students",
-            icon: UserGroupIcon,
-          },
+          { name: "Learners", href: "/dashboard/students", icon: UserGroupIcon },
           { name: "Classes", href: "/dashboard/classes", icon: UserGroupIcon },
-          {
-            name: "Card Studio & ID Cards",
-            href: "/dashboard/card-studio",
-            icon: CreditCardIcon,
-          },
+          { name: "Timetable", href: "/dashboard/timetable", icon: CalendarDaysIcon },
+          { name: "Scheme of Work", href: "/dashboard/scheme-of-work", icon: CalendarDaysIcon },
+          { name: "Attendance", href: "/dashboard/attendance", icon: ClipboardDocumentCheckIcon },
+          { name: "Live Classes", href: "/dashboard/live-sessions", icon: VideoCameraIcon },
 
-          { divider: true, label: "Schedule" },
-          {
-            name: "Timetable",
-            href: "/dashboard/timetable",
-            icon: CalendarDaysIcon,
-          },
-          {
-            name: "Scheme of Work",
-            href: "/dashboard/scheme-of-work",
-            icon: CalendarDaysIcon,
-          },
-          {
-            name: "Attendance",
-            href: "/dashboard/attendance",
-            icon: ClipboardDocumentCheckIcon,
-          },
-          {
-            name: "Live Sessions",
-            href: "/dashboard/live-sessions",
-            icon: VideoCameraIcon,
-          },
+          { divider: true, label: "Results" },
+          { name: "Report Cards", href: "/dashboard/results", icon: DocumentChartBarIcon },
+          { name: "School Reports", href: "/dashboard/school-reports", icon: PresentationChartLineIcon },
+          { name: "Gradebook", href: "/dashboard/grades", icon: ClipboardDocumentCheckIcon },
+          { name: "Showcase", href: "/dashboard/showcase", icon: SignalIcon },
 
-          { divider: true, label: "Academic" },
-          {
-            name: "Academic Overview",
-            href: "/dashboard/academic",
-            icon: ShieldCheckIcon,
-          },
-          {
-            name: "How It Works",
-            href: "/dashboard/academic/guide",
-            icon: DocumentTextIcon,
-          },
-          {
-            name: "Learner Progress",
-            href: "/dashboard/learner-progress",
-            icon: PresentationChartLineIcon,
-          },
-
-          { divider: true, label: "Reports" },
-          {
-            name: "Student Reports",
-            href: "/dashboard/results",
-            icon: DocumentChartBarIcon,
-          },
-          {
-            name: "Published School Reports",
-            href: "/dashboard/school-reports",
-            icon: PresentationChartLineIcon,
-          },
-          {
-            name: "Gradebook & Outcomes",
-            href: "/dashboard/grades",
-            icon: ClipboardDocumentCheckIcon,
-          },
-          {
-            name: "Grading Guide",
-            href: "/dashboard/grades/waec",
-            icon: DocumentTextIcon,
-          },
-          {
-            name: "Showcase",
-            href: "/dashboard/showcase",
-            icon: SignalIcon,
-          },
-
-          { divider: true, label: "Finance" },
-          {
-            name: "Finance Center",
-            href: "/dashboard/finance",
-            icon: CreditCardIcon,
-          },
-          {
-            name: "School Billing",
-            href: "/dashboard/school-billing",
-            icon: BanknotesIcon,
-          },
+          { divider: true, label: "Money" },
+          { name: "Fees and Invoices", href: "/dashboard/finance", icon: CreditCardIcon },
 
           { divider: true, label: "More" },
-          {
-            name: "Consent Forms",
-            href: "/dashboard/consent-forms",
-            icon: ClipboardDocumentCheckIcon,
-          },
-          {
-            name: "Parents and Children",
-            href: "/dashboard/parent-claims",
-            icon: ShieldCheckIcon,
-          },
-          {
-            name: "WhatsApp Inbox",
-            href: "/dashboard/inbox",
-            icon: ChatBubbleLeftRightIcon,
-          },
-          {
-            name: "WhatsApp Groups",
-            href: "/dashboard/whatsapp-groups",
-            icon: ChatBubbleLeftRightIcon,
-          },
-          {
-            name: "Notifications",
-            href: "/dashboard/notifications",
-            icon: BellIcon,
-          },
-          // Same bounce as the student row: /dashboard/settings is platform
-          // administration and is blocked for partner schools.
-          {
-            name: "My Profile",
-            href: "/dashboard/profile",
-            icon: UserIcon,
-          },
+          { name: "Messages", href: "/dashboard/inbox", icon: ChatBubbleLeftRightIcon },
+          { name: "Forms for Parents", href: "/dashboard/consent-forms", icon: ClipboardDocumentCheckIcon },
+          { name: "ID Cards", href: "/dashboard/card-studio", icon: CreditCardIcon },
+          { name: "Help and feedback", href: "/dashboard/feedback", icon: ChatBubbleLeftRightIcon },
+          { name: "Notifications", href: "/dashboard/notifications", icon: BellIcon },
+          // /dashboard/settings is platform administration and is closed to partner schools.
+          { name: "My Profile", href: "/dashboard/profile", icon: UserIcon },
         ];
 
       // ─────────────────────────────────────────────────────────────────────────
@@ -1003,8 +897,8 @@ export default function DashboardNavigation() {
             icon: BellIcon,
           },
           {
-            name: "Support",
-            href: "/dashboard/support",
+            name: "Help and feedback",
+            href: "/dashboard/feedback",
             icon: QuestionMarkCircleIcon,
           },
           // Parents are on an allow-list that does not include
@@ -1028,7 +922,7 @@ export default function DashboardNavigation() {
 
   const bottomNavByRole: Record<string, string[]> = {
     student: ["Dashboard", "Learning Center", "Assignments", "Grades"],
-    school: ["Dashboard", "Classes", "Finance Center", "WhatsApp Inbox"],
+    school: ["Dashboard", "Classes", "Report Cards", "Messages"],
     admin: ["Dashboard", "Office Center", "People", "Write"],
     teacher: ["Dashboard", "My Classes", "Mark work", "Results"],
     parent: ["Dashboard", "My Children", "Report Cards", "Finance Center"],
@@ -1267,7 +1161,7 @@ export default function DashboardNavigation() {
               >
                 <span className={`relative flex h-8 min-w-12 items-center justify-center rounded-full px-3 transition-colors ${active ? "bg-primary/10 text-primary shadow-sm" : "text-muted-foreground"}`}>
                   <Icon className="w-5 h-5" />
-                  {(name === "WhatsApp Inbox" || name === "Office Center") && unreadCount > 0 && (
+                  {(name === "Messages" || name === "Office Center") && unreadCount > 0 && (
                     <span className="absolute -top-0.5 right-1 h-4 min-w-4 rounded-full bg-brand-red-accent px-1 text-[9px] font-bold leading-4 text-white ring-2 ring-card">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>

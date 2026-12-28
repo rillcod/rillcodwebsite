@@ -15,6 +15,9 @@ import {
 import { GradeBandPicker } from '@/components/classes/GradeBandPicker';
 import { composeClassName, canonicalGrade, type BandGranularity } from '@/lib/classes/naming';
 import { ClassPathwayPicker } from '@/components/classes/ClassPathwayPicker';
+import { toast } from 'sonner';
+import { LessonTimes, putLessonTimes } from '@/components/classes/LessonTimes';
+import { meetingsProblem, type Meeting } from '@/lib/timetable/class-times';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
 import { liveAcademicSession } from '@/lib/reports/academic-period';
 import { areSisterSchools } from '@/lib/schools/sister-school';
@@ -50,6 +53,7 @@ export default function AddClassPage() {
   const [lastTickedId, setLastTickedId] = useState<string | null>(null);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +70,6 @@ export default function AddClassPage() {
     start_date: '',
     end_date: '',
     term_id: '',
-    schedule: '',
     status: 'scheduled',
   });
 
@@ -237,6 +240,8 @@ export default function AddClassPage() {
       setError('Programme, grade, and school are required — the class name is composed from them.');
       return;
     }
+    const timeProblem = meetingsProblem(meetings);
+    if (timeProblem) { setError(`Lesson days: ${timeProblem}`); return; }
     setSaving(true);
     setError(null);
     try {
@@ -255,7 +260,6 @@ export default function AddClassPage() {
         school_id: form.school_id || null,
         max_students: Math.max(parseInt(form.max_students) || 20, selectedStudents.length),
         status: form.status,
-        schedule: form.schedule.trim() || null,
         current_students: selectedStudents.length,
       };
       if (form.start_date) payload.start_date = form.start_date;
@@ -270,6 +274,11 @@ export default function AddClassPage() {
       const classJson = await classRes.json();
       if (!classRes.ok) throw new Error(classJson.error || 'Failed to create class');
       const newClass = classJson.data;
+      if (newClass?.id && meetings.length) {
+        // The class stands either way. Its days can be added on the timetable.
+        const { problem } = await putLessonTimes([{ classId: newClass.id, meetings }]).catch(() => ({ problem: 'No internet.' }));
+        if (problem) toast.error('The class is made, but its lesson days were not saved. Add them on the Timetable page.');
+      }
 
       if (selectedStudents.length > 0 && newClass?.id) {
         const enrollRes = await fetch(`/api/classes/${newClass.id}/enroll`, {
@@ -379,9 +388,6 @@ export default function AddClassPage() {
           <span className="text-xs font-bold text-primary uppercase tracking-widest">New Class</span>
         </div>
         <h1 className="text-3xl font-extrabold text-foreground">Add Class</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Fill in the details below to create a new class and optionally enrol students.
-        </p>
       </div>
 
       {/* Error */}
@@ -435,10 +441,6 @@ export default function AddClassPage() {
               value={form.current_course_id}
               onChange={courseId => set('current_course_id', courseId)}
             />
-            <p className="mt-1.5 text-[10px] text-muted-foreground">
-              This is the default course in Write, and the source the class plan builds from.
-              You can still choose another course from the same programme during result entry.
-            </p>
           </div>
 
           {/* Live view of the class being created — composed automatically, never typed. */}
@@ -548,9 +550,6 @@ export default function AddClassPage() {
                 </option>
               ))}
             </select>
-            <p className="text-[10px] text-muted-foreground mt-1.5">
-              Use this to place the class in the correct term. Attendance, rosters, class plans, and reports follow this term.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -587,14 +586,8 @@ export default function AddClassPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={LABEL}>Schedule</label>
-              <input
-                type="text"
-                value={form.schedule}
-                onChange={e => set('schedule', e.target.value)}
-                placeholder="e.g. Mon / Wed 4:00 PM"
-                className={INPUT}
-              />
+              <label className={LABEL}>Lesson days</label>
+              <LessonTimes value={meetings} onChange={setMeetings} disabled={saving} />
             </div>
             <div>
               <label className={LABEL}>Status</label>

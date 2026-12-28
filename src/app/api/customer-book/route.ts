@@ -1,7 +1,7 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Tables } from '@/types/supabase';
-import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { assertCrmContactAccess, schoolNameNeedlesForCaller, rowMatchesSchoolNames } from '@/lib/crm/scope';
 import { findBookContact, normalizeCrmPhone, repointCrmContactIds } from '@/lib/crm/contact-book';
 import { brandContact } from '@/config/brand';
@@ -29,7 +29,7 @@ function toCsv(rows: Tables<'customer_contact_book'>[]) {
 
 export async function GET(req: NextRequest) {
   try {
-    const { caller, db: admin } = await requireCustomerBookCaller();
+    const { caller, db: admin } = await requireCrmStaff();
     const url = new URL(req.url);
     const role = url.searchParams.get('role') || 'all';
     const source = url.searchParams.get('source') || 'all';
@@ -135,7 +135,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { caller, db: admin } = await requireCustomerBookCaller();
+    const { caller, db: admin } = await requireCrmStaff();
     const body = await req.json().catch(() => ({} as Record<string, unknown>));
     const targetId = typeof body.target_id === 'string' ? body.target_id : '';
     const sourceId = typeof body.source_id === 'string' ? body.source_id : '';
@@ -199,7 +199,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { caller, db: admin } = await requireCustomerBookCaller();
+    const { caller, db: admin } = await requireCrmStaff();
     const body = await req.json().catch(() => ({} as Record<string, unknown>));
     const { full_name, email, phone, role, school_name, class_name } = body as Record<string, string>;
 

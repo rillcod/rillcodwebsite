@@ -248,7 +248,7 @@ export default function GradeSessionPage() {
             <div className="text-center">
                 <XCircleIcon className="w-12 h-12 text-rose-600 dark:text-rose-400 mx-auto mb-4" />
                 <p className="text-muted-foreground">{error || 'Session not found'}</p>
-                <button onClick={() => router.back()} className="mt-4 text-emerald-600 dark:text-emerald-400 font-bold underline">Go Back</button>
+                <button onClick={() => router.back()} className="mt-4 text-emerald-600 dark:text-emerald-400 font-bold">Go Back</button>
             </div>
         </div>
     );

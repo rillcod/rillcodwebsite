@@ -112,6 +112,7 @@ export function QuickClassScoreTable({
     assignments: number | null;
     attendance: number | null;
     projects: number | null;
+    projectsFrom?: string | null;
     attendanceCount?: number;
     attendanceAttended?: number;
     cbtCount: number;
@@ -827,6 +828,10 @@ export function QuickClassScoreTable({
               changed = true;
             }
           }
+          if (ev.projects != null && !updated.practical) {
+            updated.practical = String(ev.projects);
+            changed = true;
+          }
           if (ev.attendance != null && (!updated.attendance)) {
             const val = String(ev.attendance);
             if (updated.attendance !== val) {
@@ -931,7 +936,7 @@ export function QuickClassScoreTable({
       {waitingExams.length > 0 && (
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-2 text-sm">
           <span className="min-w-0 break-words">{waitingExams.map((exam) => `${exam.title}: ${exam.count} to mark`).join('. ')}. Their exam boxes stay empty until then.</span>
-          <Link href={`/dashboard/grades${sessionConfig.class_id ? `?class_id=${sessionConfig.class_id}` : ''}`} className="inline-flex min-h-11 items-center font-bold text-primary underline">Mark them</Link>
+          <Link href={`/dashboard/grades${sessionConfig.class_id ? `?class_id=${sessionConfig.class_id}` : ''}`} className="inline-flex min-h-11 items-center font-bold text-primary">Mark them</Link>
         </p>
       )}
 
@@ -1043,7 +1048,7 @@ export function QuickClassScoreTable({
               setRowFilter('all');
               setSearchQuery('');
             }}
-            className="font-bold text-primary underline"
+            className="font-bold text-primary"
           >
             Show all {students.length}
           </button>
@@ -1082,7 +1087,7 @@ export function QuickClassScoreTable({
                               <button
                                 type="button"
                                 onClick={() => resetRowToPulled(stu.id)}
-                                className="font-bold text-sky-700 dark:text-sky-300 underline"
+                                className="font-bold text-sky-700 dark:text-sky-300"
                               >
                                 Use the marked paper
                               </button>
@@ -1233,7 +1238,7 @@ export function QuickClassScoreTable({
                                 <button
                                   type="button"
                                   onClick={() => resetRowToPulled(stu.id)}
-                                  className="min-h-11 text-sm font-semibold text-primary underline"
+                                  className="min-h-11 text-sm font-semibold text-primary"
                                 >
                                   Use the marked paper
                                 </button>

@@ -144,7 +144,7 @@ function AssignmentsPageInner() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [staffTab, setStaffTab] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState(searchParams?.get('type') || 'all');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [sharing, setSharing] = useState<any | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);

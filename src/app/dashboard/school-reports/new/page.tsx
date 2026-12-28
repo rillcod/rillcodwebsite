@@ -12,7 +12,7 @@ export default function NewSchoolReportPage() {
       <div className="mx-auto max-w-3xl p-8 mobile-page-root">
         <p className="rounded-xl border border-border p-6 text-sm text-muted-foreground">
           Only authorised staff can create school report books.{' '}
-          <Link href="/dashboard/school-reports" className="font-black text-primary underline">
+          <Link href="/dashboard/school-reports" className="font-black text-primary">
             Back to reports
           </Link>
         </p>

@@ -4,7 +4,7 @@ import { modelQueueFor } from "@/lib/ai/model-policy";
 import OpenAI from 'openai';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { geminiGenerateText, hasGeminiKey } from '@/lib/gemini/client';
-import { cloudflareGenerateText, hasCloudflareAi } from '@/lib/ai/cloudflare-ai';
+import { cloudflareGenerateText, cloudflareIsSafe, hasCloudflareAi } from '@/lib/ai/cloudflare-ai';
 import { checkExamMaterialLock } from '@/lib/cbt/exam-material-lock';
 
 const client = new OpenAI({
@@ -63,6 +63,8 @@ export async function POST(req: NextRequest) {
 
     // Anti-cheat exam lockdown: pause AI Study Assistant for ALL student accounts
     // while an official exam is live (teachers and admins are never paused).
+    // Anyone who is not clearly staff gets the learner's helper.
+    let learner = true;
     if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       const admin = createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
         .select('role')
         .eq('id', user.id)
         .maybeSingle();
+      learner = !['admin', 'teacher'].includes(String(callerProfile?.role ?? 'student'));
       const lock = await checkExamMaterialLock(admin, {
         userRole: String(callerProfile?.role ?? 'student'),
       });
@@ -92,8 +95,9 @@ export async function POST(req: NextRequest) {
     const body: StudyChatRequest = await req.json();
     const {
       message, lessonTitle, lessonType, courseTitle, programName, gradeLevel,
-      lessonObjectives, lessonContext, conversationHistory = [], json = false,
+      lessonObjectives, lessonContext, conversationHistory = [], json: wantsJson = false,
     } = body;
+    const json = wantsJson && !learner;
 
     if (!message?.trim()) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
@@ -118,6 +122,21 @@ export async function POST(req: NextRequest) {
 
 Lesson: "${lessonTitle}"
 ${contextLines}`
+      : learner ? `You are a kind coach helping a Nigerian school child think for themselves about their lesson.
+
+Lesson: "${lessonTitle}"
+${contextLines}
+
+HOW YOU HELP:
+- Teach the idea in very simple words, with one small example from everyday life in Nigeria.
+- If they ask you to do their assignment, project, quiz or code for them, do not. Give only the next small step, and show a similar example with different names and numbers.
+- If they already know the right answer, or were told it, explain why it is right.
+- If they show you their work, say one thing that is right, then ask about the part that is not. Do not rewrite it.
+- End with one short question that makes them try something.
+- If you are not sure, say so and tell them to ask their teacher.
+- Never ask for a full name, phone number, address, password or photo. If they seem sad or in danger, tell them to speak to a parent or teacher today.
+- If they ask about something else, bring them back to the lesson kindly.
+- 40 to 120 words. Short sentences. Use **bold** for a key word and \`-\` for a short list. Put code in a fenced block. Never write raw HTML.`
       : `You are a friendly, encouraging STEM tutor at Rillcod Technologies helping a Nigerian student understand their current lesson.
 
 Lesson: "${lessonTitle}"
@@ -141,6 +160,19 @@ FORMATTING — your reply is rendered as Markdown, so use it:
 - Never write raw HTML.`;
 
     const history = conversationHistory.slice(-HISTORY_TURNS);
+
+    // A child's words go to one place only, and both the question and the reply are checked first.
+    if (learner) {
+      const resting = () => NextResponse.json({ error: 'The helper is resting. Read the lesson once more, then ask your teacher.' }, { status: 503 });
+      const asked = message.trim().slice(0, 2000);
+      const safe = await cloudflareIsSafe(asked);
+      if (safe === null) return resting();
+      if (!safe) return NextResponse.json({ reply: 'I cannot help with that one. If something is worrying you, please speak to a parent or your teacher today. What would you like to know about this lesson?' });
+      const said = history.slice(-8).map(m => `${m.role === 'user' ? 'Child' : 'Coach'}: ${String(m.content).slice(0, 1200)}`).join('\n\n');
+      const answer = await cloudflareGenerateText(systemPrompt, [lessonContext ? `LESSON NOTES:\n${lessonContext.slice(0, 12_000)}` : '', said ? `SO FAR:\n${said}` : '', `THE CHILD ASKS:\n${asked}`].filter(Boolean).join('\n\n'), { maxTokens: 700, temperature: 0.5, signal: AbortSignal.timeout(45_000) }).catch(() => null);
+      if (!answer?.text || (await cloudflareIsSafe(asked, answer.text)) !== true) return resting();
+      return NextResponse.json({ reply: answer.text, model: answer.model, source: 'cloudflare' });
+    }
 
     // ── Free direct Gemini first ─────────────────────────────────────────────
     // Large context window, free tier, and thinking enabled for better reasoning.

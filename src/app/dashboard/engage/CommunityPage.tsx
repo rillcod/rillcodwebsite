@@ -514,7 +514,7 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
                                 <CodeEditor value={post.code_snippet} language={(post.language as Language) || 'python'} height={150} readOnly showHeader={false} />
                               </div>
                               <button onClick={() => setExpandedCode(p => { const n = new Set(p); n.delete(post.id); return n; })}
-                                className="text-xs text-muted-foreground hover:text-foreground mt-1.5 underline">
+                                className="text-xs text-muted-foreground hover:text-foreground mt-1.5 font-semibold">
                                 Hide code
                               </button>
                             </div>

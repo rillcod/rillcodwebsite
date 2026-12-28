@@ -20,7 +20,10 @@ import { ActivityBook } from '@/components/curriculum/ActivityBook';
 export interface SchemeStaff {
   office: boolean;
   start: string | null;
+  /** Different lessons in one week: one, except for an intensive course. */
   sessions: number;
+  /** How often the class meets in a week, from the timetable. */
+  periods?: number;
   /** Every lesson recorded as held, and the register it came from. */
   held: HeldLesson[];
   termStart: string | null;

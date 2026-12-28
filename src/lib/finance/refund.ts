@@ -17,6 +17,8 @@ export async function finalizeFullRefund(
   });
   if (error) return financeFail('db_error', `Refund could not be finalized atomically: ${error.message}`);
   const result = (data || {}) as Record<string, unknown>;
+  const { dropOnlinePayment } = await import('./online-payment');
+  await dropOnlinePayment(db, input.transactionId);
   const effects = [result.already_refunded ? 'refund_reused' : 'payment_refunded'];
   const warnings: string[] = [];
   if (result.invoice_id) {

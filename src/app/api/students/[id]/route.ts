@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -36,6 +37,7 @@ export async function PATCH(
     if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
         return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     const { id } = await context.params;
     const body = await req.json();
@@ -178,6 +180,7 @@ export async function DELETE(
     if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
         return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
+    if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
     const { id } = await context.params;
     const admin = adminClient();

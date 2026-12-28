@@ -25,7 +25,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     .select('id, role, school_id')
     .eq('id', user.id)
     .single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['admin', 'teacher'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

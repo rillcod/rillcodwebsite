@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getBoolSetting } from '@/lib/server/app-settings';
 import { buildEngagementSnapshot, levelFor } from '@/lib/engagement/snapshot';
 
 async function getUser() {
@@ -62,10 +63,12 @@ export async function GET(request: Request) {
   }
 
   // Individual user points + transaction history
-  const [pointsRes, txRes, snapshot] = await Promise.all([
+  const [pointsRes, txRes, snapshot, badges, showPoints] = await Promise.all([
     db.from('user_points').select('*').eq('portal_user_id', userId).maybeSingle(),
     db.from('point_transactions').select('*').eq('portal_user_id', userId).order('created_at', { ascending: false }).limit(20),
     buildEngagementSnapshot(db as any, userId),
+    db.from('student_badges').select('badge_key, badge_label, badge_icon, earned_at').eq('student_id', userId).order('earned_at', { ascending: false }),
+    getBoolSetting(db as any, 'lms_gamification_enabled', true),
   ]);
 
   return NextResponse.json({
@@ -74,6 +77,8 @@ export async function GET(request: Request) {
     // Level, next step, skills and milestones — all from lib/engagement, so this
     // route never decides any of it for itself.
     engagement: snapshot,
+    badges: badges.data ?? [],
+    showPoints,
   });
 }
 

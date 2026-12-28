@@ -13,6 +13,7 @@
  * published timetable is still the spine for attendance.
  */
 
+import { lessonsInWeek } from "@/lib/academic/week-periods";
 import { canonicalMeetingSession } from "@/lib/academic/session-identity";
 
 export type ProgrammeStanding = "optional" | "compulsory";
@@ -388,16 +389,13 @@ export function keepRillcodTeachingWeeks(
   );
 }
 
-/** Split one curriculum week into the class meetings that school cadence uses. */
+/** The lessons each week needs. A second weekly period is project time, so it never makes a second lesson. */
 export function expandPlanWeeksForMeetings<T extends Record<string, unknown>>(
   weeks: T[] | null | undefined,
   sessionsPerWeek: number,
 ): Array<T & { session?: number; session_number?: number }> {
   const rows = Array.isArray(weeks) ? weeks : [];
-  const rawCadence = Number(sessionsPerWeek);
-  const spw = Number.isFinite(rawCadence)
-    ? Math.max(1, Math.min(7, Math.floor(rawCadence)))
-    : 1;
+  const spw = lessonsInWeek(rows, sessionsPerWeek);
   if (spw === 1 || rows.length === 0) return rows;
   const firstWeek = Number(rows[0]?.week);
   const sameWeekCount = rows.filter((row) => Number(row.week) === firstWeek).length;

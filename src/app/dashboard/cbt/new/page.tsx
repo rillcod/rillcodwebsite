@@ -1032,7 +1032,7 @@ export default function NewExamPage() {
                 <button
                   type="button"
                   onClick={clearSavedDraft}
-                  className="underline font-black hover:text-foreground"
+                  className="font-black hover:text-foreground text-primary"
                 >
                   Clear draft
                 </button>

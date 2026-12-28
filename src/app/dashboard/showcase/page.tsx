@@ -65,7 +65,6 @@ export default function ShowcasePage() {
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 mobile-page-root">
       <header>
         <h1 className="text-2xl font-bold text-foreground">Showcase</h1>
-        <p className="mt-1 text-[15px] text-foreground">Films, websites and class photos. What is online can be seen by anyone on the public page.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
           {canAdd && !adding && ([['class', 'Add a class photo or video'], ['film', 'Add a film']] as const).map(([kind, words]) => <button key={kind} type="button" onClick={() => { setAdding(kind); setNote(''); }} className="min-h-11 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground">{words}</button>)}
           <Link href="/student-projects#made" target="_blank" className={LINK}>See the public page</Link>

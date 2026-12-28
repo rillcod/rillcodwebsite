@@ -129,7 +129,7 @@ export function AutoFillLearnerContext({
       <div className="rounded-2xl border border-dashed border-border bg-muted/10 p-4">
         <p className="text-sm font-bold text-foreground">No report yet for this learner + course</p>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          Auto-fill creates a draft from CBT, assignments, and attendance. Use Write only if you want to type scores yourself.
+          Fill it from marked work, or type the scores.
         </p>
       </div>
     );
@@ -157,19 +157,19 @@ export function AutoFillLearnerContext({
         </div>
         {noEvidence ? (
           <p className="max-w-sm text-xs leading-5 text-amber-900 dark:text-amber-100">
-            Auto-fill ran but found no class work for this term. Record evidence first, refresh the draft, or type scores in Write.
+            No marked work was found for this term. Please type the scores.
           </p>
         ) : report.calculation_mode === 'manual' ? (
           <p className="max-w-sm text-xs leading-5 text-emerald-800 dark:text-emerald-200">
-            Scores were typed. Auto-fill will not overwrite them — continue in Write.
+            The scores were typed, so they stay as they are.
           </p>
         ) : report.is_published ? (
           <p className="max-w-sm text-xs leading-5 text-muted-foreground">
-            This report is published. Open Publish to view or unpublish before refreshing scores.
+            This report is published. Take it back first to change it.
           </p>
         ) : (
           <p className="max-w-sm text-xs leading-5 text-sky-900 dark:text-sky-100">
-            Draft filled from class evidence. Review in Write, then Publish when ready.
+            Filled from marked work. Check it, then publish.
           </p>
         )}
       </div>

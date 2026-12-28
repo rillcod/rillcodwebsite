@@ -39,7 +39,6 @@ export function ClassRangeEditor({ classId, initialRange, canEdit }: {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
         <div className="flex-1">
           <p className="text-sm font-black text-foreground">Class grade coverage</p>
-          <p className="mb-2 text-xs text-muted-foreground">Change only the orderly grade/range. School and programme naming stay controlled.</p>
           <GradeBandPicker
             grade={grade}
             onChange={({ grade: next, granularity: mode }) => { setGrade(next); setGranularity(mode); }}

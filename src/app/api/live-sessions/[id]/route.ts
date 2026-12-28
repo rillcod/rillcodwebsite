@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient, createEngagementAdminClient as adminClient } from '@/lib/supabase/admin';
 import {
@@ -60,6 +61,7 @@ export async function PATCH(
 ) {
   const caller = await requireStaff();
   if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
   const { id } = await context.params;
   const body = await request.json();
@@ -164,6 +166,7 @@ export async function DELETE(
 ) {
   const caller = await requireStaff();
   if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (caller.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
   const { id } = await context.params;
   const admin = adminClient();

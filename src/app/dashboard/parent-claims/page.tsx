@@ -308,20 +308,21 @@ export default function ParentClaimsAuditPage() {
         <button
           type="button"
           onClick={() => { if (tab === 'audit') void load(); else if (tab === 'unlinked') void loadUnlinked(); else if (tab === 'links') void loadLinks(); else setTurn((n) => n + 1); }}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border text-xs font-black uppercase tracking-widest hover:bg-muted"
+          className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted"
         >
           <ArrowPathIcon className={`w-4 h-4 ${loading || linksLoading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
       </header>
 
-      <div className="flex flex-wrap gap-2 border-b border-border pb-1">
+      <div role="group" aria-label="Show" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-4">
         {(['board', 'links', 'unlinked', 'audit'] as const).map(t => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`px-4 py-2 text-xs font-black uppercase tracking-widest rounded-t-lg ${tab === t ? 'bg-card border border-border border-b-transparent text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            aria-pressed={tab === t}
+            className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${tab === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           >
             {t === 'board' ? 'Progress' : t === 'audit' ? 'Everything that happened' : t === 'unlinked' ? 'Learners with no parent' : 'Joined families'}
           </button>

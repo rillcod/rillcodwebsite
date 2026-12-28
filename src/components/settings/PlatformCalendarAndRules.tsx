@@ -124,7 +124,7 @@ export function PlatformCalendarAndRules({ schoolId, isAdmin }: { schoolId: stri
         </div>
         {failed && (
           <p className="text-sm text-rose-700 dark:text-rose-300">
-            The dates could not be loaded. <button type="button" onClick={() => void load()} className="font-bold underline">Try again</button>
+            The dates could not be loaded. <button type="button" onClick={() => void load()} className="font-bold text-primary">Try again</button>
           </p>
         )}
         {TERMS.map((n) => (
@@ -205,7 +205,7 @@ function PlatformRules() {
   if (failed) {
     return (
       <p className="p-4 text-sm text-rose-700 dark:text-rose-300">
-        The rules could not be loaded. <button type="button" onClick={() => void load()} className="font-bold underline">Try again</button>
+        The rules could not be loaded. <button type="button" onClick={() => void load()} className="font-bold text-primary">Try again</button>
       </p>
     );
   }

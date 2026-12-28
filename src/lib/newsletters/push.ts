@@ -1,3 +1,4 @@
+import { brandContact } from '@/config/brand';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { renderMarkdown } from '@/lib/newsletter-markdown';
@@ -138,7 +139,7 @@ export async function deliverNewsletter(
       const title = (nl as any)?.title || 'Rillcod Technologies Newsletter';
       // The same headings, lists and links as the page itself.
       const bodyHtml = renderMarkdown(String((nl as any)?.content || ''));
-      const portalUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://academy.rillcod.com') + '/dashboard/newsletters';
+      const portalUrl = `${brandContact.siteUrl}/dashboard/newsletters`;
       // Only recipients with a real inbox (student @rillcod logins have none).
       const recipients: { name: string; email: string }[] = [];
       for (const ids of chunk(userIds, 300)) {
@@ -176,7 +177,7 @@ export async function deliverNewsletter(
 export async function publishDueNewsletters(admin: AnySupabase): Promise<{ count: number }> {
   const { data: due } = await admin
     .from('newsletters')
-    .select('id, author_id, scheduled_target, scheduled_send_email, purpose')
+    .select('id, author_id, scheduled_target, scheduled_send_email, purpose, school_id')
     .eq('status', 'scheduled')
     .lte('scheduled_for', new Date().toISOString())
     .limit(50);
@@ -185,7 +186,8 @@ export async function publishDueNewsletters(admin: AnySupabase): Promise<{ count
   for (const nl of due ?? []) {
     const { data: author } = await admin.from('portal_users')
       .select('id, role, school_id').eq('id', (nl as any).author_id).maybeSingle();
-    const scope = author ? await authorSchoolScope(admin, author as any) : null;
+    const oneSchool = (author as any)?.role === 'admin' ? (nl as any).school_id as string | null : null;
+    const scope = oneSchool ? [oneSchool] : author ? await authorSchoolScope(admin, author as any) : null;
     const target = ((nl as any).scheduled_target || 'all') as NewsletterTarget;
     const purpose = ((nl as any).purpose || 'service') as 'marketing' | 'service' | 'retention';
     const audienceIds = purpose === 'marketing' ? await resolveRecipients(admin, { target, schoolScope: scope, purpose: 'service' }) : [];

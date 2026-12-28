@@ -18,7 +18,7 @@ export async function POST(req: Request) {
       .eq('id', user.id)
       .single();
 
-    if (!profile || !['admin', 'teacher', 'school'].includes(profile.role)) {
+    if (!profile || !['admin', 'teacher'].includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

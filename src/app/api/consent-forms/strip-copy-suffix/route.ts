@@ -23,7 +23,7 @@ export async function POST() {
   const { data: profile } = await (sb as any)
     .from('portal_users').select('role, school_id').eq('id', user.id).single();
 
-  if (!profile || !['admin', 'teacher', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

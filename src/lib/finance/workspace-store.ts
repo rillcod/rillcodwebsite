@@ -89,7 +89,7 @@ async function loadOne(db: Db, key: string): Promise<{ row: any | null; error?: 
  */
 export async function writeWorkspaceRecord(
   db: Db,
-  input: { parsed: ParsedWorkspaceKey; payload: unknown; baseRevision: number | null; actorId: string },
+  input: { parsed: ParsedWorkspaceKey; payload: unknown; baseRevision: number | null; /** Null when the system wrote it, like a payment made online. */ actorId: string | null },
 ): Promise<WriteResult> {
   const { parsed, actorId, payload } = input;
   if (payload === undefined) return { ok: false, status: 400, error: 'payload is required' };

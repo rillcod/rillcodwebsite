@@ -33,7 +33,6 @@ export function ClassPathwayPicker({ enrollmentType, offeringId, programmeId, sc
           <option value="special">Special Programme</option>
           <option value="in_person">In-person Programme</option>
         </select>
-        <span className="mt-1.5 block text-[10px] font-normal">Registration decides each learner's pathway. Only matching learners can join.</span>
       </label>
       <label className="text-xs font-bold text-muted-foreground">
         Academic pathway
@@ -41,7 +40,6 @@ export function ClassPathwayPicker({ enrollmentType, offeringId, programmeId, sc
           <option value="">{enrollmentType === 'school' ? 'Match Regular School automatically' : 'Select the exact pathway…'}</option>
           {compatible.map(pathway => <option key={pathway.id} value={pathway.id}>{pathway.title}</option>)}
         </select>
-        <span className="mt-1.5 block text-[10px] font-normal">Online and Special classes keep their own curriculum direction.</span>
       </label>
     </div>
   );

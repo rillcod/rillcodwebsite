@@ -9,7 +9,7 @@ import { NewsletterEditor, type NewsletterDraft } from '@/components/newsletters
 import { NewsletterList } from '@/components/newsletters/NewsletterList';
 import { NewsletterPrintSheet } from '@/components/newsletters/NewsletterPrintSheet';
 import { NewsletterSendSheet } from '@/components/newsletters/NewsletterSendSheet';
-import { PLAIN, showDate, type Newsletter } from '@/components/newsletters/types';
+import { newsLink, PLAIN, PRIMARY, showDate, type Newsletter } from '@/components/newsletters/types';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { SpeakerWaveIcon } from '@/lib/icons';
@@ -26,7 +26,7 @@ export default function NewslettersPage() {
   const [items, setItems] = useState<Newsletter[]>([]);
   const [loading, setLoading] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean; share?: string | null } | null>(null);
   const [view, setView] = useState<View>({ kind: 'list' });
   const [sending, setSending] = useState<Newsletter | null>(null);
   const [printing, setPrinting] = useState<{ title: string; content: string; date?: string | null } | null>(null);
@@ -110,9 +110,10 @@ export default function NewslettersPage() {
           description={canWrite ? 'Write, print and send news to families, teachers and schools.' : 'News from your school and Rillcod.'} />
       )}
       {notice && view.kind === 'list' && (
-        <p role="status" className={`mb-4 rounded-xl border px-4 py-3 text-sm font-medium ${notice.bad ? 'border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-100' : 'border-emerald-600/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100'}`}>
+        <div role="status" className={`mb-4 rounded-xl border px-4 py-3 text-sm font-medium ${notice.bad ? 'border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-100' : 'border-emerald-600/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100'}`}>
           {notice.text}
-        </p>
+          {notice.share && <a href={notice.share} target="_blank" rel="noopener noreferrer" className={`${PRIMARY} mt-3 flex sm:inline-flex sm:ml-3 sm:mt-0`}>Share in the WhatsApp group</a>}
+        </div>
       )}
 
       {view.kind === 'list' && (
@@ -141,9 +142,10 @@ export default function NewslettersPage() {
       )}
 
       {sending && (
-        <NewsletterSendSheet newsletter={sending} onClose={() => setSending(null)} onSent={(message) => {
+        <NewsletterSendSheet newsletter={sending} onClose={() => setSending(null)} onSent={(message, sentTo) => {
+          const share = sentTo ? newsLink({ ...sending, status: 'published', scheduled_target: sentTo }) : null;
           setSending(null);
-          setNotice({ text: message });
+          setNotice({ text: message, share });
           setView({ kind: 'list' });
           void load();
           officeChanged?.('newsletters');

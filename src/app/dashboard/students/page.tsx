@@ -1022,7 +1022,6 @@ export default function StudentsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Students</h1>
-            <p className="text-sm text-muted-foreground">Tap a name to see everything and act on it.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {canManage && <Link href="/dashboard/classes" className={PLAIN_BUTTON}>Add many in a class</Link>}
@@ -1157,7 +1156,7 @@ export default function StudentsPage() {
                           </div>
                         )}
 
-                        {!enrolled && s.status === 'approved' && !s.user_id && (activatePending?.id === s.id ? (
+                        {canManage && !enrolled && s.status === 'approved' && !s.user_id && (activatePending?.id === s.id ? (
                           <div className="flex flex-wrap items-end gap-2">
                             <label className="min-w-48 flex-1 space-y-1 font-semibold text-foreground">Class (you can choose later)
                               <select value={activateClassId} onChange={(e) => setActivateClassId(e.target.value)} className={`${FIELD} font-normal`}>
@@ -1171,7 +1170,7 @@ export default function StudentsPage() {
                         ) : <button type="button" onClick={() => openActivatePicker(s)} disabled={activating === s.id} className={MAIN_BUTTON}>{activating === s.id ? 'Making…' : 'Make login'}</button>)}
 
                         <div className="flex flex-wrap gap-2">
-                          {(!enrolled || canManage) && <button type="button" onClick={() => enrolled ? setEditEnrolledStudent(s) : startEdit(s)} className={PLAIN_BUTTON}>Edit</button>}
+                          {canManage && <button type="button" onClick={() => enrolled ? setEditEnrolledStudent(s) : startEdit(s)} className={PLAIN_BUTTON}>Edit</button>}
                           {canManage && <button type="button" onClick={() => setLinkParentTarget(s)} className={PLAIN_BUTTON}>{s.parent_email ? 'Edit parent' : 'Add parent'}</button>}
                           {account && <button type="button" onClick={() => void handlePrintLoginSlip(s)} className={PLAIN_BUTTON}>Print card</button>}
                           {account && profile?.role === 'admin' && <Link href={`/dashboard/records?type=Student&q=${encodeURIComponent(s.email || s.student_email || s.full_name || '')}`} className={PLAIN_BUTTON}>Login and password</Link>}
@@ -1179,7 +1178,7 @@ export default function StudentsPage() {
                           {enrolled && canManage && <button type="button" onClick={() => { setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student', email: s.email ?? '' }); }} className={PLAIN_BUTTON}>New password</button>}
                           {!enrolled && <Link href={`/dashboard/students/${s.id}/report`} className={PLAIN_BUTTON}>Report</Link>}
                           {(s.parent_email || (enrolled && s.email)) && <a href={`mailto:${s.parent_email || s.email}`} className={PLAIN_BUTTON}>{s.parent_email ? 'Email parent' : 'Email learner'}</a>}
-                          {(!enrolled || canManage) && <button type="button" disabled={deleting === s.id} onClick={() => enrolled ? handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student') : handleDeleteStudent(s.id)} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === s.id ? 'Deleting…' : 'Delete'}</button>}
+                          {canManage && <button type="button" disabled={deleting === s.id} onClick={() => enrolled ? handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student') : handleDeleteStudent(s.id)} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === s.id ? 'Deleting…' : 'Delete'}</button>}
                         </div>
                       </div>
                     )}

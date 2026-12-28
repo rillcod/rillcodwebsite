@@ -211,7 +211,7 @@ function LessonPlansPageInner() {
     term: "",
     term_start: "",
     term_end: "",
-    sessions_per_week: "5",
+    sessions_per_week: "1",
     status: "draft",
   });
   const [savingEdit, setSavingEdit] = useState(false);
@@ -238,7 +238,7 @@ function LessonPlansPageInner() {
     school_id: "",
     term_start: "",
     term_end: "",
-    sessions_per_week: "5",
+    sessions_per_week: "1",
     curriculum_version_id: qpCurriculumId ?? "",
   });
 
@@ -406,7 +406,7 @@ function LessonPlansPageInner() {
       school_id: "",
       term_start: "",
       term_end: "",
-      sessions_per_week: "5",
+      sessions_per_week: "1",
       curriculum_version_id: "",
     });
     setAutoClassMatch(true);
@@ -884,7 +884,7 @@ function LessonPlansPageInner() {
       term: termLabel,
       term_start: plan.term_start ?? "",
       term_end: plan.term_end ?? "",
-      sessions_per_week: String(plan.sessions_per_week ?? "5"),
+      sessions_per_week: String(plan.sessions_per_week ?? "1"),
       status: plan.status ?? "draft",
     });
   }

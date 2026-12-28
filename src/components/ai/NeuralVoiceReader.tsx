@@ -129,7 +129,7 @@ export default function NeuralVoiceReader({ parts, title, isOpen, onClose }: { p
         <button type="button" className={FLAT} disabled={at >= parts.length - 1} onClick={() => (going ? void play(at + 1) : setAt(at + 1))}>Next</button>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
-        <div role="group" aria-label="Voice" className="flex">{VOICES.map((item) => <button key={item.id} type="button" aria-pressed={voice === item.id} onClick={() => { setVoice(item.id); keep({ voice: item.id }); own.current = false; if (going) void play(at, item.id); }} className={`${FLAT} ${voice === item.id ? 'underline decoration-2 underline-offset-4' : '!text-muted-foreground'}`}>{item.name}</button>)}</div>
+        <div role="group" aria-label="Voice" className="flex">{VOICES.map((item) => <button key={item.id} type="button" aria-pressed={voice === item.id} onClick={() => { setVoice(item.id); keep({ voice: item.id }); own.current = false; if (going) void play(at, item.id); }} className={`${FLAT} ${voice === item.id ? ' text-primary font-semibold' : '!text-muted-foreground'}`}>{item.name}</button>)}</div>
         <button type="button" className={FLAT} onClick={() => { const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(next); keep({ speed: next }); if (own.current && going) void play(at, voice, next); else if (audio.current) audio.current.playbackRate = next; }}>{speed === 1 ? 'Normal speed' : speed < 1 ? 'Slower' : 'Faster'}</button>
       </div>
     </section>

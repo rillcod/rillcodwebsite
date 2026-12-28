@@ -125,7 +125,7 @@ describe("automatic generation route contract", () => {
 });
 
 describe("planMeetingsForSweep", () => {
-  it("expands a twice-a-week school into Class 1 then Class 2", () => {
+  it("makes one lesson a week for a class that meets twice", () => {
     expect(
       planMeetingsForSweep({
         planWeeks: [{ week: 1, topic: "Loops" }, { week: 2, topic: "Lists" }],
@@ -133,9 +133,7 @@ describe("planMeetingsForSweep", () => {
       }),
     ).toEqual([
       { week: 1, session: 1 },
-      { week: 1, session: 2 },
       { week: 2, session: 1 },
-      { week: 2, session: 2 },
     ]);
   });
 });
@@ -233,10 +231,10 @@ describe("decideSweepTargets", () => {
     ).toEqual([1, 2, 3]);
   });
 
-  it("prepares Class 2 after Class 1, and does not skip ahead", () => {
+  it("prepares the second lesson of an intensive week before the next week", () => {
     const meetings = planMeetingsForSweep({
       planWeeks: [{ week: 1, topic: "A" }, { week: 2, topic: "B" }],
-      sessionsPerWeek: 2,
+      sessionsPerWeek: 3,
     });
     expect(
       decideSweepTargets({

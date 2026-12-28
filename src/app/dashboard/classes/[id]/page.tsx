@@ -5,6 +5,7 @@ import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -28,9 +29,7 @@ import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, isClosedClass, SINGLE_GRADES } from '@/lib/classes/naming';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
-import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
 import { ClassAssessmentResultsHub } from '@/components/classes/ClassAssessmentResultsHub';
-import { ClassBroadcastModal } from '@/components/classes/ClassBroadcastModal';
 import { fetchActionJson, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
@@ -43,19 +42,27 @@ import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
 import { ClassParents } from '@/components/classes/ClassParents';
+import { ReturningLearners } from '@/components/classes/ReturningLearners';
+import { askIfStillHere, sayNames } from '@/lib/classes/returning-words';
 import { ClassMissingDetails } from '@/components/classes/ClassMissingDetails';
-import { AddLearnersWindow } from '@/components/classes/AddLearnersWindow';
 import type { CarryOver } from '@/components/classes/AddLearners';
-import { ClassworkMarks } from '@/components/classes/ClassworkMarks';
-import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
-import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
-import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
 import { toast } from 'sonner';
 import { GradeSelect } from '@/components/classes/GradeSelect';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
-import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { printBlankClassMarkSheet } from '@/lib/reports/office-printables';
+
+const Opening = () => <p role="status" className="p-4 text-sm text-muted-foreground">Opening…</p>;
+// Each of these is fetched when it is first opened, so the class itself shows sooner.
+const AddLearnersWindow = dynamic(() => import('@/components/classes/AddLearnersWindow').then((m) => m.AddLearnersWindow), { loading: Opening });
+const ClassworkMarks = dynamic(() => import('@/components/classes/ClassworkMarks').then((m) => m.ClassworkMarks), { loading: Opening });
+const ClassListMaker = dynamic(() => import('@/components/classes/ClassListMaker').then((m) => m.ClassListMaker), { loading: Opening });
+const ClassIntakeAndSessionPanel = dynamic(() => import('@/components/classes/ClassIntakeAndSessionPanel').then((m) => m.ClassIntakeAndSessionPanel), { loading: Opening });
+const ClassTeachingWorkspace = dynamic(() => import('@/components/classes/ClassTeachingWorkspace').then((m) => m.ClassTeachingWorkspace), { loading: Opening });
+const ClassBroadcastModal = dynamic(() => import('@/components/classes/ClassBroadcastModal').then((m) => m.ClassBroadcastModal), { loading: Opening });
+const ClassCredentialsSheetCard = dynamic(() => import('@/components/classes/ClassCredentialsSheetCard').then((m) => m.ClassCredentialsSheetCard), { loading: Opening });
+const AddStudentModal = dynamic(() => import('@/features/students/components/AddStudentModal').then((m) => m.AddStudentModal), { loading: Opening });
+
 // Turn an enroll PUT response into a human message about students that were NOT added,
 // so a silent school-boundary / other-teacher drop never looks like a successful add.
 function enrollSkipMessage(json: any, requested: number): string | null {
@@ -71,7 +78,9 @@ function enrollSkipMessage(json: any, requested: number): string | null {
   return lines.join('\n');
 }
 
-const ROSTER_MENU_ITEM = 'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50';
+// Every job on this page is a button in plain sight. Green is the main job, white is any other.
+const JOB = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-left text-sm font-semibold text-foreground transition-colors hover:border-primary/50 disabled:opacity-50';
+const MAIN_JOB = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50';
 
 export default function ClassDetailPage() {
   const params = useParams();
@@ -256,7 +265,6 @@ export default function ClassDetailPage() {
   const [assignmentsOpen, setAssignmentsOpen] = useState(true);
   const [cbtOpen, setCbtOpen] = useState(true);
   const [deletingAssessmentId, setDeletingAssessmentId] = useState<string | null>(null);
-  const [showRosterActions, setShowRosterActions] = useState(false);
   const [showWithdrawnList, setShowWithdrawnList] = useState(false);
   const [expandedStudentIds, setExpandedStudentIds] = useState<Set<string>>(new Set());
   const toggleStudentExpanded = (studentId: string) => {
@@ -321,6 +329,24 @@ export default function ClassDetailPage() {
     setError(null);
     const supabase = createClient();
     let classLoaded = false;
+    // Asked for together with the class itself, so the list does not wait for it.
+    const wantsStudents = activeOperation !== 'teaching';
+    const early = <T,>(ask: Promise<T>) => { ask.catch(() => {}); return ask; };
+    const studentsEarly = wantsStudents
+      ? early(fetchActionJson<{
+        students: any[];
+        former_students: any[];
+        current_session?: string;
+        report_indicator_enabled: boolean;
+        paste_claim_enabled: boolean;
+        error: string;
+      }>(
+        `/api/classes/${id}/students${activeOperation === 'roster' || activeOperation === 'assessment' ? '' : '?light=1'}`,
+        { cache: 'no-store' },
+        'Student records are taking longer than expected. Please retry this work area.',
+        30_000,
+      ))
+      : null;
     try {
       const [clsJson, sessRes] = await Promise.all([
         (async () => {
@@ -364,20 +390,7 @@ export default function ClassDetailPage() {
         setOperationLoadState('loading');
         setOperationLoadError(null);
         const isRosterWork = activeOperation === 'roster';
-        const needsReportCoverage = isRosterWork || activeOperation === 'assessment';
-        const studentPromise = fetchActionJson<{
-          students: any[];
-          former_students: any[];
-          current_session?: string;
-          report_indicator_enabled: boolean;
-          paste_claim_enabled: boolean;
-          error: string;
-        }>(
-          `/api/classes/${id}/students${needsReportCoverage ? '' : '?light=1'}`,
-          { cache: 'no-store' },
-          'Student records are taking longer than expected. Please retry this work area.',
-          30_000,
-        );
+        const studentPromise = studentsEarly!;
         const destinationPromise = isRosterWork
           ? fetchActionJson<{ data: any[]; error: string }>(
             `/api/classes?mine=true${clsData.school_id ? `&school_id=${clsData.school_id}` : ''}`,
@@ -972,28 +985,21 @@ export default function ClassDetailPage() {
    * Teachers no longer have to open a multi-step modal just to bring last
    * session's students into the new session.
    */
-  const confirmAllReturningNow = async (promoteOneGrade: boolean) => {
+  const confirmStillHere = async (ids: string[]) => {
     if (!id || savingSessionConfirm) return;
     const targets = currentTermStudents.filter(
-      (s: any) => s.session_status === 'carryover_unconfirmed',
+      (s: any) => s.session_status === 'carryover_unconfirmed' && ids.includes(s.id),
     );
     if (targets.length === 0) return;
+    if (targets.length > 1 && !window.confirm(`Keep these ${targets.length} learners in ${cls?.name || 'this class'} for ${currentSessionLabel}?\n\n${targets.map((s: any) => s.full_name).join(', ')}`)) return;
     setSavingSessionConfirm(true);
     setSessionConfirmNotice(null);
     try {
       const fallbackGrade = defaultEntryGradeForClass() || '';
       const updates: Array<{ studentId: string; grade: string }> = [];
-      const previousSnapshot: Array<{ studentId: string; grade: string }> = [];
       for (const s of targets) {
-        const cur = (canonicalGrade(s.grade) || s.grade || '').trim();
-        const promoted = promoteOneGrade ? (nextStepGradeLabel(cur) || cur) : cur;
-        const targetG = promoted || fallbackGrade;
-        if (targetG) {
-          updates.push({ studentId: s.id, grade: targetG });
-          if (cur && cur !== targetG) {
-            previousSnapshot.push({ studentId: s.id, grade: cur });
-          }
-        }
+        const grade = (canonicalGrade(s.grade) || s.grade || '').trim() || fallbackGrade;
+        if (grade) updates.push({ studentId: s.id, grade });
       }
       if (updates.length === 0) {
         openSessionConfirm();
@@ -1010,17 +1016,13 @@ export default function ClassDetailPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not confirm returning students');
-      if (previousSnapshot.length > 0) {
-        setLastSavedGradeSnapshot(previousSnapshot);
-      }
       setSessionConfirmNotice({
-        summary: promoteOneGrade
-          ? `Promoted & confirmed ${json.updatedCount ?? updates.length} returning student${updates.length === 1 ? '' : 's'} for ${currentSessionLabel}.`
-          : `Confirmed ${json.updatedCount ?? updates.length} returning student${updates.length === 1 ? '' : 's'} for ${currentSessionLabel}.`,
+        summary: `${sayNames(targets.map((s: any) => s.full_name))} ${targets.length === 1 ? 'is' : 'are'} in this class for ${currentSessionLabel}.`,
         added: [],
         errors: [],
       });
-      await fetchData();
+      setEnrollments((prev) => prev.map((s: any) => (ids.includes(s.id) ? { ...s, session_status: 'confirmed_current' } : s)));
+      void refreshRosterSilently();
       setRosterFilter('current_session');
     } catch (e: any) {
       alert(e?.message || 'Could not confirm returning students');
@@ -1070,20 +1072,20 @@ export default function ClassDetailPage() {
     } catch { /* non-blocking background sync */ }
   };
 
-  const clearReturningStudentsAfresh = async (mode: 'unconfirmed_only' | 'all' = 'unconfirmed_only') => {
+  const clearReturningStudentsAfresh = async (mode: 'unconfirmed_only' | 'all' = 'unconfirmed_only', only?: string) => {
     if (!id || savingSessionConfirm) return;
     const unconfirmedTargets = currentTermStudents.filter(
       (s: any) => s.session_status === 'carryover_unconfirmed',
     );
-    const targets = mode === 'all' || unconfirmedTargets.length === 0
-      ? currentTermStudents
-      : unconfirmedTargets;
+    const targets = only
+      ? unconfirmedTargets.filter((s: any) => s.id === only)
+      : mode === 'all' || unconfirmedTargets.length === 0
+        ? currentTermStudents
+        : unconfirmedTargets;
     if (targets.length === 0) return;
-    const isAllMode = targets.length !== unconfirmedTargets.length || unconfirmedTargets.length === 0;
-    const confirmed = window.confirm(
-      isAllMode
-        ? `Start afresh and clear all ${targets.length} student${targets.length === 1 ? '' : 's'} from this class roster for ${currentSessionLabel}? All past term reports and records stay 100% safe, and you can Undo immediately.`
-        : `Start afresh and remove ${targets.length} unconfirmed returning student${targets.length === 1 ? '' : 's'} from this class? Their past term reports stay completely safe.`,
+    // One learner answered for by name can be undone at once, so no second question is asked.
+    const confirmed = Boolean(only) || window.confirm(
+      `Take ${targets.length === 1 ? 'this learner' : `these ${targets.length} learners`} out of ${cls?.name || 'this class'}?\n\n${targets.map((s: any) => s.full_name).join(', ')}\n\nTheir results are kept, and you can undo this.`,
     );
     if (!confirmed) return;
     setSavingSessionConfirm(true);
@@ -1101,7 +1103,7 @@ export default function ClassDetailPage() {
       if (!res.ok) throw new Error(json.error || 'Could not clear returning students');
       const clearedIds = targets.map((s: any) => s.id as string).filter(Boolean);
       const clearedSet = new Set(clearedIds);
-      setLastClearedReturningIds(clearedIds);
+      setLastClearedReturningIds((before) => (only ? [...new Set([...before, ...clearedIds])] : clearedIds));
       // Instant optimistic update — zero waiting for full page reload
       setEnrollments((prev) => prev.filter((s: any) => !clearedSet.has(s.id)));
       setFormerEnrollments((prev) => [
@@ -1110,14 +1112,14 @@ export default function ClassDetailPage() {
       ]);
       setRosterFilter('current_session');
       setSessionConfirmNotice({
-        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. Ready to add learners for ${currentSessionLabel}.`,
+        summary: `${sayNames(targets.map((s: any) => s.full_name))} ${targets.length === 1 ? 'was' : 'were'} taken out of this class. The results are kept.`,
         added: [],
         errors: [],
       });
       void refreshRosterSilently();
-      setTimeout(() => rosterSearchInputRef.current?.focus(), 60);
+      if (!only) setTimeout(() => rosterSearchInputRef.current?.focus(), 60);
     } catch (e: any) {
-      alert(e?.message || 'Could not clear returning students');
+      alert(e?.message || 'Could not take them out of the class');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -1137,7 +1139,7 @@ export default function ClassDetailPage() {
       const restoredCount = lastClearedReturningIds.length;
       setLastClearedReturningIds([]);
       setSessionConfirmNotice({
-        summary: `Restored ${restoredCount} cleared student${restoredCount === 1 ? '' : 's'} back into this class.`,
+        summary: `${restoredCount} learner${restoredCount === 1 ? ' is' : 's are'} back in this class.`,
         added: [],
         errors: [],
       });
@@ -1921,33 +1923,32 @@ export default function ClassDetailPage() {
           if (typeof cls?.confirmed_students === 'number') {
             const unconf = typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0;
             return unconf > 0
-              ? `${cls.confirmed_students} active · ${unconf} returning`
-              : `${cls.confirmed_students} students`;
+              ? `${unconf} to confirm`
+              : `${cls.confirmed_students} in class`;
           }
-          return 'View class roster';
+          return 'See the class list';
         }
         const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
         const confirmedCnt = Math.max(0, currentTermStudents.length - unconfirmedCnt);
-        return unconfirmedCnt > 0
-          ? `${confirmedCnt} active · ${unconfirmedCnt} returning`
-          : `${confirmedCnt} student${confirmedCnt === 1 ? '' : 's'}${inactiveTermStudents.length > 0 ? ` · ${inactiveTermStudents.length} archived` : ''}`;
+        const asked = transferRequests.filter((request: any) => request.status === 'pending').length;
+        return asked > 0 ? `${asked} asking to move class` : unconfirmedCnt > 0 ? `${unconfirmedCnt} to confirm` : offBandCount > 0 ? `${offBandCount} in a different grade` : `${confirmedCnt} in class`;
       })(),
       progress: null as number | null,
       attention:
         transferRequests.filter((request: any) => request.status === 'pending').length
-        + (reportIndicatorEnabled ? needsReportCount : 0)
+        + (studentRecordsLoaded ? currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length : (cls?.unconfirmed_students ?? 0))
         + offBandCount,
-      attentionLabel: 'Learners needing a report, placement check or transfer decision',
+      attentionLabel: 'Learners waiting for your answer',
       tone: 'text-primary',
     },
     {
       id: 'assessment' as const,
-      title: assessmentPolicy?.usesHostEvaluation ? 'Exams & Results' : 'Exams & Reports',
+      title: assessmentPolicy?.usesHostEvaluation ? 'Exams and results' : 'Exams and reports',
       desc: assessmentCopy?.resultLabel ?? 'Tests, grading & report cards',
       icon: ChartBarIcon,
       stat: assessmentRecordsLoaded
-        ? `${assessmentSummary.open} open · ${assessmentSummary.marked} marked`
-        : 'Tests, CBT & results',
+        ? assessmentSummary.awaiting_review > 0 ? `${assessmentSummary.awaiting_review} to mark` : `${assessmentSummary.marked} marked`
+        : 'Tests, exams, results',
       progress: null as number | null,
       attention: assessmentSummary.awaiting_review,
       attentionLabel: 'Submissions still to mark',
@@ -1960,9 +1961,11 @@ export default function ClassDetailPage() {
       icon: BookOpenIcon,
       stat: teachingAttention.readyToShare > 0
         ? `${teachingAttention.readyToShare} ready to review`
+        : teachingAttention.missingContent > 0
+          ? `${teachingAttention.missingContent} lesson${teachingAttention.missingContent === 1 ? '' : 's'} to prepare`
         : coverage && coverage.planned > 0
-          ? `${coverage.delivered}/${coverage.planned} taught`
-          : 'Open course plan',
+          ? `${coverage.delivered} of ${coverage.planned} taught`
+          : 'What to teach',
       progress: coverage && coverage.planned > 0
         ? Math.round((coverage.delivered / coverage.planned) * 100)
         : null,
@@ -1972,16 +1975,40 @@ export default function ClassDetailPage() {
     },
     {
       id: 'communication' as const,
-      title: 'Attendance',
+      title: 'Register',
       desc: 'Roll call, sessions & parent updates',
       icon: ClipboardDocumentCheckIcon,
-      stat: `${sessions.length} session${sessions.length === 1 ? '' : 's'}`,
+      stat: 'Lessons and messages',
       progress: null as number | null,
       attention: 0,
       attentionLabel: '',
       tone: 'text-emerald-700 dark:text-emerald-400',
     },
   ];
+  const toConfirm = studentRecordsLoaded
+    ? currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length
+    : (typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0);
+  const headCount = studentRecordsLoaded
+    ? Math.max(0, currentTermStudents.length - toConfirm)
+    : (typeof cls?.confirmed_students === 'number' ? cls.confirmed_students : 0);
+  const waiting: string[] = studentRecordsLoaded
+    ? currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').map((s: any) => s.full_name || 'Learner')
+    : [];
+  // The one thing this class needs next. It is left out where the open tab already asks for it.
+  const nextJob: { say: string; press: string; go?: () => void; href?: string } | null =
+    toConfirm > 0 && activeOperation !== 'roster'
+      ? {
+        say: waiting.length > 0
+          ? `${askIfStillHere(waiting, liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} ${askIfStillHere(waiting, null, currentSessionLabel).ask}`
+          : `${toConfirm} learner${toConfirm === 1 ? '' : 's'} from last session${liveSessionBoundary.previousPeriodLabel ? ` (${liveSessionBoundary.previousPeriodLabel})` : ''} still to confirm for ${currentSessionLabel}.`,
+        press: 'Answer for each one',
+        go: () => { selectOperation('roster'); window.setTimeout(() => document.getElementById('returning-learners')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); },
+      }
+      : studentRecordsLoaded && headCount === 0 && toConfirm === 0 && activeOperation !== 'roster'
+        ? { say: 'Nobody is in this class yet.', press: 'Add learners', go: () => { selectOperation('roster'); openAdd(); } }
+        : assessmentSummary.awaiting_review > 0 && activeOperation !== 'assessment'
+          ? { say: `${assessmentSummary.awaiting_review} piece${assessmentSummary.awaiting_review === 1 ? '' : 's'} of work to mark.`, press: 'Mark work', href: `/dashboard/grades?class_id=${id}` }
+          : null;
   const selectedOperation = operationCards.find(card => card.id === activeOperation) ?? operationCards[0];
 
   const canMark = profile?.role === 'admin' || profile?.role === 'teacher';
@@ -1997,9 +2024,9 @@ export default function ClassDetailPage() {
   // only appear where they are the work in hand.
   const recordTabs = [
     { id: 'assignments', label: assessmentCopy?.workLabel ?? 'Assessment work', icon: ClipboardDocumentListIcon, count: items.assignments.length + items.cbt.length, modes: ['assessment'] },
-    { id: 'gradebook', label: 'Gradebook', icon: ChartBarIcon, count: undefined, modes: ['assessment'], staffOnly: true },
+    { id: 'gradebook', label: 'Marks', icon: ChartBarIcon, count: undefined, modes: ['assessment'], staffOnly: true },
     { id: 'sessions', label: 'Sessions', icon: CalendarIcon, count: sessions.length, modes: ['communication'] },
-    { id: 'overview', label: 'Class record', icon: UserGroupIcon, count: undefined, modes: ['roster'] },
+    { id: 'overview', label: 'Class details', icon: UserGroupIcon, count: undefined, modes: ['roster'] },
   ].filter(tab => (!tab.staffOnly || isStaff) && tab.modes.includes(activeOperation));
   const pendingIncomingTransfers = transferRequests.filter((request: any) => request.status === 'pending' && (profile?.role === 'admin' || request.from_teacher_id === profile?.id));
   const pendingOutgoingTransfers = profile?.role === 'admin' ? [] : transferRequests.filter((request: any) => request.status === 'pending' && request.requested_by === profile?.id);
@@ -2007,170 +2034,81 @@ export default function ClassDetailPage() {
     <div className="min-w-0 w-full max-w-full overflow-x-clip text-foreground">
       <div className={`space-y-4 sm:space-y-6 ${MOBILE_PAGE_BOTTOM}`}>
 
-        {/* ── Class Identity & Workspace Header Card ───────────────────────────── */}
-        <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-          {/* Tier 1: Breadcrumb, Status, Title, Metadata & Primary Utilities */}
-          <div className="px-4 py-4 sm:px-6 sm:py-5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <Link
-                  href="/dashboard/classes"
-                  className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background px-2.5 py-1 text-[11px] font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                >
-                  <ArrowLeftIcon className="h-3.5 w-3.5" />
-                  Classes
-                </Link>
-                <span className="rounded-full bg-brand-red-accent px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                  {pathwayLabel}
-                </span>
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${cls.status === 'active'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                  : cls.status === 'scheduled'
-                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                    : 'border-border bg-background text-muted-foreground'
-                  }`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${cls.status === 'active' ? 'bg-emerald-500' : cls.status === 'scheduled' ? 'bg-amber-500' : 'bg-muted-foreground'
-                    }`} />
-                  {cls.status}
-                </span>
-              </div>
+        {/* The class, how many are in it, the daily jobs, and the one thing it needs next. */}
+        <div className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Link href="/dashboard/classes" className="-ml-1 inline-flex min-h-11 items-center gap-1.5 px-1 font-semibold text-muted-foreground hover:text-foreground">
+              <ArrowLeftIcon className="h-4 w-4" />
+              Classes
+            </Link>
+            <span className="rounded-full bg-brand-red-accent px-3 py-1 text-xs font-bold text-white">{pathwayLabel}</span>
+            {cls.status !== 'active' && (
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold capitalize text-amber-800 dark:text-amber-300">{cls.status}</span>
+            )}
+          </div>
 
-              {canView && isStaff && (
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {profile?.role !== 'school' && (
-                    <Link
-                      href={learnerReportHref('write', {
+          <div className="mt-1 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="break-words text-xl font-bold leading-snug tracking-tight text-foreground sm:text-3xl">{cls.name}</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {[termLabel, cls.portal_users?.full_name || 'No teacher yet', cls.schedule].filter(Boolean).join(', ')}
+              </p>
+            </div>
+            {canView && !isClosedClass(cls) && (
+              <p className="shrink-0 text-right text-sm text-muted-foreground">
+                <span className="block text-4xl font-bold leading-none tabular-nums text-foreground sm:text-5xl">{headCount}</span>
+                {headCount === 1 ? 'learner' : 'learners'}
+              </p>
+            )}
+          </div>
+
+          {isStaff && !isClosedClass(cls) && (
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <Link href={`/dashboard/attendance?class_id=${id}`} className={MAIN_JOB}>
+                <ClipboardDocumentCheckIcon className="h-4 w-4 shrink-0" />
+                Take register
+              </Link>
+              <Link href={learnerReportHref('write', {
                         classId: id,
                         schoolId: cls?.school_id ?? undefined,
                         courseId: cls?.current_course_id ?? undefined,
                         term: cls?.academic_terms?.term_label ?? liveSessionBoundary.termLabel,
                         period: cls?.academic_terms?.academic_year ?? liveSessionBoundary.periodLabel,
                         from: 'class',
-                      })}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-800"
-                    >
-                      <PencilSquareIconOutline className="h-3.5 w-3.5" />
-                      Write Reports
-                    </Link>
-                  )}
-                  <Link
-                    href={`/dashboard/attendance?class_id=${id}`}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
-                  >
-                    <ClipboardDocumentCheckIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Attendance
-                  </Link>
-                  <details className="relative">
-                    <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:bg-muted marker:content-none">
-                      <span>Tools</span>
-                      <ChevronDownIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    </summary>
-                    <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
-                      <Link
-                        href={`/dashboard/card-studio?type=student&class_id=${id}`}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                      >
-                        <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                        ID &amp; Login Cards
-                      </Link>
-                      {profile?.role !== 'school' && (
-                      <Link
-                        href={`/dashboard/showcase?class=${id}&add=class`}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                      >
-                        <CameraIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                        Add a photo or video
-                      </Link>
-                      )}
-                      <Link
-                        href={`/dashboard/classes/${id}/edit`}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                      >
-                        <PencilIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                        Class Setup
-                      </Link>
-                    </div>
-                  </details>
-                </div>
-              )}
+                      })} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:opacity-90">
+                <PencilSquareIconOutline className="h-4 w-4 shrink-0" />
+                Write reports
+              </Link>
             </div>
+          )}
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="min-w-0">
-                <h1 className="break-words text-xl sm:text-2xl font-black tracking-tight text-foreground leading-snug">
-                  {cls.name}
-                </h1>
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground/90">
-                    <BookOpenIcon className="h-3.5 w-3.5 text-primary shrink-0" />
-                    {cls.programs?.name ?? 'No programme'}
-                  </span>
-                  <span className="text-border" aria-hidden="true">•</span>
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    {termLabel}
-                  </span>
-                  <span className="text-border" aria-hidden="true">•</span>
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <UserGroupIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    {cls.portal_users?.full_name ?? 'Teacher not assigned'}
-                  </span>
-                </div>
-              </div>
+          {isClosedClass(cls) && (
+            <p className="mt-4 rounded-xl border border-border bg-muted px-3 py-2 text-sm">
+              This class is closed. Its past lists are kept: open Students and choose the term.
+            </p>
+          )}
 
-              {isClosedClass(cls) && (
-                <p className="rounded-xl border border-border bg-muted px-3 py-2 text-sm">
-                  This class is closed. Its past lists are kept: open Student list and choose the term.
-                </p>
-              )}
-
-              {canView && isStaff && !isClosedClass(cls) && (() => {
-                const unconfirmedCnt = studentRecordsLoaded
-                  ? currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length
-                  : (typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0);
-                const confirmedCnt = studentRecordsLoaded
-                  ? Math.max(0, currentTermStudents.length - unconfirmedCnt)
-                  : (typeof cls?.confirmed_students === 'number' ? cls.confirmed_students : 0);
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold shrink-0">
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-800 dark:text-emerald-300 tabular-nums">
-                      {confirmedCnt} confirmed
-                    </span>
-                    {unconfirmedCnt > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          selectOperation('roster');
-                          setRosterOpen(true);
-                          setRosterFilter('prior_session');
-                          setShowSessionConfirm(false);
-                          setTimeout(() => {
-                            document.getElementById('class-roster-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          }, 80);
-                        }}
-                        className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25 transition-colors tabular-nums"
-                      >
-                        {unconfirmedCnt} returning — set up session →
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
+          {isStaff && !isClosedClass(cls) && nextJob && (
+            <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+              <p className="text-sm font-semibold text-foreground">{nextJob.say}</p>
+              {nextJob.href
+                ? <Link href={nextJob.href} className={`${JOB} shrink-0 justify-center`}>{nextJob.press}</Link>
+                : <button type="button" onClick={nextJob.go} className={`${JOB} shrink-0 justify-center`}>{nextJob.press}</button>}
             </div>
-          </div>
+          )}
         </div>
 
         {cls?.max_students > 0 && currentTermStudents.filter((s: any) => s.session_status !== 'carryover_unconfirmed').length >= cls?.max_students && (
           <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm font-semibold leading-snug text-rose-600 dark:text-rose-400">
-            Class capacity has been reached. Move students to another class or increase capacity before adding more.
+            This class is full. Move some learners to another class, or raise the number it can take in Class setup.
           </div>
         )}
 
         {/* ── Single Unified Class Workspace (1 clean 4-tab bar on mobile & desktop, full-width content) ── */}
         <div className="rounded-3xl border border-border bg-card shadow-sm overflow-hidden">
 
-          {/* Unified 2x2 mobile / 4-col desktop workspace grid — ALL 4 tabs visible at once, zero horizontal swiping */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 border-b border-border bg-muted/20 p-2.5 sm:p-3" role="tablist" aria-label="Class work modes">
+          {/* All four parts of the class, always in sight. */}
+          <div className="grid grid-cols-2 gap-2 border-b border-border bg-muted/20 p-2.5 sm:p-3 lg:grid-cols-4" role="tablist" aria-label="Parts of this class">
             {operationCards.map((card) => {
               const active = activeOperation === card.id;
               return (
@@ -2180,30 +2118,16 @@ export default function ClassDetailPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => selectOperation(card.id)}
-                  className={`rounded-2xl border p-2.5 sm:p-3 text-left transition-all touch-manipulation ${active
-                    ? 'border-primary bg-card shadow-sm ring-1 ring-primary/30'
-                    : 'border-border/70 bg-card/60 hover:border-border hover:bg-card'
+                  className={`flex items-center gap-2.5 rounded-2xl border p-3 text-left transition-colors touch-manipulation ${active
+                    ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
+                    : 'border-border bg-card hover:border-primary/40'
                     }`}
                 >
-                  <div className="flex items-center gap-2 sm:gap-2.5">
-                    <div className={`flex h-8 w-8 sm:h-9 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border ${active ? 'border-primary/40 bg-primary/10' : 'border-border bg-background'}`}>
-                      <card.icon className={`h-4 w-4 ${card.tone}`} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs sm:text-sm font-black text-foreground truncate">{card.title}</p>
-                        {card.attention > 0 && (
-                          <span
-                            title={card.attentionLabel}
-                            className="shrink-0 rounded-full bg-rose-700 px-1.5 py-0.5 text-[9px] font-black leading-none text-white"
-                          >
-                            {card.attention}
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-[10px] sm:text-[11px] font-semibold text-muted-foreground mt-0.5">{card.stat}</p>
-                    </div>
-                  </div>
+                  <card.icon className={`hidden h-6 w-6 shrink-0 min-[400px]:block ${card.tone}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold leading-tight text-foreground sm:text-base">{card.title}</span>
+                    <span title={card.attention > 0 ? card.attentionLabel : undefined} className={`mt-0.5 block text-xs sm:text-sm ${card.attention > 0 ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>{card.stat}</span>
+                  </span>
                 </button>
               );
             })}
@@ -2213,7 +2137,7 @@ export default function ClassDetailPage() {
 
             <div
               id={`class-operation-${activeOperation}`}
-              className="min-h-0 min-w-0 scroll-mt-20 p-2 sm:min-h-[320px] sm:p-5 md:p-6"
+              className="min-h-0 min-w-0 scroll-mt-20 p-3 sm:p-5"
             >
               {activeOperation !== 'teaching' && operationLoadState === 'loading' && (
                 <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs font-semibold text-muted-foreground">
@@ -2230,7 +2154,7 @@ export default function ClassDetailPage() {
                   <button
                     type="button"
                     onClick={() => void fetchData()}
-                    className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-current/30 bg-background px-3 py-1.5 text-[10px] font-black uppercase tracking-wider"
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-current/30 bg-background px-3 py-1.5 text-xs font-bold"
                   >
                     <ArrowPathIcon className="h-3.5 w-3.5" /> Retry
                   </button>
@@ -2238,12 +2162,11 @@ export default function ClassDetailPage() {
               )}
 
               {activeOperation === 'roster' && (
-                <div className="min-w-0 space-y-3 sm:space-y-4 sm:rounded-2xl sm:border sm:border-border sm:bg-background sm:p-4">
+                <div className="min-w-0 space-y-3 sm:space-y-4">
                   {(pendingIncomingTransfers.length > 0 || pendingOutgoingTransfers.length > 0) && (
                     <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 sm:p-4">
                       <div>
-                        <h3 className="text-sm font-black text-foreground">Student transfer requests</h3>
-                        <p className="text-xs text-muted-foreground">Moves happen only after the current owning teacher approves.</p>
+                        <h3 className="text-sm font-bold text-foreground">Student transfer requests</h3>
                       </div>
                       {pendingIncomingTransfers.map((request: any) => (
                         <div key={request.id} className="rounded-xl border border-amber-500/20 bg-background p-3">
@@ -2251,8 +2174,8 @@ export default function ClassDetailPage() {
                           <p className="mt-1 break-words text-xs text-muted-foreground">{request.requester?.full_name} requests transfer from <strong>{request.from_class?.name}</strong> to <strong>{request.to_class?.name}</strong>.</p>
                           <p className="mt-2 break-words rounded-lg bg-muted px-2 py-1.5 text-xs text-foreground">“{request.reason}”</p>
                           <div className="mt-3 flex flex-wrap gap-2">
-                            <button type="button" disabled={transferBusy === request.id} onClick={() => decideTransfer(request.id, 'approve')} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white disabled:opacity-50">Approve & Move</button>
-                            <button type="button" disabled={transferBusy === request.id} onClick={() => { setDeclineCandidate(request); setDeclineNote(''); }} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 disabled:opacity-50">Decline</button>
+                            <button type="button" disabled={transferBusy === request.id} onClick={() => decideTransfer(request.id, 'approve')} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approve & Move</button>
+                            <button type="button" disabled={transferBusy === request.id} onClick={() => { setDeclineCandidate(request); setDeclineNote(''); }} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300 disabled:opacity-50">Decline</button>
                           </div>
                         </div>
                       ))}
@@ -2262,7 +2185,7 @@ export default function ClassDetailPage() {
                             <p className="break-words text-sm font-bold text-foreground">{request.student?.full_name}</p>
                             <p className="break-words text-xs text-muted-foreground">Awaiting {request.from_teacher?.full_name} · {request.from_class?.name} → {request.to_class?.name}</p>
                           </div>
-                          <span className="w-fit flex-shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[9px] font-black uppercase text-amber-700 dark:text-amber-300">Pending</span>
+                          <span className="w-fit flex-shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">Pending</span>
                         </div>
                       ))}
                     </div>
@@ -2270,30 +2193,7 @@ export default function ClassDetailPage() {
 
                   <div className="space-y-3">
                     <div className="flex flex-col gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setRosterOpen(open => !open)}
-                        aria-expanded={rosterOpen}
-                        className="flex w-full min-w-0 items-start gap-2 text-left"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-black text-foreground">Class Roster</h3>
-                          <p className="mt-0.5 break-words text-xs text-muted-foreground">
-                            <span className="font-bold text-foreground">{confirmedCurrentStudents.length} confirmed</span> ({currentSessionLabel})
-                            {unconfirmedCarryoverStudents.length > 0 ? (
-                              <span className="text-amber-600 dark:text-amber-400"> · {unconfirmedCarryoverStudents.length} returning from last session</span>
-                            ) : ''}
-                            {inactiveTermStudents.length ? ` · ${inactiveTermStudents.length} withdrawn` : ''}
-                            {offBandCount ? <span className="text-amber-600 dark:text-amber-400"> · {offBandCount} off-band</span> : ''}
-                            {classWorkTotal > 0 && (
-                              <span> · {classWorkTotal} task{classWorkTotal === 1 ? '' : 's'} set</span>
-                            )}
-                          </p>
-                        </div>
-                        <ChevronDownIcon className={`mt-1 h-4 w-4 flex-shrink-0 text-muted-foreground transition-transform ${rosterOpen ? 'rotate-180' : ''}`} />
-                      </button>
                       {isStaff && (() => {
-                        const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
                         const pastTerms = termHistoryList.filter((t) => !t.is_current);
                         const viewingLockedTerm = Boolean(selectedHistoryTermId);
                         return (
@@ -2303,9 +2203,9 @@ export default function ClassDetailPage() {
                                 aria-label="View class roster by term"
                                 value={selectedHistoryTermId}
                                 onChange={(e) => void handleSelectHistoryTerm(e.target.value)}
-                                className="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                                className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none sm:w-auto"
                               >
-                                <option value="">Current Term (Live)</option>
+                                <option value="">This term</option>
                                 {pastTerms.map((t) => (
                                   <option key={t.id} value={t.id}>
                                     {t.term_label} {t.academic_year} ({t.student_count || (t.elsewhere_count ? `${t.elsewhere_count} in other classes` : 0)})
@@ -2317,7 +2217,7 @@ export default function ClassDetailPage() {
                               <button
                                 type="button"
                                 onClick={() => openAdd()}
-                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
+                                className={MAIN_JOB}
                               >
                                 <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
                                 <span>Add learners</span>
@@ -2327,137 +2227,23 @@ export default function ClassDetailPage() {
                               <button
                                 type="button"
                                 onClick={() => setListMakerOpen(true)}
-                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary/50"
+                                className={JOB}
                               >
                                 <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
                                 <span>Print a list</span>
                               </button>
                             )}
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => setShowRosterActions(v => !v)}
-                                aria-expanded={showRosterActions}
-                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors hover:border-primary/50"
-                              >
-                                More
-                            <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${showRosterActions ? 'rotate-180' : ''}`} />
-                              </button>
-                              {showRosterActions && (
-                                <>
-                                  <div
-                                    className="fixed inset-0 z-[190] bg-black/55 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
-                                    onClick={() => setShowRosterActions(false)}
-                                  />
-                                  <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70dvh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
-                                    <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
-                                      <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">More</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setShowRosterActions(false)}
-                                        className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
-                                      >
-                                        Close
-                                      </button>
-                                    </div>
-                                {!viewingLockedTerm && (
-                                  <>
-                                <p className="px-3 pt-2 text-xs font-bold text-muted-foreground">Class list</p>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); if (showSessionConfirm) setShowSessionConfirm(false); else openSessionConfirm(); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  {showSessionConfirm ? 'Close the class check' : 'Check names and grades'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); setRosterOpen(true); document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <AcademicCapIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Move up to the next class
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); setPassAroundOpen(true); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Last term, bring back, pass around
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Register with full details
-                                </button>
-                                <Link href={`/dashboard/classes/transfer?from=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
-                                  <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Move to another class
-                                </Link>
-                                  </>
-                                )}
-                                <p className="px-3 pt-2 text-xs font-bold text-muted-foreground">Logins and printing</p>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); setRosterOpen(true); if (showCredSheet) setShowCredSheet(false); else openCredSheet(); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  {showCredSheet ? 'Hide logins' : 'See logins'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); handleExportLogins(); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Save logins as PDF
-                                </button>
-                                <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
-                                  <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Student cards
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => { setShowRosterActions(false); printBlankClassMarkSheet({
-                                          students: viewingLockedTerm && termSnapshot ? termSnapshot.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
-                                          className: cls?.name,
-                                          courseName: cls?.programs?.name,
-                                          schoolName: cls?.schools?.name,
-                                          schoolLogoUrl: cls?.schools?.logo_url,
-                                          term: viewingLockedTerm && termSnapshot ? termSnapshot.term.term_label : cls?.academic_terms?.term_label,
-                                          academicYear: viewingLockedTerm && termSnapshot ? termSnapshot.term.academic_year : cls?.academic_terms?.academic_year,
-                                          instructorName: cls?.portal_users?.full_name,
-                                          scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                                        }); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  Empty mark sheet
-                                </button>
-                                {!viewingLockedTerm && currentTermStudents.length > 0 && (
-                                  <div className="mt-1 border-t border-border pt-1">
-                                <button
-                                  type="button"
-                                  disabled={savingSessionConfirm}
-                                  onClick={() => { setShowRosterActions(false); void clearReturningStudentsAfresh(unconfirmedCnt > 0 ? 'unconfirmed_only' : 'all'); }}
-                                  className={ROSTER_MENU_ITEM}
-                                >
-                                  <ArrowPathIcon className="h-4 w-4 shrink-0 text-primary" />
-                                  {savingSessionConfirm ? 'Clearing…' : 'Clear the class for a new term'}
-                                </button>
-                                  </div>
-                                )}
-
-                                  </div>
-                                </>
-                              )}
-                            </div>
+                            <button type="button" onClick={() => { if (showCredSheet) setShowCredSheet(false); else openCredSheet(); }} className={JOB}>
+                              <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
+                              {showCredSheet ? 'Hide logins' : 'See logins'}
+                            </button>
+                            <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} className={JOB}>
+                              <PrinterIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                              ID and login cards
+                            </Link>
+                            <button type="button" onClick={() => document.getElementById('class-jobs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary">
+                              All other jobs
+                            </button>
                           </div>
                         );
                       })()}
@@ -2512,10 +2298,10 @@ export default function ClassDetailPage() {
                     )}
 
                     {rosterOpen && showSessionConfirm && isStaff && (
-                      <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-3.5 sm:p-4 space-y-3.5">
+                      <div id="class-check" className="scroll-mt-20 space-y-3.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-3.5 sm:p-4">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <h3 className="text-sm font-black text-foreground">
+                            <h3 className="text-sm font-bold text-foreground">
                               Who is in this class this term?
                             </h3>
                             <p className="text-xs text-muted-foreground mt-0.5">
@@ -2529,7 +2315,7 @@ export default function ClassDetailPage() {
                                   type="button"
                                   onClick={promoteAllConfirmGrades}
                                   title="Step each checked student up by +1 from their own grade (e.g. JSS 1 → JSS 2, SS 1 → SS 2)"
-                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-black text-white hover:bg-emerald-800 transition-colors"
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 transition-colors"
                                 >
                                   ⬆ Promote All (+1)
                                 </button>
@@ -2537,7 +2323,7 @@ export default function ClassDetailPage() {
                                   type="button"
                                   onClick={demoteAllConfirmGrades}
                                   title="Step each checked student down by -1 grade (e.g. JSS 2 → JSS 1)"
-                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition-colors"
                                 >
                                   ⬇ Demote (-1)
                                 </button>
@@ -2545,7 +2331,7 @@ export default function ClassDetailPage() {
                                   type="button"
                                   onClick={revertConfirmGrades}
                                   title="Revert all unsaved grade & checkbox changes back to current saved values"
-                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-500/20 transition-colors"
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-500/20 transition-colors"
                                 >
                                   ↺ Revert
                                 </button>
@@ -2554,7 +2340,7 @@ export default function ClassDetailPage() {
                             <button
                               type="button"
                               onClick={() => setShowSessionConfirm(false)}
-                              className="inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                              className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
                             >
                               Close
                             </button>
@@ -2564,7 +2350,7 @@ export default function ClassDetailPage() {
                         {/* Existing roster confirmation rows */}
                         {currentTermStudents.length > 0 && (
                           <div className="max-h-72 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
-                            <div className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                            <div className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2 text-xs font-bold text-muted-foreground">
                               <label className="flex items-center gap-2 cursor-pointer">
                                 <input
                                   type="checkbox"
@@ -2606,15 +2392,15 @@ export default function ClassDetailPage() {
                                   />
                                   <div className="min-w-0 flex-1">
                                     <p className="font-bold text-foreground truncate">{s.full_name}</p>
-                                    <p className="text-[10px] text-muted-foreground">
+                                    <p className="text-xs text-muted-foreground">
                                       Was: {s.grade || 'No grade'}
                                       {changed ? (
-                                        <span className="ml-1.5 font-black text-emerald-700 dark:text-emerald-300">
+                                        <span className="ml-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                                           → {chosenGrade}
                                         </span>
                                       ) : null}
                                       {!kept && (
-                                        <span className="ml-1.5 font-black text-rose-600 dark:text-rose-400">
+                                        <span className="ml-1.5 font-bold text-rose-600 dark:text-rose-400">
                                           · Will withdraw (history kept)
                                         </span>
                                       )}
@@ -2627,7 +2413,7 @@ export default function ClassDetailPage() {
                                       onChange={(e) =>
                                         setConfirmGrades((prev) => ({ ...prev, [s.id]: e.target.value }))
                                       }
-                                      className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
+                                      className="min-h-11 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
                                     >
                                       <option value="">Select grade</option>
                                       <optgroup label="Nursery">
@@ -2644,7 +2430,7 @@ export default function ClassDetailPage() {
                                       </optgroup>
                                     </select>
                                   ) : (
-                                    <span className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-black uppercase text-rose-700 dark:text-rose-300">
+                                    <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
                                       Withdraw
                                     </span>
                                   )}
@@ -2657,20 +2443,20 @@ export default function ClassDetailPage() {
                         {sessionConfirmNotice && (
                           <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="font-black text-emerald-800 dark:text-emerald-200">{sessionConfirmNotice.summary}</p>
+                              <p className="font-bold text-emerald-800 dark:text-emerald-200">{sessionConfirmNotice.summary}</p>
                               {lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0 && (
                                 <button
                                   type="button"
                                   disabled={savingSessionConfirm}
                                   onClick={() => void undoLastSessionConfirmSave()}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-background px-2.5 py-1 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-background px-2.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
                                 >
                                   ↺ Undo Last Save ({lastSavedGradeSnapshot.length})
                                 </button>
                               )}
                             </div>
                             {sessionConfirmNotice.errors.length > 0 && (
-                              <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                              <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
                                 {sessionConfirmNotice.errors.map((e) => `${e.input}: ${e.error}`).join(' · ')}
                               </p>
                             )}
@@ -2682,7 +2468,7 @@ export default function ClassDetailPage() {
                             type="button"
                             disabled={savingSessionConfirm}
                             onClick={() => void submitSessionConfirm()}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-50"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                           >
                             {savingSessionConfirm ? (
                               <><ArrowPathIcon className="h-4 w-4 animate-spin" /> Saving &amp; Syncing…</>
@@ -2725,16 +2511,13 @@ export default function ClassDetailPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-[10px] font-black uppercase tracking-wider text-primary">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-xs font-bold text-primary">
                                 Finished term
                               </span>
-                              <span className="text-sm font-black text-foreground">
+                              <span className="text-sm font-bold text-foreground">
                                 {termSnapshot?.term.term_label || 'Past Term'} {termSnapshot?.term.academic_year || ''}
                               </span>
                             </div>
-                            <p className="text-[11px] text-muted-foreground mt-1">
-                              Who was in this class that term. Moving students, renaming or deleting the class later does not change it.
-                            </p>
                           </div>
                           {isStaff && termSnapshot && (
                             <button
@@ -2749,7 +2532,7 @@ export default function ClassDetailPage() {
                           <button
                             type="button"
                             onClick={() => { setCorrectingPast(false); setPastListNote(''); void handleSelectHistoryTerm(''); }}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 transition-opacity"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition-opacity"
                           >
                             ← Back to Current Term (Live)
                           </button>
@@ -2793,37 +2576,37 @@ export default function ClassDetailPage() {
                             )}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total in Term</p>
-                                <p className="text-base font-black text-foreground tabular-nums">{termSnapshot.counts.total}</p>
+                                <p className="text-xs font-bold text-muted-foreground">Total in Term</p>
+                                <p className="text-base font-bold text-foreground tabular-nums">{termSnapshot.counts.total}</p>
                               </div>
                               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Active / Completed</p>
-                                <p className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">{termSnapshot.counts.active}</p>
+                                <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">Active / Completed</p>
+                                <p className="text-base font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">{termSnapshot.counts.active}</p>
                               </div>
                               <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">Left / Withdrawn</p>
-                                <p className="text-base font-black text-amber-800 dark:text-amber-200 tabular-nums">{termSnapshot.counts.withdrawn}</p>
+                                <p className="text-xs font-bold text-amber-800 dark:text-amber-300">Left / Withdrawn</p>
+                                <p className="text-base font-bold text-amber-800 dark:text-amber-200 tabular-nums">{termSnapshot.counts.withdrawn}</p>
                               </div>
                               <div className="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-primary">Reports Recorded</p>
-                                <p className="text-base font-black text-primary tabular-nums">{termSnapshot.counts.withReports}</p>
+                                <p className="text-xs font-bold text-primary">Reports Recorded</p>
+                                <p className="text-base font-bold text-primary tabular-nums">{termSnapshot.counts.withReports}</p>
                               </div>
                             </div>
                             <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
                               {termSnapshot.students.map((s, idx) => (
                                 <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-background/60 text-xs">
                                   <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="text-[10px] font-mono font-bold text-muted-foreground w-5">{idx + 1}.</span>
+                                    <span className="text-xs font-mono font-bold text-muted-foreground w-5">{idx + 1}.</span>
                                     <div className="min-w-0">
                                       <p className="font-bold text-foreground truncate">{s.full_name}</p>
-                                      <p className="text-[10px] text-muted-foreground">
+                                      <p className="text-xs text-muted-foreground">
                                         {s.class_then || s.grade || cls?.name || 'Learner'}
                                         {s.overall_score != null ? ` · Score: ${s.overall_score}%${s.overall_grade ? ` (${s.overall_grade})` : ''}` : ''}
                                       </p>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                    <span className={`px-2 py-0.5 rounded-md text-xs font-bold border ${
                                       s.status === 'withdrawn'
                                         ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
                                         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
@@ -2845,7 +2628,7 @@ export default function ClassDetailPage() {
                                           term: termSnapshot.term.term_label,
                                           period: termSnapshot.term.academic_year,
                                         })}
-                                        className="px-2 py-0.5 rounded-md border border-primary/30 bg-primary/10 text-primary text-[10px] font-bold hover:bg-primary/20"
+                                        className="px-2 py-0.5 rounded-md border border-primary/30 bg-primary/10 text-primary text-xs font-bold hover:bg-primary/20"
                                       >
                                         {s.report_published ? 'View report' : s.has_report ? 'Open draft' : 'Write report'}
                                       </Link>
@@ -2865,51 +2648,39 @@ export default function ClassDetailPage() {
                       return (
                         <div className="space-y-2.5">
                           {/* What the class needs next: returning learners, a fresh start, or who can come up */}
-                          {isStaff && (unconfirmedReturning.length > 0 || lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3 py-2.5">
+                          {isStaff && (
+                            <ReturningLearners
+                              learners={unconfirmedReturning}
+                              grades={classGrades}
+                              lastSession={liveSessionBoundary.previousPeriodLabel}
+                              thisSession={currentSessionLabel}
+                              busy={savingSessionConfirm}
+                              savingGradeId={savingGradeId}
+                              onGrade={(learner, grade) => void changeGrade(learner, grade)}
+                              onHere={(ids) => void confirmStillHere(ids)}
+                              onLeft={(learner) => void clearReturningStudentsAfresh('unconfirmed_only', learner.id)}
+                            />
+                          )}
+                          {isStaff && (lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-600/40 bg-emerald-500/10 px-4 py-2">
                               <div className="min-w-0 flex-1">
                                 {sessionConfirmNotice && !showSessionConfirm ? (
-                                  <p className="text-xs font-black text-emerald-800 dark:text-emerald-200 leading-snug">
-                                    ✓ {sessionConfirmNotice.summary}
-                                  </p>
-                                ) : unconfirmedReturning.length > 0 ? (
-                                  <p className="text-xs font-black text-foreground leading-snug">
-                                    {unconfirmedReturning.length} returning student{unconfirmedReturning.length === 1 ? '' : 's'} from last term
-                                    <span className="font-semibold text-muted-foreground"> . Keep them, or start fresh?</span>
+                                  <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200 leading-snug">
+                                    {sessionConfirmNotice.summary}
                                   </p>
                                 ) : lastClearedReturningIds.length > 0 ? (
-                                  <p className="text-xs font-black text-emerald-800 dark:text-emerald-200 leading-snug">
-                                    ✓ Fresh class ready ({currentSessionLabel}) . Press Add learners to fill it.
+                                  <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200 leading-snug">
+                                    The class is ready for {currentSessionLabel}. Press Add learners to fill it.
                                   </p>
                                 ) : (
-                                  <p className="text-xs font-black text-foreground leading-snug">
+                                  <p className="text-sm font-semibold text-foreground leading-snug">
                                     {comingUp} learner{comingUp === 1 ? '' : 's'} can come up into {cls?.name || 'this class'}.
                                   </p>
                                 )}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                {unconfirmedReturning.length > 0 && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={savingSessionConfirm}
-                                      onClick={() => void clearReturningStudentsAfresh()}
-                                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-[11px] font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
-                                    >
-                                      <span>{savingSessionConfirm ? 'Clearing…' : 'Clear and start fresh'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={savingSessionConfirm}
-                                      onClick={() => void confirmAllReturningNow(false)}
-                                      className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors disabled:opacity-50 touch-manipulation"
-                                    >
-                                      <span>Keep all ({unconfirmedReturning.length})</span>
-                                    </button>
-                                  </>
-                                )}
                                 {unconfirmedReturning.length === 0 && confirmedCount === 0 && comingUp > 0 && !sessionConfirmNotice && (
-                                  <button type="button" onClick={() => openAdd()} className="inline-flex min-h-10 items-center text-sm font-bold text-primary hover:underline">
+                                  <button type="button" onClick={() => openAdd()} className="inline-flex min-h-11 items-center text-sm font-bold text-primary">
                                     See who
                                   </button>
                                 )}
@@ -2918,9 +2689,9 @@ export default function ClassDetailPage() {
                                     type="button"
                                     disabled={savingSessionConfirm}
                                     onClick={() => void undoLastClearReturning()}
-                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
                                   >
-                                    Undo Clear ({lastClearedReturningIds.length})
+                                    Undo, bring {lastClearedReturningIds.length === 1 ? 'the learner' : `all ${lastClearedReturningIds.length}`} back
                                   </button>
                                 )}
                                 {sessionConfirmNotice && !showSessionConfirm && (
@@ -2928,7 +2699,7 @@ export default function ClassDetailPage() {
                                     type="button"
                                     aria-label="Dismiss notice"
                                     onClick={() => setSessionConfirmNotice(null)}
-                                    className="px-1.5 text-sm font-black text-muted-foreground hover:text-foreground"
+                                    className="px-1.5 text-sm font-bold text-muted-foreground hover:text-foreground"
                                   >
                                     ×
                                   </button>
@@ -2958,7 +2729,7 @@ export default function ClassDetailPage() {
                                 }}
                                 placeholder={
                                   isStaff
-                                    ? 'Find a learner in this class'
+                                    ? 'Find a learner'
                                     : 'Search name, grade, email…'
                                 }
                                 className="min-h-11 w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-9 text-sm text-foreground outline-none focus:border-primary/50"
@@ -2968,7 +2739,7 @@ export default function ClassDetailPage() {
                                   type="button"
                                   aria-label="Clear search"
                                   onClick={() => setRosterSearch('')}
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                                 >
                                   ×
                                 </button>
@@ -2980,10 +2751,10 @@ export default function ClassDetailPage() {
                               onChange={(e) => setRosterSort(e.target.value as any)}
                               className="min-h-11 shrink-0 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground outline-none focus:border-primary/50"
                             >
-                              <option value="attention">Sort: Needs Report First</option>
-                              <option value="name_asc">Sort: Name A–Z</option>
-                              <option value="name_desc">Sort: Name Z–A</option>
-                              <option value="grade">Sort: Grade</option>
+                              <option value="attention">No report first</option>
+                              <option value="name_asc">Name A to Z</option>
+                              <option value="name_desc">Name Z to A</option>
+                              <option value="grade">By grade</option>
                             </select>
                           </div>
                           {(() => {
@@ -2991,22 +2762,22 @@ export default function ClassDetailPage() {
                             const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
                               {
                                 id: 'current_session',
-                                label: `Current Session (${currentTermStudents.length - unconfirmedCnt})`,
+                                label: `In class (${currentTermStudents.length - unconfirmedCnt})`,
                               },
                               ...(unconfirmedCnt > 0
                                 ? [
                                   {
                                     id: 'prior_session' as typeof rosterFilter,
-                                    label: `Returning (${unconfirmedCnt})`,
+                                    label: `To confirm (${unconfirmedCnt})`,
                                   },
                                 ]
                                 : []),
                               ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Different grade (${offBandCount})` }] : []),
-                              { id: 'active', label: `All Active (${currentTermStudents.length})` },
+                              { id: 'active', label: `Everyone (${currentTermStudents.length})` },
                               ...(reportIndicatorEnabled && needsReportCount > 0
-                                ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
+                                ? [{ id: 'needs_report' as typeof rosterFilter, label: `No report yet (${needsReportCount})` }]
                                 : []),
-                              ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Past / Archived (${inactiveTermStudents.length})` }] : []),
+                              ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Left (${inactiveTermStudents.length})` }] : []),
                             ];
                             return (
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -3018,7 +2789,7 @@ export default function ClassDetailPage() {
                                       setRosterFilter(chip.id);
                                       if (chip.id === 'withdrawn' || chip.id === 'all') setShowWithdrawnList(true);
                                     }}
-                                    className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-black transition-colors ${rosterFilter === chip.id
+                                    className={`shrink-0 min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${rosterFilter === chip.id
                                       ? 'border-primary bg-primary text-primary-foreground'
                                       : 'border-border bg-card text-muted-foreground hover:text-foreground'
                                       }`}
@@ -3046,11 +2817,11 @@ export default function ClassDetailPage() {
                           {!rosterSearch.trim() && rosterFilter === 'current_session' && unconfirmedCarryoverStudents.length > 0 ? (
                             <>
                               <div className="mx-auto max-w-lg space-y-1">
-                                <p className="text-sm font-black text-amber-800 dark:text-amber-200">
-                                  No students confirmed for {currentSessionLabel} yet · {unconfirmedCarryoverStudents.length} student{unconfirmedCarryoverStudents.length === 1 ? '' : 's'} from last term
+                                <p className="text-sm font-bold text-amber-800 dark:text-amber-200">
+                                  Nobody is confirmed for {currentSessionLabel} yet
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                  These {unconfirmedCarryoverStudents.length} learners are from last term and just need to be confirmed or promoted for {currentSessionLabel}.
+                                  {askIfStillHere(unconfirmedCarryoverStudents.map((s: any) => s.full_name || 'Learner'), liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} Answer for each one above.
                                 </p>
                               </div>
                               {isStaff && (
@@ -3060,14 +2831,14 @@ export default function ClassDetailPage() {
                                     onClick={() => setRosterFilter('prior_session')}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
                                   >
-                                    View Returning Students ({unconfirmedCarryoverStudents.length})
+                                    See {unconfirmedCarryoverStudents.length === 1 ? 'this learner' : `all ${unconfirmedCarryoverStudents.length}`}
                                   </button>
                                 </div>
                               )}
                             </>
                           ) : !rosterSearch.trim() && rosterFilter === 'current_session' && confirmedCurrentStudents.length === 0 && unconfirmedCarryoverStudents.length === 0 ? (
                             <div className="mx-auto max-w-md space-y-2.5 py-2">
-                              <p className="text-sm font-black text-foreground">
+                              <p className="text-sm font-bold text-foreground">
                                 Ready for {currentSessionLabel}
                               </p>
                               <p className="text-xs text-muted-foreground">
@@ -3078,10 +2849,10 @@ export default function ClassDetailPage() {
                             <p className="text-sm font-semibold text-muted-foreground">
                               {!rosterSearch.trim() ? 'No students in this view yet.' : nameIsHere ? 'This learner is in the class, but not in this view. ' : `“${rosterSearch.trim()}” is not in this class. `}
                               {rosterSearch.trim() && nameIsHere && (
-                                <button type="button" onClick={() => { setRosterFilter('all'); setShowWithdrawnList(true); }} className="inline-flex min-h-10 items-center font-bold text-primary hover:underline">Show them</button>
+                                <button type="button" onClick={() => { setRosterFilter('all'); setShowWithdrawnList(true); }} className="inline-flex min-h-11 items-center font-bold text-primary">Show them</button>
                               )}
                               {isStaff && !nameIsHere && rosterSearch.trim().length >= 2 && (
-                                <button type="button" onClick={() => openAdd(rosterSearch.trim())} className="inline-flex min-h-10 items-center font-bold text-primary hover:underline">Add them</button>
+                                <button type="button" onClick={() => openAdd(rosterSearch.trim())} className="inline-flex min-h-11 items-center font-bold text-primary">Add them</button>
                               )}
                             </p>
                           )}
@@ -3093,7 +2864,7 @@ export default function ClassDetailPage() {
                               {/* Selection is `canView`, not `isStaff` — partner schools could bulk-unenrol
                               from the old Active learners panel and keep that here. */}
                               {canView ? (
-                                <label className="flex cursor-pointer select-none items-center gap-2 text-[11px] font-black uppercase tracking-wide text-muted-foreground">
+                                <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-bold text-muted-foreground">
                                   <input
                                     type="checkbox"
                                     className="h-4 w-4 accent-primary"
@@ -3110,9 +2881,9 @@ export default function ClassDetailPage() {
                                   onClick={() => setExpandedStudentIds(prev =>
                                     prev.size >= visibleCurrent.length ? new Set() : new Set(visibleCurrent.map((s: any) => s.id))
                                   )}
-                                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground"
+                                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
                                 >
-                                  {expandedStudentIds.size >= visibleCurrent.length ? 'Collapse all' : 'Expand all'}
+                                  {expandedStudentIds.size >= visibleCurrent.length ? 'Hide details' : 'Show all details'}
                                 </button>
                                 {isStaff && checkedEnrollIds.size > 0 && destinationClasses.length > 0 && (
                                   <select
@@ -3120,7 +2891,7 @@ export default function ClassDetailPage() {
                                     value=""
                                     disabled={movingStudent === 'bulk'}
                                     onChange={(e) => void bulkMoveSelectedToClass(e.target.value)}
-                                    className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-primary outline-none transition-colors hover:border-primary disabled:opacity-50"
+                                    className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-bold text-primary outline-none transition-colors hover:border-primary disabled:opacity-50"
                                   >
                                     <option value="">{movingStudent === 'bulk' ? 'Moving…' : `Move ${checkedEnrollIds.size} to class…`}</option>
                                     {destinationClasses.map((destination: any) => (
@@ -3140,10 +2911,10 @@ export default function ClassDetailPage() {
                                     type="button"
                                     disabled={resettingPasswords !== null}
                                     onClick={() => void resetStudentPasswords([...checkedEnrollIds])}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white disabled:opacity-50 dark:text-indigo-300"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white disabled:opacity-50 dark:text-indigo-300"
                                   >
                                     {resettingPasswords === 'bulk' ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : null}
-                                    Reset Passwords ({checkedEnrollIds.size})
+                                    New passwords ({checkedEnrollIds.size})
                                   </button>
                                 )}
                                 {canView && checkedEnrollIds.size > 0 && (
@@ -3152,15 +2923,15 @@ export default function ClassDetailPage() {
                                       type="button"
                                       disabled={bulkRemoving}
                                       onClick={bulkUnenrol}
-                                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-700/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-rose-600 transition-colors hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-700/10 px-2.5 py-1.5 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
                                     >
                                       {bulkRemoving ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <TrashIcon className="h-3.5 w-3.5" />}
-                                      Withdraw {checkedEnrollIds.size}
+                                      Take out {checkedEnrollIds.size}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setCheckedEnrollIds(new Set())}
-                                      className="rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                                      className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
                                     >
                                       Clear
                                     </button>
@@ -3177,7 +2948,7 @@ export default function ClassDetailPage() {
                               <button type="button" onClick={() => setCheckedEnrollIds(new Set())} className="min-h-11 px-3 text-sm font-bold text-primary">Clear</button>
                             </div>
                           )}
-                          <div className="grid gap-2 md:max-h-[min(70dvh,40rem)] md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:pr-1">
+                          <div className="grid gap-2">
                             {visibleCurrent.map((student: any) => {
                               const offBand = isOffBand(student);
                               if (editingStudentId === student.id) {
@@ -3221,11 +2992,10 @@ export default function ClassDetailPage() {
                                           />
                                           Also generate new auto-password (Rillcod@…)
                                         </label>
-                                        <p className="text-[10px] text-muted-foreground">Grade and section are independent. Save updates the portal, records &amp; login.</p>
                                       </div>
                                       <div className="grid grid-cols-2 gap-2 sm:flex">
-                                        <button type="button" onClick={() => setEditingStudentId(null)} disabled={savingIdentity} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-black text-muted-foreground">Cancel</button>
-                                        <button type="button" onClick={() => saveIdentity(student.id)} disabled={savingIdentity} className="rounded-lg bg-primary px-3 py-2 text-xs font-black text-primary-foreground disabled:opacity-50">{savingIdentity ? 'Saving…' : 'Save'}</button>
+                                        <button type="button" onClick={() => setEditingStudentId(null)} disabled={savingIdentity} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground">Cancel</button>
+                                        <button type="button" onClick={() => saveIdentity(student.id)} disabled={savingIdentity} className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50">{savingIdentity ? 'Saving…' : 'Save'}</button>
                                       </div>
                                     </div>
                                   </div>
@@ -3242,7 +3012,7 @@ export default function ClassDetailPage() {
                                 <div key={student.id} className={`min-w-0 rounded-xl border transition-all ${checked ? 'border-primary bg-primary/5 shadow-sm' : 'border-border bg-card hover:border-primary/35'}`}>
                                   <div
                                     onClick={() => toggleStudentExpanded(student.id)}
-                                    className="flex min-w-0 cursor-pointer items-start gap-2.5 p-3"
+                                    className="relative flex min-w-0 cursor-pointer items-start gap-3 p-3 sm:items-center"
                                   >
                                     {canView && (
                                       <input
@@ -3271,44 +3041,41 @@ export default function ClassDetailPage() {
                                         }}
                                         aria-label={`Select ${student.full_name}`}
                                         title="Tick student (Shift+Click for range) to move class, set grade, reset password, or withdraw"
-                                        className="mt-3 h-4 w-4 flex-shrink-0 cursor-pointer accent-primary"
+                                        className="mt-3 h-5 w-5 flex-shrink-0 cursor-pointer accent-primary sm:mt-0"
                                       />
                                     )}
-                                    <div className="relative flex-shrink-0">
-                                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-xs font-black text-primary">
+                                    <div className="hidden flex-shrink-0 sm:block">
+                                      <div className="hidden h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-base font-bold text-primary sm:flex">
                                         {(student.full_name ?? '?')[0].toUpperCase()}
                                       </div>
-                                      {reportIndicatorEnabled && (
-                                        <span
-                                          title={student.has_published_report ? 'Progress report published this term' : student.has_draft_report ? 'Report drafted, not published — needs attention' : 'No report this term — needs attention'}
-                                          className={`absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-card ${student.has_published_report ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                                        />
-                                      )}
                                     </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="break-words text-sm font-bold text-foreground">{student.full_name}</span>
+                                    <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+                                      <div className="flex min-h-11 min-w-0 flex-col justify-center pr-20 sm:w-64 sm:shrink-0 sm:pr-0">
+                                        <span className="break-words text-base font-bold leading-snug text-foreground">{student.full_name}</span>
+                                        <span className="hidden truncate text-xs text-muted-foreground sm:block">{student.email}</span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
                                         {isStaff ? (
                                           <GradeSelect name={student.full_name} value={student.grade || ''} first={classGrades} disabled={savingGradeId === student.id} onChange={(g) => void changeGrade(student, g)} />
                                         ) : student.grade ? (
-                                          <span className="text-[10px] font-black uppercase tracking-wide text-muted-foreground">{student.grade}</span>
+                                          <span className="text-xs font-bold text-muted-foreground">{student.grade}</span>
                                         ) : null}
                                         {reportIndicatorEnabled && (() => {
-                                          const label = student.has_published_report ? '✓ Report' : student.has_draft_report ? 'Draft only' : 'Needs report';
+                                          const label = student.has_published_report ? 'Report done' : student.has_draft_report ? 'Finish report' : 'Write report';
                                           const sessionLabel = [student.report_term, student.report_period].filter(Boolean).join(' · ') || 'this term';
                                           const title = student.has_published_report
                                             ? `Progress report published for ${sessionLabel}`
                                             : student.has_draft_report
                                               ? `Report drafted but NOT published for ${sessionLabel} — needs attention`
                                               : `No ${sessionLabel} progress report yet — needs attention`;
-                                          const reportBadgeClass = `inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${student.has_published_report ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'}`;
+                                          const reportBadgeClass = `inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-bold ${student.has_published_report ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'}`;
                                           return isStaff ? (
                                             <Link href={learnerReportHref('write', {
                                               studentId: student.id,
                                               classId: id,
                                               term: student.report_term,
                                               period: student.report_period,
-                                            })} title={`${title} — click to open Write`} className={`${reportBadgeClass} hover:brightness-125`} onClick={(e) => e.stopPropagation()}>
+                                            })} title={title} className={`${reportBadgeClass} hover:brightness-95`} onClick={(e) => e.stopPropagation()}>
                                               {label}
                                             </Link>
                                           ) : (
@@ -3316,15 +3083,15 @@ export default function ClassDetailPage() {
                                           );
                                         })()}
                                         {offBand && (
-                                          <span title={`Grade "${studentGrade(student)}" is outside this class band (${classBand?.label}). Move to the matching class.`} className="inline-flex items-center rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                                            Off-band
+                                          <span title={`Grade "${studentGrade(student)}" is outside this class band (${classBand?.label}). Move to the matching class.`} className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                                            Different grade
                                           </span>
                                         )}
                                       </div>
                                       {/* Work signal stays on the collapsed row — the whole point of the roster
                                     is seeing who is behind without opening anything. */}
                                       {workTotal > 0 ? (
-                                        <div className="mt-1 flex items-center gap-2">
+                                        <div className="mt-2 flex items-center gap-2 sm:mt-0">
                                           <span
                                             className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted sm:w-24"
                                             role="progressbar"
@@ -3339,56 +3106,55 @@ export default function ClassDetailPage() {
                                               style={{ width: `${workPct ?? 0}%` }}
                                             />
                                           </span>
-                                          <span className="truncate text-[11px] text-muted-foreground">
-                                            {workDone}/{workTotal} done
-                                            {average !== null && <span className="ml-1.5 font-bold text-foreground">{average}% avg</span>}
+                                          <span className="truncate text-xs text-muted-foreground">
+                                            {workDone} of {workTotal} done
+                                            {average !== null && <span className="ml-1.5 font-bold text-foreground">{average}% average</span>}
                                           </span>
                                         </div>
-                                      ) : (
-                                        <p className="mt-0.5 break-all text-xs text-muted-foreground">{student.email}</p>
-                                      )}
+                                      ) : null}
                                     </div>
-                                    <div className="mt-1 flex items-center gap-1.5 flex-shrink-0">
+                                    <div className="absolute right-2 top-3 sm:static sm:shrink-0">
                                       <button
                                         type="button"
                                         onClick={(e) => { e.stopPropagation(); toggleStudentExpanded(student.id); }}
                                         aria-expanded={expanded}
                                         aria-label={expanded ? `Hide details for ${student.full_name}` : `Show details for ${student.full_name}`}
-                                        className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        className="flex min-h-11 flex-shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold text-primary transition-colors hover:bg-muted"
                                       >
+                                        {expanded ? 'Close' : 'Open'}
                                         <ChevronDownIcon className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
                                       </button>
                                     </div>
                                   </div>
                                   {expanded && (
                                     <div className="border-t border-border/60 px-3 pb-3 pt-3">
-                                      <p className="break-all text-xs text-muted-foreground">{student.email || 'No email on file'}</p>
-                                      <div className="mt-2 grid grid-cols-3 gap-2">
+                                      <p className="break-all text-sm text-muted-foreground sm:hidden">{student.email || 'No login yet'}</p>
+                                      <div className={`mt-2 grid-cols-3 gap-2 ${workTotal > 0 ? 'grid' : 'hidden'}`}>
                                         <div className="rounded-lg border border-border bg-background px-2 py-1.5">
-                                          <p className="text-sm font-black text-foreground">{workDone}<span className="text-[10px] text-muted-foreground">/{workTotal}</span></p>
-                                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Work done</p>
+                                          <p className="text-sm font-bold text-foreground">{workDone}<span className="text-xs text-muted-foreground">/{workTotal}</span></p>
+                                          <p className="text-xs font-bold text-muted-foreground">Work done</p>
                                         </div>
                                         <div className="rounded-lg border border-border bg-background px-2 py-1.5">
-                                          <p className="text-sm font-black text-foreground">{average !== null ? `${average}%` : '—'}</p>
-                                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Average</p>
+                                          <p className="text-sm font-bold text-foreground">{average !== null ? `${average}%` : '—'}</p>
+                                          <p className="text-xs font-bold text-muted-foreground">Average</p>
                                         </div>
                                         <div className="rounded-lg border border-border bg-background px-2 py-1.5">
-                                          <p className="text-sm font-black text-foreground">{Math.max(0, workTotal - workDone)}</p>
-                                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Outstanding</p>
+                                          <p className="text-sm font-bold text-foreground">{Math.max(0, workTotal - workDone)}</p>
+                                          <p className="text-xs font-bold text-muted-foreground">Still to do</p>
                                         </div>
                                       </div>
                                       {/* Task-by-task: which piece of class work is done, scored or missing.
                                     Built from the submissions/sessions already in state — no extra reads. */}
                                       {workTotal > 0 && (
                                         <div className="mt-2 space-y-1">
-                                          <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Class work</p>
+                                          <p className="text-xs font-bold text-muted-foreground">Class work</p>
                                           {items.assignments.map((a: any) => {
                                             const sub = items.submissions.find((s: any) => s.assignment_id === a.id && (s.portal_user_id === student.id || s.user_id === student.id));
                                             const score = sub?.grade ?? null;
                                             return (
                                               <div key={`a-${a.id}`} className="flex items-center justify-between gap-2 rounded-lg bg-background px-2 py-1.5">
-                                                <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{a.title}</span>
-                                                <span className={`flex-shrink-0 text-[10px] font-black uppercase tracking-wide ${!sub ? 'text-rose-600 dark:text-rose-400' : score === null ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                <span className="min-w-0 flex-1 truncate text-xs text-foreground">{a.title}</span>
+                                                <span className={`flex-shrink-0 text-xs font-bold ${!sub ? 'text-rose-600 dark:text-rose-400' : score === null ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                                                   {!sub ? 'Missing' : score === null ? 'Ungraded' : `${score}/${a.max_points ?? 100}`}
                                                 </span>
                                               </div>
@@ -3399,8 +3165,8 @@ export default function ClassDetailPage() {
                                             const score = sess?.score ?? null;
                                             return (
                                               <div key={`c-${c.id}`} className="flex items-center justify-between gap-2 rounded-lg bg-background px-2 py-1.5">
-                                                <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{c.title}</span>
-                                                <span className={`flex-shrink-0 text-[10px] font-black uppercase tracking-wide ${!sess ? 'text-rose-600 dark:text-rose-400' : score === null ? 'text-cyan-600 dark:text-cyan-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                <span className="min-w-0 flex-1 truncate text-xs text-foreground">{c.title}</span>
+                                                <span className={`flex-shrink-0 text-xs font-bold ${!sess ? 'text-rose-600 dark:text-rose-400' : score === null ? 'text-cyan-600 dark:text-cyan-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                                                   {!sess ? 'Not taken' : score === null ? 'Running' : `${score}/${c.total_questions ?? '?'}`}
                                                 </span>
                                               </div>
@@ -3411,8 +3177,8 @@ export default function ClassDetailPage() {
                                     </div>
                                   )}
                                   {isStaff && expanded && (
-                                    <div className="grid grid-cols-1 gap-2 border-t border-border/60 p-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
-                                      <Link
+                                    <div className="grid grid-cols-2 gap-2 border-t border-border/60 p-3 lg:flex lg:flex-wrap lg:items-center">
+                                      {!reportIndicatorEnabled && <Link
                                         href={learnerReportHref('write', {
                                           studentId: student.id,
                                           classId: id,
@@ -3422,11 +3188,11 @@ export default function ClassDetailPage() {
                                           period: student.report_period,
                                         })}
                                         title={`Open Result Builder for ${student.full_name}`}
-                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-white shadow-sm transition-colors"
+                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors"
                                       >
                                         <ClipboardDocumentListIcon className="h-3.5 w-3.5 text-white" />
-                                        Write Report
-                                      </Link>
+                                        Write report
+                                      </Link>}
                                       <Link
                                         href={learnerReportHref('publish', {
                                           studentId: student.id,
@@ -3435,42 +3201,42 @@ export default function ClassDetailPage() {
                                           courseId: searchParams.get('course_id') || cls?.current_course_id,
                                         })}
                                         title={`View published reports for ${student.full_name}`}
-                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-foreground transition-colors hover:border-primary/50"
+                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50"
                                       >
-                                        Results
+                                        See results
                                       </Link>
                                       <Link
                                         href={`/dashboard/card-studio?type=student&class_id=${id}&student_id=${student.id}`}
                                         title={`Open ID / Access Card for ${student.full_name}`}
-                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-foreground transition-colors hover:border-primary/50"
+                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50"
                                       >
-                                        ID Card
+                                        ID card
                                       </Link>
                                       <button
                                         type="button"
                                         onClick={() => beginEditIdentity(student)}
                                         title="Edit name / grade"
-                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50"
                                       >
                                         <PencilSquareIconOutline className="h-3.5 w-3.5" />
-                                        Edit
+                                        Correct name or class
                                       </button>
                                       <select
                                         aria-label={`Change grade or section for ${student.full_name}`}
                                         value=""
                                         disabled={movingStudent === student.id}
                                         onChange={(event) => void moveStudentToClass(student, event.target.value)}
-                                        className="min-h-11 min-w-0 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black text-foreground outline-none hover:border-primary/50 disabled:opacity-50 sm:col-span-1 lg:min-w-[10rem] lg:flex-1 lg:max-w-[16rem]"
+                                        className="min-h-11 col-span-2 min-w-0 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground outline-none hover:border-primary/50 disabled:opacity-50 lg:min-w-[10rem] lg:flex-1 lg:max-w-[16rem]"
                                       >
-                                        <option value="">{movingStudent === student.id ? 'Moving…' : 'Change grade / section'}</option>
+                                        <option value="">{movingStudent === student.id ? 'Moving…' : 'Move to another class'}</option>
                                         {destinationClasses.map((destination: any) => <option key={destination.id} value={destination.id}>{destination.qa_grade_key || 'Grade'} · {destination.name}{destination.academic_terms ? ` · ${destination.academic_terms.term_label} ${destination.academic_terms.academic_year}` : ''}</option>)}
                                       </select>
                                       <Link
                                         href={`/dashboard/classes/transfer?from=${id}&student=${student.id}`}
                                         title="Request a move to a class owned by another teacher"
-                                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-foreground transition-colors hover:border-primary/50"
+                                        className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50"
                                       >
-                                        Transfer
+                                        Ask another teacher to take
                                       </Link>
                                       <select
                                         aria-label={`Learning path visibility for ${student.full_name}`}
@@ -3478,29 +3244,29 @@ export default function ClassDetailPage() {
                                         onChange={(event) => void saveStudentPathMode(student.id, event.target.value as 'inherit' | 'full' | 'milestone')}
                                         disabled={pathVisibilitySaving === student.id}
                                         title="Optional exception to the class learning-path setting"
-                                        className="min-h-11 min-w-0 rounded-lg border border-border bg-background px-3 py-2.5 text-[11px] font-black text-foreground outline-none hover:border-primary/50 disabled:opacity-50 lg:max-w-[13rem]"
+                                        className="col-span-2 min-h-11 min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground outline-none hover:border-primary/50 disabled:opacity-50 lg:max-w-[18rem]"
                                       >
-                                        <option value="inherit">Path · use class setting</option>
-                                        <option value="full">Path · full details</option>
-                                        <option value="milestone">Path · milestones only</option>
+                                        <option value="inherit">Lessons shown: same as class</option>
+                                        <option value="full">Lessons shown: all details</option>
+                                        <option value="milestone">Lessons shown: main steps only</option>
                                       </select>
                                       <button
                                         type="button"
                                         onClick={() => void resetStudentPasswords([student.id])}
                                         disabled={resettingPasswords !== null}
                                         title="Generate a new Rillcod@... auto-password and sync to Credentials Vault"
-                                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-indigo-700 dark:text-indigo-300 transition-colors hover:bg-indigo-500/20 disabled:opacity-50"
+                                        className="inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300 transition-colors hover:bg-indigo-500/20 disabled:opacity-50"
                                       >
-                                        {resettingPasswords === student.id ? 'Resetting…' : 'Auto Password'}
+                                        {resettingPasswords === student.id ? 'Resetting…' : 'New password'}
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => removeStudent(student.id)}
                                         disabled={processingStudent === student.id}
                                         title="Withdraw from this class (keeps class history)"
-                                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] font-black uppercase tracking-wide text-amber-600 dark:text-amber-400 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+                                        className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-800 dark:text-amber-300 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
                                       >
-                                        {processingStudent === student.id ? '…' : 'Withdraw'}
+                                        {processingStudent === student.id ? '…' : 'Take out of class'}
                                       </button>
                                     </div>
                                   )}
@@ -3520,20 +3286,20 @@ export default function ClassDetailPage() {
                                 className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-[11px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                                    Paused / historical · {visibleInactive.length}
+                                  <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                                    Left the class ({visibleInactive.length})
                                   </p>
-                                  <p className="mt-0.5 break-words text-[10px] text-muted-foreground">
-                                    Keep old results and can be reinstated into this term.
+                                  <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                                    Their results are kept. You can bring them back.
                                   </p>
                                 </div>
                                 <ChevronDownIcon className={`h-4 w-4 flex-shrink-0 text-amber-600 transition-transform dark:text-amber-400 ${showWithdrawnList || Boolean(rosterQ) || rosterFilter === 'withdrawn' ? 'rotate-180' : ''}`} />
                               </button>
                               {(showWithdrawnList || Boolean(rosterQ) || rosterFilter === 'withdrawn') && (
-                                <div className="space-y-2 border-t border-amber-500/20 p-2.5 md:max-h-[min(50dvh,26rem)] md:overflow-y-auto md:overscroll-contain">
+                                <div className="space-y-2 border-t border-amber-500/20 p-2.5">
                                   {isStaff && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-background/80 px-3 py-2">
-                                      <label className="flex cursor-pointer select-none items-center gap-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                                      <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-200">
                                         <input
                                           type="checkbox"
                                           className="h-4 w-4 accent-emerald-700"
@@ -3568,15 +3334,15 @@ export default function ClassDetailPage() {
                                                 setSavingSessionConfirm(false);
                                               }
                                             }}
-                                            className="inline-flex min-h-9 items-center justify-center rounded-lg bg-emerald-700 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-white hover:bg-emerald-800 disabled:opacity-40"
+                                            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40"
                                           >
-                                            {savingSessionConfirm ? 'Reinstating…' : `Reinstate (${checkedWithdrawnIds.size})`}
+                                            {savingSessionConfirm ? 'Bringing back…' : `Bring back (${checkedWithdrawnIds.size})`}
                                           </button>
                                           <button
                                             type="button"
                                             onClick={() => bulkHardDelete(false)}
                                             disabled={hardDeleting}
-                                            className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-red-500/40 bg-red-600/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-red-700 dark:text-red-300 hover:bg-red-600/20 disabled:opacity-40"
+                                            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-red-500/40 bg-red-600/10 px-2.5 py-1.5 text-xs font-bold text-red-700 dark:text-red-300 hover:bg-red-600/20 disabled:opacity-40"
                                           >
                                             <TrashIcon className="h-3.5 w-3.5" />
                                             {hardDeleting ? 'Wiping…' : 'Delete'}
@@ -3605,12 +3371,12 @@ export default function ClassDetailPage() {
                                           <div className="flex flex-wrap items-center gap-1.5">
                                             <p className="truncate text-sm font-bold text-foreground">{student.full_name}</p>
                                             {student.grade && (
-                                              <span className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-black uppercase text-muted-foreground">
+                                              <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-bold text-muted-foreground">
                                                 {student.grade}
                                               </span>
                                             )}
                                           </div>
-                                          <p className="truncate text-[10px] font-semibold text-muted-foreground">
+                                          <p className="truncate text-xs font-semibold text-muted-foreground">
                                             {(student.roster_status ?? 'withdrawn').toString().replace('_', ' ')}
                                             {student.roster_ended_at ? ` · ${new Date(student.roster_ended_at).toLocaleDateString('en-GB')}` : ''}
                                             {student.email ? ` · ${student.email}` : ''}
@@ -3622,9 +3388,9 @@ export default function ClassDetailPage() {
                                               type="button"
                                               onClick={() => void assignStudent(student.id)}
                                               disabled={processingStudent === student.id}
-                                              className="min-h-9 rounded-lg bg-emerald-700 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-white hover:bg-emerald-800 disabled:opacity-50"
+                                              className="min-h-11 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                                             >
-                                              {processingStudent === student.id ? '…' : 'Reinstate'}
+                                              {processingStudent === student.id ? '…' : 'Bring back'}
                                             </button>
                                             <button
                                               type="button"
@@ -3657,6 +3423,85 @@ export default function ClassDetailPage() {
                       selectedStudentIds={checkedEnrollIds.size > 0 ? [...checkedEnrollIds] : undefined}
                       onComplete={() => void fetchData()}
                     />
+                  )}
+
+                  {isStaff && (
+                    <section id="class-jobs" className="scroll-mt-20 rounded-2xl border border-border bg-background p-4">
+                      <h3 className="text-base font-bold text-foreground">Other jobs for this class</h3>
+                      <div className="mt-3 grid gap-5 lg:grid-cols-3">
+                        {!selectedHistoryTermId && (
+                          <div>
+                            <p className="mb-2 text-sm text-muted-foreground">The class list</p>
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" onClick={() => { if (showSessionConfirm) setShowSessionConfirm(false); else { openSessionConfirm(); window.setTimeout(() => document.getElementById('class-check')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); } }} className={JOB}>
+                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
+                                {showSessionConfirm ? 'Close the class check' : 'Check names and grades'}
+                              </button>
+                              <button type="button" onClick={() => setPassAroundOpen(true)} className={JOB}>
+                                <ArrowPathIcon className="h-4 w-4 shrink-0 text-primary" />
+                                Bring back or share out learners
+                              </button>
+                              <button type="button" onClick={() => setShowRegisterModal(true)} className={JOB}>
+                                <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
+                                Add one with full details
+                              </button>
+                              <Link href={`/dashboard/classes/transfer?from=${id}`} className={JOB}>
+                                <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
+                                Move to another class
+                              </Link>
+                              {currentTermStudents.length > 0 && (
+                                <button type="button" disabled={savingSessionConfirm} onClick={() => void clearReturningStudentsAfresh(toConfirm > 0 ? 'unconfirmed_only' : 'all')} className={JOB}>
+                                  <TrashIcon className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                                  {savingSessionConfirm ? 'Clearing…' : toConfirm > 0 ? 'Take out all not confirmed' : 'Empty this class'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        <div>
+                          <p className="mb-2 text-sm text-muted-foreground">Print</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => printBlankClassMarkSheet({
+                    students: selectedHistoryTermId && termSnapshot ? termSnapshot.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
+                    className: cls?.name,
+                    courseName: cls?.programs?.name,
+                    schoolName: cls?.schools?.name,
+                    schoolLogoUrl: cls?.schools?.logo_url,
+                    term: selectedHistoryTermId && termSnapshot ? termSnapshot.term.term_label : cls?.academic_terms?.term_label,
+                    academicYear: selectedHistoryTermId && termSnapshot ? termSnapshot.term.academic_year : cls?.academic_terms?.academic_year,
+                    instructorName: cls?.portal_users?.full_name,
+                    scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
+                  })} className={JOB}>
+                              <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                              Empty mark sheet
+                            </button>
+                            <button type="button" onClick={handleExportLogins} className={JOB}>
+                              <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-primary" />
+                              Login sheet
+                            </button>
+                          </div>
+                        </div>
+                        <div>
+                          <p className="mb-2 text-sm text-muted-foreground">The class itself</p>
+                          <div className="flex flex-wrap gap-2">
+                            {cls?.school_id && (
+                              <Link href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} className={JOB}>
+                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                                Who has paid
+                              </Link>
+                            )}
+                            <Link href={`/dashboard/showcase?class=${id}&add=class`} className={JOB}>
+                              <CameraIcon className="h-4 w-4 shrink-0 text-primary" />
+                              Add a photo or video
+                            </Link>
+                            <Link href={`/dashboard/classes/${id}/edit`} className={JOB}>
+                              <PencilIcon className="h-4 w-4 shrink-0 text-primary" />
+                              Class setup
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
                   )}
                 </div>
               )}
@@ -3724,9 +3569,17 @@ export default function ClassDetailPage() {
                 />
               )}
 
-              {/* Compact 1-line bar for sessions & parent broadcast */}
+              {/* The register, a message to the class, and a lesson added by hand */}
               {activeOperation === 'communication' && (
-                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-muted/20 p-3">
+                <div className="grid gap-2 sm:flex sm:flex-wrap">
+                  <Link href={`/dashboard/attendance?class_id=${id}`} className={MAIN_JOB}>
+                    <ClipboardDocumentCheckIcon className="h-4 w-4" />
+                    {isStaff ? 'Take register' : 'Open the register'}
+                  </Link>
+                  <button type="button" onClick={() => { setShowBroadcastModal(true); loadReachableStudents(); }} className={JOB}>
+                    <CloudArrowUpIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                    Send a message to the class
+                  </button>
                   {isStaff && (
                     <button
                       type="button"
@@ -3734,27 +3587,12 @@ export default function ClassDetailPage() {
                         setEditingSession({ id: 'new', class_id: id });
                         setSessionForm({ topic: '', session_date: new Date().toISOString().split('T')[0], start_time: '09:00', end_time: '11:00', notes: '' });
                       }}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
+                      className={JOB}
                     >
-                      <PlusIcon className="h-3.5 w-3.5" />
-                      New Session
+                      <PlusIcon className="h-4 w-4 text-primary" />
+                      Add a lesson day
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => { setShowBroadcastModal(true); loadReachableStudents(); }}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-700/10 px-3.5 py-1.5 text-xs font-black text-emerald-700 transition-colors hover:bg-emerald-800 hover:text-white dark:text-emerald-300"
-                  >
-                    <CloudArrowUpIcon className="h-3.5 w-3.5" />
-                    Broadcast to Class
-                  </button>
-                  <Link
-                    href={`/dashboard/attendance?class_id=${id}`}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
-                  >
-                    <ClipboardDocumentCheckIcon className="h-3.5 w-3.5 text-primary" />
-                    Take Attendance
-                  </Link>
                 </div>
               )}
             </div>
@@ -3773,12 +3611,12 @@ export default function ClassDetailPage() {
 
               {recordTabs.length > 1 && (
               /* Record strip — only the records that belong to the current mode. One list needs no tab. */
-              <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-border bg-muted/40 p-1.5 no-scrollbar">
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-muted/40 p-1.5">
                 {recordTabs.map(tab => (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition-all duration-300 ${activeTab === tab.id
+                    className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${activeTab === tab.id
                       ? 'bg-primary text-primary-foreground shadow-md'
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                       }`}
@@ -3804,19 +3642,19 @@ export default function ClassDetailPage() {
                     programme were repeated here on every view; they now appear once. */}
                   <div className="rounded-2xl border border-border bg-background p-4 sm:p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Class details</h3>
+                      <h3 className="text-xs font-bold text-muted-foreground">Class details</h3>
                     </div>
                     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                       {[
-                        { term: 'Schedule', value: cls.schedule ?? 'Flexible' },
+                        { term: 'Schedule', value: cls.schedule || 'Not set yet' },
                         {
                           term: 'Class dates',
-                          value: `${cls.start_date ? new Date(cls.start_date).toLocaleDateString() : 'TBD'}${cls.end_date ? ` — ${new Date(cls.end_date).toLocaleDateString()}` : ''}`,
+                          value: `${cls.start_date ? new Date(cls.start_date).toLocaleDateString('en-GB') : 'Not set'}${cls.end_date ? ` to ${new Date(cls.end_date).toLocaleDateString('en-GB')}` : ''}`,
                         },
-                        { term: 'Capacity', value: `${currentTermStudents.length} of ${cls.max_students ?? '∞'}` },
+                        { term: 'Places taken', value: cls.max_students ? `${currentTermStudents.length} of ${cls.max_students}` : String(currentTermStudents.length) },
                       ].map(row => (
                         <div key={row.term} className="min-w-0">
-                          <dt className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{row.term}</dt>
+                          <dt className="text-xs font-bold text-muted-foreground">{row.term}</dt>
                           <dd className="mt-0.5 break-words text-sm font-semibold text-foreground">{row.value}</dd>
                         </div>
                       ))}
@@ -3837,7 +3675,7 @@ export default function ClassDetailPage() {
                   <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
                     <div className="px-5 py-4 border-b border-border flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recent Sessions</h3>
+                        <h3 className="text-xs font-bold text-muted-foreground">Lessons held</h3>
                       </div>
                       {/* Attendance is the header's primary action and the
                         Communication mode button; a third link here made the
@@ -3846,7 +3684,7 @@ export default function ClassDetailPage() {
                     {sessions.length === 0 ? (
                       <div className="p-12 text-center flex flex-col items-center justify-center">
                         <CalendarIcon className="w-8 h-8 text-muted-foreground mb-3" />
-                        <p className="text-sm text-muted-foreground">No sessions recorded yet.</p>
+                        <p className="text-sm text-muted-foreground">No lesson has been recorded yet. Take the register and it will show here.</p>
                       </div>
                     ) : (
                       <div className="divide-y divide-border">
@@ -3856,18 +3694,18 @@ export default function ClassDetailPage() {
                               <CalendarIcon className="w-4 h-4 text-primary" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-semibold text-foreground truncate">{s.topic ?? 'Untitled Session'}</p>
+                              <p className="text-sm font-semibold text-foreground truncate">{s.topic || 'Lesson'}</p>
                               <p className="text-xs text-muted-foreground">
-                                {new Date(s.session_date).toLocaleDateString()} · {s.start_time || '—'} – {s.end_time || '—'}
+                                {new Date(s.session_date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}{s.start_time ? `, ${String(s.start_time).slice(0, 5)}` : ''}{s.start_time && s.end_time ? ` to ${String(s.end_time).slice(0, 5)}` : ''}
                               </p>
                             </div>
                             {s.notes && <p className="text-xs text-muted-foreground italic max-w-[160px] truncate hidden sm:block">{s.notes}</p>}
                             {isStaff && (
-                              <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                                <button onClick={() => handleEditSession(s)} className="p-1.5 hover:bg-muted rounded-xl text-muted-foreground hover:text-foreground transition-colors" title="Edit">
+                              <div className="flex items-center gap-1">
+                                <button onClick={() => handleEditSession(s)} className="flex h-11 w-11 items-center justify-center hover:bg-muted rounded-xl text-muted-foreground hover:text-foreground transition-colors" title="Edit">
                                   <PencilIcon className="w-3.5 h-3.5" />
                                 </button>
-                                <button onClick={() => deleteSession(s.id)} className="p-1.5 hover:bg-muted rounded-xl text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-colors" title="Delete">
+                                <button onClick={() => deleteSession(s.id)} className="flex h-11 w-11 items-center justify-center hover:bg-muted rounded-xl text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-colors" title="Delete">
                                   <TrashIcon className="w-3.5 h-3.5" />
                                 </button>
                               </div>
@@ -3892,8 +3730,8 @@ export default function ClassDetailPage() {
                         className="flex items-center gap-2 text-left min-w-0 flex-1"
                       >
                         <ClipboardDocumentListIcon className="w-4 h-4 text-primary flex-shrink-0" />
-                        <h2 className="text-sm font-black text-foreground">{assessmentCopy?.workLabel ?? 'Assignments & Projects'}</h2>
-                        <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-black text-primary">
+                        <h2 className="text-sm font-bold text-foreground">{assessmentCopy?.workLabel ?? 'Assignments & Projects'}</h2>
+                        <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-bold text-primary">
                           {items.assignments.length}
                         </span>
                         <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${assignmentsOpen ? 'rotate-180' : ''}`} />
@@ -3911,7 +3749,7 @@ export default function ClassDetailPage() {
                                   classId: id,
                                   courseId: searchParams.get('course_id') || cls?.current_course_id,
                                 })}
-                                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-white shadow-sm"
+                                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white shadow-sm"
                               >
                                 <PlusIcon className="w-3.5 h-3.5" /> Create first assignment
                               </Link>
@@ -3955,7 +3793,7 @@ export default function ClassDetailPage() {
                                         {a.max_points ? ` · ${a.max_points} pts` : ''}
                                         {aSubs.length > 0 && (
                                           <span className="ml-2 font-bold text-emerald-600 dark:text-emerald-400">
-                                            · {gradedCnt}/{aSubs.length} graded
+                                            · {gradedCnt} of {aSubs.length} marked
                                           </span>
                                         )}
                                       </p>
@@ -3965,7 +3803,7 @@ export default function ClassDetailPage() {
                                     {pendingCnt > 0 && (
                                       <Link
                                         href={itemHref}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-black text-black hover:bg-amber-400 transition-colors"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-bold text-black hover:bg-amber-400 transition-colors"
                                       >
                                         Mark ({pendingCnt})
                                       </Link>
@@ -3973,17 +3811,17 @@ export default function ClassDetailPage() {
                                     {pendingCnt === 0 && aSubs.length > 0 && (
                                       <Link
                                         href={itemHref}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
                                       >
-                                        Submissions ({aSubs.length})
+                                        Handed in ({aSubs.length})
                                       </Link>
                                     )}
                                     <Link
                                       href={itemHref}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
                                       title="Open or edit"
                                     >
-                                      <PencilIcon className="w-3.5 h-3.5 text-primary" /> Open / Edit
+                                      <PencilIcon className="w-3.5 h-3.5 text-primary" /> Open
                                     </Link>
                                     {isStaff && (
                                       <button
@@ -4007,10 +3845,10 @@ export default function ClassDetailPage() {
                                         }}
                                         aria-label={`Delete ${a.title}`}
                                         title="Delete"
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/20 bg-rose-100 dark:bg-rose-500/10 text-rose-900 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/20 text-[11px] font-bold disabled:opacity-40 transition-colors"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/20 bg-rose-100 dark:bg-rose-500/10 text-rose-900 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/20 text-xs font-bold disabled:opacity-40 transition-colors"
                                       >
                                         <TrashIcon className="w-3.5 h-3.5" />
-                                        <span className="hidden sm:inline">Delete</span>
+                                        <span>Delete</span>
                                       </button>
                                     )}
                                   </div>
@@ -4033,8 +3871,8 @@ export default function ClassDetailPage() {
                         className="flex items-center gap-2 text-left min-w-0 flex-1"
                       >
                         <AcademicCapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                        <h2 className="text-sm font-black text-foreground">{assessmentCopy?.cbtLabel ?? 'CBT Assessments'}</h2>
-                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
+                        <h2 className="text-sm font-bold text-foreground">{assessmentCopy?.cbtLabel ?? 'CBT Assessments'}</h2>
+                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-300">
                           {items.cbt.length}
                         </span>
                         <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${cbtOpen ? 'rotate-180' : ''}`} />
@@ -4058,7 +3896,7 @@ export default function ClassDetailPage() {
                                   programId: cls?.program_id,
                                   schoolId: cls?.school_id,
                                 })}
-                                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-4 py-2 text-xs font-black text-white shadow-sm"
+                                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-4 py-2 text-xs font-bold text-white shadow-sm"
                               >
                                 <PlusIcon className="w-3.5 h-3.5" /> Create first CBT
                               </Link>
@@ -4095,13 +3933,11 @@ export default function ClassDetailPage() {
                                       <h4 className="text-sm font-semibold text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors truncate">{ex.title}</h4>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                      <span>{ex.duration_minutes} mins</span>
-                                      <span>·</span>
-                                      <span>{ex.total_questions} Qs</span>
+                                      {ex.duration_minutes ? <span>{ex.duration_minutes} minutes,</span> : null}
+                                      <span>{ex.total_questions} questions</span>
                                       {exSessions.length > 0 && (
                                         <>
-                                          <span>·</span>
-                                          <span className="font-semibold text-foreground">{exSessions.length} attempts</span>
+                                          <span className="font-semibold text-foreground">{exSessions.length} sat it</span>
                                         </>
                                       )}
                                       <span className={`ml-auto font-bold ${ex.is_active ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>
@@ -4116,24 +3952,24 @@ export default function ClassDetailPage() {
                                         return (
                                           <Link
                                             href={`/dashboard/cbt/${ex.id}/sessions/${firstPending.id}/grade`}
-                                            className="flex-1 text-center rounded-lg px-2.5 py-1.5 text-[11px] bg-amber-700 hover:bg-amber-800 text-white font-black transition-colors"
+                                            className="flex-1 text-center rounded-lg px-2.5 py-1.5 text-xs bg-amber-700 hover:bg-amber-800 text-white font-bold transition-colors"
                                           >
-                                            Grade Theory ({exPending}) →
+                                            Mark answers ({exPending})
                                           </Link>
                                         );
                                       }
                                       return null;
                                     })()}
                                     <Link href={`/dashboard/cbt/${ex.id}`}
-                                      className={`${exPending > 0 ? '' : 'flex-1'} text-center rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors bg-primary/10 hover:bg-primary/20 text-primary`}>
-                                      {exPending > 0 ? 'Monitor' : 'Monitor & Results'}
+                                      className={`${exPending > 0 ? '' : 'flex-1'} text-center rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors bg-primary/10 hover:bg-primary/20 text-primary`}>
+                                      {exPending > 0 ? 'Open' : 'See results'}
                                     </Link>
                                     <Link href={`/dashboard/cbt/${ex.id}/edit`}
-                                      className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-bold text-foreground transition-colors">
+                                      className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors">
                                       Edit
                                     </Link>
                                     <Link href={`/dashboard/cbt/${ex.id}?print=1`}
-                                      className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-bold text-foreground transition-colors">
+                                      className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors">
                                       Print
                                     </Link>
                                     {isStaff && (
@@ -4158,7 +3994,7 @@ export default function ClassDetailPage() {
                                         }}
                                         aria-label={`Delete CBT exam ${ex.title}`}
                                         title="Delete CBT exam"
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/20 bg-rose-100 dark:bg-rose-500/10 text-rose-900 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/20 text-[11px] font-bold disabled:opacity-40 transition-colors"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/20 bg-rose-100 dark:bg-rose-500/10 text-rose-900 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/20 text-xs font-bold disabled:opacity-40 transition-colors"
                                       >
                                         <TrashIcon className="w-3.5 h-3.5" />
                                         <span>Delete</span>
@@ -4183,12 +4019,12 @@ export default function ClassDetailPage() {
                       <ChartBarIcon className="w-4 h-4 text-primary" />
                       <div>
                         <h3 className="text-sm font-bold text-foreground">
-                          {assessmentPolicy?.usesHostEvaluation ? 'Learning evidence gradebook' : 'Result evidence gradebook'}
+                          {assessmentPolicy?.usesHostEvaluation ? 'Marks for Rillcod work' : 'Marks for class work and exams'}
                         </h3>
-                        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                        <p className="mt-0.5 text-xs leading-4 text-muted-foreground">
                           {assessmentPolicy?.usesHostEvaluation
-                            ? 'These marks show the Rillcod work taught. Official First Test, Second Test and Examination marks are entered in School results.'
-                            : 'Marked class work and CBT feed the Rillcod-managed result after review.'}
+                            ? 'First Test, Second Test and Examination marks are entered in School results.'
+                            : 'These marks go into the result by themselves.'}
                         </p>
                       </div>
                       {canMark && !manualEntry && (
@@ -4202,8 +4038,8 @@ export default function ClassDetailPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
-                      <Link href={`/dashboard/grades?class_id=${id}&view=scores`} className="text-xs font-bold text-primary hover:underline">
-                        All scores →
+                      <Link href={`/dashboard/grades?class_id=${id}&view=scores`} className="text-xs font-bold text-primary">
+                        All scores
                       </Link>
                     </div>
                   </div>
@@ -4229,17 +4065,17 @@ export default function ClassDetailPage() {
                       <table className="w-full text-left border-collapse min-w-[600px]">
                         <thead>
                           <tr className="border-b border-border bg-muted/30">
-                            <th className="px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-20">Student</th>
+                            <th className="px-5 py-3 text-xs font-bold text-muted-foreground sticky left-0 bg-card z-20">Student</th>
                             {items.assignments.map(a => (
                               <th key={a.id} className="px-4 py-3 text-xs font-bold text-muted-foreground text-center min-w-[120px]">
                                 <div className="line-clamp-1 mb-0.5" title={a.title}>{a.title}</div>
-                                <div className="text-[10px] text-amber-600/70 dark:text-amber-400/70">{a.max_points ?? '?'} pts</div>
+                                <div className="text-xs text-amber-600/70 dark:text-amber-400/70">{a.max_points ?? '?'} pts</div>
                               </th>
                             ))}
                             {items.cbt.map(c => (
                               <th key={c.id} className="px-4 py-3 text-xs font-bold text-muted-foreground text-center min-w-[120px]">
                                 <div className="line-clamp-1 mb-0.5" title={c.title}>{c.title}</div>
-                                <div className="text-[10px] text-primary/70">{c.total_questions} Qs</div>
+                                <div className="text-xs text-primary/70">{c.total_questions} Qs</div>
                               </th>
                             ))}
                           </tr>
@@ -4274,21 +4110,21 @@ export default function ClassDetailPage() {
                                     {sub ? (
                                       score !== null ? (
                                         <div className="space-y-1 flex flex-col items-center">
-                                          <span className={`text-sm font-black ${waec ? waec.color : 'text-muted-foreground'}`}>
-                                            {score}<span className="text-[9px] text-muted-foreground">/{maxPts}</span>
+                                          <span className={`text-sm font-bold ${waec ? waec.color : 'text-muted-foreground'}`}>
+                                            {score}<span className="text-xs text-muted-foreground">/{maxPts}</span>
                                           </span>
                                           {waec && (
-                                            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${waec.bgColor} ${waec.color}`}>{waec.code}</span>
+                                            <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${waec.bgColor} ${waec.color}`}>{waec.code}</span>
                                           )}
                                           <div className="w-12 h-1 bg-card shadow-sm rounded-full overflow-hidden">
                                             <div className={`h-full transition-all duration-1000 ${percentage >= 0.75 ? 'bg-emerald-500' : percentage >= 0.6 ? 'bg-primary' : percentage >= 0.5 ? 'bg-amber-500' : percentage >= 0.4 ? 'bg-primary' : 'bg-rose-500'}`} style={{ width: `${percentage * 100}%` }}></div>
                                           </div>
                                         </div>
                                       ) : (
-                                        <span className="text-[8px] font-black text-primary/60 uppercase tracking-widest bg-primary/10 px-2 py-1 rounded-xl border border-primary/10">Pending</span>
+                                        <span className="text-xs font-bold text-primary/60 bg-primary/10 px-2 py-1 rounded-xl border border-primary/10">Pending</span>
                                       )
                                     ) : (
-                                      <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest">—</span>
+                                      <span className="text-xs text-muted-foreground font-bold">—</span>
                                     )}
                                   </td>
                                 );
@@ -4302,7 +4138,7 @@ export default function ClassDetailPage() {
                                     {sess ? (
                                       score !== null ? (
                                         <div className="space-y-2">
-                                          <span className={`text-sm font-black ${percentage >= 0.7 ? 'text-emerald-600 dark:text-emerald-400' : percentage >= 0.5 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                          <span className={`text-sm font-bold ${percentage >= 0.7 ? 'text-emerald-600 dark:text-emerald-400' : percentage >= 0.5 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}>
                                             {score}
                                           </span>
                                           <div className="w-12 h-1 bg-card shadow-sm rounded-full overflow-hidden mx-auto">
@@ -4310,10 +4146,10 @@ export default function ClassDetailPage() {
                                           </div>
                                         </div>
                                       ) : (
-                                        <span className="text-[8px] font-black text-cyan-600/60 dark:text-cyan-400/60 uppercase tracking-widest bg-cyan-500/10 px-2 py-1 rounded-xl border border-cyan-500/10 animate-pulse">Running</span>
+                                        <span className="text-xs font-bold text-cyan-600/60 dark:text-cyan-400/60 bg-cyan-500/10 px-2 py-1 rounded-xl border border-cyan-500/10 animate-pulse">Running</span>
                                       )
                                     ) : (
-                                      <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest">—</span>
+                                      <span className="text-xs text-muted-foreground font-bold">—</span>
                                     )}
                                   </td>
                                 );
@@ -4336,13 +4172,13 @@ export default function ClassDetailPage() {
         <div className="mobile-native-dialog fixed inset-0 z-[140] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => !transferBusy && setDeclineCandidate(null)} />
           <div className="relative w-full max-w-md rounded-2xl border border-rose-500/25 bg-card p-6 shadow-2xl">
-            <h3 className="font-black text-foreground">Decline transfer request?</h3>
+            <h3 className="font-bold text-foreground">Decline transfer request?</h3>
             <p className="mt-2 text-xs text-muted-foreground">{declineCandidate.student?.full_name} will remain in {declineCandidate.from_class?.name}. The requesting teacher will be notified.</p>
-            <label className="mt-4 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Reason (optional)</label>
+            <label className="mt-4 block text-xs font-bold text-muted-foreground">Reason (optional)</label>
             <textarea autoFocus rows={3} value={declineNote} onChange={(event) => setDeclineNote(event.target.value)} placeholder="Give the other teacher helpful context." className="mt-2 w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-rose-500/50" />
             <div className="mt-5 flex gap-3">
-              <button type="button" onClick={() => setDeclineCandidate(null)} disabled={!!transferBusy} className="flex-1 rounded-xl border border-border px-4 py-2.5 text-xs font-black text-muted-foreground">Keep pending</button>
-              <button type="button" onClick={() => decideTransfer(declineCandidate.id, 'decline', declineNote.trim() || null)} disabled={!!transferBusy} className="flex-[2] rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white disabled:opacity-40">{transferBusy ? 'Declining…' : 'Decline request'}</button>
+              <button type="button" onClick={() => setDeclineCandidate(null)} disabled={!!transferBusy} className="flex-1 rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-muted-foreground">Keep pending</button>
+              <button type="button" onClick={() => decideTransfer(declineCandidate.id, 'decline', declineNote.trim() || null)} disabled={!!transferBusy} className="flex-[2] rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">{transferBusy ? 'Declining…' : 'Decline request'}</button>
             </div>
           </div>
         </div>
@@ -4373,6 +4209,7 @@ export default function ClassDetailPage() {
           100% { transform: scale(1); opacity: 1; }
         }
       `}} />
+      {showRegisterModal && (
       <AddStudentModal
         isOpen={showRegisterModal}
         onClose={() => setShowRegisterModal(false)}
@@ -4382,6 +4219,7 @@ export default function ClassDetailPage() {
         }}
         classId={id}
       />
+      )}
 
       {/* Session Edit/Create Modal */}
       {editingSession && (
@@ -4396,7 +4234,7 @@ export default function ClassDetailPage() {
             </div>
             <div className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Topic</label>
+                <label className="block text-xs font-bold text-muted-foreground mb-1.5">Topic</label>
                 <input
                   type="text"
                   value={sessionForm.topic}
@@ -4407,7 +4245,7 @@ export default function ClassDetailPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Session Date</label>
+                  <label className="block text-xs font-bold text-muted-foreground mb-1.5">Session Date</label>
                   <input
                     type="date"
                     value={sessionForm.session_date}
@@ -4416,7 +4254,7 @@ export default function ClassDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Start – End Time</label>
+                  <label className="block text-xs font-bold text-muted-foreground mb-1.5">Start – End Time</label>
                   <div className="flex items-center gap-2">
                     <input type="time" value={sessionForm.start_time}
                       onChange={(e) => setSessionForm({ ...sessionForm, start_time: e.target.value })}
@@ -4429,7 +4267,7 @@ export default function ClassDetailPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Notes (optional)</label>
+                <label className="block text-xs font-bold text-muted-foreground mb-1.5">Notes (optional)</label>
                 <textarea value={sessionForm.notes}
                   onChange={(e) => setSessionForm({ ...sessionForm, notes: e.target.value })}
                   rows={3}
@@ -4474,6 +4312,7 @@ export default function ClassDetailPage() {
         </div>
       )}
 
+      {showBroadcastModal && (
       <ClassBroadcastModal
         open={showBroadcastModal}
         broadcasting={broadcasting}
@@ -4490,6 +4329,7 @@ export default function ClassDetailPage() {
         }}
         onSubmit={handleBroadcast}
       />
+      )}
     </div>
   );
 }

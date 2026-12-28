@@ -134,7 +134,10 @@ export function LearnerListPanel(props: Props) {
   const setFees = (patch: typeof pricing) => {
     const next = { ...pricing, ...patch };
     setPricing(next);
-    financeStore.setItem(pricingKey, JSON.stringify(next));
+    // The same record keeps what Who has paid saves, so only what changed here is written over it.
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(pricingKey) || '{}') ?? {}; } catch { /* a broken copy is replaced */ }
+    financeStore.setItem(pricingKey, JSON.stringify({ ...saved, ...patch }));
   };
 
   const money = (n: number) => `${currency === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-NG')}`;
@@ -350,7 +353,7 @@ export function LearnerListPanel(props: Props) {
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Term</p>
             {lists.length > 1 && (
-              <button type="button" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)} className="min-h-11 px-2 text-sm font-bold text-primary underline">
+              <button type="button" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)} className="min-h-11 px-2 text-sm font-bold text-primary">
                 {showAll ? 'Back to one term' : `See every term (${totalRows})`}
               </button>
             )}
@@ -563,9 +566,9 @@ export function LearnerListPanel(props: Props) {
             </label>
           </div>
           <div className="flex flex-wrap gap-4 border-t border-border pt-2">
-            {totalRows > 0 && <button type="button" onClick={editMany} className="min-h-11 text-sm font-semibold text-primary underline">Move learners between terms or sections</button>}
-            {!showAll && rows.length > 0 && <button type="button" onClick={() => saveWithUndo([], 'This list is now empty.')} className="min-h-11 text-sm font-semibold text-rose-700 underline dark:text-rose-300">Empty this list</button>}
-            {lists.length > 0 && <button type="button" onClick={dropEverything} className="min-h-11 text-sm font-semibold text-rose-700 underline dark:text-rose-300">Remove every term’s list</button>}
+            {totalRows > 0 && <button type="button" onClick={editMany} className="min-h-11 text-sm font-semibold text-primary">Move learners between terms or sections</button>}
+            {!showAll && rows.length > 0 && <button type="button" onClick={() => saveWithUndo([], 'This list is now empty.')} className="min-h-11 text-sm font-semibold text-rose-700 dark:text-rose-300">Empty this list</button>}
+            {lists.length > 0 && <button type="button" onClick={dropEverything} className="min-h-11 text-sm font-semibold text-rose-700 dark:text-rose-300">Remove every term’s list</button>}
           </div>
         </div>
       )}
@@ -593,10 +596,10 @@ export function LearnerListPanel(props: Props) {
                   const part = (s: string) => l.rows.filter((r) => classifyBillingSection(r.class_label) === s);
                   return (
                     <tr key={l.key}>
-                      <td className="px-3 py-1"><button type="button" onClick={() => openList(l.year, l.term)} className="min-h-11 text-left font-bold text-primary underline">{l.label}</button></td>
+                      <td className="px-3 py-1"><button type="button" onClick={() => openList(l.year, l.term)} className="min-h-11 text-left font-bold text-primary">{l.label}</button></td>
                       {['primary', 'junior_secondary', 'senior_secondary'].map((s) => <td key={s} className="px-3 py-1 text-right text-foreground">{part(s).length || '–'}</td>)}
                       <td className="whitespace-nowrap px-3 py-1 text-right font-bold text-foreground">{l.rows.length}, {money(l.totalAmount)}</td>
-                      <td className="px-3 py-1 text-right"><button type="button" onClick={() => dropList(l)} aria-label={`Remove the list for ${l.label}`} className="min-h-11 px-2 text-sm text-rose-700 underline dark:text-rose-300">Remove</button></td>
+                      <td className="px-3 py-1 text-right"><button type="button" onClick={() => dropList(l)} aria-label={`Remove the list for ${l.label}`} className="min-h-11 px-2 text-sm text-rose-700 dark:text-rose-300 font-semibold">Remove</button></td>
                     </tr>
                   );
                 })}

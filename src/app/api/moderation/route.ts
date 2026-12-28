@@ -8,7 +8,7 @@ async function requireStaff() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   const { data } = await supabase.from('portal_users').select('id, role, school_id, full_name').eq('id', user.id).single();
-  if (!data || !['admin', 'teacher', 'school'].includes(data.role)) return null;
+  if (!data || !['admin', 'teacher'].includes(data.role)) return null;
   return { ...user, role: data.role, school_id: data.school_id, full_name: data.full_name };
 }
 

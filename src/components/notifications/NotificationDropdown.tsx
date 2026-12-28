@@ -42,6 +42,11 @@ const typeColors: Record<string, string> = {
   celebration: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
 };
 
+const COLUMNS = 'id, title, message, type, is_read, created_at, action_url';
+/** A person is waiting for an answer, so these stand above everything else. */
+const fromAPerson = (n: { title: string; is_read: boolean }) => !n.is_read && /^(New|Urgent) message from |is still waiting for a reply$/.test(n.title);
+const peopleFirst = (list: Notification[]) => [...list.filter(fromAPerson), ...list.filter((n) => !fromAPerson(n))];
+
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
@@ -70,12 +75,13 @@ export default function NotificationDropdown() {
     setLoading(true);
     try {
       const supabase = createClient();
-      const { data } = await supabase
-        .from('notifications')
-        .select('id, title, message, type, is_read, created_at, action_url')
-        .eq('user_id', profile.id)
-        .order('created_at', { ascending: false })
-        .limit(20);
+      const mine = () => supabase.from('notifications').select(COLUMNS).eq('user_id', profile.id).order('created_at', { ascending: false });
+      const [{ data: newest }, { data: people }, { count }] = await Promise.all([
+        mine().limit(20),
+        mine().eq('is_read', false).or('title.ilike.New message from *,title.ilike.Urgent message from *,title.ilike.*is still waiting for a reply').limit(20),
+        supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', profile.id).eq('is_read', false),
+      ]);
+      const data = [...new Map([...(people ?? []), ...(newest ?? [])].map((n: any) => [n.id, n])).values()];
 
       const mapped: Notification[] = (data ?? []).map((n: any) => ({
         id: n.id,
@@ -86,8 +92,8 @@ export default function NotificationDropdown() {
         created_at: n.created_at || new Date().toISOString(),
         action_url: n.action_url ?? null,
       }));
-      setNotifications(mapped);
-      setUnreadCount(mapped.filter(n => !n.is_read).length);
+      setNotifications(peopleFirst(mapped));
+      setUnreadCount(count ?? mapped.filter(n => !n.is_read).length);
     } finally {
       setLoading(false);
     }
@@ -131,7 +137,7 @@ export default function NotificationDropdown() {
             created_at: n.created_at || new Date().toISOString(),
             action_url: n.action_url ?? null,
           };
-          setNotifications(prev => [newNotif, ...prev].slice(0, 20));
+          setNotifications(prev => peopleFirst([newNotif, ...prev]).slice(0, 40));
           setUnreadCount(prev => prev + 1);
         },
       )

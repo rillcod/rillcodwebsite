@@ -46,13 +46,15 @@ export async function GET(_req: NextRequest) {
       .map((deck) => deck.id);
 
     let liveCardIds: string[] = [];
+    const deckOf = new Map<string, string>();
+    const dueByDeck: Record<string, number> = {};
     if (liveDeckIds.length > 0) {
       const { data: cards, error: cardError } = await admin
         .from('flashcard_cards')
         .select('id, deck_id')
         .in('deck_id', liveDeckIds);
       if (cardError) throw cardError;
-      liveCardIds = ((cards ?? []) as any[]).map((c) => c.id);
+      liveCardIds = ((cards ?? []) as any[]).map((c) => { deckOf.set(c.id, c.deck_id); return c.id; });
     }
 
     const now = new Date().toISOString();
@@ -69,7 +71,10 @@ export async function GET(_req: NextRequest) {
       const reviewByCard = new Map(reviews.map((review) => [review.card_id, review]));
       dueToday = liveCardIds.filter((cardId) => {
         const review = reviewByCard.get(cardId);
-        return !review?.next_review_at || review.next_review_at <= now;
+        const due = !review?.next_review_at || review.next_review_at <= now;
+        const deck = deckOf.get(cardId);
+        if (due && deck) dueByDeck[deck] = (dueByDeck[deck] ?? 0) + 1;
+        return due;
       }).length;
     }
 
@@ -95,6 +100,7 @@ export async function GET(_req: NextRequest) {
     return NextResponse.json({
       data: {
         due_today: dueToday,
+        due_by_deck: dueByDeck,
         mastery_stats,
         recent_sessions,
         term_id: liveTermId,

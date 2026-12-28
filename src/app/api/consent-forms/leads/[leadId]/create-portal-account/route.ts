@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ leadId
 
   const { data: profile } = await supabase
     .from('portal_users').select('role, school_id, full_name').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   const staffName = (profile as unknown as { full_name: string | null }).full_name ?? 'Staff';
@@ -340,7 +340,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ leadI
 
   const { data: profile } = await supabase
     .from('portal_users').select('role, school_id').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -472,7 +472,7 @@ export async function DELETE(_req: NextRequest, context: { params: Promise<{ lea
 
   const { data: profile } = await supabase
     .from('portal_users').select('role, school_id').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -602,7 +602,7 @@ export async function PUT(_req: NextRequest, context: { params: Promise<{ leadId
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { data: profile } = await supabase.from('portal_users').select('role').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

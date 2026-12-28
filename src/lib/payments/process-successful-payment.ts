@@ -19,6 +19,7 @@ import {
     TERM_REGISTRATION_BALANCE_PAYMENT_TYPE,
 } from '@/lib/registration/enrollment-types';
 import { logAudit } from '@/lib/audit/log';
+import { CLASS_FEE, recordOnlinePayment } from '@/lib/finance/online-payment';
 import { GENERIC_PROGRAMME_TITLE } from '@/lib/registration/programme-label';
 
 function isValidEmail(email: string | null | undefined) {
@@ -110,7 +111,7 @@ export async function processSuccessfulPayment(reference: string, method: string
     // 1. Idempotency check — return early if already processed
     const { data: existingTx } = await supabase
         .from('payment_transactions')
-        .select('id, payment_status, invoice_id, receipt_url, amount, currency, school_id, transaction_reference, payment_gateway_response')
+        .select('id, payment_status, invoice_id, receipt_url, amount, currency, school_id, portal_user_id, paid_at, transaction_reference, payment_gateway_response')
         .eq('transaction_reference', reference)
         .maybeSingle();
 
@@ -122,6 +123,7 @@ export async function processSuccessfulPayment(reference: string, method: string
         if (isSpecialProgramPaymentType(repairMetadata?.payment_type)) {
             await ensureSpecialPaymentOwnership(supabase, existingTx!, repairMetadata);
         }
+        if (repairMetadata?.payment_type === CLASS_FEE) await recordOnlinePayment(supabase, existingTx!, repairMetadata);
         if (repairMetadata?.payment_type === 'billing_cycle' && repairMetadata?.billing_cycle_id) {
             const cycleRepair = await settleBillingCyclePayment(supabase as any, {
                 billingCycleId: String(repairMetadata.billing_cycle_id), transactionId: existingTx!.id,
@@ -624,6 +626,8 @@ export async function processSuccessfulPayment(reference: string, method: string
                 if (!settledInvoice.ok) throw new Error(`Failed to create summer school invoice: ${settledInvoice.error.message}`);
             }
         }
+    } else if (gatewayResponse?.payment_type === CLASS_FEE) {
+        await recordOnlinePayment(supabase, transaction, gatewayResponse);
     } else if (gatewayResponse?.payment_type === 'billing_cycle' && gatewayResponse?.billing_cycle_id) {
         const billingCycleId = gatewayResponse.billing_cycle_id as string;
         const settlement = await settleBillingCyclePayment(supabase as any, {
@@ -726,14 +730,15 @@ export async function processSuccessfulPayment(reference: string, method: string
         const { notifyStaffOfPayment } = await import('@/lib/payments/notify-staff');
         const schoolId = (transaction as any).school_id as string | null;
         const amtFormatted = `${(transaction as any).currency || 'NGN'} ${Number((transaction as any).amount).toLocaleString()}`;
-        const payer = isRegistrationPayment
+        const isClassFee = gatewayResponse?.payment_type === CLASS_FEE;
+        const payer = isRegistrationPayment || isClassFee
             ? String(gatewayResponse?.student_name || 'A registrant')
             : 'A user';
         await notifyStaffOfPayment({
             schoolId,
             title: 'Payment Confirmed',
             message: `${payer} payment of ${amtFormatted} confirmed (ref: ${String((transaction as any).transaction_reference || '').slice(0, 12)}…).`,
-            actionUrl: '/dashboard/finance?workspace=invoices&ops=invoices',
+            actionUrl: isClassFee ? `/dashboard/finance?workspace=paid&school=${schoolId}&term=${gatewayResponse.term}` : '/dashboard/finance?workspace=invoices&ops=invoices',
         });
 
         const adminTo = env.ADMIN_OPS_EMAIL?.trim();
@@ -775,7 +780,7 @@ export async function processSuccessfulPayment(reference: string, method: string
                 ? gatewayResponse.parent_email.trim()
                 : '';
 
-        if ((isRegistrationPayment || isSummerPayment) && isValidEmail(parentEmail)) {
+        if ((isRegistrationPayment || isSummerPayment || isClassFee) && isValidEmail(parentEmail)) {
             const studName = String(gatewayResponse?.student_name || 'Student');
             const programTitle = String(gatewayResponse?.program_title || GENERIC_PROGRAMME_TITLE);
             const parentHtml = buildPaymentConfirmationEmail({
@@ -787,7 +792,7 @@ export async function processSuccessfulPayment(reference: string, method: string
                     ? (isSpecialProgramBalancePaymentType(gatewayResponse?.payment_type)
                         ? `${programTitle} — Remaining Balance`
                         : `${programTitle} — Tuition`)
-                    : 'Student Registration Fee',
+                    : isClassFee ? programTitle : 'Student Registration Fee',
                 date: new Date().toISOString(),
                 portalUrl: receiptUrl,
             });

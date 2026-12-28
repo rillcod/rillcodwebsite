@@ -23,6 +23,7 @@ import {
   AccountabilityTab, Backlog, ClassRow, Coverage, FLAG_LABEL, LearnerRecords, Person,
   SchoolAccountabilityRow, fmtDate, isStudent, isTeacher, normalizeRole, roleMeta,
 } from '@/lib/accountability/types';
+import { PaymentsWatch } from '@/components/finance/who-paid/PaymentsWatch';
 import { computeAccountabilityMetrics, downloadPeopleCsv, generateAccountabilityPdf } from '@/lib/accountability/report';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
@@ -34,6 +35,7 @@ const LABEL = 'text-[10px] font-black uppercase tracking-[0.15em] text-muted-for
 const TABS: { id: AccountabilityTab; label: string; hint: string }[] = [
   { id: 'overview', label: 'Overview', hint: 'How things stand, and what to do' },
   { id: 'schools', label: 'Schools', hint: 'Each school, and moving up a class' },
+  { id: 'payments', label: 'Who has paid', hint: 'Every school, and who wrote it down' },
   { id: 'teachers', label: 'Teachers & Classes', hint: 'Reports still waiting' },
   { id: 'people', label: 'Directory', hint: 'Find anyone, and what is missing' },
   { id: 'comms', label: 'Parents & downloads', hint: 'Message parents, PDF and CSV' },
@@ -668,7 +670,7 @@ export default function AccountabilityDashboard({
       {census?.live_total != null && census.live_total !== people.length && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
           <span>This page shows {people.length.toLocaleString()} accounts. There are {census.live_total.toLocaleString()} now.</span>
-          <button type="button" onClick={() => onRefresh(true)} className="underline font-black shrink-0">Refresh now</button>
+          <button type="button" onClick={() => onRefresh(true)} className="font-black shrink-0 text-primary">Refresh now</button>
         </div>
       )}
 
@@ -1048,6 +1050,8 @@ export default function AccountabilityDashboard({
               </div>
             </>
           )}
+
+          {tab === 'payments' && <PaymentsWatch />}
 
           {/* ── SCHOOLS SCORECARD (Every School in DB — Zero Omissions) ── */}
           {tab === 'schools' && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { WeekPeriods } from "@/components/classes/WeekPeriods";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -486,7 +487,7 @@ export function ClassTeachingWorkspace({
     const assembled = buildTeachingWeekRows({
       planWeeks: expandPlanWeeksForMeetings(
         Array.isArray(plan?.plan_data?.weeks) ? plan.plan_data.weeks : [],
-        data?.programme_policy?.sessionsPerWeek ?? 2
+        data?.programme_policy?.sessionsPerWeek ?? 1
       ),
       lessons: data?.lessons,
       assignments: data?.assignments,
@@ -777,14 +778,14 @@ export function ClassTeachingWorkspace({
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
                   Special programme
                 </span>
-                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-200">
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-200">
                   {data.class.academic_offerings.enrollment_type || "Special"}
                 </span>
               </div>
-              <p className="mt-0.5 text-sm font-black text-foreground">
+              <p className="mt-0.5 text-sm font-bold text-foreground">
                 {data.class.academic_offerings.title || data.class.name}
               </p>
             </div>
@@ -792,7 +793,7 @@ export function ClassTeachingWorkspace({
           <div className="flex items-center gap-2">
             <Link
               href="/dashboard/special-programs"
-              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 hover:underline dark:text-amber-200"
+              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-200"
             >
               Programme settings
             </Link>
@@ -809,16 +810,16 @@ export function ClassTeachingWorkspace({
               <BookOpenIcon className="h-4 w-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                Class plan source
+              <p className="text-xs font-bold text-muted-foreground">
+                Course for this class
               </p>
               <p className="truncate text-sm font-bold text-foreground">
                 {selectedCourse?.title || "Course not assigned"}
-                {officialDirection ? " · approved curriculum connected" : " · curriculum needs attention"}
+                {officialDirection ? "" : ", no curriculum yet"}
               </p>
             </div>
-            <span className="hidden text-[10px] font-bold text-muted-foreground sm:inline">
-              Course & curriculum
+            <span className="hidden text-xs font-bold text-muted-foreground sm:inline">
+              See or change
             </span>
             <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
           </summary>
@@ -856,7 +857,7 @@ export function ClassTeachingWorkspace({
                     onClick={() =>
                       setCurriculumDrawer({ open: true, focusWeek: null })
                     }
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/25 hover:bg-primary/15 px-3 py-1.5 text-xs font-black text-primary transition-colors"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/25 hover:bg-primary/15 px-3 py-1.5 text-xs font-bold text-primary transition-colors"
                   >
                     <BookOpenIcon className="h-3.5 w-3.5" />
                     Full curriculum &amp; school calendar
@@ -866,7 +867,7 @@ export function ClassTeachingWorkspace({
                   <button
                     disabled={busy}
                     onClick={() => void act({ action: "ensure_plan", course_id: courseId })}
-                    className="inline-flex min-h-10 w-fit items-center rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
+                    className="inline-flex min-h-11 w-fit items-center rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
                     title="Re-read the approved curriculum. Completed and teacher-edited work stays unchanged."
                   >
                     Check curriculum updates
@@ -896,7 +897,7 @@ export function ClassTeachingWorkspace({
                   <p className="truncate text-sm font-bold text-foreground">
                     {selectedCourse?.title || "No course assigned"}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     Managed by your Academic Office.
                   </p>
                 </div>
@@ -910,9 +911,6 @@ export function ClassTeachingWorkspace({
                 <>
                   <p className="truncate text-sm font-bold text-foreground">
                     {officialDirection}
-                  </p>
-                  <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
-                    Supplies the topics used for every teaching session in this class.
                   </p>
                 </>
               ) : (
@@ -932,7 +930,7 @@ export function ClassTeachingWorkspace({
               onClick={() =>
                 void act({ action: "ensure_plan", course_id: courseId })
               }
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 py-2.5 text-xs font-black text-primary-foreground shadow-sm transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-primary-foreground shadow-sm transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
             >
               Create teaching sessions
             </button>
@@ -944,7 +942,7 @@ export function ClassTeachingWorkspace({
       {data && !data.courses?.length && (
         <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-black text-foreground">
+            <p className="text-sm font-bold text-foreground">
               This class needs a course before teaching can begin
             </p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
@@ -955,7 +953,7 @@ export function ClassTeachingWorkspace({
           {canEdit && (
             <Link
               href={`/dashboard/classes/${classId}/edit`}
-              className="shrink-0 rounded-xl bg-foreground px-4 py-2.5 text-xs font-black text-background"
+              className="shrink-0 rounded-xl bg-foreground px-4 py-2.5 text-xs font-bold text-background"
             >
               Complete class setup
             </Link>
@@ -978,7 +976,7 @@ export function ClassTeachingWorkspace({
             <div className="space-y-3">
               <p>{pendingRelease.label}</p>
               <div className="rounded-xl border border-border bg-muted/30 p-3 text-foreground/80">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                <p className="text-xs font-bold text-muted-foreground">
                   {pendingRelease.mode === "hold" ? "What changes" : "Students will receive"}
                 </p>
                 <p className="mt-1 text-xs leading-5">
@@ -1004,7 +1002,7 @@ export function ClassTeachingWorkspace({
           {errorAction && (
             <Link
               href={errorAction.href}
-              className="ml-6 inline-flex w-fit rounded-lg border border-red-500/40 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-red-800 hover:bg-red-500/10 dark:text-red-200"
+              className="ml-6 inline-flex w-fit rounded-lg border border-red-500/40 px-3 py-1.5 text-xs font-bold text-red-800 hover:bg-red-500/10 dark:text-red-200"
             >
               {errorAction.label}
             </Link>
@@ -1013,7 +1011,7 @@ export function ClassTeachingWorkspace({
             <button
               type="button"
               onClick={() => void load(courseId || undefined)}
-              className="ml-6 inline-flex min-h-9 w-fit items-center gap-2 rounded-lg border border-red-500/40 bg-background px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-red-800 transition-colors hover:bg-red-500/10 dark:text-red-200"
+              className="ml-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-red-500/40 bg-background px-3 py-1.5 text-xs font-bold text-red-800 transition-colors hover:bg-red-500/10 dark:text-red-200"
             >
               <ArrowPathIcon className="h-3.5 w-3.5" />
               Retry class plan
@@ -1065,12 +1063,12 @@ export function ClassTeachingWorkspace({
               <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
             )}
             <div className="min-w-0">
-              <p className="text-xs font-black text-foreground">
+              <p className="text-xs font-bold text-foreground">
                 {preparationStatus.state === "running"
                   ? "Content preparation is in progress"
                   : "Content preparation needs attention"}
               </p>
-              <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
                 {preparationStatus.message}
               </p>
             </div>
@@ -1080,7 +1078,7 @@ export function ClassTeachingWorkspace({
               type="button"
               disabled={busy || aiBusy || !planReady}
               onClick={() => void generateMissingPackages()}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-2 text-xs font-black text-white disabled:opacity-50"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
             >
               <SparklesIcon className="h-4 w-4" />
               Retry missing content
@@ -1101,7 +1099,7 @@ export function ClassTeachingWorkspace({
           <div className="flex items-start gap-3">
             <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="min-w-0">
-              <p className="text-sm font-black text-foreground">
+              <p className="text-sm font-bold text-foreground">
                 {planStage.headline}
               </p>
               {planStage.detail && (
@@ -1115,7 +1113,7 @@ export function ClassTeachingWorkspace({
               {planStage.actionHref && planStage.actionLabel && (
                 <Link
                   href={planStage.actionHref}
-                  className="mt-3 inline-flex rounded-xl border border-amber-500/40 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-amber-700 transition-colors hover:bg-amber-500/10 dark:text-amber-300"
+                  className="mt-3 inline-flex rounded-xl border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 dark:text-amber-300"
                 >
                   {planStage.actionLabel}
                 </Link>
@@ -1130,9 +1128,9 @@ export function ClassTeachingWorkspace({
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <BookOpenIcon className="h-6 w-6" />
           </div>
-          <p className="mt-3 text-base font-black">Teaching sessions have not been created</p>
+          <p className="mt-3 text-base font-bold">No lessons here yet</p>
           <p className="mt-1 text-xs text-muted-foreground max-w-md mx-auto">
-            Initialize this class&apos;s teaching sessions from the approved official curriculum. Nothing is shared with students until you review and release a week.
+            Bring in the topics for this term.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             {canEdit && (
@@ -1142,9 +1140,9 @@ export function ClassTeachingWorkspace({
                 onClick={() =>
                   void act({ action: "ensure_plan", course_id: courseId })
                 }
-                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 py-2.5 text-xs font-black text-primary-foreground shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 py-2.5 text-xs font-bold text-primary-foreground shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
               >
-                Create teaching sessions
+                Bring in the lessons
               </button>
             )}
             {data?.curricula?.[0]?.content && (
@@ -1156,7 +1154,7 @@ export function ClassTeachingWorkspace({
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-4 py-2.5 text-xs font-bold text-foreground"
               >
                 <BookOpenIcon className="h-4 w-4 text-primary" />
-                Preview school-aligned curriculum
+                See the curriculum
               </button>
             )}
           </div>
@@ -1178,6 +1176,23 @@ export function ClassTeachingWorkspace({
             ))}
           </nav>
 
+          {resumeWeek && !resumeWeek.calendarLabel && resumeWeek.meetingsInWeek < 2 && (
+            <WeekPeriods
+              periods={data?.periods}
+              schoolId={data?.class?.school_id}
+              topic={resumeWeek.topic}
+              week={resumeWeek.week}
+              canEdit={canEdit}
+              project={
+                resumeWeek.project
+                  ? { kind: "project", title: resumeWeek.project.title, href: `/dashboard/projects/${resumeWeek.project.id}` }
+                  : resumeWeek.assignment
+                  ? { kind: "assignment", title: resumeWeek.assignment.title, href: `/dashboard/assignments/${resumeWeek.assignment.id}` }
+                  : null
+              }
+            />
+          )}
+
           {/* Up Next / Command Hero Card */}
           {resumeWeek && (
             <div
@@ -1187,11 +1202,11 @@ export function ClassTeachingWorkspace({
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-widest text-primary">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-2.5 py-0.5 text-xs font-bold text-primary">
                       <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                      Next teacher action
+                      Next lesson
                     </span>
-                    <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[9px] font-bold text-muted-foreground">
+                    <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-xs font-bold text-muted-foreground">
                       {teachingMeetingLabel(
                         resumeWeek.week,
                         resumeWeek.session,
@@ -1199,19 +1214,15 @@ export function ClassTeachingWorkspace({
                       )}
                     </span>
                     {resumeWeek.weekMeta?.official_position && (
-                      <span className="rounded-full bg-muted/60 px-2 py-0.5 text-[9px] font-bold text-muted-foreground">
+                      <span className="rounded-full bg-muted/60 px-2 py-0.5 text-xs font-bold text-muted-foreground">
                         {partName(resumeWeek.weekMeta.official_position.programme_term, resumeWeek.weekMeta.official_position.programme_year)}, week {resumeWeek.weekMeta.official_position.programme_week}
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-black text-foreground sm:text-lg leading-tight">
+                  <h3 className="text-base font-bold text-foreground sm:text-lg leading-tight">
                     {resumeWeek.topic}
                   </h3>
                   <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-muted-foreground">
-                    <span>
-                      {resumeWeek.packageStatus.readyCount} of 5 items ready
-                    </span>
-                    <span>•</span>
                     <span className={
                       resumeWeek.visibilitySummary.needsRelease
                         ? "font-semibold text-orange-600 dark:text-orange-400"
@@ -1223,7 +1234,7 @@ export function ClassTeachingWorkspace({
                         ? "Look at it, then share it with learners"
                         : resumeWeek.packageStatus.complete
                         ? "Ready for class"
-                        : `${resumeWeek.packageStatus.missing.length} learning items still needed`}
+                        : `${resumeWeek.packageStatus.missing.length} of 5 still to make`}
                     </span>
                   </div>
                 </div>
@@ -1232,9 +1243,9 @@ export function ClassTeachingWorkspace({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {/* The class can always be held, whatever is prepared. The register then ticks the lesson. */}
                   {canEdit && !resumeWeek.taught && resumeWeek.recommendedAction !== "teach" && (
-                    <Link href={resumeWeek.attendanceHref} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-background px-5 py-2.5 text-xs font-black text-primary">
+                    <Link href={resumeWeek.attendanceHref} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-background px-5 py-2.5 text-xs font-bold text-primary">
                       <ClipboardDocumentCheckIcon className="h-4 w-4" />
-                      Take attendance
+                      Take register
                     </Link>
                   )}
                   {canEdit && resumeWeek.recommendedAction === "release" && (
@@ -1256,10 +1267,10 @@ export function ClassTeachingWorkspace({
                           },
                         })
                       }
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-orange-700 hover:bg-orange-800 px-5 py-2.5 text-xs font-black text-white shadow-md transition-all active:scale-[0.98] disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-orange-700 hover:bg-orange-800 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-all active:scale-[0.98] disabled:opacity-50"
                     >
                       <RocketLaunchIcon className="h-4 w-4" />
-                      Review & share {teachingMeetingLabel(
+                      Check and share {teachingMeetingLabel(
                         resumeWeek.week,
                         resumeWeek.session,
                         resumeWeek.meetingsInWeek
@@ -1271,7 +1282,7 @@ export function ClassTeachingWorkspace({
                     <>
                       <Link
                         href={`/dashboard/lessons/${resumeWeek.lesson.id}`}
-                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 px-5 py-2.5 text-xs font-black text-primary-foreground shadow-md transition-all active:scale-[0.98]"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-md transition-all active:scale-[0.98]"
                       >
                         <BookOpenIcon className="h-4 w-4" />
                         Open class materials
@@ -1280,10 +1291,10 @@ export function ClassTeachingWorkspace({
                         <>
                           <Link
                             href={resumeWeek.attendanceHref}
-                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-5 py-2.5 text-xs font-black text-primary shadow-sm transition-all active:scale-[0.98]"
+                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-5 py-2.5 text-xs font-bold text-primary shadow-sm transition-all active:scale-[0.98]"
                           >
                             <ClipboardDocumentCheckIcon className="h-4 w-4" />
-                            Take attendance
+                            Take register
                           </Link>
                           <button
                             type="button"
@@ -1307,14 +1318,14 @@ export function ClassTeachingWorkspace({
                             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 dark:text-amber-300"
                           >
                             <EyeSlashIcon className="h-4 w-4" />
-                            Hold from students
+                            Hide from learners
                           </button>
                         </>
                       )}
                     </>
                   )}
 
-                  {canEdit &&
+                  {canEdit && planReady &&
                     (resumeWeek.recommendedAction === "prepare" ||
                       resumeWeek.recommendedAction === "refresh") && (
                     <button
@@ -1332,12 +1343,12 @@ export function ClassTeachingWorkspace({
                           project: resumeWeek.weekMeta.project,
                         })
                       }
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-500 px-4 py-2.5 text-xs font-black text-white shadow-md transition-all active:scale-[0.98] disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-md transition-all active:scale-[0.98] disabled:opacity-50"
                     >
                       <SparklesIcon className="h-4 w-4" />
                       {resumeWeek.recommendedAction === "refresh"
                         ? "Update changed items"
-                        : `Let assistant fill ${resumeWeek.packageStatus.missing.length} missing item${resumeWeek.packageStatus.missing.length === 1 ? "" : "s"}`}
+                        : `Make the other ${resumeWeek.packageStatus.missing.length} for me`}
                     </button>
                   )}
 
@@ -1360,7 +1371,7 @@ export function ClassTeachingWorkspace({
                               topic: resumeWeek.topic,
                             })
                       }
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-black text-primary-foreground"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-primary-foreground"
                     >
                       <DocumentChartBarIcon className="h-4 w-4" />
                       {resumeWeek.recommendedAction === "review_assessment"
@@ -1374,15 +1385,15 @@ export function ClassTeachingWorkspace({
               <div className="mt-4 border-t border-primary/15 pt-4">
                 <div className="mb-2.5 flex flex-wrap items-end justify-between gap-2">
                   <div>
-                    <p className="text-xs font-black text-foreground">
-                      Content for this teaching session
+                    <p className="text-xs font-bold text-foreground">
+                      Ready for this lesson
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
-                      Tap an item to open or change it. You can teach from the book without them.
+                    <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                      Press one to open or make it. You can also teach from the book alone.
                     </p>
                   </div>
                   {resumeWeek.visibilitySummary.needsRelease && (
-                    <span className="rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[10px] font-black text-orange-700 dark:text-orange-300">
+                    <span className="rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-xs font-bold text-orange-700 dark:text-orange-300">
                       Waiting for your review
                     </span>
                   )}
@@ -1492,7 +1503,7 @@ export function ClassTeachingWorkspace({
             {!planReady && (
               <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                  <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
                     The assistant cannot prepare lessons yet
                   </span>
                 </div>
@@ -1510,16 +1521,16 @@ export function ClassTeachingWorkspace({
                           lesson_plan_id: plan.id,
                         })
                       }
-                      className="inline-flex min-h-9 items-center rounded-lg bg-primary px-3 text-[10px] font-black uppercase tracking-widest text-primary-foreground disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50"
                     >
                       Publish plan
                     </button>
                   )}
                   <Link
                     href={planBlock?.action_href ?? buildLessonPlanHref(plan.id)}
-                    className="inline-flex min-h-9 items-center rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-[10px] font-black uppercase tracking-widest text-amber-800 transition-colors hover:bg-amber-500/25 dark:text-amber-200"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-500/25 dark:text-amber-200"
                   >
-                    {planBlock?.action_label ?? "Open plan"} →
+                    {planBlock?.action_label ?? "Open plan"}
                   </Link>
                 </div>
               </div>
@@ -1531,8 +1542,8 @@ export function ClassTeachingWorkspace({
           <div id="teaching-sessions" className="scroll-mt-24 rounded-2xl border border-border bg-background p-3.5 sm:p-5 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h3 className="text-base font-black text-foreground">
-                  Teaching sessions
+                <h3 className="text-base font-bold text-foreground">
+                  All lessons
                 </h3>
                 <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
                   {data?.programme_policy?.usesHostEvaluation
@@ -1548,10 +1559,10 @@ export function ClassTeachingWorkspace({
                   type="button"
                   disabled={busy || aiBusy}
                   onClick={() => void generateMissingPackages()}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2 text-xs font-black text-white transition-colors hover:bg-violet-800 disabled:opacity-50"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-violet-800 disabled:opacity-50"
                 >
                   <SparklesIcon className="h-4 w-4" />
-                  {aiBusy ? "Preparing…" : `Prepare ${workflow.missingContent} session${workflow.missingContent === 1 ? "" : "s"}`}
+                  {aiBusy ? "Preparing…" : `Prepare ${workflow.missingContent} lesson${workflow.missingContent === 1 ? "" : "s"}`}
                 </button>
               )}
             </div>
@@ -1562,7 +1573,7 @@ export function ClassTeachingWorkspace({
                 {(
                   [
                     ["all", `All (${weekRows.length})`],
-                    ["todo", `Needs attention (${weeksNeedingWork})`],
+                    ["todo", `Still to do (${weeksNeedingWork})`],
                     ["taught", `Taught (${weeksTaught})`],
                   ] as const
                 ).map(([key, label]) => (
@@ -1571,7 +1582,7 @@ export function ClassTeachingWorkspace({
                     type="button"
                     aria-pressed={weekFilter === key}
                     onClick={() => setWeekFilter(key)}
-                    className={`rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition-all ${
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
                       weekFilter === key
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "border border-border bg-card text-muted-foreground hover:text-foreground"
@@ -1592,7 +1603,7 @@ export function ClassTeachingWorkspace({
                           key={termNum}
                           type="button"
                           onClick={() => setTermFilter(termNum)}
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-widest transition-all ${
+                          className={`rounded-full px-2.5 py-1 text-xs font-bold transition-all ${
                             termFilter === termNum
                               ? "bg-primary/20 text-primary border border-primary/30"
                               : "text-muted-foreground hover:text-foreground border border-transparent"
@@ -1613,7 +1624,7 @@ export function ClassTeachingWorkspace({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search topics, objectives, weeks…"
+                  placeholder="Find a lesson"
                   className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
                 />
                 {searchQuery && (
@@ -1633,10 +1644,10 @@ export function ClassTeachingWorkspace({
             {canEdit && pickedRows.length > 0 && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-gradient-to-r from-primary/15 via-background to-primary/10 p-3 sm:p-4 shadow-lg">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-black text-primary-foreground">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
                     {pickedRows.length}
                   </span>
-                  <span className="text-xs font-black text-foreground">
+                  <span className="text-xs font-bold text-foreground">
                     session{pickedRows.length === 1 ? "" : "s"} selected
                   </span>
                 </div>
@@ -1656,7 +1667,7 @@ export function ClassTeachingWorkspace({
                         if (ok) setPicked(new Set());
                       })
                     }
-                    className="inline-flex min-h-9 items-center rounded-xl bg-primary px-3.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-primary-foreground shadow-sm hover:brightness-110 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 disabled:opacity-50"
                   >
                     Mark taught
                   </button>
@@ -1677,9 +1688,9 @@ export function ClassTeachingWorkspace({
                         },
                       })
                     }
-                    className="inline-flex min-h-9 items-center rounded-xl border border-orange-500/40 bg-orange-500/10 px-3.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-orange-700 dark:text-orange-300 hover:bg-orange-500/20 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center rounded-xl border border-orange-500/40 bg-orange-500/10 px-3.5 py-1.5 text-xs font-bold text-orange-700 dark:text-orange-300 hover:bg-orange-500/20 disabled:opacity-50"
                   >
-                    Review & share selected
+                    Check and share selected
                   </button>
                   <button
                     disabled={busy}
@@ -1696,13 +1707,13 @@ export function ClassTeachingWorkspace({
                         if (ok) setPicked(new Set());
                       })
                     }
-                    className="inline-flex min-h-9 items-center rounded-xl border border-border bg-card px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
                   >
                     Not taught
                   </button>
                   <button
                     onClick={() => setPicked(new Set())}
-                    className="p-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground"
+                    className="p-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
                   >
                     Clear
                   </button>
@@ -1756,7 +1767,7 @@ export function ClassTeachingWorkspace({
                   : taught
                   ? [visibilitySummary.needsRelease ? "Taught, not shared yet" : "Taught", "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"]
                   : !packageStatus.complete
-                  ? [`${packageStatus.missing.length} to prepare`, "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"]
+                  ? [`${packageStatus.missing.length} thing${packageStatus.missing.length === 1 ? "" : "s"} to make`, "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"]
                   : visibilitySummary.needsRelease
                   ? ["Ready for review", "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300"]
                   : ["Shared with students", "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"];
@@ -1802,20 +1813,21 @@ export function ClassTeachingWorkspace({
                           className="flex min-w-0 flex-1 items-start gap-3 text-left"
                         >
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[11px] font-bold text-muted-foreground">
+                            <span className="block text-xs font-bold text-muted-foreground">
                               {slotLabel}
                               {weekMeta.official_position
                                 ? ` · ${partName(weekMeta.official_position.programme_term, weekMeta.official_position.programme_year)}, week ${weekMeta.official_position.programme_week}`
                                 : ""}
                             </span>
-                            <span className="mt-0.5 block text-sm font-black leading-snug text-foreground sm:text-base">
+                            <span className="mt-0.5 block text-sm font-bold leading-snug text-foreground sm:text-base">
                               {topic}
                             </span>
-                            <span className={`mt-1.5 inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusClass}`}>
+                            <span className={`mt-1.5 inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusClass}`}>
                               {statusLabel}
                             </span>
                           </span>
-                          <ChevronDownIcon className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                          <span className="shrink-0 text-sm font-semibold text-primary">{isExpanded ? "Close" : "Open"}</span>
+                          <ChevronDownIcon className={`mt-0.5 h-4 w-4 shrink-0 text-primary transition-transform ${isExpanded ? "rotate-180" : ""}`} />
                         </button>
                       </div>
 
@@ -1973,8 +1985,7 @@ export function ClassTeachingWorkspace({
                         />
                         ) : (
                           <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2.5">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">First Test, Second Test and Examination</p>
-                            <p className="mt-1 text-[11px] font-semibold text-foreground">Generated from taught weeks when that paper’s week arrives. No extra typing.</p>
+                            <p className="text-xs font-bold text-muted-foreground">First Test, Second Test and Examination</p>
                           </div>
                         )}
                       </div>
@@ -1998,17 +2009,17 @@ export function ClassTeachingWorkspace({
                                   },
                                 })
                               }
-                              className="inline-flex min-h-10 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-orange-700 hover:bg-orange-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
+                              className="inline-flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-orange-700 hover:bg-orange-800 px-4 py-2 text-xs font-bold text-white shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
                             >
                               <RocketLaunchIcon className="h-4 w-4" />
-                              Review & share
+                              Check and share
                             </button>
                           )}
 
                           {lesson && recommendedAction === "teach" && (
                             <Link
                               href={`/dashboard/lessons/${lesson.id}`}
-                              className="inline-flex min-h-10 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-transform active:scale-[0.98]"
+                              className="inline-flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-transform active:scale-[0.98]"
                             >
                               <BookOpenIcon className="h-4 w-4" />
                               Open class materials
@@ -2018,10 +2029,10 @@ export function ClassTeachingWorkspace({
                           {canEdit && recommendedAction === "teach" && (
                             <Link
                               href={attendanceHref}
-                              className="inline-flex min-h-10 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-black text-primary shadow-sm transition-transform active:scale-[0.98]"
+                              className="inline-flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-bold text-primary shadow-sm transition-transform active:scale-[0.98]"
                             >
                               <ClipboardDocumentCheckIcon className="h-4 w-4" />
-                              Take attendance
+                              Take register
                             </Link>
                           )}
 
@@ -2043,7 +2054,7 @@ export function ClassTeachingWorkspace({
                                   project: weekMeta.project,
                                 })
                               }
-                              className={`inline-flex min-h-10 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50 ${
+                              className={`inline-flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50 ${
                                 lesson || classroomAction === "release"
                                   ? "border border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20"
                                   : "bg-gradient-to-r from-violet-600 to-indigo-600 text-white hover:brightness-110"
@@ -2075,7 +2086,7 @@ export function ClassTeachingWorkspace({
                                       topic,
                                     })
                               }
-                              className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm sm:flex-initial"
+                              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm sm:flex-initial"
                             >
                               <DocumentChartBarIcon className="h-4 w-4" />
                               {recommendedAction === "review_assessment"
@@ -2092,7 +2103,7 @@ export function ClassTeachingWorkspace({
                               <Link
                                 href={liveSessionHref}
                                 title="Start a live online class if this meeting is remote"
-                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11px] font-bold text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors"
                               >
                                 <VideoCameraIcon className="h-3.5 w-3.5 text-primary" />
                                 <span className="hidden sm:inline">Live Class</span>
@@ -2113,7 +2124,7 @@ export function ClassTeachingWorkspace({
                                     },
                                   })
                                 }
-                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 text-[11px] font-bold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
+                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
                               >
                                 <EyeSlashIcon className="h-3.5 w-3.5" />
                                 <span className="hidden sm:inline">Hold</span>
@@ -2141,7 +2152,7 @@ export function ClassTeachingWorkspace({
                                 })
                               }
                               title="Open official weekly teaching guide"
-                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-3 text-[11px] font-bold text-primary transition-colors hover:bg-primary/15"
+                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-3 text-xs font-bold text-primary transition-colors hover:bg-primary/15"
                             >
                               <BookOpenIcon className="h-3.5 w-3.5" />
                               <span>Guide</span>
@@ -2163,7 +2174,7 @@ export function ClassTeachingWorkspace({
                                 })
                               }
                               title="Mark as taught"
-                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11px] font-black text-muted-foreground transition-all hover:text-foreground"
+                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-bold text-muted-foreground transition-all hover:text-foreground"
                             >
                               <CheckCircleIcon className="h-3.5 w-3.5" />
                               <span>Mark Taught</span>
@@ -2192,7 +2203,7 @@ export function ClassTeachingWorkspace({
                                 }))
                               }
                               placeholder="Optional teaching reflection or school calendar note (e.g. mid-term break, extra lab needed)…"
-                              className="min-h-10 flex-1 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                              className="min-h-11 flex-1 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
                             />
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
@@ -2210,7 +2221,7 @@ export function ClassTeachingWorkspace({
                                     class_session_id: timetableSessionId,
                                   })
                                 }
-                                className="min-h-10 rounded-xl border border-border bg-card hover:bg-muted px-3 text-[11px] font-bold text-foreground disabled:opacity-50"
+                                className="min-h-11 rounded-xl border border-border bg-card hover:bg-muted px-3 text-xs font-bold text-foreground disabled:opacity-50"
                               >
                                 Save note
                               </button>
@@ -2231,7 +2242,7 @@ export function ClassTeachingWorkspace({
                                     class_session_id: timetableSessionId,
                                   })
                                 }
-                                className="min-h-10 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-3 text-[11px] font-bold text-amber-800 dark:text-amber-300 disabled:opacity-50"
+                                className="min-h-11 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-3 text-xs font-bold text-amber-800 dark:text-amber-300 disabled:opacity-50"
                                 title="Record as skipped (e.g. holiday or school event)"
                               >
                                 Skip (Holiday/Event)
@@ -2251,7 +2262,7 @@ export function ClassTeachingWorkspace({
                                       class_session_id: timetableSessionId,
                                     })
                                   }
-                                  className="min-h-10 rounded-xl border border-border bg-card hover:bg-muted px-3 text-[11px] font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
+                                  className="min-h-11 rounded-xl border border-border bg-card hover:bg-muted px-3 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
                                 >
                                   Undo Taught
                                 </button>
@@ -2284,7 +2295,7 @@ export function ClassTeachingWorkspace({
                       setTermFilter(0);
                       setSearchQuery("");
                     }}
-                    className="mt-4 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm"
+                    className="mt-4 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm"
                   >
                     Reset all filters ({weekRows.length} weeks)
                   </button>
@@ -2301,7 +2312,7 @@ export function ClassTeachingWorkspace({
                   </p>
                   <Link
                     href={buildLessonPlanHref(plan.id)}
-                    className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-black text-foreground transition-colors hover:border-primary/40"
+                    className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-bold text-foreground transition-colors hover:border-primary/40"
                   >
                     Advanced plan tools
                   </Link>
@@ -2397,7 +2408,7 @@ function AssetCardTile({
     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
     : isHeld
     ? "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300"
-    : "border-border/60 bg-muted/20 text-muted-foreground opacity-80";
+    : "border-border bg-card text-muted-foreground";
 
   const dotClass = isLive
     ? "bg-emerald-500"
@@ -2415,15 +2426,15 @@ function AssetCardTile({
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5">
           <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" />
-          <span className="truncate text-[10px] font-black uppercase tracking-wide">{label}</span>
+          <span className="truncate text-xs font-bold">{label}</span>
         </span>
         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotClass}`} />
       </div>
       <div className="mt-2 min-w-0">
-        <p className="line-clamp-2 text-[11px] font-bold leading-4 text-foreground">
-          {itemTitle?.trim() || (isMissing ? "Not prepared yet" : `${label} ready`)}
+        <p className="line-clamp-2 text-xs font-bold leading-4 text-foreground">
+          {itemTitle?.trim() || (isMissing ? "Not made yet" : `${label} ready`)}
         </p>
-        <p className="mt-1 text-[9px] font-black uppercase tracking-wide opacity-75">
+        <p className={`mt-1 text-sm font-semibold ${isMissing && (href || onClick) ? "text-primary" : ""}`}>
           {isLive ? "Shared with students" : isHeld ? "Ready for review" : actionLabel || "Add"}
         </p>
       </div>

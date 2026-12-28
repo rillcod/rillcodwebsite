@@ -168,12 +168,12 @@ describe("Royhills-shaped compulsory calendars", () => {
     ).toBe("assess");
   });
 
-  it("expands a curriculum week into two class meetings", () => {
+  it("keeps one lesson for a week with two class meetings", () => {
     const rows = expandPlanWeeksForMeetings(
       [{ week: 3, topic: "Loops" }],
       2,
     );
-    expect(rows.map((row) => row.session)).toEqual([1, 2]);
+    expect(rows).toEqual([{ week: 3, topic: "Loops" }]);
     expect(expandPlanWeeksForMeetings(rows, 2)).toEqual(rows);
   });
 

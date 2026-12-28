@@ -7,25 +7,15 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { useAuth } from '@/contexts/auth-context';
 import { teamsHref } from '@/components/teams/ClassTeams';
 import { buildSchemeHref } from '@/lib/curriculum/href';
-import {
-  AcademicCapIcon,
-  ArrowRightIcon,
-  ArrowPathIcon,
-  BookOpenIcon,
-  CalendarDaysIcon,
-  ClipboardDocumentCheckIcon,
-  ClipboardDocumentListIcon,
-  DocumentChartBarIcon,
-  DocumentTextIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-} from '@/lib/icons';
+import { BanknotesIcon, CalendarDaysIcon, ClipboardDocumentCheckIcon, DocumentChartBarIcon, PencilSquareIcon, PrinterIcon } from '@/lib/icons';
+import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { shortClass } from '@/lib/timetable/class-times';
 import TeacherQuickMaterialsCard from '@/components/dashboard/TeacherQuickMaterialsCard';
 
 interface DashStats { label: string; value: string | number; icon: any; gradient: string; href?: string }
 interface Activity { id: string; title: string; desc: string; time: string; icon: any; color: string }
 interface QuickAction { name: string; href: string; icon: any; desc: string }
-interface Slot { id: string; start_time: string; subject: string; room: string | null; school_name?: string }
+interface Slot { id: string; class_id?: string; start_time: string; subject: string; room: string | null; school_name?: string }
 
 interface TeacherClassCard {
   id: string;
@@ -82,7 +72,8 @@ export default function TeacherDashboard({
   const [classSearch, setClassSearch] = useState('');
   const [examClassId, setExamClassId] = useState<string>('');
   const [recentExams, setRecentExams] = useState<RecentExamItem[]>([]);
-  const [studioTab, setStudioTab] = useState<'exams' | 'materials'>('exams');
+  const [materials, setMaterials] = useState(false);
+  const [recentlyOpen, setRecentlyOpen] = useState(false);
   const [showAllClasses, setShowAllClasses] = useState(false);
 
   const pending = (teacherActionCenter?.ungradedAssignments ?? 0) + (teacherActionCenter?.ungradedExams ?? 0);
@@ -165,471 +156,105 @@ export default function TeacherDashboard({
     );
   }, [myClasses, classSearch]);
 
-  const todayLabel = new Date().toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
+  const today = new Date();
+  const exams = teacherActionCenter?.ungradedExams ?? 0, homework = teacherActionCenter?.ungradedAssignments ?? 0;
+  const lessons = upcomingSlots.length;
+  const says = [lessons ? `${lessons} lesson${lessons === 1 ? '' : 's'} today` : 'No lessons today', pending ? `${pending} to mark` : 'nothing to mark'].join(', ');
+  const classesShown = showAllClasses || classSearch ? filteredClasses : filteredClasses.slice(0, 6);
+  const CARD = 'rounded-2xl border border-border bg-card p-5 sm:p-6';
+  const FIELD = 'min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground sm:text-sm';
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      {/* 1. Executive Teacher Greeting & Daily Command Header */}
-      <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-4">
+      <section className="rounded-3xl border border-border bg-card p-5 text-foreground sm:p-8">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
-                Teacher
-              </span>
-              <span className="text-[11px] font-semibold text-muted-foreground">{todayLabel}</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
-              {greetingForHour()}, {firstName}
-            </h1>
-            <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span>{myClasses.length} active class{myClasses.length === 1 ? '' : 'es'}</span>
-              {studentCountStat != null && (
-                <>
-                  <span>·</span>
-                  <Link href="/dashboard/students" className="font-semibold text-foreground hover:text-primary transition-colors">
-                    {studentCountStat} students
-                  </Link>
-                </>
-              )}
-              <span>·</span>
-              <span>{upcomingSlots.length} scheduled today</span>
-            </p>
+            <p className="break-words text-muted-foreground">{greetingForHour()}, {firstName}. {today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+            <h1 className="mt-1 text-balance text-2xl font-bold leading-tight sm:text-4xl">{says}.</h1>
           </div>
-
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={dataLoading}
-            className="inline-flex self-start sm:self-center items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-foreground bg-background hover:bg-muted border border-border rounded-xl transition-colors disabled:opacity-40 shrink-0 min-h-[38px]"
-          >
-            <ArrowPathIcon className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <button type="button" onClick={onRefresh} disabled={dataLoading} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50">{dataLoading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
-
-        {/* What a teacher does every day. The number to mark is shown once, here. */}
-        <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <Link
-            href="/dashboard/attendance"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
-          >
-            <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <ClipboardDocumentCheckIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black leading-tight text-foreground">Attendance</span>
-              <span className="block text-[10px] leading-tight text-muted-foreground">Mark today&apos;s roll</span>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/grades"
-            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 transition-colors ${pending > 0 ? 'border-rose-500/40 bg-rose-500/[0.06] hover:border-rose-500/60' : 'border-border bg-background hover:border-primary/50 hover:bg-muted/40'}`}
-          >
-            <div className="w-9 h-9 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
-              <ClipboardDocumentListIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black leading-tight text-foreground">
-                Mark work {pending > 0 ? `(${pending})` : ''}
-              </span>
-              <span className="block text-[10px] leading-tight text-muted-foreground">
-                {pending > 0
-                  ? `${teacherActionCenter?.ungradedExams ?? 0} exam, ${teacherActionCenter?.ungradedAssignments ?? 0} homework or project`
-                  : 'Exams, projects and homework'}
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/reports/builder"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
-          >
-            <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <DocumentChartBarIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black leading-tight text-foreground">Write Reports</span>
-              <span className="block text-[10px] leading-tight text-muted-foreground">Enter scores &amp; publish</span>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/results"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
-          >
-            <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <DocumentTextIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black leading-tight text-foreground">Results &amp; Print</span>
-              <span className="block text-[10px] leading-tight text-muted-foreground">Download &amp; share cards</span>
-            </div>
-          </Link>
-        </div>
-
-      </div>
-
-      {/* 2. Quick Retrieval — My Active Classes */}
-      <section className="space-y-3" aria-label="My active classes quick access">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              My classes ({myClasses.length})
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {myClasses.length >= 4 && (
-              <div className="relative flex-1 sm:w-56">
-                <MagnifyingGlassIcon className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  value={classSearch}
-                  onChange={(e) => setClassSearch(e.target.value)}
-                  placeholder="Find a class…"
-                  aria-label="Filter my classes"
-                  className="w-full rounded-xl border border-border bg-card pl-8 pr-3 py-1.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            )}
-            <Link href="/dashboard/classes" className="text-xs font-bold text-primary hover:underline shrink-0">
-              All Classes →
-            </Link>
-          </div>
-        </div>
-
-        {classesLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-28 rounded-2xl border border-border bg-card animate-pulse" />
+        {(lessons > 0 || pending > 0) && (
+          <ul className="mt-5 divide-y divide-border border-t border-border">
+            {upcomingSlots.map((slot) => (
+              <li key={slot.id} className="flex items-center justify-between gap-3 py-3">
+                <span className="flex min-w-0 items-baseline gap-4"><span className="shrink-0 text-lg font-bold tabular-nums">{slot.start_time}</span><span className="min-w-0"><span className="block break-words font-semibold">{slot.subject}</span><span className="block break-words text-sm text-muted-foreground">{[slot.school_name, slot.room && `Room ${slot.room}`].filter(Boolean).join(', ')}</span></span></span>
+                <Link href={`/dashboard/attendance${slot.class_id ? `?class_id=${slot.class_id}` : ''}`} className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Take register</Link>
+              </li>
             ))}
-          </div>
-        ) : filteredClasses.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-            {myClasses.length === 0
-              ? 'No active classes assigned yet. Contact an admin or open Classes to view school schedules.'
-              : `No classes match "${classSearch}".`}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              {(showAllClasses ? filteredClasses : filteredClasses.slice(0, 6)).map((cls) => (
-                <div
-                  key={cls.id}
-                  className="rounded-2xl border border-border bg-card p-4 shadow-sm hover:border-primary/40 transition-colors flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/dashboard/classes/${cls.id}`}
-                        className="text-sm font-black text-foreground hover:text-primary transition-colors line-clamp-1"
-                      >
-                        {cls.name}
-                      </Link>
-                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                        {cls.school_name || 'Rillcod School'}
-                        {cls.qa_grade_key ? ` · ${cls.qa_grade_key}` : ''}
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-black text-foreground tabular-nums shrink-0">
-                      {cls.confirmed_students}{cls.max_students ? `/${cls.max_students}` : ''} learners
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
-                    <Link
-                      href={`/dashboard/classes/${cls.id}`}
-                      className="col-span-2 inline-flex min-h-8 items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
-                    >
-                      Open Class
-                    </Link>
-                    <Link
-                      href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
-                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
-                    >
-                      Write Reports
-                    </Link>
-                    <Link
-                      href={`/dashboard/attendance?class_id=${cls.id}`}
-                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-                    >
-                      Attendance
-                    </Link>
-                    {[
-                      ['Activity book', buildSchemeHref({ schoolId: cls.school_id, classId: cls.id, book: true })],
-                      ['Project teams', teamsHref(cls.id)],
-                    ].map(([label, href]) => (
-                      <Link key={label} href={href} className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors">
-                        {label}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            {filteredClasses.length > 6 && (
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllClasses((v) => !v)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
-                >
-                  {showAllClasses ? 'Show fewer classes' : `Show all ${filteredClasses.length} classes`}
-                </button>
-              </div>
+            {pending > 0 && (
+              <li className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0"><span className="block font-semibold">{pending} to mark</span><span className="block text-sm text-muted-foreground">{[exams && `${exams} exam${exams === 1 ? '' : 's'}`, homework && `${homework} homework or project`].filter(Boolean).join(', ')}</span></span>
+                <Link href="/dashboard/grades" className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Mark work</Link>
+              </li>
             )}
-          </div>
+          </ul>
+        )}
+        <nav aria-label="Teaching" className="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {([['Register', '/dashboard/attendance', ClipboardDocumentCheckIcon], ['Mark work', '/dashboard/grades', PencilSquareIcon], ['Write reports', '/dashboard/reports/builder', DocumentChartBarIcon], ['Print results', '/dashboard/results', PrinterIcon], ['Who has paid', '/dashboard/finance?workspace=paid', BanknotesIcon], ['Timetable', '/dashboard/timetable', CalendarDaysIcon]] as const).map(([name, href, Icon]) => <Link key={href} href={href} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl bg-muted px-2 text-center text-sm font-semibold text-foreground hover:bg-muted"><Icon aria-hidden className="h-6 w-6 text-primary" />{name}</Link>)}
+        </nav>
+      </section>
+
+      <section aria-label="My classes" className={CARD}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <h2 className="text-xl font-bold text-foreground sm:flex-1">My classes{myClasses.length ? ` (${myClasses.length})` : ''}{studentCountStat != null && <Link href="/dashboard/students" className="ml-3 text-base font-semibold text-primary">{studentCountStat} learners</Link>}</h2>
+          {myClasses.length >= 4 && <input type="search" value={classSearch} onChange={(e) => setClassSearch(e.target.value)} placeholder="Find a class" aria-label="Find a class" className={`${FIELD} sm:w-56`} />}
+          <Link href="/dashboard/classes" className={PLAIN_BUTTON}>All classes</Link>
+        </div>
+        {classesLoading ? <p role="status" className="py-8 text-center text-foreground">Opening your classes…</p> : !filteredClasses.length ? (
+          <p className="py-8 text-center text-foreground">{myClasses.length ? 'No class matches that.' : 'You have no class yet. Please ask the Rillcod office.'}</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border">
+            {classesShown.map((cls) => (
+              <li key={cls.id} className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <Link href={`/dashboard/classes/${cls.id}`} className="break-words font-bold text-foreground">{shortClass(cls.name)}</Link>
+                  <p className="break-words text-sm text-muted-foreground">{[cls.school_name, `${cls.confirmed_students} learner${cls.confirmed_students === 1 ? '' : 's'}`].filter(Boolean).join(', ')}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                  <Link href={`/dashboard/classes/${cls.id}`} className={MAIN_BUTTON}>Open class</Link>
+                  {([
+                    ['Register', `/dashboard/attendance?class_id=${cls.id}`],
+                    ['Reports', `/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`],
+                    ['Activity book', buildSchemeHref({ schoolId: cls.school_id, classId: cls.id, book: true })],
+                    ['Teams', teamsHref(cls.id)],
+                  ] as const).map(([name, href]) => <Link key={name} href={href} className={`${PLAIN_BUTTON} ${name === 'Teams' ? 'max-sm:hidden' : ''}`}>{name}</Link>)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!classSearch && filteredClasses.length > 6 && <button type="button" onClick={() => setShowAllClasses((v) => !v)} className={`${PLAIN_BUTTON} mt-2 w-full`}>{showAllClasses ? 'Show fewer' : `Show all ${filteredClasses.length}`}</button>}
+      </section>
+
+      <section aria-label="Exams and lesson materials" className={CARD}>
+        <h2 className="text-xl font-bold text-foreground">Exams and lesson materials</h2>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {myClasses.length > 0 && <select aria-label="For which class" value={examClassId} onChange={(e) => setExamClassId(e.target.value)} className={`${FIELD} col-span-2 sm:w-auto sm:max-w-sm`}>{myClasses.map((c) => <option key={c.id} value={c.id}>{shortClass(c.name)}{c.school_name ? `, ${c.school_name}` : ''}</option>)}</select>}
+          <Link href={`/dashboard/cbt/new${examQueryString}`} className={PLAIN_BUTTON}>New computer exam</Link>
+          <Link href={`/dashboard/cbt/new${examQueryString ? `${examQueryString}&` : '?'}sit=print`} className={PLAIN_BUTTON}>New paper exam</Link>
+          <button type="button" aria-expanded={materials} onClick={() => setMaterials((v) => !v)} className={PLAIN_BUTTON}>{materials ? 'Close lesson materials' : 'Lesson materials'}</button>
+        </div>
+        {materials && <div className="mt-3 border-t border-border pt-3"><TeacherQuickMaterialsCard embedded selectedClassId={examClassId} teacherClasses={myClasses.map((c) => ({ id: c.id, name: c.name, current_course_id: c.current_course_id, program_id: c.program_id, school_name: c.school_name }))} /></div>}
+        {recentExams.length > 0 && (
+          <>
+            <ul aria-label="Latest exams" className="mt-3 divide-y divide-border">
+              {recentExams.map((ex) => <li key={ex.id}><Link href={ex.href} className="flex min-h-12 items-center justify-between gap-3 py-2 text-foreground"><span className="min-w-0 break-words font-semibold">{ex.title}</span><span className="shrink-0 text-sm text-muted-foreground">{ex.status === 'Live' ? 'Open to learners' : 'Not open yet'}</span></Link></li>)}
+            </ul>
+            <Link href="/dashboard/cbt" className={`${PLAIN_BUTTON} mt-2`}>All exams</Link>
+          </>
         )}
       </section>
 
-      {/* 3. Merged Exams & Study Materials Studio */}
-      <section
-        aria-label="Exams and Study Materials Studio"
-        className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
-      >
-        <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center justify-center shrink-0">
-                <AcademicCapIcon className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
-                  Exams &amp; Study Materials Studio
-                </h2>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Pick your class once to launch CBT/Written exams or publish lesson study materials (PDF, slides, links).
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Link
-                href="/dashboard/cbt"
-                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-              >
-                All CBT
-              </Link>
-            </div>
-          </div>
-
-          {/* Unified 2-tab switcher */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setStudioTab('exams')}
-              aria-pressed={studioTab === 'exams'}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black transition-colors touch-manipulation ${
-                studioTab === 'exams'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <AcademicCapIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Quick Exams (CBT &amp; Written)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStudioTab('materials')}
-              aria-pressed={studioTab === 'materials'}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black transition-colors touch-manipulation ${
-                studioTab === 'materials'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <BookOpenIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Study &amp; Lesson Materials</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Shared Target Class Strip (syncs across both Exams and Materials tabs) */}
-        {myClasses.length > 0 && (
-          <div className="px-4 sm:px-5 pt-3.5 pb-1 space-y-1.5">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              Target Class
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {myClasses.slice(0, 8).map((c) => {
-                const active = examClassId === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setExamClassId(c.id)}
-                    className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-bold transition-colors touch-manipulation ${
-                      active
-                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-background text-foreground hover:border-primary/40'
-                    }`}
-                  >
-                    {c.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {studioTab === 'exams' ? (
-          <div className="p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <Link
-                href={`/dashboard/cbt/new${examQueryString}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 hover:bg-emerald-500/15 transition-colors touch-manipulation"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <PlusIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="block text-xs font-black text-emerald-900 dark:text-emerald-200 truncate">
-                      New CBT Exam (Auto-Graded)
-                    </span>
-                    <span className="block text-[10px] text-emerald-800/80 dark:text-emerald-300/80 truncate">
-                      {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Objective & theory online test'}
-                    </span>
-                  </div>
-                </div>
-                <ArrowRightIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
-              </Link>
-
-              <Link
-                href={`/dashboard/cbt/new${examQueryString ? `${examQueryString}&` : '?'}sit=print`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 hover:bg-indigo-500/15 transition-colors touch-manipulation"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <DocumentTextIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="block text-xs font-black text-indigo-900 dark:text-indigo-200 truncate">
-                      New printed exam (PDF)
-                    </span>
-                    <span className="block text-[10px] text-indigo-800/80 dark:text-indigo-300/80 truncate">
-                      {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Paper exam sheet & marking guide'}
-                    </span>
-                  </div>
-                </div>
-                <ArrowRightIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
-              </Link>
-            </div>
-
-            {recentExams.length > 0 && (
-              <div className="pt-2 border-t border-border/60">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
-                  Recent Exams — Quick Open &amp; Print
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {recentExams.map((ex) => (
-                    <Link
-                      key={`${ex.kind}-${ex.id}`}
-                      href={ex.href}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 hover:border-primary/40 transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-foreground truncate">{ex.title}</p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {ex.kind === 'cbt' ? 'CBT Exam' : 'Written Exam'} · {ex.status}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-[10px] font-black text-primary">Open →</span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <TeacherQuickMaterialsCard
-            embedded
-            selectedClassId={examClassId}
-            teacherClasses={myClasses.map((c) => ({
-              id: c.id,
-              name: c.name,
-              current_course_id: c.current_course_id,
-              program_id: c.program_id,
-              school_name: c.school_name,
-            }))}
-          />
-        )}
-      </section>
-
-      {/* 4. Recent Activity (Left) | Today's Timetable (Right) */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-        <div className="xl:col-span-2 space-y-5">
-          {/* Recent Activity */}
-          <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xs font-black text-foreground uppercase tracking-widest">Recent Activity</h2>
-              <Link href="/dashboard/students" className="text-xs font-bold text-primary hover:underline">
-                Find Students →
-              </Link>
-            </div>
-            {dataLoading ? (
-              <div className="space-y-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-10 bg-muted/50 rounded-xl animate-pulse" />
-                ))}
-              </div>
-            ) : activities.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-4 text-center border border-dashed border-border rounded-xl">
-                No recent activity recorded yet.
-              </p>
-            ) : (
-              <div className="divide-y divide-border">
-                {activities.slice(0, 5).map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 py-2.5">
-                    <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${a.color}`}>
-                      <a.icon className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{a.title}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">{a.desc}</p>
-                    </div>
-                    <span className="text-[10px] font-bold text-muted-foreground whitespace-nowrap">{a.time}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Sidebar: Today's Schedule + Teacher Profile Card */}
-        <div className="space-y-5">
-          <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-black text-foreground text-xs uppercase tracking-widest flex items-center gap-1.5">
-                <CalendarDaysIcon className="w-4 h-4 text-primary" />
-                Today&apos;s Timetable
-              </h3>
-              <Link href="/dashboard/timetable" className="text-[11px] font-bold text-primary hover:underline">
-                Full Week →
-              </Link>
-            </div>
-            <div className="space-y-2">
-              {upcomingSlots.length > 0 ? upcomingSlots.map((slot) => (
-                <div key={slot.id} className="p-3 bg-background border border-border rounded-xl relative overflow-hidden">
-                  <div className="absolute top-0 left-0 bottom-0 w-1 bg-primary" />
-                  <div className="flex justify-between items-start gap-2 pl-1">
-                    <p className="text-xs font-bold text-foreground truncate">{slot.subject}</p>
-                    <span className="text-[10px] font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded whitespace-nowrap">
-                      {slot.start_time}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1 truncate pl-1">
-                    {slot.room || 'Classroom TBD'}
-                    {slot.school_name ? ` · ${slot.school_name}` : ''}
-                  </p>
-                </div>
-              )) : (
-                <div className="text-center py-6 border border-dashed border-border rounded-xl">
-                  <p className="text-xs text-muted-foreground font-semibold">No classes scheduled today</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      {activities.length > 0 && (
+        <section aria-label="What happened lately" className={CARD}>
+          <h2 className="text-xl font-bold text-foreground">What happened lately</h2>
+          <ul className="mt-2 divide-y divide-border">
+            {(recentlyOpen ? activities : activities.slice(0, 4)).map((a) => <li key={a.id} className="flex items-start justify-between gap-3 py-3"><span className="min-w-0"><span className="block break-words font-semibold text-foreground">{a.title}</span><span className="block break-words text-sm text-muted-foreground">{a.desc}</span></span><span className="shrink-0 text-sm text-muted-foreground">{a.time}</span></li>)}
+          </ul>
+          {activities.length > 4 && <button type="button" onClick={() => setRecentlyOpen((v) => !v)} className={`${PLAIN_BUTTON} mt-2 w-full`}>{recentlyOpen ? 'Show fewer' : 'Show more'}</button>}
+        </section>
+      )}
     </div>
   );
 }

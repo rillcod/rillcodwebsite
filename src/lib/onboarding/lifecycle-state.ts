@@ -57,7 +57,7 @@ export function deriveFamilyLifecycle(input: FamilyLifecycleInput): FamilyLifecy
       kind: 'contact_school',
       label: 'Confirm current enrolment',
       description: 'The learner remains linked, but the school should confirm the current class placement.',
-      href: '/dashboard/support',
+      href: '/dashboard/feedback',
       owner: 'school',
     };
   } else if (!consentAvailable) {

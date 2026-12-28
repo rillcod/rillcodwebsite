@@ -363,7 +363,8 @@
   }
 
   /* Native Mobile Animations & Utilities */
-  @keyframes bounce-short {
+  @keyframes stand-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes bounce-short {
     0%, 100% { transform: translateY(0); }
     50% { transform: translateY(-3px); }
   }
@@ -1470,3 +1471,16 @@ select {
   }
 }
 
+/* Learners' pages: small movements that answer what a child did. Still for anyone who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes kid-pop { from { opacity: 0; transform: scale(0.94) translateY(10px); } 60% { transform: scale(1.02); } }
+  @keyframes kid-glow { 50% { opacity: 0.45; } }
+  @keyframes kid-wave { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(16deg); } 20%, 40% { transform: rotate(-8deg); } }
+  @keyframes kid-cheer { 0% { transform: scale(0.7); } 45% { transform: scale(1.08) rotate(-2deg); } 70% { transform: scale(0.98) rotate(1deg); } }
+  .kid-pop { animation: kid-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .kid-glow { animation: kid-glow 1.8s ease-in-out infinite; }
+  .kid-wave { display: inline-block; transform-origin: 70% 70%; animation: kid-wave 2.2s ease-in-out 0.4s 1; }
+  .team-cheer { animation: kid-cheer 0.6s ease-out both; }
+  @keyframes kid-paper { to { transform: translateY(110vh) rotate(540deg); } }
+  .kid-paper { animation: kid-paper 2.6s ease-in both; animation-delay: calc(var(--i, 0) * 130ms); }
+}

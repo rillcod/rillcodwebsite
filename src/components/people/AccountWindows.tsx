@@ -155,7 +155,7 @@ export function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded:
         <p role="status" className="font-semibold">{made.name} can log in now.</p>
         {made.password ? <Ready name={made.name} email={made.email} password={made.password} /> : <p>This email already had a login, so it was joined. Its password did not change.</p>}
       </> : <>
-        <p className="text-muted-foreground">Many learners? <Link className="font-semibold text-primary underline" href="/dashboard/classes">Add them inside their class</Link>, or use the <Link className="font-semibold text-primary underline" href="/dashboard/students/bulk-register">long form</Link> to set boy or girl, email and password for each.</p>
+        <p className="text-muted-foreground">Many learners? <Link className="font-semibold text-primary" href="/dashboard/classes">Add them inside their class</Link>, or use the <Link className="font-semibold text-primary" href="/dashboard/students/bulk-register">long form</Link> to set boy or girl, email and password for each.</p>
         <label className={LABEL}>Who is it for?<select className={FIELD} value={form.role} onChange={(e) => set({ role: e.target.value, school: '', class: '' })}><option value="">Choose</option>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className={LABEL}>Full name<input className={FIELD} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
         {form.role === 'student'

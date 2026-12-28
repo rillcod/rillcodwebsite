@@ -35,7 +35,7 @@ export function MessageTiming({ message, timing, terms, on, saving, onSave }: {
     <div className="mt-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="text-sm text-foreground">{weeksSaid}{daySaid}.{next ? ` Next: ${sayDay(next)}.` : ''}</p>
-        {!draft && <button type="button" onClick={() => setDraft(timing)} aria-label={`Choose when: ${kind.label}`} className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4">Choose when</button>}
+        {!draft && <button type="button" onClick={() => setDraft(timing)} aria-label={`Choose when: ${kind.label}`} className="min-h-11 text-sm font-semibold text-primary">Choose when</button>}
       </div>
       {draft && (
         <div className="mt-2 rounded-xl border border-border p-3">

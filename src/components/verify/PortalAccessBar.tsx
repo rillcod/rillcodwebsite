@@ -99,7 +99,7 @@ export function PortalAccessBar({
             type="button"
             onClick={() => void resendLogins()}
             disabled={resending}
-            className="min-h-11 text-left text-sm font-semibold text-primary underline disabled:opacity-50"
+            className="min-h-11 text-left text-sm font-semibold text-primary disabled:opacity-50"
           >
             {resending ? 'Sending…' : 'Login did not come? Send it again'}
           </button>

@@ -18,9 +18,11 @@ const people = (n: number) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'person'
 export function NewsletterSendSheet({ newsletter, onClose, onSent }: {
   newsletter: Newsletter;
   onClose: () => void;
-  onSent: (message: string) => void;
+  onSent: (message: string, sentTo?: NewsletterTarget) => void;
 }) {
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [schools, setSchools] = useState<Array<{ id: string; name: string }>>([]);
+  const [school, setSchool] = useState('');
   const [schedulingOn, setSchedulingOn] = useState(true);
   const [target, setTarget] = useState<NewsletterTarget | null>(null);
   const [email, setEmail] = useState(false);
@@ -33,18 +35,18 @@ export function NewsletterSendSheet({ newsletter, onClose, onSent }: {
     let current = true;
     void (async () => {
       try {
-        const res = await fetch(`/api/newsletters/${newsletter.id}/push`, { cache: 'no-store' });
+        const res = await fetch(`/api/newsletters/${newsletter.id}/push${school ? `?school_id=${school}` : ''}`, { cache: 'no-store' });
         const json = await res.json();
         if (!current) return;
         if (!res.ok) { setProblem(json.error || 'The number of people could not be counted.'); return; }
-        setCounts(json.counts);
+        setCounts(json.counts); setSchools(json.schools ?? []); setProblem(null);
         setSchedulingOn(json.schedulingOn !== false);
       } catch {
         if (current) setProblem('Check your internet and open this again.');
       }
     })();
     return () => { current = false; };
-  }, [newsletter.id]);
+  }, [newsletter.id, school]);
 
   const chosen = target && counts ? counts[target] : null;
   const time = when ? new Date(when) : null;
@@ -59,13 +61,13 @@ export function NewsletterSendSheet({ newsletter, onClose, onSent }: {
       const res = await fetch(`/api/newsletters/${newsletter.id}/push`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, sendEmail: email, scheduleFor: later && time ? time.toISOString() : undefined }),
+        body: JSON.stringify({ target, schoolId: school || undefined, sendEmail: email, scheduleFor: later && time ? time.toISOString() : undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setProblem(json.error || 'It could not be sent. Please try again.'); return; }
       onSent(json.scheduled
         ? `It will go out on ${new Date(json.scheduledFor).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.`
-        : `Sent to ${people(json.delivered)}${email ? `, and by email to ${json.emailed}` : ''}.${json.failed ? ` ${people(json.failed)} could not be reached. Send it again to try them.` : ''}`);
+        : `Sent to ${people(json.delivered)}${email ? `, and by email to ${json.emailed}` : ''}.${json.failed ? ` ${people(json.failed)} could not be reached. Send it again to try them.` : ''}`, json.scheduled ? undefined : target!);
     } catch {
       setProblem('The connection dropped. Check the list to see whether it was sent before you try again.');
     } finally {
@@ -79,6 +81,11 @@ export function NewsletterSendSheet({ newsletter, onClose, onSent }: {
         {sending ? 'Working…' : !chosen ? 'Choose who gets it' : later ? 'Set the time' : `Send to ${people(chosen.people)}`}
       </button>
     )}>
+      {schools.length > 1 && (
+        <label className="mb-4 block text-sm font-semibold">School
+          <select value={school} onChange={(e) => { setSchool(e.target.value); setCounts(null); }} className={`${FIELD} mt-1`}><option value="">All schools</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        </label>
+      )}
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-semibold">Who should get it?</legend>
         {GROUPS.map(({ id, label }) => (
@@ -112,7 +119,7 @@ export function NewsletterSendSheet({ newsletter, onClose, onSent }: {
           )}
         </div>
       )}
-      <p className="mt-3 text-sm text-muted-foreground">People see it in the portal the next time they open it.</p>
+      <p className="mt-3 text-sm text-muted-foreground">People see it in the portal the next time they open it. After sending, you can share its link in the WhatsApp group too.</p>
       {problem && <p role="alert" className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-900 dark:text-rose-100">{problem}</p>}
     </NewsletterSheet>
   );

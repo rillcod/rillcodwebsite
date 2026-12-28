@@ -82,6 +82,24 @@ export function gradeLast(line: string): string {
   return found?.grade && name && name.length > 1 ? name + ' - ' + found.grade + (found.arm ?? '') : line;
 }
 
+const ENDS_WITH_GRADE = new RegExp('^(.*\\p{L}{2}.*?)[\\s\\-–—|,(]+(?:in\\s+)?((?:class\\s+)?' + LEVEL + '[\\s.\\-–—]*' + NUMBER + '(?:[\\s.\\-–—]*[a-d])?)[\\s).]*$', 'iu');
+
+/** "Ada Obi JSS Two B" and "Ada Obi in j.s.s 2" are written as "Ada Obi - JSS 2B" so every reader agrees. */
+export function tidyGradeAtEnd(line: string): string {
+  const m = line.match(ENDS_WITH_GRADE);
+  const found = m && startingGrade(m[2]);
+  return m && found?.grade ? `${m[1].replace(/(?:[\s\-–—|,(]+(?:in|class))*[\s\-–—|,(]*$/i, '')} - ${found.grade}${found.arm ?? ''}` : line;
+}
+
+const SEX_AT_END = /(?:[\s,|(\-–—]+(male|female|boy|girl)|\s*[,|(\t]\s*(m|f)|(?<=\d\s*[a-d]?)\s+(m|f))\)?\s*$/i;
+
+/** Class lists often carry a column for boy or girl. It is taken off the end of the line so it never becomes part of a name. */
+export function takeSex(line: string): { line: string; sex: 'male' | 'female' | null } {
+  const m = line.match(SEX_AT_END);
+  if (!m || !m.index) return { line, sex: null };
+  return { line: line.slice(0, m.index).trim(), sex: /^(m|male|boy)$/i.test(m[1] ?? m[2] ?? m[3]) ? 'male' : 'female' };
+}
+
 export function isBulkGradeHeader(line: string): boolean {
   const heading = readGradeHeading(line);
   return Boolean(heading && !heading.names);

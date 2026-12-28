@@ -49,7 +49,7 @@ export default function StudyAssistant({
   useEffect(() => {
     if (isOpen && !hasOpened) {
       const contextHint = courseTitle ? ` (${courseTitle})` : '';
-      setMessages([{ id: 'welcome', role: 'assistant', content: `Hi! I'm your AI tutor for "${lessonTitle}"${contextHint}. Ask me anything — I'll explain clearly with real examples! 🚀` }]);
+      setMessages([{ id: 'welcome', role: 'assistant', content: `Hi! I can help you think about "${lessonTitle}"${contextHint}. Tell me what you have tried, or what is not clear, and we will work it out together.` }]);
       setHasOpened(true);
     }
   }, [isOpen, hasOpened, lessonTitle, courseTitle]);
@@ -60,7 +60,7 @@ export default function StudyAssistant({
     const cleanMessage = externalMessage.replace(/__\d+$/, '');
     if (!hasOpened) {
       const contextHint = courseTitle ? ` (${courseTitle})` : '';
-      setMessages([{ id: 'welcome', role: 'assistant', content: `Hi! I'm your AI tutor for "${lessonTitle}"${contextHint}. Ask me anything! 🚀` }]);
+      setMessages([{ id: 'welcome', role: 'assistant', content: `Hi! I can help you think about "${lessonTitle}"${contextHint}. Tell me what you have tried, or what is not clear, and we will work it out together.` }]);
       setHasOpened(true);
     }
     setInput(cleanMessage);
@@ -77,7 +77,7 @@ export default function StudyAssistant({
       })
         .then(r => r.json())
         .then(data => {
-          const reply = data.reply ?? 'Sorry, I could not generate a response.';
+          const reply = data.reply ?? data.error ?? 'The helper is resting. Please ask your teacher.';
           setMessages(prev => [...prev, { id: `ai-${Date.now()}`, role: 'assistant' as const, content: reply }].slice(-MAX_HISTORY));
         })
         .catch(() => setMessages(prev => [...prev, { id: `err-${Date.now()}`, role: 'assistant' as const, content: 'Something went wrong. Please try again.' }].slice(-MAX_HISTORY)))
@@ -101,9 +101,8 @@ export default function StudyAssistant({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed, lessonTitle, lessonType, courseTitle, programName, gradeLevel, lessonObjectives, conversationHistory }),
       });
-      if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
-      const reply = data.reply ?? data.message ?? data.content ?? 'Sorry, I could not generate a response.';
+      const reply = data.reply ?? data.error ?? 'The helper is resting. Please ask your teacher.';
       setMessages(prev => [...prev, { id: `ai-${Date.now()}`, role: 'assistant' as const, content: reply }].slice(-MAX_HISTORY));
     } catch {
       setMessages(prev => [...prev, { id: `err-${Date.now()}`, role: 'assistant' as const, content: 'Sorry, something went wrong. Please try again.' }].slice(-MAX_HISTORY));
@@ -117,9 +116,9 @@ export default function StudyAssistant({
   };
 
   const QUICK_PROMPTS = [
-    'Explain this in simple terms',
-    'Give me a real-world example',
-    'What are the key points?',
+    'Explain this in simple words',
+    'Show me an example like it',
+    'Ask me a question about it',
   ];
 
   return (
@@ -140,7 +139,7 @@ export default function StudyAssistant({
               <Sparkles className="w-4 h-4 text-white" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-black text-foreground leading-tight">Study Assistant</p>
+              <p className="text-xs font-black text-foreground leading-tight">Lesson helper</p>
               <p className="text-[11px] text-muted-foreground truncate">{lessonTitle}{courseTitle ? ` · ${courseTitle}` : ''}</p>
             </div>
             {/* Single X close button on all screen sizes */}
@@ -151,9 +150,9 @@ export default function StudyAssistant({
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-            {messages.length === 0 && (
+            {messages.length <= 1 && (
               <div className="space-y-2 pt-2">
-                <p className="text-[11px] text-muted-foreground text-center">Try a quick question:</p>
+                <p className="text-[11px] text-muted-foreground text-center">You can ask:</p>
                 {QUICK_PROMPTS.map(q => (
                   <button
                     key={q}

@@ -35,7 +35,7 @@ function Question({ number, ask, answer }: { number: number; ask: ReactNode; ans
     <li className="rounded-xl border border-border p-4">
       <div className="flex gap-3"><span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">{number}</span><div className="min-w-0 flex-1 break-words">{ask}</div></div>
       {open && <div className="mt-3 rounded-lg bg-emerald-500/10 p-3">{answer}</div>}
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-2 min-h-11 text-[15px] font-semibold text-primary underline underline-offset-2">{open ? 'Hide the answer' : 'I have tried. Show the answer'}</button>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-2 min-h-11 text-[15px] font-semibold text-primary">{open ? 'Hide the answer' : 'I have tried. Show the answer'}</button>
     </li>
   );
 }

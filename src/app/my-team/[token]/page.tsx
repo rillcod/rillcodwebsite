@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { isFilmKey, isSiteKey, sitePath } from '@/lib/lab/site';
 import { classLink, readTeamLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { catchingUp, classLessons, stillHere } from '@/lib/teams/term-teams';
+import { catchingUp, classLessons, inTerm, stillHere } from '@/lib/teams/term-teams';
 import { TeamWork } from '@/components/teams/TeamWork';
 import { answersFor, carriedWork, currentStep } from '@/lib/teams/team-work';
 import { nextGuide, nextStep, readProgress, shortName, TEAM_KINDS, teamRoles } from '@/lib/teams/teams';
@@ -22,10 +22,10 @@ export default async function TeamPage({ params }: { params: Promise<{ token: st
   if (!team) notFound();
   const members = (team.project_group_members ?? []).filter(stillHere).sort((a: any, b: any) => a.joined_at.localeCompare(b.joined_at) || a.student_id.localeCompare(b.student_id));
   const [others, sites, lessons, away] = await Promise.all([
-    team.class_id && team.term_id ? db.from('project_groups').select('id, name, progress').eq('class_id', team.class_id).eq('term_id', team.term_id).order('name') : { data: [] },
+    team.class_id ? inTerm(db.from('project_groups').select('id, name, progress').eq('class_id', team.class_id), team.term_id).order('name') : { data: [] },
     members.length ? db.from('showcase_items').select('id, title, file_url').in('student_id', members.map((one: any) => one.student_id)).eq('is_published', true).not('file_url', 'is', null) : { data: [] },
     // The team page still opens if the scheme cannot be read.
-    team.class_id && team.term_id ? classLessons(db, team.class_id, team.term_id).catch(() => null) : null,
+    team.class_id ? classLessons(db, team.class_id, team.term_id).catch(() => null) : null,
     catchingUp(db, members.map((one: any) => one.student_id)).catch(() => new Set<string>()),
   ]);
   const progress = readProgress(team.progress);

@@ -64,7 +64,7 @@ async function leftOver(db: any, plan: any): Promise<TermScheme['carriedIn']> {
   if (!before.length) return [];
   const { data: held, error: heldError } = await db.from('class_lesson_delivery').select('lesson_plan_id, week_number, session_number').eq('status', 'delivered').in('lesson_plan_id', before.map((row: any) => row.id));
   if (heldError) throw heldError;
-  return fromLastTerm(before.map((row: any) => ({ id: row.id, planData: row.plan_data, taught: taughtWeeks((held ?? []).filter((one: any) => one.lesson_plan_id === row.id), row.sessions_per_week) })), 'the last part').carriedIn;
+  return fromLastTerm(before.map((row: any) => ({ id: row.id, planData: row.plan_data, taught: taughtWeeks((held ?? []).filter((one: any) => one.lesson_plan_id === row.id), row) })), 'the last part').carriedIn;
 }
 
 /** The learner's book of one class, ready to print, for a parent who has the link. It names no learner and has no answers. */

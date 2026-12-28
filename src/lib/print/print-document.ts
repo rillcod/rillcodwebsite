@@ -5,6 +5,8 @@
  * codes: on a slow phone the page was not drawn yet. This waits until it is.
  */
 
+import { fitOnePage, SMALLEST_FIT } from './fit-one-page';
+
 const PRINT_FRAME_ID = 'rillcod-print-frame';
 /** A picture that never arrives must not stop the rest of the page from printing. */
 const MAX_WAIT_MS = 10_000;
@@ -30,6 +32,7 @@ export async function printWhenReady(win: Window): Promise<void> {
     await Promise.race([pageIsDrawn(win), pause(MAX_WAIT_MS)]);
     await pause(150);
     if (win.closed) return;
+    fitOnePage(win.document, SMALLEST_FIT);
     win.focus();
     win.print();
   } catch {

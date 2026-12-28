@@ -170,6 +170,7 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   await attempt(() => straightenForms(db), 0);
   const { joined, ask } = await attempt(() => joinFormFamilies(db), { joined: 0, ask: 0 });
   await attempt(() => joinEmailsToPeople(db), 0);
+  await attempt(async () => { await db.from('email_copies').delete().lt('created_at', new Date(now.getTime() - 60 * DAY).toISOString()); }, undefined);
   const callParents = await attempt(async () => (await loadParentSetup(db, now.getTime())).rows.filter((r) => r.step === 'call' || r.step === 'not_delivered').length, 0);
   // The tidy-up job has just run; its own count is used, but never an old one.
   const { data: tidy } = await db.from('cron_job_health').select('last_success_at, last_result').eq('job_name', 'integrity-sweep').maybeSingle();

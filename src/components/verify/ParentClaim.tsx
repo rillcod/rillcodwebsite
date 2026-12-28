@@ -402,7 +402,7 @@ export default function ParentClaim({
           <button type="button" onClick={verify} disabled={loading || otp.length !== 6} className={main}>{loading ? 'Checking…' : 'Continue'}</button>
         </div>
         <button onClick={resend} disabled={loading || cooldown > 0}
-          className="min-h-11 text-sm font-semibold text-primary underline disabled:text-muted-foreground disabled:no-underline">
+          className="min-h-11 text-sm font-semibold text-primary disabled:text-muted-foreground disabled:no-underline">
           {cooldown > 0 ? `You can ask for new numbers in ${cooldown} seconds` : 'Nothing came? Send again'}
         </button>
       </div>
@@ -496,7 +496,7 @@ export default function ParentClaim({
         <button
           type="button"
           onClick={() => setForceManualForm(true)}
-          className="min-h-11 w-full text-center text-sm font-semibold text-muted-foreground underline"
+          className="min-h-11 w-full text-center text-sm font-semibold text-muted-foreground"
         >
           This is not me. Use another email
         </button>
@@ -547,7 +547,7 @@ export default function ParentClaim({
       </div>
       <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-2.5">
         <span className="text-sm font-bold text-foreground">{numberCheck === 'onfile' ? '✓ ' : ''}{form.phone}</span>
-        <button type="button" onClick={() => { setError(null); setNumberCheck(null); }} className="min-h-11 text-sm font-semibold text-primary underline">Change</button>
+        <button type="button" onClick={() => { setError(null); setNumberCheck(null); }} className="min-h-11 text-sm font-semibold text-primary">Change</button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <label className="block space-y-1.5">

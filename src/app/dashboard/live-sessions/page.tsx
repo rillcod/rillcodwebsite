@@ -111,10 +111,8 @@ interface SessionForm {
 type FilterTab = 'upcoming' | 'past';
 
 // Whether the current viewer can manage (edit / delete / moderate) a given session.
-// Mirrors the server-side canManageLiveSession(): an admin, the session host, or the
-// owning school. Teachers who aren't the host cannot manage (server rejects them too),
-// so hiding the controls from them is correct — the previous gate wrongly hid Edit
-// from school accounts as well.
+// Mirrors the server-side canManageLiveSession(): an admin or the session host. A partner school watches,
+// and our own staff plan and run the class.
 function canManageSession(
   profile: { id?: string | null; role?: string | null; school_id?: string | null } | null | undefined,
   session: { host_id?: string | null; school_id?: string | null },
@@ -122,9 +120,6 @@ function canManageSession(
   if (!profile?.role) return false;
   if (profile.role === 'admin') return true;
   if (session.host_id && session.host_id === profile.id) return true;
-  if (profile.role === 'school') {
-    return !!profile.school_id && !!session.school_id && profile.school_id === session.school_id;
-  }
   return false;
 }
 
@@ -491,7 +486,7 @@ export default function LiveSessionsPage() {
   /** Stable so the memoised LiveKitMeeting survives realtime re-renders of this page. */
   const closeMeeting = useCallback(() => setJitsiSession(null), []);
 
-  const canCreateSession = !!profile?.role && !['student', 'parent'].includes(profile.role);
+  const canCreateSession = profile?.role === 'admin' || profile?.role === 'teacher';
   const canManage = canCreateSession;
   const isAdmin   = profile?.role === 'admin';
 

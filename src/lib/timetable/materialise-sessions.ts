@@ -19,7 +19,8 @@ export type MaterialiseReport = {
 };
 
 /**
- * Fill the calendar from today to the end of each class's term.
+ * Fill the calendar for the coming days, inside each class's term. The daily job keeps it filled, so a teacher
+ * sees this week's registers and not a whole term of empty ones, and a changed lesson time leaves little behind.
  *
  * Only slots that name a class take part. The rest are reported — a timetable
  * entry without a class cannot say who to mark present, and inventing an answer
@@ -27,7 +28,7 @@ export type MaterialiseReport = {
  */
 export async function materialiseTimetableSessions(
   db: DbClient,
-  options: { schoolId?: string; horizonDays?: number; now?: Date } = {},
+  options: { schoolId?: string; classId?: string; horizonDays?: number; now?: Date } = {},
 ): Promise<MaterialiseReport> {
   const report: MaterialiseReport = {
     slotsConsidered: 0,
@@ -42,6 +43,7 @@ export async function materialiseTimetableSessions(
     .select('id, class_id, day_of_week, start_time, end_time, subject, room, timetables!inner(school_id, is_active)')
     .not('class_id', 'is', null)
     .eq('timetables.is_active', true);
+  if (options.classId) slotQuery = slotQuery.eq('class_id', options.classId);
   if (options.schoolId) slotQuery = slotQuery.eq('timetables.school_id', options.schoolId);
 
   const { data: slots, error: slotError } = await slotQuery;
@@ -74,13 +76,13 @@ export async function materialiseTimetableSessions(
     return report;
   }
 
-  const horizon = new Date(now.getTime() + (options.horizonDays ?? 120) * 86_400_000);
+  const horizon = new Date(now.getTime() + (options.horizonDays ?? 7) * 86_400_000);
 
   // Grouped by class because the term window differs per class.
   for (const classId of classIds) {
     const klass: any = classById.get(classId);
     const term = Array.isArray(klass?.academic_terms) ? klass.academic_terms[0] : klass?.academic_terms;
-    if (!klass || klass.status === 'archived') continue;
+    if (!klass || !['active', 'scheduled'].includes(klass.status)) continue;
     if (!term?.start_date || !term?.end_date) {
       report.skipped.push({
         slotId: `class:${classId}`,

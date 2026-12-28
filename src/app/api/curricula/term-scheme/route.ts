@@ -1,3 +1,4 @@
+import { lessonsInWeek, loadPeriods } from '@/lib/academic/week-periods';
 import { learnerClassIds, learnerViews } from '@/lib/programmes/places';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -121,17 +122,18 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => b.start_date.localeCompare(a.start_date))[0] : null;
     const classes = new Set(wanted.map((plan) => plan.class_id));
     const before = last ? plans.filter((plan) => plan.term_id === last.id && classes.has(plan.class_id)) : [];
-    const [bodies, taught] = await Promise.all([
+    const [bodies, taught, periods] = await Promise.all([
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('lesson_plans')
         .select('id, school_id, course_id, curriculum_release_id, sessions_per_week, plan_data, classes!lesson_plans_class_id_fkey(name, status, teacher_id), courses!lesson_plans_course_id_fkey(title, program_id), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('class_lesson_delivery')
         .select('lesson_plan_id, week_number, session_number, class_session_id').eq('status', 'delivered').in('lesson_plan_id', ids)),
+      loadPeriods(admin, [...classes].filter(Boolean) as string[]),
     ]);
     if (bodies.error) throw bodies.error;
     // Without the register of taught weeks the scheme is still right; only the ticks are missing.
     const lessons = new Map<string, any[]>();
     for (const row of taught.data) lessons.set(row.lesson_plan_id, [...(lessons.get(row.lesson_plan_id) ?? []), row]);
-    const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], plan.sessions_per_week);
+    const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], plan);
 const meta = new Map(wanted.map((plan) => [plan.id, plan]));
     const earlier = new Set(before.map((plan) => plan.id));
 
@@ -177,7 +179,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
         unsettled: left.unsettled,
         staff: {
           lastTerm: last?.id ?? null, courseId: row.course_id ?? null, programId: row.courses?.program_id ?? null,
-          office: me.role === 'admin', start: start?.slice(0, 10) ?? null, sessions: Number(row.sessions_per_week) || 1,
+          office: me.role === 'admin', start: start?.slice(0, 10) ?? null, sessions: lessonsInWeek(row.plan_data, row.sessions_per_week), periods: periods.get(plan.class_id)?.length || 1,
           held: (lessons.get(row.id) ?? []).map((item) => ({ week: item.week_number, session: Number(item.session_number) || 1, classSessionId: item.class_session_id })),
           termStart: now?.start_date ?? null, termEnd: now?.end_date ?? null,
           hasNextTerm: number > 0 && number < 3,

@@ -33,6 +33,15 @@ export function readTeamLink(token: string): string | null {
   const body = open('team', token, 16);
   return body && readId(body);
 }
+/** Opens the class fee page of one learner for one term, like 2026-1. */
+export function feeLink(learnerId: string, term: string): string {
+  const [year, no] = term.split('-').map(Number);
+  return seal('fee', Buffer.concat([packId(learnerId), Buffer.from([year - 2000, no])]));
+}
+export function readFeeLink(token: string): { learnerId: string; term: string } | null {
+  const body = open('fee', token, 18);
+  return body && { learnerId: readId(body.subarray(0, 16)), term: `${2000 + body[16]}-${body[17]}` };
+}
 /** Opens the class's activity book, for a parent who prints it. */
 export const bookLink = (planId: string) => seal('book', packId(planId));
 export function readBookLink(token: string): string | null {

@@ -281,7 +281,7 @@ export default function SpecialProgramsAdminPage() {
               <h3 className="text-xs font-bold text-foreground">Review & Assign</h3>
             </div>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Review plans in <Link href="/dashboard/teaching/approvals" className="underline font-semibold text-primary">Teaching Approvals</Link>, then deliver activities & homework in the Classroom.
+              Review plans in <Link href="/dashboard/teaching/approvals" className="font-semibold text-primary">Teaching Approvals</Link>, then deliver activities & homework in the Classroom.
             </p>
           </div>
         </div>

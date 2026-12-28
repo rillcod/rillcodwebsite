@@ -35,7 +35,7 @@ export default function SchoolReportEditorPage({ params }: { params: Promise<{ i
         <button type="button" onClick={() => void editor.reload()} className="mr-4 min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">
           Try again
         </button>
-        <Link href="/dashboard/school-reports" className="text-sm font-black text-primary underline">
+        <Link href="/dashboard/school-reports" className="text-sm font-black text-primary">
           Back to reports
         </Link>
       </div>

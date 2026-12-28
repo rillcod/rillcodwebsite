@@ -192,7 +192,7 @@ export default function ClassesPage() {
 
   useEffect(() => {
     if (authLoading || !profile) return;
-    if (profile.role !== 'admin' && profile.role !== 'school') return;
+    if (profile.role !== 'admin') return;
     let cancelled = false;
     fetch('/api/classes/promotion-due', { cache: 'no-store' })
       .then((r) => r.json())
@@ -260,7 +260,7 @@ export default function ClassesPage() {
       const { data } = await res.json();
       setClasses(data ?? []);
     }
-    if (profile?.role === 'admin' || profile?.role === 'school') {
+    if (profile?.role === 'admin') {
       const dueRes = await fetch('/api/classes/promotion-due', { cache: 'no-store' });
       if (dueRes.ok) setPromotionDue(await dueRes.json());
     }
@@ -278,7 +278,7 @@ export default function ClassesPage() {
       {/* Compact Header & Live Summary Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between shadow-sm">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">My Classes</h1>
+          <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">{profile?.role === 'school' ? 'Classes' : 'My Classes'}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-muted-foreground">
             <span>{pastTerm ? filtered.length : openCount} {(pastTerm ? filtered.length : openCount) === 1 ? 'class' : 'classes'}</span>
             <span className="text-border">·</span>
@@ -337,7 +337,7 @@ export default function ClassesPage() {
                     <ArrowsRightLeftIcon className="h-4 w-4 text-primary" />
                     Move learners between classes
                   </Link>
-                  {(profile?.role === 'admin' || profile?.role === 'school') && (
+                  {profile?.role === 'admin' && (
                     <button
                       type="button"
                       onClick={() => {
@@ -373,7 +373,7 @@ export default function ClassesPage() {
         <div className="flex items-center gap-3 p-4 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-sm rounded-xl">
           <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">{error}</span>
-          <button onClick={() => window.location.reload()} className="text-xs underline hover:text-rose-700 dark:hover:text-rose-300 transition-colors">
+          <button onClick={() => window.location.reload()} className="text-xs hover:text-rose-700 dark:hover:text-rose-300 transition-colors font-semibold">
             Retry
           </button>
         </div>

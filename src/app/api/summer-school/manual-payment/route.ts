@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { data: profile } = await supabase.from('portal_users').select('id, role, full_name').eq('id', user.id).single();
-  if (!profile || !['admin', 'teacher', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['admin', 'teacher'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
   }
 

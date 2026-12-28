@@ -501,7 +501,7 @@ export type ResolvedRateForBuilder = {
  * win, a flat rate is correctly 100 rather than 0, and a legacy fallback is
  * labelled as provisional instead of passing for a decision.
  */
-async function loadResolvedBillingRate(schoolId: string): Promise<ResolvedRateForBuilder | null> {
+export async function loadResolvedBillingRate(schoolId: string): Promise<ResolvedRateForBuilder | null> {
   try {
     const db = billingDocsDb();
     const { data: school } = await db

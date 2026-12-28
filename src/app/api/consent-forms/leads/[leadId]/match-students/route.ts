@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ leadId:
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { data: profile } = await supabase.from('portal_users').select('role, school_id').eq('id', user.id).single();
-  if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
+  if (!profile || !['teacher', 'admin'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

@@ -535,7 +535,7 @@ export function SchoolInvoiceBuilderPanel({
       return;
     }
     const docRef = `SINV-${Date.now().toString(36).toUpperCase()}`;
-    const finalHtml = previewHtml.replace('PREVIEW', docRef);
+    const finalHtml = previewHtml.replaceAll('PREVIEW', docRef);
     printHtml(finalHtml, { features: 'width=900,height=800' });
     void handleSave({ silent: true, docRef });
   };

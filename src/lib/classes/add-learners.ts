@@ -1,5 +1,5 @@
 import { bandCoversGrade, canonicalGrade, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
-import { gradeLast, parseBulkGrade, readGradeHeading } from '@/lib/students/bulk-grade';
+import { gradeLast, isBulkGradeHeader, parseBulkGrade, readGradeHeading, takeSex, tidyGradeAtEnd } from '@/lib/students/bulk-grade';
 import { rankLearners } from '@/lib/students/learner-match';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 
@@ -30,6 +30,8 @@ export type AddRow = {
   email: string | null;
   /** The arm written with the grade: C in JSS 2C. */
   arm: string | null;
+  /** Boy or girl, when the list says so. */
+  sex: 'male' | 'female' | null;
   /**
    * here   already in this class
    * move   a learner the school has; they will join this class
@@ -59,6 +61,9 @@ export function gradeThatFits(current: string | null | undefined, band: Canonica
 const EMAIL = /[^\s,<]+@[^\s,>]+\.[^\s,>]+/;
 const GRADE = /(?:\s*[-–—|,(]\s*|\s+)((?:jss|sss|ss|js|basic|primary|pry|grade|kg|nursery|year)\s*\d+(?:\s*[a-d])?)\)?\s*$/i;
 
+/** The words between a name and its class: "Ada Obi in class JSS 2". */
+const IN_CLASS = /[\s,(]+(?:in\s+class|in|class)\s+(?=(?:j\.?s|s\.?s|basic|primary|pry|grade|kg|nursery|year)[\s.a-z]*\d*)/i;
+
 /** One entry per learner. A grade alone on a line, or an arm under it (JSS 2, then C), belongs to the names below. Numbers and bullets are dropped; an email stays with its name. */
 export function splitTypedNames(text: string): string[] {
   const lines: string[] = [];
@@ -73,16 +78,26 @@ export function splitTypedNames(text: string): string[] {
     }
     const piece = title ? title.names : line;
     const parts: string[] = [];
+    const sexes: Array<string | null> = [];
     for (const raw of piece.split(',')) {
       const part = raw.replace(/^\s*(?:\d+[.)-]\s*|[-*•]\s*)/, '').trim();
       if (!part) continue;
-      const belongsToName = EMAIL.test(part) || Boolean(canonicalGrade(part) && /\d/.test(part));
+      if (/^(m|f|male|female|boy|girl)$/i.test(part)) {
+        if (parts.length) sexes[parts.length - 1] = takeSex(`x, ${part}`).sex;
+        continue;
+      }
+      const belongsToName = EMAIL.test(part) || Boolean(canonicalGrade(part) && /\d/.test(part)) || isBulkGradeHeader(part);
       if (belongsToName && parts.length) parts[parts.length - 1] += `, ${part}`;
       else parts.push(part);
     }
-    for (const written of parts) {
-      const entry = gradeLast(written);
-      const part = heading && !readTypedLine(entry).grade ? `${entry} - ${heading}` : entry;
+    for (const [at, words] of parts.entries()) {
+      const { line: said, sex: atEnd } = takeSex(words);
+      const written = said.replace(IN_CLASS, ' ');
+      const sex = sexes[at] ?? atEnd;
+      const first = gradeLast(written);
+      const entry = readTypedLine(first).grade ? first : tidyGradeAtEnd(first);
+      const placed = heading && !readTypedLine(entry).grade ? `${entry} - ${heading}` : entry;
+      const part = sex ? `${placed}, ${sex}` : placed;
       const key = part.toLowerCase();
       if (entry.length < 2 || seen.has(key)) continue;
       seen.add(key);
@@ -98,7 +113,7 @@ export function looksUntidy(text: string): boolean {
 }
 
 export function readTypedLine(line: string): { name: string; grade: string | null } {
-  const text = line.replace(EMAIL, ' ').replace(/[<>]/g, ' ').replace(/[\s,]+$/, '').trim();
+  const text = takeSex(line.replace(EMAIL, ' ').replace(/[<>]/g, ' ').replace(/[\s,]+$/, '').trim()).line;
   const found = text.match(GRADE);
   if (!found) return { name: text, grade: null };
   const name = text.slice(0, found.index).replace(/[-–—|,\s]+$/, '').trim();
@@ -128,6 +143,36 @@ export function suggestLearners<T extends ClassLearner>(typed: string, people: r
     .slice(0, limit).map((x) => x.p);
 }
 
+const step = (grade: string | null | undefined) => (SINGLE_GRADES as readonly string[]).indexOf(canonicalGrade(grade) ?? '');
+
+/** Classes between the grade on record and the grade written now. Null when either is not known. */
+export function gradeStep(from: string | null | undefined, to: string | null | undefined): number | null {
+  return step(from) < 0 || step(to) < 0 ? null : step(to) - step(from);
+}
+
+/** Two learners share a name: the one in the written class, or just below it, is meant. Nobody is picked while another's grade is unknown. */
+function meantByGrade(people: readonly ClassLearner[], grade: string | null): ClassLearner | null {
+  const steps = people.map((p) => gradeStep(p.grade, grade));
+  if (steps.includes(null)) return null;
+  const near = people.filter((_, i) => steps[i] === 0 || steps[i] === 1);
+  return near.length === 1 ? near[0] : null;
+}
+
+export type SchoolClass = { id: string; name: string; band: CanonicalBand | null; /** False when it belongs to another teacher. */ canAdd?: boolean };
+
+const programmeOf = (name: string) => name.split('·').slice(1, -1).join('·').trim().toLowerCase();
+
+/**
+ * The classes that take a grade this class does not have. One of the same programme wins, so one press can put
+ * each name in its own class. `sure` is empty when more than one would do, and then the teacher is asked.
+ */
+export function homesFor(grade: string, from: string, classes: readonly SchoolClass[]): { sure: SchoolClass | null; options: SchoolClass[] } {
+  const all = classes.filter((c) => c.canAdd !== false && bandCoversGrade(c.band, grade));
+  const same = all.filter((c) => programmeOf(c.name) !== '' && programmeOf(c.name) === programmeOf(from));
+  const best = same.length ? same : all;
+  return { sure: best.length === 1 ? best[0] : null, options: all };
+}
+
 export function planAdditions(input: {
   text: string;
   school: readonly ClassLearner[];
@@ -149,7 +194,7 @@ export function planAdditions(input: {
     const matches = rankLearners(name, everyone, { limit: 8 });
     const strong = matches.filter((m) => m.level !== 'maybe');
     const canBeNew = !strong.some((m) => m.score === 100);
-    const base = { key, line, name, grade, email: line.match(EMAIL)?.[0] ?? null, arm: grade ? parseBulkGrade(line.replace(EMAIL, ' '))?.arm ?? null : null, canBeNew };
+    const base = { key, line, name, grade, email: line.match(EMAIL)?.[0] ?? null, arm: grade ? parseBulkGrade(line.replace(EMAIL, ' '))?.arm ?? null : null, sex: takeSex(line.replace(EMAIL, ' ').replace(/[\s,]+$/, '')).sex, canBeNew };
     const chosen = (person: ClassLearner, options: ClassLearner[] = []): AddRow => ({
       ...base,
       person,
@@ -166,6 +211,8 @@ export function planAdditions(input: {
     if (!hinted.length) {
       if (strong[0]?.level === 'sure') return chosen(strong[0].learner, matches.map((m) => m.learner));
       if (strong.length === 1 && strong[0].sameWords) return chosen(strong[0].learner, matches.map((m) => m.learner));
+      const meant = strong.length > 1 && strong.every((m) => m.sameWords) ? meantByGrade(strong.map((m) => m.learner), grade) : null;
+      if (meant) return chosen(meant, matches.map((m) => m.learner));
     }
     let found = (strong.length ? strong : matches).map((m) => m.learner);
     // Part of a name, such as "Sam" or "Samuel Ag", finds everyone it could be.

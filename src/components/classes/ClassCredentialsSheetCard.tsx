@@ -55,9 +55,6 @@ export function ClassCredentialsSheetCard({
           <h3 className="text-sm font-black text-foreground">
             Student Username &amp; Password List{includeRc ? ' (+ RC)' : ''}
           </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Straight printable list for every active student in this class — RC number is optional so parent result-check keys stay protected.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted">

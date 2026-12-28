@@ -6,6 +6,7 @@ import { sendFeedbackAutoResponseEmail } from '@/lib/email/feedback-autoresponde
 import { validateFeedbackInput } from '@/lib/feedback/validation';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 import { RateLimitError } from '@/lib/errors';
+import { KIND_WORDS } from '@/lib/feedback/words';
 import { assignFeedbackOwner } from '@/lib/communication/duty-assignment';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
 
@@ -137,8 +138,8 @@ export async function POST(req: NextRequest) {
         notificationRecipients.map((recipient) => ({
           user_id: recipient.id,
           type: 'info',
-          title: assignmentSaved ? `Assigned ${type}: ${subject}` : `New ${type}: ${subject}`,
-          message: `${profile.full_name || 'A user'} submitted ${type} feedback (${rating ? rating + ' stars' : 'no rating'})`,
+          title: `${KIND_WORDS[type] ?? 'Message'} from ${profile.full_name || 'a user'}`,
+          message: message.slice(0, 200),
           action_url:
             roleById.get(recipient.id) === 'admin'
               ? `/dashboard/office?workspace=feedback&feedbackId=${feedback.id}`
@@ -151,13 +152,13 @@ export async function POST(req: NextRequest) {
     // Auto-respond based on type
     let autoResponseMessage = '';
     if (type === 'complaint') {
-      autoResponseMessage = `We're sorry to hear about your experience. Our team will review your complaint and respond within 24 hours. Reference: FB-${feedback.id.slice(0, 8)}`;
+      autoResponseMessage = 'We are sorry this happened. The office will read it and answer you.';
     } else if (type === 'praise') {
-      autoResponseMessage = `Thank you for your kind words! We're thrilled to hear you're enjoying Rillcod. Your feedback motivates us to keep improving!`;
+      autoResponseMessage = 'Thank you for your kind words. We will share them with the team.';
     } else if (type === 'question') {
-      autoResponseMessage = `Thank you for your question. Our support team will provide a detailed answer within 24 hours. Reference: FB-${feedback.id.slice(0, 8)}`;
+      autoResponseMessage = 'Thank you. We have your question and will answer you.';
     } else {
-      autoResponseMessage = `Thank you for your suggestion! We review all feedback carefully and will consider it for future updates. Reference: FB-${feedback.id.slice(0, 8)}`;
+      autoResponseMessage = 'Thank you for the idea. We will read it and tell you what we decide.';
     }
 
     const recipientEmail = profile.email || user.email;
@@ -187,6 +188,7 @@ export async function POST(req: NextRequest) {
         }
       }
       const emailResult = await sendFeedbackAutoResponseEmail(recipientEmail, autoResponseMessage, {
+        theirWords: message,
         recipientName: profile.full_name || undefined,
         category: type,
         caseId: linkedCaseId || undefined,
@@ -240,11 +242,16 @@ export async function GET(req: NextRequest) {
       .eq('id', user.id)
       .single();
 
+    const { searchParams } = new URL(req.url);
+    // Anybody reads what they wrote themselves, with our answers.
+    if (profile?.is_active && searchParams.get('mine')) {
+      const { data, error } = await allRows(admin.from('feedback').select('id, user_name, user_email, user_role, type, rating, subject, message, status, admin_response, responded_at, created_at, satisfaction_score').eq('user_id', user.id).order('created_at', { ascending: false }).order('id'));
+      return error ? NextResponse.json({ error: 'Your messages did not load.' }, { status: 500 }) : NextResponse.json({ data });
+    }
     if (!profile?.is_active || !['admin', 'teacher'].includes(profile.role)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 
-    const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
     const type = searchParams.get('type');
 

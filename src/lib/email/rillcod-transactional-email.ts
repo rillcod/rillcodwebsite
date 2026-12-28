@@ -747,21 +747,19 @@ export function buildSupportTicketEmail(opts: {
   return buildRillcodTransactionalEmailHtml({
     appUrl:      opts.appUrl,
     eyebrow:     BRAND.name,
-    title:       isResolved ? 'Support Ticket Resolved' : `Support Ticket #${opts.ticketId}`,
+    title:       opts.staffNote ? 'We have answered you' : isResolved ? 'Your message is closed' : 'We have your message',
     accentColor: st.color,
     bodyHtml: `
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;">
         Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
       <p style="margin:0 0 20px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        ${isResolved
-          ? `Your support ticket has been <strong style="color:${BRAND.success};">resolved</strong>. Thank you for your patience!`
-          : `Your support ticket has been received and is being reviewed by our team. We aim to respond within <strong style="color:${BRAND.white};">2–4 hours</strong> during business hours.`}
+        ${opts.staffNote ? 'Here is our answer to what you wrote.' : isResolved ? 'We have closed this message. You can write to us again at any time.' : 'We are looking at what you wrote and will answer you.'}
       </p>
       ${opts.staffNote ? `
       <div style="background:${BRAND.cardAlt};border-left:3px solid ${st.color};padding:14px 18px;margin:0 0 16px;border-radius:0 6px 6px 0;">
-        <p style="margin:0 0 6px;font-size:10px;color:${st.color};font-weight:800;text-transform:uppercase;letter-spacing:1px;">Staff Response</p>
-        <p style="margin:0;font-size:13px;color:${BRAND.text};line-height:1.6;">${escapeHtml(opts.staffNote)}</p>
+        <p style="margin:0 0 6px;font-size:10px;color:${st.color};font-weight:800;">Rillcod</p>
+        <p style="margin:0;font-size:15px;color:${BRAND.text};line-height:1.6;white-space:pre-wrap;">${escapeHtml(opts.staffNote)}</p>
       </div>` : ''}
       ${opts.message ? `
       <div style="background:${BRAND.cardAlt};border:1px solid ${BRAND.border};padding:14px 18px;margin:0 0 16px;border-radius:6px;">
@@ -770,13 +768,10 @@ export function buildSupportTicketEmail(opts: {
       </div>` : ''}
     `,
     summaryRows: [
-      { label: 'Ticket ID', value: `#${opts.ticketId}`, highlight: true },
-      { label: 'Subject',   value: opts.subject },
-      { label: 'Category',  value: opts.category },
-      { label: 'Status',    value: st.text, highlight: true },
+      { label: 'About', value: opts.subject },
     ],
-    cta:        { href: opts.portalUrl, label: 'View Ticket', color: st.color },
-    footerNote: `Reply to this email or log in to the portal to respond. Our team is available Mon–Fri 9 AM–5 PM WAT.`,
+    cta:        { href: opts.portalUrl, label: 'Open the answer', color: st.color },
+    footerNote: `Still need help? Open the page and tell us, or reply to this email.`,
   });
 }
 
@@ -923,6 +918,8 @@ export function buildOptInConfirmationEmail(opts: {
 /** Feedback form auto-response (acknowledged receipt, expected reply time). */
 export function buildFeedbackAutoResponseEmail(opts: {
   recipientName?: string;
+  /** What we say to them. */
+  reply?: string;
   feedbackText?: string;
   category?: string;
   appUrl?: string;
@@ -933,33 +930,28 @@ export function buildFeedbackAutoResponseEmail(opts: {
   return buildRillcodTransactionalEmailHtml({
     appUrl:      opts.appUrl,
     eyebrow:     BRAND.name,
-    title:       'We received your feedback',
+    title:       'We have your message',
     accentColor: BRAND.info,
     bodyHtml: `
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;">
         Hello <strong style="color:${BRAND.white};">${escapeHtml(name)}</strong>,
       </p>
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        Thank you for reaching out to Rillcod Technologies! We've received your feedback and our team
-        will review it carefully. We aim to respond within <strong style="color:${BRAND.white};">2–4 business hours</strong>.
+        ${escapeHtml(opts.reply || 'Thank you for writing to us. We will read it and answer you.')}
       </p>
-      ${opts.category ? `
-      <p style="margin:0 0 14px;font-size:13px;color:${BRAND.textMuted};">
-        Category: <strong style="color:${BRAND.white};">${escapeHtml(opts.category)}</strong>
-      </p>` : ''}
       ${preview ? `
       <div style="background:${BRAND.cardAlt};border-left:3px solid ${BRAND.info};padding:14px 18px;margin:0 0 16px;border-radius:0 6px 6px 0;">
         <p style="margin:0 0 6px;font-size:10px;color:${BRAND.info};font-weight:800;text-transform:uppercase;letter-spacing:1px;">Your Message</p>
         <p style="margin:0;font-size:13px;color:${BRAND.textMuted};line-height:1.6;">${escapeHtml(preview)}</p>
       </div>` : ''}
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:14px;line-height:1.65;">
-        In the meantime, you can also reach us at
+        Is it urgent? Write to
         <a href="mailto:${BRAND.supportEmail}" style="color:${BRAND.info};text-decoration:none;font-weight:700;">${BRAND.supportEmail}</a>
-        or through the Rillcod platform.
+        or call us.
       </p>
     `,
-    cta:        { href: opts.appUrl || BRAND.siteUrl, label: 'Back to Portal', color: BRAND.info },
-    footerNote: `This is an automated acknowledgement. You will receive a personal reply from our team shortly.`,
+    cta:        { href: `${opts.appUrl || BRAND.siteUrl}/dashboard/feedback`, label: 'See your message', color: BRAND.info },
+    footerNote: `Our answer will also show on your Help and feedback page.`,
   });
 }
 

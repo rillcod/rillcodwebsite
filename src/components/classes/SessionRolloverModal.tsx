@@ -175,9 +175,6 @@ export function SessionRolloverModal({
               <h2 className="text-sm font-black uppercase tracking-wider text-foreground">
                 New Session Rollover Wizard
               </h2>
-              <p className="text-xs text-muted-foreground">
-                Confirm or promote returning students across multiple classes at once. Past reports stay locked and untouched.
-              </p>
             </div>
           </div>
           <button

@@ -19,7 +19,7 @@ export function AtRiskList({ schoolId, classId }: { schoolId?: string; classId?:
   }, [schoolId, classId]);
   useEffect(() => { void load(); }, [load]);
 
-  if (failed) return <p role="alert" className="text-[15px] text-foreground">The records could not be read just now. <button type="button" onClick={() => void load()} className="min-h-11 font-semibold text-primary underline">Try again</button></p>;
+  if (failed) return <p role="alert" className="text-[15px] text-foreground">The records could not be read just now. <button type="button" onClick={() => void load()} className="min-h-11 font-semibold text-primary">Try again</button></p>;
   if (!read) return <div aria-busy className="space-y-3">{[1, 2, 3].map((row) => <div key={row} className="h-16 animate-pulse rounded-xl bg-muted/50" />)}</div>;
   if (!read.known) return <p className="text-[15px] text-foreground">Nothing has been recorded this term yet. This list fills by itself from the class register and from marked work.</p>;
   const from = `From the records of ${read.known} of ${read.total} learners.`;
@@ -36,7 +36,7 @@ export function AtRiskList({ schoolId, classId }: { schoolId?: string; classId?:
           </li>
         ))}
       </ul>
-      {read.learners.length > shown.length && <button type="button" onClick={() => setAll(true)} className="min-h-11 text-[15px] font-semibold text-primary underline">Show all {read.learners.length}</button>}
+      {read.learners.length > shown.length && <button type="button" onClick={() => setAll(true)} className="min-h-11 text-[15px] font-semibold text-primary">Show all {read.learners.length}</button>}
     </div>
   );
 }

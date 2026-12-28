@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+const push = vi.hoisted(() => vi.fn(async () => ({ sent: 0, deleted: 0 })));
+vi.mock('@/lib/push', () => ({ sendPushNotification: push }));
 import { mayOpenOffice } from './list';
 import { asPerson, parentLine } from './people';
-import { tellReader } from './tell-reader';
+import { startsNewWait } from '@/lib/communication/cases';
+import { tellOffice, tellReader } from './tell-reader';
 import { seatIn } from './threads';
 import { chatPhone } from './types';
 
@@ -61,16 +64,43 @@ it('reads every way of writing one Nigerian number as the same number', () => {
 });
 
 describe('one line in the bell', () => {
-  const db = (waiting: unknown[]) => {
+  const db = (waiting: unknown[], people: unknown[] = []) => {
     const insert = vi.fn(async () => ({ error: null }));
-    const query: any = { select: () => query, eq: () => query, limit: async () => ({ data: waiting, error: null }), maybeSingle: async () => ({ data: { role: 'parent' } }), insert };
-    return { from: () => query, insert };
+    const read = vi.fn(async () => ({ error: null }));
+    const query: any = {
+      select: () => query, eq: () => query, neq: async () => ({ data: people, error: null }), order: () => query,
+      limit: async () => ({ data: waiting, error: null }), maybeSingle: async () => ({ data: { role: 'parent' } }), insert, update: () => ({ in: read }),
+    };
+    return { from: () => query, insert, read };
   };
-  it('is added once, and not again while it is unread', async () => {
-    const first = db([]), again = db([{ id: 1 }]);
-    await tellReader(first, { userId: 'mum', from: 'Mr Osahon', chatId: 'c' });
-    await tellReader(again, { userId: 'mum', from: 'Mr Osahon', chatId: 'c' });
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+  const tell = (to: any) => tellReader(to, { userId: 'mum', from: 'Mr Osahon', chatId: 'c' });
+
+  it('is added with a phone alert, and not again for messages sent close together', async () => {
+    const first = db([]), again = db([{ id: 1, created_at: ago(2) }]);
+    push.mockClear();
+    await tell(first); await tell(again);
     expect(first.insert).toHaveBeenCalledWith(expect.objectContaining({ title: 'New message from Mr Osahon', action_url: '/dashboard/inbox?conversation=c' }));
     expect(again.insert).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledTimes(1);
   });
+  it('moves to the top when an old line was never opened, and never becomes two', async () => {
+    const old = db([{ id: 1, created_at: ago(3000) }]);
+    await tell(old);
+    expect(old.insert).toHaveBeenCalledTimes(1);
+    expect(old.read).toHaveBeenCalledWith('id', [1]);
+  });
+  it('reaches everybody in the office, but not the writer', async () => {
+    const office = db([], [{ id: 'a' }, { id: 'b' }, { id: 'me' }]);
+    await tellOffice(office, { from: 'Ada', chatId: 'c', writerId: 'me' });
+    expect(office.insert).toHaveBeenCalledTimes(2);
+    expect(office.insert).toHaveBeenCalledWith(expect.objectContaining({ user_id: 'a', action_url: '/dashboard/office?workspace=inbox&section=chats&conversation=c' }));
+  });
+});
+
+it('starts the clock again when somebody writes on an old request', () => {
+  const now = new Date('2026-12-28T00:44:00Z');
+  expect(startsNewWait({ status: 'open', last_inbound_at: '2026-07-31T14:48:00Z' }, now)).toBe(true);
+  expect(startsNewWait({ status: 'pending_customer', last_inbound_at: '2026-12-27T10:00:00Z' }, now)).toBe(true);
+  expect(startsNewWait({ status: 'open', last_inbound_at: '2026-12-27T10:00:00Z' }, now)).toBe(false);
 });

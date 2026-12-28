@@ -206,7 +206,7 @@ export function ProofReviewModal({
                             href={proof.signed_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center gap-2 text-xs font-bold text-primary hover:text-blue-700 dark:hover:text-blue-300 underline"
+                            className="flex items-center gap-2 text-xs font-bold text-primary hover:text-blue-700 dark:hover:text-blue-300"
                           >
                             <DocumentTextIcon className="w-4 h-4" /> View PDF Evidence
                           </a>

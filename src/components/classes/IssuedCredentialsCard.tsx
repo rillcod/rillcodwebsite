@@ -50,9 +50,6 @@ export function IssuedCredentialsCard({
           <p className="text-xs font-black text-indigo-900 dark:text-indigo-200">
             Auto-Generated Student Logins Ready ({credentials.length})
           </p>
-          <p className="text-[11px] text-muted-foreground">
-            Synced to student accounts and Credentials Vault. Share or print before dismissing.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button

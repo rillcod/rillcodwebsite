@@ -4,17 +4,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { XMarkIcon } from '@/lib/icons';
 import { joiningRange, type CanonicalBand } from '@/lib/classes/naming';
-import type { ClassLearner } from '@/lib/classes/add-learners';
+import type { ClassLearner, SchoolClass } from '@/lib/classes/add-learners';
 import { AddLearners, type CarryOver, type SchoolLearner } from '@/components/classes/AddLearners';
 
-type ClassRow = { name?: string | null };
+type ClassRow = { name?: string | null; can_add?: boolean };
 type Loaded = {
   name: string;
   places: number | null;
   band: CanonicalBand | null;
   roster: ClassLearner[];
   school: SchoolLearner[];
-  classes: Array<{ id: string; name: string; band: CanonicalBand | null }>;
+  classes: SchoolClass[];
   mayTake: boolean;
 };
 
@@ -49,7 +49,7 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
           band: bandOf(cls),
           roster: json.roster ?? [],
           school: json.students ?? [],
-          classes: (json.school_classes ?? []).map((c: ClassRow & { id: string; name: string }) => ({ id: c.id, name: c.name, band: bandOf(c) })),
+          classes: (json.school_classes ?? []).map((c: ClassRow & { id: string; name: string }) => ({ id: c.id, name: c.name, band: bandOf(c), canAdd: c.can_add !== false })),
           mayTake: json.may_take === true,
         },
       }));
@@ -151,7 +151,6 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
           loading={!data}
           carry={carry}
           otherClasses={data?.classes.filter((c) => c.id !== classId) ?? []}
-          onOpenClass={setClassId}
           onClose={close}
           onChanged={load}
         />

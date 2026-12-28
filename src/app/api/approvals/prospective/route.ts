@@ -24,7 +24,7 @@ async function getCaller(): Promise<Caller | null> {
   if (error || !user) return null;
   const { data: caller } = await adminClient()
     .from('portal_users').select('role, id, school_id').eq('id', user.id).single();
-  if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) return null;
+  if (!caller || !['admin', 'teacher'].includes(caller.role)) return null;
   return caller as Caller;
 }
 

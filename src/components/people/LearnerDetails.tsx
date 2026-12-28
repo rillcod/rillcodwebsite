@@ -59,7 +59,7 @@ export function LearnerDetails({ learner, own = false, onSaved }: { learner: Det
     }
   }
 
-  if (!gaps && !asking) return own ? null : <button type="button" onClick={startAsking} className="min-h-10 text-sm font-semibold text-primary underline underline-offset-4">Name, gender or birthday wrong? Ask for a change</button>;
+  if (!gaps && !asking) return own ? null : <button type="button" onClick={startAsking} className="min-h-10 text-sm font-semibold text-primary">Name, gender or birthday wrong? Ask for a change</button>;
   const ready = (gender && gender !== learner.gender) || (birthday && birthday !== learner.date_of_birth) || (asking && name.trim().length > 2 && name.trim() !== learner.full_name);
 
   return (

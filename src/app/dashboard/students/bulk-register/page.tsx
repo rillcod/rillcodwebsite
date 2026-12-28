@@ -1925,9 +1925,6 @@ export default function BulkRegisterPage() {
                 Records
               </Link>
             </div>
-            <p className="mt-2 text-[10px] text-muted-foreground font-bold uppercase tracking-wider">
-              Registration history, credential cards, print lists, filters and exports are consolidated in Records.
-            </p>
           </div>
         </div>
 
@@ -2063,9 +2060,6 @@ export default function BulkRegisterPage() {
                             <ClockIcon className="w-3.5 h-3.5" />
                             Academic Term
                           </label>
-                          <p className="text-muted-foreground text-[11px] mb-2">
-                            Classes and rosters will be created or selected inside this term.
-                          </p>
                           <select
                             value={selectedTermId}
                             onChange={(event) => {
@@ -2281,7 +2275,7 @@ Yusuf Ibrahim SS1A`}
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 underline hover:text-amber-800 dark:hover:text-amber-200 flex-shrink-0"
+                      className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 flex-shrink-0"
                     >
                       Open Setup
                     </button>
@@ -3008,7 +3002,6 @@ Yusuf Ibrahim SS1A`}
                     <span className="text-[8px] sm:text-[10px] text-primary font-black uppercase tracking-[0.4em]">Records Migration</span>
                   </div>
                   <h2 className="text-base sm:text-xl lg:text-2xl font-black text-foreground italic uppercase tracking-tighter leading-none mb-1 sm:mb-2">Registration History</h2>
-                  <p className="text-muted-foreground text-[9px] sm:text-[10px] font-medium leading-relaxed uppercase tracking-widest hidden sm:block">A record of all student registration sessions.</p>
                 </div>
                 <div className="flex items-center flex-wrap gap-4 sm:gap-10 lg:pl-10">
                   <div className="min-w-[180px]">
@@ -3443,9 +3436,6 @@ Yusuf Ibrahim SS1A`}
                     <span className="text-[8px] sm:text-[10px] text-primary font-black uppercase tracking-[0.4em]">Unified School Roster Center</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-foreground italic uppercase tracking-tighter mb-1">Records Credentials</h2>
-                  <p className="text-muted-foreground text-[10px] font-bold uppercase tracking-widest leading-relaxed">
-                    Merge, search, filter and print credentials across ALL registration sessions.
-                  </p>
                 </div>
                 
                 {/* School Selector */}

@@ -2194,7 +2194,7 @@ export default function LessonPlanDetailPage() {
                     courseId: plan.course_id,
                     programId: plan.courses?.program_id ?? null,
                   })}
-                  className="font-bold text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 underline underline-offset-2 shrink-0"
+                  className="font-bold text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 shrink-0"
                 >
                   View syllabus
                 </Link>

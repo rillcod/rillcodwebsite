@@ -33,12 +33,13 @@ async function senderAndNewsletter(context: Context) {
 }
 
 /** GET → how many people each choice reaches, so nobody sends to everyone by accident. */
-export async function GET(_request: NextRequest, context: Context) {
+export async function GET(request: NextRequest, context: Context) {
   try {
     const found = await senderAndNewsletter(context);
     if ('refused' in found) return found.refused;
     const { admin, caller, purpose } = found;
-    const schoolScope = await authorSchoolScope(admin, caller);
+    const wanted = request.nextUrl.searchParams.get('school_id');
+    const schoolScope = caller.role === 'admin' && wanted ? [wanted] : await authorSchoolScope(admin, caller);
     const groups = await Promise.all((['parents', 'students', 'teachers', 'schools'] as const).map(async (target) => {
       const ids = await resolveRecipients(admin, { target, schoolScope, purpose });
       const batches = await Promise.all(chunk(ids, 150).map((batch) => admin.from('portal_users').select('email').in('id', batch)));
@@ -47,8 +48,9 @@ export async function GET(_request: NextRequest, context: Context) {
     const counts: Record<string, { people: number; email: number }> = Object.fromEntries(groups);
     counts.all = groups.reduce((sum, [, g]) => ({ people: sum.people + g.people, email: sum.email + g.email }), { people: 0, email: 0 });
     const controls = await loadOfficeAutomationControls(admin as any);
+    const schools = caller.role === 'admin' ? (await admin.from('schools').select('id, name').eq('status', 'approved').neq('is_deleted', true).order('name')).data ?? [] : [];
     return NextResponse.json(
-      { counts, schedulingOn: controls.marketing_enabled && controls.newsletter_auto_publish_enabled },
+      { counts, schools, schedulingOn: controls.marketing_enabled && controls.newsletter_auto_publish_enabled },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err: any) {
@@ -73,6 +75,9 @@ export async function POST(request: NextRequest, context: Context) {
     const gaps = unfilledGaps(nl.title, nl.content);
     if (gaps.length) return NextResponse.json({ error: `Fill in these gaps first: ${gaps.join(', ')}.` }, { status: 400 });
     const sendEmail = body.sendEmail === true;
+    // The office may send to one school. Anybody else already writes only to their own.
+    const onlySchool = caller.role === 'admin' && typeof body.schoolId === 'string' && /^[0-9a-f-]{36}$/i.test(body.schoolId) ? body.schoolId : null;
+    const forSchool = caller.role === 'admin' ? { school_id: onlySchool } : {};
     const scheduleFor = typeof body.scheduleFor === 'string' ? body.scheduleFor : null;
 
     // ── Schedule for later ──
@@ -86,13 +91,16 @@ export async function POST(request: NextRequest, context: Context) {
         scheduled_for: when.toISOString(),
         scheduled_target: target,
         scheduled_send_email: sendEmail,
+        ...forSchool,
       }).eq('id', id);
       if (scheduleError) throw scheduleError;
       return NextResponse.json({ scheduled: true, scheduledFor: when.toISOString(), target });
     }
 
     // ── Deliver now ──
-    const schoolScope = await authorSchoolScope(admin, caller);
+    const { error: targetError } = await admin.from('newsletters').update({ scheduled_target: target, ...forSchool }).eq('id', id);
+    if (targetError) throw targetError;
+    const schoolScope = onlySchool ? [onlySchool] : await authorSchoolScope(admin, caller);
     const audienceIds = purpose === 'marketing' ? await resolveRecipients(admin, { target, schoolScope, purpose: 'service' }) : [];
     const userIds = await resolveRecipients(admin, { target, schoolScope, purpose });
     if (userIds.length === 0 && purpose !== 'marketing') return NextResponse.json({ error: 'No recipients match this audience/scope' }, { status: 400 });

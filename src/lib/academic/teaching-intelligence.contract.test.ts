@@ -283,13 +283,13 @@ describe("generators and workspace stay on that schema", () => {
     const parser = read("src/lib/academic/teaching-workspace.ts");
     expect(workspace).toContain("WEEK_CONTENT_ORIGIN_LABEL");
     expect(parser).toContain("export function weekContentOrigin");
-    expect(workspace).toContain("Teaching sessions");
-    expect(workspace).toContain("to prepare");
-    expect(workspace).toContain("Let assistant fill ${resumeWeek.packageStatus.missing.length} missing item");
-    expect(workspace).toContain("You can teach from the book without them");
+    expect(workspace).toContain("All lessons");
+    expect(workspace).toContain("to make");
+    expect(workspace).toContain("Make the other ${resumeWeek.packageStatus.missing.length} for me");
+    expect(workspace).toContain("You can also teach from the book alone");
     expect(workspace).toContain("types: WEEK_CONTENT_TYPES");
     expect(workspace).toContain("teachingMeetingLabel");
-    expect(workspace).toContain("Take attendance");
+    expect(workspace).toContain("Take register");
     expect(workspace).toContain("buildAttendanceHref");
     expect(workspace).toContain("pickTimetableSessionForMeeting");
     expect(workspace).toContain("class_session_id");

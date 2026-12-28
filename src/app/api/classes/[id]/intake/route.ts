@@ -89,7 +89,7 @@ async function authorizeStaffForClass(classId: string) {
     .eq('id', user.id)
     .single();
 
-  if (!caller || !['admin', 'teacher', 'school'].includes(caller.role)) {
+  if (!caller || !['admin', 'teacher'].includes(caller.role)) {
     return { error: NextResponse.json({ error: 'Access denied' }, { status: 403 }) };
   }
 

@@ -115,7 +115,7 @@ export default function ProgrammeCurriculumPage() {
         <h1 className="text-2xl font-black text-foreground">{data.page.title}</h1>
         <p className="text-sm text-muted-foreground mt-1">
           {data.total_weeks} weeks · every module on one spine.{' '}
-          <Link href="/dashboard/special-programs" className="underline text-primary">
+          <Link href="/dashboard/special-programs" className="text-primary font-semibold">
             Back to programmes
           </Link>
         </p>

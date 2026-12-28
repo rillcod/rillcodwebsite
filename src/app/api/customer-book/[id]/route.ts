@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { assertCrmContactAccess, schoolNameNeedlesForCaller, rowMatchesSchoolNames } from '@/lib/crm/scope';
 
 export async function PATCH(
@@ -7,7 +7,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { caller, db: admin } = await requireCustomerBookCaller();
+    const { caller, db: admin } = await requireCrmStaff();
     const { id } = await context.params;
     const access = await assertCrmContactAccess(admin, caller, id);
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
@@ -55,7 +55,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { caller, db: admin } = await requireCustomerBookCaller();
+    const { caller, db: admin } = await requireCrmStaff();
     if (caller.role !== 'admin') {
       return NextResponse.json({ error: 'Only admins can delete contacts' }, { status: 403 });
     }

@@ -1306,7 +1306,7 @@ function SettingsPageContent({
                       See our{" "}
                       <a
                         href="/privacy-policy"
-                        className="text-primary underline underline-offset-2"
+                        className="text-primary font-semibold"
                       >
                         Privacy Policy
                       </a>{" "}
@@ -1465,7 +1465,7 @@ function SettingsPageContent({
                           No programs found.{" "}
                           <a
                             href="/dashboard/programs"
-                            className="text-primary underline"
+                            className="text-primary font-semibold"
                           >
                             Create one →
                           </a>

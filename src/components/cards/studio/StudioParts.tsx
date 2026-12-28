@@ -163,7 +163,7 @@ export function ChipRow({ chips, suggestions, onReset }: { chips: StudioChip[]; 
         </button>
       ))}
       {chips.length > 1 && (
-        <button type="button" onClick={onReset} className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground underline underline-offset-2 md:min-h-9">
+        <button type="button" onClick={onReset} className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground md:min-h-9">
           Clear all
         </button>
       )}

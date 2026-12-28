@@ -420,7 +420,6 @@ export function MarkingDesk({ classId = '', assignmentId = '', submissionId = ''
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <h2 className="text-lg font-bold">{total} {total === 1 ? 'paper' : 'papers'} to mark</h2>
-              <p className="text-sm text-muted-foreground">The longest wait is first. Each one opens at the next learner.</p>
             </div>
             {(rooms.length > 1 || room) && (
               <select aria-label="Class" value={room} onChange={(event) => setRoom(event.target.value)} className="min-h-11 rounded-xl border border-border bg-background px-3 text-base sm:max-w-64 sm:text-sm">

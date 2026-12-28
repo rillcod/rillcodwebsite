@@ -19,9 +19,12 @@ export type StoppedClaim = {
   /** An account this parent already has, so a second one is never made */ parentId: string | null; parentEmail: string | null;
 };
 
+export const SET_ASIDE = 'parent_claim_set_aside';
+export const BROUGHT_BACK = 'parent_claim_brought_back';
+
 const mail = (value: unknown) => String(value ?? '').trim().toLowerCase();
 
-export function stoppedClaims(input: { attempts: readonly Attempt[]; children: readonly Child[]; parents: readonly Parent[]; held: ReadonlySet<string> }): StoppedClaim[] {
+export function stoppedClaims(input: { attempts: readonly Attempt[]; children: readonly Child[]; parents: readonly Parent[]; held: ReadonlySet<string>; /** Claims a person took off the list, and when. A later try brings the parent back. */ aside?: ReadonlyMap<string, string> }): StoppedClaim[] {
   const childOf = new Map(input.children.map((c) => [c.id, c]));
   const parentByMail = new Map(input.parents.filter((p) => mail(p.email)).map((p) => [mail(p.email), p]));
   const out: StoppedClaim[] = [];
@@ -44,7 +47,8 @@ export function stoppedClaims(input: { attempts: readonly Attempt[]; children: r
       learnerId: child.id, learnerName: child.full_name ?? '', school: child.school_name ?? '', needsEmail: !parent && isInAppEmail(email), parentId: parent?.id ?? null, parentEmail: mail(parent?.email) || null,
     });
   }
-  return out.map((c) => ({ ...c, name: c.name || input.parents.find((p) => p.id === c.parentId)?.full_name || 'A parent' }));
+  const waiting = out.filter((c) => !((input.aside?.get(c.key) ?? '') >= c.at));
+  return waiting.map((c) => ({ ...c, name: c.name || input.parents.find((p) => p.id === c.parentId)?.full_name || 'A parent' }));
 }
 
 async function read<T = any>(query: any, what: string): Promise<T[]> {
@@ -56,15 +60,18 @@ async function read<T = any>(query: any, what: string): Promise<T[]> {
 export async function loadStoppedClaims(db: any, schoolIds?: readonly string[]): Promise<StoppedClaim[]> {
   let learnerQuery = db.from('portal_users').select('id, full_name, school_name').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
   if (schoolIds) learnerQuery = learnerQuery.in('school_id', schoolIds);
-  const [attempts, people, rows, parents, links] = await Promise.all([
+  const [attempts, people, rows, parents, links, answers] = await Promise.all([
     read<Attempt>(db.from('parent_claim_audit').select('id, student_id, email, phone, action, note, created_at').in('action', ['code_sent', 'otp_failed', 'otp_verified', 'completion_failed']).order('id'), 'parent claims'),
     read(learnerQuery.order('id'), 'learners'),
     read(db.from('students').select('id, user_id').not('user_id', 'is', null).order('id'), 'learner records'),
     read<Parent>(db.from('portal_users').select('id, full_name, email, phone').eq('role', 'parent').eq('is_active', true).not('is_deleted', 'is', true).order('id'), 'parents'),
     read(db.from('parent_student_links').select('id, student_id').order('id'), 'family links'),
+    read(db.from('audit_logs').select('id, action, new_value, created_at').in('action', [SET_ASIDE, BROUGHT_BACK]).order('created_at').order('id'), 'claims set aside'),
   ]);
   const rowOf = new Map(rows.map((r) => [r.user_id, r.id]));
-  return stoppedClaims({ attempts, parents, held: new Set(links.map((l) => l.student_id)), children: people.map((p) => ({ ...p, rowId: rowOf.get(p.id) ?? null })) });
+  const aside = new Map<string, string>();
+  for (const row of answers) if (row.action === SET_ASIDE) aside.set(row.new_value, row.created_at); else aside.delete(row.new_value);
+  return stoppedClaims({ attempts, parents, aside, held: new Set(links.map((l) => l.student_id)), children: people.map((p) => ({ ...p, rowId: rowOf.get(p.id) ?? null })) });
 }
 
 export type ClaimWords = {
@@ -84,13 +91,17 @@ export async function keepClaimInContacts(db: any, learnerId: string, said: Clai
 }
 
 /** A person said yes: finish the claim the usual way, with what the parent wrote about the child. */
-export async function joinStoppedClaim(db: any, claim: StoppedClaim, actorId: string): Promise<ClaimResult> {
-  if (claim.needsEmail) return { ok: false, status: 400, error: 'Ask this parent for their own email first.' };
+export async function joinStoppedClaim(db: any, claim: StoppedClaim, actorId: string, typedEmail?: string): Promise<ClaimResult> {
+  // Staff may put a mistyped email right. An account the parent already has always keeps its own.
+  const typed = mail(typedEmail);
+  const email = claim.parentEmail ?? (typed || claim.email);
+  if (isInAppEmail(email) && !claim.parentId) return { ok: false, status: 400, error: 'Ask this parent for their own email first.' };
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, status: 400, error: 'Please check the email address.' };
   const contact = await findBookContact(db, { userId: claim.parentId, email: claim.email, phone: claim.phone });
   const kids = Array.isArray(contact?.metadata?.children) ? contact.metadata.children as Record<string, any>[] : [];
   const wrote = kids.find((c) => c.learner_id === claim.learnerId) ?? {};
   return completeParentClaim(db, claim.learnerId, {
-    fullName: claim.name, email: claim.parentEmail ?? claim.email, phone: claim.phone || null, relationship: claim.relationship || null,
+    fullName: claim.name, email, phone: claim.phone || null, relationship: claim.relationship || null,
     childName: wrote.said_name ?? undefined, childGender: wrote.gender ?? null, childAge: wrote.age ?? null, childDob: wrote.date_of_birth ?? null,
     confirmedBy: actorId,
   });

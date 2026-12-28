@@ -98,6 +98,8 @@ const STAFF_ONLY_PREFIXES: string[] = [
  * because nobody updated a deny-list.
  */
 const SCHOOL_ALLOWED_PREFIXES: string[] = [
+  "/dashboard/feedback",
+  "/dashboard/support",
   "/dashboard/school-overview",
   "/dashboard/records",
   "/dashboard/students",
@@ -116,7 +118,6 @@ const SCHOOL_ALLOWED_PREFIXES: string[] = [
   "/dashboard/finance",
   "/dashboard/school-billing",
   "/dashboard/consent-forms",
-  "/dashboard/parent-claims",
   "/dashboard/inbox",
   "/dashboard/whatsapp-groups",
   "/dashboard/notifications",
@@ -191,6 +192,7 @@ const STUDENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/newsletters",
   "/dashboard/profile",
   "/dashboard/support",
+  "/dashboard/feedback",
   "/dashboard/consent-forms",
 ];
 
@@ -382,6 +384,7 @@ const TEACHER_ALLOWED_PREFIXES: string[] = [
   "/dashboard/learner-safety",
   "/dashboard/profile",
   "/dashboard/support",
+  "/dashboard/feedback",
   "/dashboard/consent-forms",
   "/dashboard/newsletters",
   "/dashboard/certificates",

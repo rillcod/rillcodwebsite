@@ -481,7 +481,7 @@ export function SchoolReportSetupWizard({
                 {preflight.matchedInvoices.map((invoice) => (
                   <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm">
                     <span className="font-black text-foreground">{invoice.invoiceNumber}</span>
-                    <Link href={invoice.editHref} className="font-black text-primary underline">
+                    <Link href={invoice.editHref} className="font-black text-primary">
                       Open invoice
                     </Link>
                   </li>
@@ -512,7 +512,7 @@ export function SchoolReportSetupWizard({
                   <p className="font-black">{miss.invoiceNumber}</p>
                   <p className="text-muted-foreground">{miss.reasons.join(' · ')}</p>
                   {miss.editHref ? (
-                    <Link href={miss.editHref} className="mt-1 inline-block font-black text-primary underline">
+                    <Link href={miss.editHref} className="mt-1 inline-block font-black text-primary">
                       Open invoice
                     </Link>
                   ) : null}
@@ -534,7 +534,7 @@ export function SchoolReportSetupWizard({
               </p>
               <Link
                 href={`/dashboard/school-reports/${existingBook.id}`}
-                className="mt-3 inline-block text-xs font-black text-primary underline"
+                className="mt-3 inline-block text-xs font-black text-primary"
               >
                 Open existing book
               </Link>

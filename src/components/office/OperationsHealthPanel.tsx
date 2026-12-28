@@ -443,7 +443,7 @@ export function OperationsHealthPanel({ embedded = false }: Props) {
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   {row.generatedAt ? new Date(row.generatedAt).toLocaleString() : "Unknown time"} |{" "}
                   <a
-                    className="underline hover:text-foreground"
+                    className="hover:text-foreground text-primary font-semibold"
                     href={`/dashboard/lesson-plans/${row.planId}`}
                   >
                     Open plan

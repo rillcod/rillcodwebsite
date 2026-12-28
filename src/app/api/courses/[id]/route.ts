@@ -42,7 +42,7 @@ async function getHandler(req: Request, ctx: ApiContext) {
 }
 
 async function putHandler(req: Request, ctx: ApiContext) {
-    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'school' && ctx.user?.role !== 'teacher') {
+    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'teacher') {
         throw new AppError('Not authorized to update courses', 403, true);
     }
 
@@ -54,9 +54,6 @@ async function putHandler(req: Request, ctx: ApiContext) {
 
     const tenantId = ctx.user?.tenantId;
 
-    if (ctx.user?.role === 'school' && !tenantId) {
-        throw new AppError('Tenant context missing', 403, true);
-    }
 
     const updated = await coursesService.updateCourse(id, data!, tenantId);
 
@@ -67,7 +64,7 @@ async function putHandler(req: Request, ctx: ApiContext) {
 }
 
 async function deleteHandler(req: Request, ctx: ApiContext) {
-    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'school') {
+    if (ctx.user?.role !== 'admin') {
         throw new AppError('Not authorized to delete courses', 403, true);
     }
 

@@ -4,7 +4,7 @@ import { attendanceService } from '@/services/attendance.service';
 import { AppError } from '@/lib/errors';
 
 async function postHandler(req: Request, ctx: ApiContext) {
-    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'school' && ctx.user?.role !== 'teacher') {
+    if (ctx.user?.role !== 'admin' && ctx.user?.role !== 'teacher') {
         throw new AppError('Not authorized to mark attendance', 403, true);
     }
 

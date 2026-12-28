@@ -257,7 +257,7 @@ export default function AcademicExceptionsWorkspace({ classId = '' }: Props) {
     return (
       <div className={`${CARD} border-rose-500/30 bg-rose-500/5 p-6 text-sm text-rose-600 dark:text-rose-400`}>
         {error}
-        <button type="button" onClick={() => void load()} className="ml-3 font-bold underline">Retry</button>
+        <button type="button" onClick={() => void load()} className="ml-3 font-bold text-primary">Retry</button>
       </div>
     );
   }

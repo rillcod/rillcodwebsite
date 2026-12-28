@@ -1,132 +1,32 @@
 import { learnerClassIds } from '@/lib/programmes/places';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { NextRequest, NextResponse } from 'next/server';
+import { onThatDay, shortClass } from '@/lib/timetable/class-times';
+import { loadClassTimes } from '@/lib/timetable/load-class-times';
+import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
+import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
-export async function GET(req: NextRequest) {
+/** Today's lessons for the person signed in. Nothing shows in the holidays, and an old term's list is never shown as today's. */
+export async function GET() {
   try {
-    const supabase = await createClient();
-    
-    // Get authenticated user
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { data: { user } } = await (await createClient()).auth.getUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const db = createAdminClient() as any;
+    const { data: me } = await db.from('portal_users').select('id, role, school_id, class_id').eq('id', user.id).maybeSingle();
+    if (!me) return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
 
-    // Get user profile
-    const { data: profile, error: profileError } = await supabase
-      .from('portal_users')
-      .select('id, role, school_id, class_id')
-      .eq('id', user.id)
-      .single();
-
-    if (profileError || !profile) {
-      return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
-    }
-
-    const role = profile.role;
-    const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-    let slots: any[] = [];
-
-    if (role === 'teacher') {
-      // Get teacher's slots for today
-      const { data } = await supabase
-        .from('timetable_slots')
-        .select('*, timetables(school_id, schools(name))')
-        .eq('day_of_week', today)
-        .eq('teacher_id', profile.id)
-        .order('start_time')
-        .limit(3);
-
-      slots = (data || []).map((s: any) => ({
-        id: s.id,
-        start_time: s.start_time,
-        end_time: s.end_time,
-        subject: s.subject,
-        room: s.room,
-        school_name: s.timetables?.schools?.name
-      }));
-    } else if ((role === 'school' || role === 'student') && profile.school_id) {
-      // The timetable for the term we are actually in.
-      //
-      // This asked for the school's one active timetable with maybeSingle() and
-      // no term filter at all. Two problems, both live:
-      //
-      //  - A school keeping last term's timetable active alongside a new one
-      //    returns two rows, maybeSingle() refuses them, the error was
-      //    discarded, and the school's schedule silently vanished from the
-      //    dashboard. Preparing next term is exactly when a second active
-      //    timetable appears, so the failure was waiting for this week.
-      //  - With no term filter, a Second Term timetable was being shown as
-      //    today's schedule two terms later. All five in the system are
-      //    Second Term 2025/2026 and all five are still flagged active.
-      //
-      // Now: prefer the live term, fall back to whatever is active, and take the
-      // newest deterministically instead of refusing to choose.
-      // Returns a bare uuid, not a row — granted to authenticated, so the
-      // school's own session can call it.
-      const { data: liveTermId } = await (supabase as any).rpc('current_academic_term');
-
-      let pick = supabase
-        .from('timetables')
-        .select('id, term_id, updated_at')
-        .eq('school_id', profile.school_id)
-        .eq('is_active', true);
-      if (typeof liveTermId === 'string' && liveTermId) pick = pick.eq('term_id', liveTermId);
-
-      let { data: candidates } = await pick
-        .order('updated_at', { ascending: false })
-        .limit(1);
-
-      // No timetable written for this term yet — show the school's current one
-      // rather than an empty day.
-      if (!candidates?.length) {
-        const { data: fallback } = await supabase
-          .from('timetables')
-          .select('id, term_id, updated_at')
-          .eq('school_id', profile.school_id)
-          .eq('is_active', true)
-          .order('updated_at', { ascending: false })
-          .limit(1);
-        candidates = fallback ?? [];
-      }
-      const tt = candidates?.[0] ?? null;
-
-      if (tt) {
-        const { data } = await supabase
-          .from('timetable_slots')
-          .select('*, timetables(school_id, schools(name))')
-          .eq('day_of_week', today)
-          .eq('timetable_id', tt.id)
-          .order('start_time')
-          .limit(20);
-
-        const allToday = data || [];
-        const classIds = role === 'student' ? await learnerClassIds(supabase, profile) : [];
-        const classSpecific = classIds.length
-          ? allToday.filter((s: any) => !s.class_id || classIds.includes(s.class_id))
-          : allToday;
-        const picked = (classSpecific.length > 0 ? classSpecific : allToday).slice(0, 5);
-
-        slots = picked.map((s: any) => ({
-          id: s.id,
-          start_time: s.start_time,
-          end_time: s.end_time,
-          subject: s.subject,
-          room: s.room,
-          school_name: s.timetables?.schools?.name
-        }));
-      }
-    }
-
+    const scope = me.role === 'teacher' ? { teacherId: me.id }
+      : me.role === 'school' && me.school_id ? { schoolId: me.school_id }
+        : me.role === 'student' ? { classIds: await learnerClassIds(db, me) } : null;
+    const today = schoolCalendarDate();
+    const slots = (scope ? await loadClassTimes(db, scope) : []).flatMap((c) => onThatDay(c, today).map((m) => ({
+      id: `${c.classId}-${m.start}`, class_id: c.classId, start_time: m.start, end_time: m.end, subject: shortClass(c.name), room: m.room ?? null, school_name: c.school,
+    }))).sort((a, b) => a.start_time.localeCompare(b.start_time));
     return NextResponse.json({ slots });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Timetable fetch error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to fetch timetable' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch timetable' }, { status: 500 });
   }
 }

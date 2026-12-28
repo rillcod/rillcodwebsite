@@ -317,7 +317,7 @@ function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () 
                   <code className="bg-muted px-1 text-foreground text-[11px]">relationship</code> (optional)
                 </p>
                 <button onClick={downloadTemplate}
-                  className="text-[10px] font-black uppercase tracking-widest text-brand-red-600 hover:text-primary transition-colors underline underline-offset-2">
+                  className="text-[10px] font-black uppercase tracking-widest text-brand-red-600 hover:text-primary transition-colors">
                   Download Template CSV
                 </button>
               </div>
@@ -346,7 +346,7 @@ function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () 
                   Preview — {rows.length} row{rows.length !== 1 ? 's' : ''}
                 </p>
                 <button onClick={() => { setStep('upload'); setRows([]); if (fileRef.current) fileRef.current.value = ''; }}
-                  className="text-[10px] text-muted-foreground hover:text-foreground underline transition-colors">
+                  className="text-[10px] text-muted-foreground hover:text-foreground transition-colors font-semibold">
                   ← Back
                 </button>
               </div>
@@ -801,7 +801,7 @@ export default function ParentsPage() {
             <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-foreground">More for parents</summary>
             <div className="flex flex-wrap gap-2">
               <Link href="/dashboard/card-studio?type=parent" className={PLAIN_BUTTON}>Parent cards</Link>
-              <Link href="/dashboard/parent-feedback" className={PLAIN_BUTTON}>What parents wrote</Link>
+              <Link href="/dashboard/feedback" className={PLAIN_BUTTON}>What parents wrote</Link>
               {isAdmin && <Link href="/dashboard/parent-claims" className={PLAIN_BUTTON}>Who has opened their page</Link>}
               {isAdmin && <button type="button" onClick={handleCleanup} disabled={cleaning} className={PLAIN_BUTTON}>{cleaning ? 'Tidying…' : 'Tidy old links'}</button>}
             </div>

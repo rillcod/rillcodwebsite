@@ -63,18 +63,23 @@ export function TaughtInLesson({ topics, classId, sessionId, askedWeek }: { topi
   if (!scheme?.staff) return null;
 
   const { held, sessions } = scheme.staff;
-  const { recorded, week } = lessonToRecord(scheme, held, sessions, sessionId);
+  const periods = scheme.staff.periods ?? 1;
+  const { recorded, week, project } = lessonToRecord(scheme, held, sessions, sessionId, periods);
+  const projectOf = (n: number) => `${scheme.id}:${n}:project`;
+  // The week whose project time is still open. A class that meets twice does it in the second period.
+  const projectWeek = project ? week : null;
   const owed = (scheme.carriedIn ?? []).filter((item) => !item.taught);
-  const choices = [
+  const choices: Array<{ value: string; planId: string; week: number; text: string; project?: boolean }> = [
+    ...(projectWeek === null ? [] : [{ value: projectOf(projectWeek), planId: scheme.id, week: projectWeek, project: true, text: `Project time for week ${projectWeek}: ${scheme.weeks.find((item) => item.week === projectWeek)?.topic ?? ''}` }]),
     ...owed.map((item) => ({ value: `${item.planId}:${item.week}`, planId: item.planId, week: item.week, text: `${item.topic} (from ${item.from})` })),
     ...scheme.weeks.filter((item) => !item.carried).map((item) => ({
       value: `${scheme.id}:${item.week}`, planId: scheme.id, week: item.week, text: `Week ${item.week}: ${item.topic}${item.taught ? ' (taught)' : ''}`,
     })),
   ];
   const asked = askedWeek && scheme.weeks.some((item) => item.week === askedWeek && !item.taught) ? `${scheme.id}:${askedWeek}` : '';
-  const first = asked || owed.length ? asked || `${owed[0].planId}:${owed[0].week}` : week === null ? '' : `${scheme.id}:${week}`;
+  const first = asked || (projectWeek !== null ? projectOf(projectWeek) : owed.length ? `${owed[0].planId}:${owed[0].week}` : week === null ? '' : `${scheme.id}:${week}`);
   const choice = choices.find((item) => item.value === (picked || first));
-  const lesson = choice?.planId === scheme.id ? nextLesson(held, choice.week, sessions) : 1;
+  const lesson = choice?.planId !== scheme.id ? 1 : choice.project ? nextLesson(held, choice.week, periods) : nextLesson(held, choice.week, sessions);
   const shown = choice?.planId === scheme.id ? scheme.weeks.find((item) => item.week === choice.week) : undefined;
   const topicOf = (n: number) => scheme.weeks.find((item) => item.week === n)?.topic ?? '';
   const next = schemeCoverage(scheme).next;
@@ -104,8 +109,10 @@ export function TaughtInLesson({ topics, classId, sessionId, askedWeek }: { topi
     <section aria-label="What was taught" className={`space-y-3 border-b border-border p-5 text-sm ${recorded ? 'bg-emerald-500/10' : 'bg-sky-500/10'}`}>
       {recorded ? (
         <>
-          <p className="break-words leading-6"><strong>Taught in this lesson:</strong> week {recorded.week}, {topicOf(recorded.week)}{sessions > 1 ? ` (lesson ${recorded.session} of ${sessions})` : ''}.</p>
-          {next && <p className="break-words leading-6">Next lesson: {next.topic}.</p>}
+          <p className="break-words leading-6"><strong>{sessions === 1 && recorded.session > 1 ? 'Project time in this lesson:' : 'Taught in this lesson:'}</strong> week {recorded.week}, {topicOf(recorded.week)}{sessions > 1 ? ` (lesson ${recorded.session} of ${sessions})` : ''}.</p>
+          {projectWeek !== null
+            ? <p className="break-words leading-6">Next period: learners work on the project for week {projectWeek}.</p>
+            : next && <p className="break-words leading-6">Next lesson: {next.topic}.</p>}
           <button type="button" disabled={busy} onClick={() => void save(scheme.id, recorded.week, recorded.session, false)} className="min-h-11 font-semibold text-primary disabled:opacity-50">That is not right</button>
           <WeekStrip kind="plan" id={scheme.id} at={{ week: recorded.week, session: recorded.session }} />
           <TeamTicks classId={classId} planId={scheme.id} week={recorded.week} />
@@ -113,7 +120,7 @@ export function TaughtInLesson({ topics, classId, sessionId, askedWeek }: { topi
       ) : choices.length > 0 && (
         <>
           {finished && <p role="status" className="break-words leading-6"><strong>Marked as taught:</strong> {finished}.</p>}
-          <label className="block font-semibold">{finished ? 'Did you teach anything else in this lesson?' : 'What did you teach in this lesson?'}
+          <label className="block font-semibold">{finished ? 'Did you teach anything else in this lesson?' : 'What did the class do in this lesson?'}
             <select value={choice?.value ?? ''} onChange={(event) => setPicked(event.target.value)}
               className="mt-2 block min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base font-normal text-foreground sm:text-sm">
               {!choice && <option value="">Choose a topic</option>}
@@ -123,7 +130,7 @@ export function TaughtInLesson({ topics, classId, sessionId, askedWeek }: { topi
           {shown && <LessonGuide key={shown.week} week={shown} scheme={scheme} />}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={busy || !choice} onClick={() => void record()} className={`${BUTTON} bg-primary text-primary-foreground`}>
-              {busy ? 'Saving…' : 'Mark as taught'}
+              {busy ? 'Saving…' : choice?.project ? 'Yes, project time' : 'Mark as taught'}
             </button>
             {choice?.planId === scheme.id && sessions > 1 && <span>Lesson {lesson} of {sessions} for this topic</span>}
             <Link href={buildSchemeHref({ schoolId: topics.schoolId, classId, planId: scheme.id })} className="flex min-h-11 items-center font-semibold text-primary">See the scheme of work</Link>

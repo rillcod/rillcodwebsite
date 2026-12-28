@@ -502,7 +502,7 @@ export function BillingArchiveList<TDocType extends string>({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <p>“Archive” puts a paper away. You can bring it back with “Show archived”.</p>
         {docs.some((d) => !d.archived) && (
-          <button type="button" onClick={onArchiveAll} className="min-h-11 px-2 font-semibold underline">Archive every paper</button>
+          <button type="button" onClick={onArchiveAll} className="min-h-11 px-2 font-semibold text-primary">Archive every paper</button>
         )}
       </div>
     </div>

@@ -122,7 +122,7 @@ function AIMarkdownImpl({ content, variant = 'default', className = '' }: AIMark
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-primary underline decoration-primary/30 hover:decoration-primary underline-offset-2 transition-all"
+                            className="text-primary hover:decoration-primary transition-all font-semibold"
                         >
                             {children}
                         </a>

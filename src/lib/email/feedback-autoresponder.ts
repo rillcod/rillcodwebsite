@@ -10,6 +10,8 @@ export async function sendFeedbackAutoResponseEmail(
   text: string,
   opts?: {
     recipientName?: string;
+    /** What the person wrote, shown back to them. */
+    theirWords?: string;
     category?: string;
     caseId?: string;
     caseEventId?: string;
@@ -17,14 +19,15 @@ export async function sendFeedbackAutoResponseEmail(
 ): Promise<{ sent: boolean; reason?: string; provider?: string; providerMessageId?: string }> {
   const html = buildFeedbackAutoResponseEmail({
     recipientName: opts?.recipientName,
-    feedbackText: text,
+    reply: text,
+    feedbackText: opts?.theirWords,
     category: opts?.category,
   });
 
   try {
     const dispatch = await notificationsService.sendExternalEmail({
       to,
-      subject: 'Rillcod Technologies — we received your feedback',
+      subject: 'We have your message',
       html,
       automated: true,
       eventType: 'feedback_auto_response',

@@ -155,7 +155,7 @@ export default function IntegratedCodeRunner({
               {python?.run.error && (
                 <div role="alert" className="rounded-lg border border-rose-600/40 bg-rose-500/10 px-4 py-3 text-sm leading-6">
                   <p className="font-semibold">{plainError(python.run.error)}</p>
-                  <button type="button" onClick={() => setView('code')} className="min-h-11 font-semibold underline">Go to the code</button>
+                  <button type="button" onClick={() => setView('code')} className="min-h-11 font-semibold text-primary">Go to the code</button>
                 </div>
               )}
               {!!python?.run.steps.length && !python.run.asks && <button type="button" onClick={() => setView('steps')} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">Watch it step by step</button>}

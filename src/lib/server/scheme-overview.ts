@@ -1,3 +1,4 @@
+import { lessonsInWeek } from '@/lib/academic/week-periods';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { isClosedClass } from '@/lib/classes/naming';
 import { partOfPlan } from '@/lib/academic/course-part';
@@ -44,7 +45,7 @@ export async function schemeOverview(admin: any, schoolIds: readonly string[] | 
   const body = new Map<string, unknown>(bodies.data.map((row) => [row.id, row.plan_data]));
   const lessons = new Map<string, any[]>();
   for (const row of taught.data) lessons.set(row.lesson_plan_id, [...(lessons.get(row.lesson_plan_id) ?? []), row]);
-  const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], plan.sessions_per_week);
+  const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], { plan_data: body.get(plan.id), sessions_per_week: plan.sessions_per_week });
 
   const about = (cls: any) => ({ teacherId: cls.teacher_id ?? null, classId: cls.id, className: cls.name, schoolId: cls.school_id, schoolName: cls.schools?.name ?? '', teacher: cls.teacher?.full_name ?? '' });
   const rows: CoverageRow[] = used.filter((plan: any) => plan.term_id === now.id).map((plan: any) => {
@@ -54,7 +55,7 @@ export async function schemeOverview(admin: any, schoolIds: readonly string[] | 
     const left = fromLastTerm(earlier.map((old: any) => ({ id: old.id, planData: body.get(old.id), taught: done(old) })), last?.term_label ?? '');
     const at = schemePosition(weeks, start);
     return {
-      id: plan.id, progress: planProgress({ weeks, ...at }, plan.sessions_per_week), ...about(open.get(plan.class_id)), courseTitle: plan.courses?.title ?? '',
+      id: plan.id, progress: planProgress({ weeks, ...at }, lessonsInWeek(body.get(plan.id), plan.sessions_per_week)), ...about(open.get(plan.class_id)), courseTitle: plan.courses?.title ?? '',
       coverage: schemeCoverage({ weeks, ...at, weeksLeft: weeksLeftInTerm(start, now.end_date), ...left }),
     };
   });

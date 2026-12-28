@@ -48,12 +48,6 @@ const QUICK_ACTIONS = {
     { name: 'My assignments', href: '/dashboard/assignments', icon: ClipboardDocumentListIcon, desc: 'Work that is due' },
     { name: 'My grades', href: '/dashboard/grades', icon: ChartBarIcon, desc: 'See your scores' },
   ],
-  school: [
-    { name: 'My Students', href: '/dashboard/students', icon: UserGroupIcon, desc: 'View enrolled school students' },
-    { name: 'Classes & Rosters', href: '/dashboard/classes', icon: BookOpenIcon, desc: 'View class rosters & schedules' },
-    { name: 'Grades & Reports', href: '/dashboard/results', icon: TrophyIcon, desc: 'View student grades & report cards' },
-    { name: 'My Invoices', href: '/dashboard/finance?workspace=invoices&ops=invoices', icon: BanknotesIcon, desc: 'Invoices, payments, and receipts' },
-  ],
   parent: [
     { name: 'My Children', href: '/dashboard/my-children', icon: UserGroupIcon, desc: 'View linked child profiles' },
     { name: 'Report Cards', href: '/dashboard/parent-results', icon: TrophyIcon, desc: 'View academic progress & reports' },
@@ -71,8 +65,9 @@ export default function DashboardPage() {
   const [upcomingSlots, setUpcomingSlots] = useState<any[]>([]);
 
   // Use optimized data fetching hook
-  // StudentDashboard owns its scoped learning summary; avoid fetching a second copy here.
-  const { data, loading: dataLoading, error, refetch } = useDashboardData(!authLoading && !profileLoading && !!profile && profile.role !== 'student');
+  // Learners and schools load their own page; fetching a second copy here would only slow them down.
+  const loadsItself = profile?.role === 'student' || profile?.role === 'school';
+  const { data, loading: dataLoading, error, refetch } = useDashboardData(!authLoading && !profileLoading && !!profile && !loadsItself);
 
   // Auto-refresh for teachers and admins
   const shouldAutoRefresh = profile?.role === 'teacher' || profile?.role === 'admin';
@@ -170,7 +165,7 @@ export default function DashboardPage() {
   }
 
   // Data loading - show skeleton
-  if (profile.role !== 'student' && dataLoading && !data.stats) {
+  if (!loadsItself && dataLoading && !data.stats) {
     return (
       <div className="space-y-4 sm:space-y-6">
         {/* Welcome Banner */}
@@ -182,7 +177,7 @@ export default function DashboardPage() {
   }
 
   // Error state
-  if (profile.role !== 'student' && error) {
+  if (!loadsItself && error) {
     return (
       <div className="space-y-4 sm:space-y-6">
         <WelcomeBanner profile={profile} now={now} />
@@ -206,8 +201,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Parents and teachers get a tailored command header inside their own dashboard — skip the duplicate shared banner. */}
-      {role !== 'parent' && role !== 'teacher' && <WelcomeBanner profile={profile} now={now} />}
+      {/* Everyone but the office has a greeting inside their own page. */}
+      {role === 'admin' && <WelcomeBanner profile={profile} now={now} />}
       <BillingStickyNotices />
 
       {/* Role-specific dashboard */}
@@ -239,15 +234,7 @@ export default function DashboardPage() {
         />
       )}
       {role === 'school' && (
-        <SchoolDashboard
-          profile={profile}
-          stats={transformStatsForSchool(data.stats)}
-          activities={transformActivities(data.activities)}
-          upcomingSlots={upcomingSlots}
-          quickActions={quickActions}
-          dataLoading={dataLoading}
-          onRefresh={refetch}
-        />
+        <SchoolDashboard upcomingSlots={upcomingSlots} />
       )}
       {role === 'student' && <><MyMissingDetails /><StudentDashboardWidget /></>}
 
@@ -260,8 +247,8 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* Progress-report coverage — who still needs a report this term (staff + school) */}
-      {['admin', 'teacher', 'school'].includes(role) && <ReportCoverageWidget />}
+      {/* Progress-report coverage — who still needs a report this term. A school sees its results in its own view. */}
+      {['admin', 'teacher'].includes(role) && <ReportCoverageWidget />}
 
       {/* Inbox preview — role-scoped for staff, parent and student */}
       {['admin', 'teacher', 'school', 'parent', 'student'].includes(role) && <InboxPreviewWidget />}
@@ -353,16 +340,6 @@ function transformStatsForTeacher(stats: any) {
     { label: 'My Classes', value: stats.classes || 0, icon: BookOpenIcon, gradient: 'from-primary to-primary', href: '/dashboard/classes' },
     { label: 'Students', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary', href: '/dashboard/students' },
     { label: 'To mark', value: stats.pendingGrading || 0, icon: ClipboardDocumentListIcon, gradient: 'from-primary to-primary', href: '/dashboard/grades' },
-  ];
-}
-
-function transformStatsForSchool(stats: any) {
-  if (!stats) return [];
-  return [
-    { label: 'Registered Students', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary' },
-    { label: 'Assigned Teachers', value: stats.assignedTeachers || 0, icon: AcademicCapIcon, gradient: 'from-primary to-primary' },
-    { label: 'Student Perf. Avg', value: `${stats.avgPerformance || 0}%`, icon: ChartBarIcon, gradient: 'from-primary to-primary' },
-    { label: 'Graded Results', value: stats.submissionsCount || 0, icon: ClipboardDocumentListIcon, gradient: 'from-primary to-primary' },
   ];
 }
 

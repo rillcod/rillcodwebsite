@@ -1,3 +1,4 @@
+import { loadPeriods } from "@/lib/academic/week-periods";
 import { NextRequest, NextResponse } from "next/server";
 import { openTaughtWork } from "@/lib/academic/open-taught-week";
 import { createClient } from "@/lib/supabase/server";
@@ -440,7 +441,11 @@ export async function GET(
     .order("session_date")
     .order("start_time");
   if (hasTerm) timetableSessionsQuery = timetableSessionsQuery.eq("term_id", klass.term_id);
-  const { data: timetableSessions } = await timetableSessionsQuery;
+  const [{ data: timetableSessions }, periods] = await Promise.all([
+    timetableSessionsQuery,
+    // Without the timetable the lessons still open; the page then asks for the days.
+    loadPeriods(db, [id]).then((all) => all.get(id) ?? [], () => null),
+  ]);
   const planStage: StageStatus | null = !courseId
     ? null
     : !direction
@@ -532,6 +537,7 @@ export async function GET(
       plan_stage: planStage,
       coverage,
       timetable_sessions: timetableSessions ?? [],
+      periods,
       programme_policy: schoolPolicy,
       term_activities: host.activities,
       auto_generate: autoGenerate,

@@ -220,10 +220,6 @@ export function SessionPromotionModal({ open, onClose, dueSnapshot, onComplete }
             <p id="session-promotion-title" className="text-sm font-black text-foreground">
               Session promotion
             </p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-              Class &amp; grade placement only — Teen is a programme category. Faster program progress
-              at the same level stays in Learner Progress or Smart promote on each class.
-            </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
             <XMarkIcon className="h-5 w-5" />

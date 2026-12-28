@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { teamsHref } from '@/components/teams/ClassTeams';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -15,7 +16,6 @@ import {
 } from '@/lib/icons';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-interface Group { id: string; name: string; studentIds: string[] }
 interface RubricCriterion { id: string; name: string; desc: string; maxPts: number }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -170,8 +170,6 @@ export default function NewProjectActivityPage() {
     const [classesLoading, setClassesLoading] = useState(false);
     // Work mode: HOW students work on it
     const [workMode, setWorkMode] = useState<'individual' | 'specific' | 'group'>('individual');
-    const [isGroupActivity, setIsGroupActivity] = useState(false);
-    const [groups, setGroups]                   = useState<Group[]>([{ id: 'g1', name: 'Group 1', studentIds: [] }]);
     const [targetStudentIds, setTargetStudentIds] = useState<string[]>([]);
     const [studentSearch, setStudentSearch]     = useState('');
 
@@ -256,19 +254,6 @@ export default function NewProjectActivityPage() {
     }
     const rubricTotal = rubric.reduce((s, c) => s + (Number(c.maxPts) || 0), 0);
 
-    // ── Group helpers ─────────────────────────────────────────────────────────
-    function addGroup() {
-        setGroups(g => [...g, { id: `g${Date.now()}`, name: `Group ${g.length + 1}`, studentIds: [] }]);
-    }
-    function removeGroup(id: string) { setGroups(g => g.filter(x => x.id !== id)); }
-    function toggleInGroup(groupId: string, studentId: string) {
-        setGroups(gs => gs.map(g => {
-            if (g.id !== groupId) return g;
-            const has = g.studentIds.includes(studentId);
-            return { ...g, studentIds: has ? g.studentIds.filter(x => x !== studentId) : [...g.studentIds, studentId] };
-        }));
-    }
-    function getStudentGroup(sid: string) { return groups.find(g => g.studentIds.includes(sid)); }
 
     // ── AI generation ─────────────────────────────────────────────────────────
     async function handleAiGenerate() {
@@ -348,13 +333,13 @@ export default function NewProjectActivityPage() {
                     auto_grade:         false,
                     submission_readiness: gradingMode === 'guided',
                     group_activity:     isGroup,
-                    groups:             isGroup ? groups : [],
                     is_draft:           isDraft,
                     // visibility & targeting
                     visibility:         visibilityType,           // 'school' | 'class'
                     target_class_id:    visibilityType === 'class' ? (targetClassId || null) : null,
                     target_class_name:  visibilityType === 'class' ? (targetClassName || null) : null,
-                    work_mode:          workMode,                 // 'individual' | 'specific' | 'group'
+                    // Teams belong to the class, so the whole class sees team work.
+                    work_mode:          isGroup ? 'individual' : workMode,
                     target_student_ids: workMode === 'specific'   ? targetStudentIds : [],
                     ...(preLessonPlanId ? { lesson_plan_id: preLessonPlanId } : {}),
                     ...(preWeek ? { week: parseInt(preWeek), week_number: parseInt(preWeek) } : {}),
@@ -370,30 +355,10 @@ export default function NewProjectActivityPage() {
             });
             const j = await res.json();
             if (!res.ok) throw new Error(j.error || 'Failed to create activity');
-            if (isGroup) {
-                for (const group of groups.filter(g => g.studentIds.length >= 2)) {
-                    const groupRes = await fetch('/api/project-groups', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            name: group.name,
-                            assignment_id: j.data.id,
-                            class_name: targetClassName || null,
-                            school_name: targetSchoolName || profile?.school_name || null,
-                            evaluation_type: gradingMode === 'rubric' ? 'individual' : 'group',
-                            student_ids: group.studentIds,
-                        }),
-                    });
-                    if (!groupRes.ok) {
-                        const groupJson = await groupRes.json().catch(() => ({}));
-                        throw new Error(groupJson.error || `Failed to create ${group.name}`);
-                    }
-                }
-            }
             if (preLessonPlanId) {
               router.push(`/dashboard/lesson-plans/${preLessonPlanId}`);
             } else {
-              router.push(isDraft ? '/dashboard/projects?tab=activities' : `/dashboard/projects/${j.data.id}`);
+              router.push(isDraft ? '/dashboard/assignments?type=project' : `/dashboard/projects/${j.data.id}`);
             }
         } catch (err: any) {
             setError(err.message);
@@ -915,10 +880,10 @@ export default function NewProjectActivityPage() {
                                         {([
                                             { key: 'individual', label: 'Individual',       sub: 'Every student submits their own work',          icon: '👤' },
                                             { key: 'specific',   label: 'Specific Students', sub: 'Only hand-picked students can submit',           icon: '🎯' },
-                                            { key: 'group',      label: 'Group Work',        sub: 'Assign students to teams, one submission each',  icon: '👥' },
+                                            { key: 'group',      label: 'In their teams',    sub: 'The class teams do it together. Each learner hands in their part.',  icon: '👥' },
                                         ] as const).map(opt => (
                                             <button key={opt.key} type="button"
-                                                onClick={() => { setWorkMode(opt.key); setIsGroupActivity(opt.key === 'group'); }}
+                                                onClick={() => setWorkMode(opt.key)}
                                                 className={`flex items-start gap-3 px-4 py-4 border text-left transition-all ${workMode === opt.key ? 'bg-indigo-500/10 border-indigo-500/40' : 'bg-white/[0.02] border-white/[0.06] hover:border-white/20'}`}>
                                                 <span className="text-base leading-none flex-shrink-0">{opt.icon}</span>
                                                 <div>
@@ -953,76 +918,8 @@ export default function NewProjectActivityPage() {
                                     </div>
                                 )}
 
-                                {/* Group builder */}
                                 {workMode === 'group' && (
-                                    <div className={CARD}>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <label className={LABEL + ' mb-0'}>Build Teams</label>
-                                            <span className="text-[10px] text-muted-foreground">
-                                                {groups.reduce((s, g) => s + g.studentIds.length, 0)} / {students.length} students assigned
-                                            </span>
-                                        </div>
-
-                                        {/* Student search */}
-                                        {studentSearchField}
-
-                                        <div className="space-y-3">
-                                            {groups.map((group, gi) => (
-                                                <div key={group.id} className="border border-white/[0.08] bg-black/20">
-                                                    {/* Group header */}
-                                                    <div className="flex items-center gap-3 px-4 py-2.5 border-b border-white/[0.06] bg-indigo-500/5">
-                                                        <div className="w-6 h-6 bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center flex-shrink-0">
-                                                            <span className="text-[9px] font-black text-indigo-600 dark:text-indigo-400">{gi + 1}</span>
-                                                        </div>
-                                                        <input value={group.name}
-                                                            onChange={e => setGroups(gs => gs.map(g => g.id === group.id ? { ...g, name: e.target.value } : g))}
-                                                            className="flex-1 bg-transparent text-sm font-black text-foreground focus:outline-none" placeholder="Team name..." />
-                                                        <span className="text-[10px] text-muted-foreground flex-shrink-0">
-                                                            {group.studentIds.length} member{group.studentIds.length !== 1 ? 's' : ''}
-                                                        </span>
-                                                        {groups.length > 1 && (
-                                                            <button type="button" onClick={() => removeGroup(group.id)} className="text-rose-600/40 dark:text-rose-400/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors flex-shrink-0">
-                                                                <TrashIcon className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        )}
-                                                    </div>
-
-                                                    {/* Students grid */}
-                                                    <div className="p-3 max-h-52 overflow-y-auto">
-                                                        {filteredStudents.length === 0 && (
-                                                            <p className="text-muted-foreground text-xs italic">No students found</p>
-                                                        )}
-                                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                                                            {filteredStudents.map(s => {
-                                                                const inThis  = group.studentIds.includes(s.id);
-                                                                const inOther = !inThis && !!getStudentGroup(s.id);
-                                                                return (
-                                                                    <button key={s.id} type="button" disabled={inOther}
-                                                                        onClick={() => toggleInGroup(group.id, s.id)}
-                                                                        className={`flex items-center gap-1.5 px-2 py-1.5 border text-[10px] font-bold text-left transition-all ${
-                                                                            inThis  ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300' :
-                                                                            inOther ? 'opacity-25 border-white/5 text-muted-foreground cursor-not-allowed' :
-                                                                                      'bg-white/[0.02] border-white/[0.06] text-muted-foreground hover:border-indigo-500/30 hover:text-white'
-                                                                        }`}>
-                                                                        {inThis
-                                                                            ? <CheckIcon className="w-2.5 h-2.5 flex-shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                                                            : <div className="w-2.5 h-2.5 rounded-full border border-white/20 flex-shrink-0" />
-                                                                        }
-                                                                        <span className="truncate">{s.full_name || s.email}</span>
-                                                                    </button>
-                                                                );
-                                                            })}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-
-                                        <button type="button" onClick={addGroup}
-                                            className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 border border-dashed border-white/20 text-muted-foreground hover:text-white hover:border-white/40 text-xs font-bold uppercase tracking-widest transition-all">
-                                            <PlusIcon className="w-3.5 h-3.5" /> Add Another Team
-                                        </button>
-                                    </div>
+                                    <p className={`${CARD} text-sm text-foreground`}>The system already keeps teams for every class. Nothing to set up here.{targetClassId && <> <Link href={teamsHref(targetClassId)} className="font-semibold text-primary">See this class’s teams</Link></>}</p>
                                 )}
 
                                 {workMode === 'individual' && (
@@ -1085,7 +982,7 @@ export default function NewProjectActivityPage() {
                                                 { label: 'Grading',     value: GRADING_MODES.find(m => m.key === gradingMode)?.label || '' },
                                                 { label: 'School',      value: targetSchoolName || profile?.school_name || '—' },
                                                 { label: 'Visibility',  value: visibilityType === 'class' ? `Class: ${targetClassName || '(not set)'}` : 'Whole School' },
-                                                { label: 'Work Mode',   value: workMode === 'group' ? `Group (${groups.length} teams)` : workMode === 'specific' ? `${targetStudentIds.length} specific student(s)` : 'Individual' },
+                                                { label: 'Work Mode',   value: workMode === 'group' ? 'In the class teams' : workMode === 'specific' ? `${targetStudentIds.length} specific student(s)` : 'Individual' },
                                             ].map(s => (
                                                 <div key={s.label} className="bg-white/[0.03] border border-white/[0.06] px-3 py-2.5">
                                                     <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">{s.label}</p>
@@ -1209,7 +1106,7 @@ export default function NewProjectActivityPage() {
                                     <div className="p-4">
                                         <div className="flex items-start justify-between gap-2 mb-2">
                                             <p className="text-xs font-black text-foreground line-clamp-2 leading-tight">{title || 'Activity Title'}</p>
-                                            {isGroupActivity && <span className="text-[8px] font-black text-cyan-600 dark:text-cyan-400 px-1.5 py-0.5 bg-cyan-500/10 flex-shrink-0">Group</span>}
+                                            {workMode === 'group' && <span className="text-[8px] font-black text-cyan-600 dark:text-cyan-400 px-1.5 py-0.5 bg-cyan-500/10 flex-shrink-0">Group</span>}
                                         </div>
                                         {description && <p className="text-[10px] text-muted-foreground line-clamp-2 mb-2">{description}</p>}
                                         <div className="flex flex-wrap gap-1.5 mb-3">
@@ -1237,7 +1134,7 @@ export default function NewProjectActivityPage() {
                                         { label: 'Submission types',      done: selectedTypes.length > 0 },
                                         { label: 'Instructions written',  done: instructions.trim().length > 10 },
                                         { label: 'Due date set',          done: !!dueDate },
-                                        { label: 'Assignment configured', done: workMode !== 'group' || groups.some(g => g.studentIds.length > 0) },
+                                        { label: 'Assignment configured', done: workMode !== 'specific' || targetStudentIds.length > 0 },
                                     ].map(item => (
                                         <div key={item.label} className="flex items-center gap-2">
                                             <div className={`w-4 h-4 flex items-center justify-center flex-shrink-0 ${item.done ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>
@@ -1254,7 +1151,7 @@ export default function NewProjectActivityPage() {
                                 <p className="text-[9px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-2">💡 Tips</p>
                                 {step === 1 && <p className="text-[10px] text-muted-foreground">Write clear, specific instructions — students perform better when expectations are explicit.</p>}
                                 {step === 2 && <p className="text-[10px] text-muted-foreground">Use Rubric-Based grading for complex projects where multiple dimensions matter.</p>}
-                                {step === 3 && <p className="text-[10px] text-muted-foreground">Group work builds teamwork skills — assign 3–5 students per team for best results.</p>}
+                                {step === 3 && <p className="text-[10px] text-muted-foreground">Team work uses the teams this class already has.</p>}
                                 {step === 4 && <p className="text-[10px] text-muted-foreground">Save as Draft to review with colleagues before releasing to students.</p>}
                             </div>
                         </div>

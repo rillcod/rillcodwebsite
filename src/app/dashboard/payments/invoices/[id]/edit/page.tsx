@@ -250,7 +250,7 @@ export default function EditInvoicePage() {
       <div className="max-w-2xl mx-auto py-16 text-center space-y-4 mobile-page-root">
         <p className="text-lg font-black text-foreground">Finance administrator access required</p>
         <p className="text-sm text-muted-foreground">You can view permitted invoices in Finance, but only an administrator can change an issued amount or payment destination.</p>
-        <button onClick={() => router.back()} className="text-xs font-black uppercase tracking-widest text-primary underline">Go back</button>
+        <button onClick={() => router.back()} className="text-xs font-black uppercase tracking-widest text-primary">Go back</button>
       </div>
     );
   }
@@ -261,7 +261,7 @@ export default function EditInvoicePage() {
         <CheckCircleIcon className="w-12 h-12 text-emerald-600 dark:text-emerald-400 mx-auto" />
         <p className="text-lg font-black text-foreground">Invoice is already paid</p>
         <p className="text-sm text-muted-foreground">Paid invoices cannot be edited.</p>
-        <button onClick={() => router.back()} className="text-xs font-black uppercase tracking-widest text-primary underline">Go back</button>
+        <button onClick={() => router.back()} className="text-xs font-black uppercase tracking-widest text-primary">Go back</button>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { onePage } from '@/lib/print/fit-one-page';
 import { printHtml } from '@/lib/print/print-document';
 import React, { useState, useRef } from 'react';
 import {
@@ -94,8 +95,11 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
         body { background: ${template === 'bold' ? (isReceipt ? '#0a1a14' : '#0f0f1f') : '#fff'} !important; margin: 0; padding: 0; }
         @page { size: A4; margin: 8mm; }
         .print\\:hidden { display: none !important; }
+        /* On screen the paper is as tall as A4. In print the margins come off that, or it always needs a second page. */
+        .smart-paper { width: auto !important; min-height: 0 !important; overflow: hidden; padding: 6mm !important; box-shadow: none !important; }
+        tr, .smart-keep { break-inside: avoid; }
       </style>
-    </head><body>${bodyHtml}</body></html>`, { features: 'width=960,height=900' });
+    </head><body ${onePage(8, 8)}>${bodyHtml}</body></html>`, { features: 'width=960,height=900' });
   };
 
   const copyRef = () => {
@@ -195,7 +199,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
       <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
         <div
           ref={contentRef}
-          className={`relative min-h-[1123px] w-[794px] mx-auto shadow-2xl flex flex-col p-12 print:p-8 print:shadow-none font-sans ${
+          className={`smart-paper relative min-h-[1123px] w-[794px] mx-auto shadow-2xl flex flex-col p-10 print:shadow-none font-sans ${
             template === 'bold'
               ? isReceipt
                 ? 'bg-[#0a1a14] text-white'
@@ -225,8 +229,8 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           )}
 
           {/* ── Header ── */}
-          <div className="relative z-10 flex justify-between items-start mb-16">
-            <div className="space-y-6">
+          <div className="relative z-10 flex justify-between items-start mb-8">
+            <div className="space-y-3">
               <div className="flex items-center gap-4">
                 <div className={`w-16 h-16 flex items-center justify-center shadow-xl overflow-hidden ${
                   template === 'bold' ? 'bg-white/10 border border-white/20 rounded-2xl p-2.5' : 'bg-card rounded-2xl border border-slate-100 p-2.5'
@@ -243,9 +247,9 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
                 </div>
               </div>
 
-              <div className="pt-4">
+              <div className="pt-2">
                 <div className="relative inline-block">
-                  <h2 className="text-6xl font-black uppercase tracking-tighter" style={{ color: accentColor }}>
+                  <h2 className="text-5xl font-black uppercase tracking-tighter" style={{ color: accentColor }}>
                     {documentLabel}
                   </h2>
                   {isReceipt && (
@@ -290,7 +294,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           </div>
 
           {/* ── Bill To / Info Grid ── */}
-          <div className="relative z-10 grid grid-cols-2 gap-12 mb-12">
+          <div className="relative z-10 grid grid-cols-2 gap-12 mb-6">
             <div className="space-y-4">
               <p className={`text-[10px] font-black uppercase tracking-[0.2em] border-b pb-2 ${template === 'bold' ? 'text-white/30 border-white/10' : 'text-slate-300 border-slate-100'}`}>
                 {isReceipt
@@ -355,29 +359,29 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           </div>
 
           {/* ── Items Table ── */}
-          <div className="relative z-10 flex-1 mb-8">
+          <div className="relative z-10 flex-1 mb-5">
             <table className="w-full text-left">
               <thead>
                 <tr className={`border-y ${template === 'bold' ? 'border-white/10' : 'border-slate-100'}`}>
-                  <th className={`py-4 text-[10px] font-black uppercase tracking-widest ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Description</th>
-                  <th className={`py-4 text-[10px] font-black uppercase tracking-widest text-center ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Qty</th>
-                  <th className={`py-4 text-[10px] font-black uppercase tracking-widest text-right ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Unit Price</th>
-                  <th className={`py-4 text-[10px] font-black uppercase tracking-widest text-right ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Total</th>
+                  <th className={`py-2.5 text-[10px] font-black uppercase tracking-widest ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Description</th>
+                  <th className={`py-2.5 text-[10px] font-black uppercase tracking-widest text-center ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Qty</th>
+                  <th className={`py-2.5 text-[10px] font-black uppercase tracking-widest text-right ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Unit Price</th>
+                  <th className={`py-2.5 text-[10px] font-black uppercase tracking-widest text-right ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`}>Total</th>
                 </tr>
               </thead>
               <tbody className={`divide-y ${template === 'bold' ? 'divide-white/5' : 'divide-slate-50'}`}>
                 {data.items.map((item, idx) => (
                   <tr key={idx}>
-                    <td className="py-5">
+                    <td className="py-2.5">
                       <p className={`text-sm font-extrabold tracking-tight ${template === 'bold' ? 'text-white' : 'text-foreground'}`}>{item.description}</p>
                     </td>
-                    <td className="py-5 text-center">
+                    <td className="py-2.5 text-center">
                       <p className={`text-sm font-bold ${template === 'bold' ? 'text-white/50' : 'text-muted-foreground'}`}>{item.quantity}</p>
                     </td>
-                    <td className="py-5 text-right">
+                    <td className="py-2.5 text-right">
                       <p className={`text-sm font-bold ${template === 'bold' ? 'text-white/50' : 'text-muted-foreground'}`}>{currencySymbol}{(item.unit_price ?? 0).toLocaleString()}</p>
                     </td>
-                    <td className="py-5 text-right">
+                    <td className="py-2.5 text-right">
                       <p className={`text-sm font-black ${template === 'bold' ? 'text-white' : 'text-foreground'}`}>{currencySymbol}{(item.total ?? 0).toLocaleString()}</p>
                     </td>
                   </tr>
@@ -388,7 +392,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
 
           {/* ── Canonical payment account used by invoices and receipts ── */}
           {data.depositAccount && (
-            <div className={`relative z-10 mb-8 p-5 border rounded-2xl ${template === 'bold' ? 'bg-white/5 border-white/10' : 'bg-background border-slate-100'}`}>
+            <div className={`smart-keep relative z-10 mb-5 p-4 border rounded-2xl ${template === 'bold' ? 'bg-white/5 border-white/10' : 'bg-background border-slate-100'}`}>
               <div className="flex items-center gap-3 mb-4">
                 <BuildingOfficeIcon className={`w-4 h-4 ${template === 'bold' ? 'text-white/40' : 'text-muted-foreground/70'}`} />
                 <p className={`text-[10px] font-black uppercase tracking-[0.2em] ${template === 'bold' ? 'text-white/30' : 'text-slate-300'}`}>
@@ -413,7 +417,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           )}
 
           {/* ── Summary ── */}
-          <div className="relative z-10 flex justify-between items-end mb-12">
+          <div className="smart-keep relative z-10 flex justify-between items-end mb-6">
             <div className="max-w-xs">
               <p className={`text-[10px] font-black uppercase tracking-widest mb-3 ${template === 'bold' ? 'text-white/30' : 'text-slate-300'}`}>
                 {isReceipt ? 'Remarks' : 'Notes & Instructions'}
@@ -466,7 +470,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           </div>
 
           {/* ── Footer / QR ── */}
-          <div className={`mt-auto relative z-10 pt-10 border-t flex items-center justify-between ${template === 'bold' ? 'border-white/10' : 'border-slate-100'}`}>
+          <div className={`smart-keep mt-auto relative z-10 pt-5 border-t flex items-center justify-between ${template === 'bold' ? 'border-white/10' : 'border-slate-100'}`}>
             <div className="flex items-center gap-8">
               <div className={`p-3 rounded-2xl shadow-sm ${template === 'bold' ? 'bg-card' : 'bg-card border border-slate-100'}`}>
                 <HdQrCode value={`https://rillcod.com/v/${documentLabel.replace(/\s+/g, '-')}/${data.number}`} size={80} />
@@ -497,7 +501,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
           </div>
 
           {/* ── Footer Branding ── */}
-          <div className="mt-12 text-center">
+          <div className="mt-4 text-center">
             <p className={`text-[8px] font-black uppercase tracking-[0.6em] ${template === 'bold' ? 'text-white/20' : 'text-slate-200'}`}>System Generated • Rillcod Finance Engine v1.0</p>
           </div>
         </div>

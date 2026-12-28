@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const admin = createAdminClient();
     const { data: profile } = await admin
       .from('portal_users').select('role, school_id').eq('id', user.id).single();
-    if (!profile || !['admin', 'teacher', 'school'].includes(profile.role)) {
+    if (!profile || !['admin', 'teacher'].includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

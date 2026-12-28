@@ -137,7 +137,7 @@ export function CrossTermComparisonPanel({ reportId }: { reportId: string }) {
       {previous ? (
         <Link
           href={`/dashboard/school-reports/${previous.reportId}/analytics`}
-          className="mt-4 inline-block text-xs font-black text-primary underline"
+          className="mt-4 inline-block text-xs font-black text-primary"
         >
           Open prior term analytics
         </Link>

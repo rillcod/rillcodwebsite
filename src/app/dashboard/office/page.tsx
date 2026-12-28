@@ -44,7 +44,7 @@ function OfficeWorkspaceBody() {
     const inboxSection = (section as InboxSection) || 'chats';
     return <OfficeInboxPanel embedded section={inboxSection} />;
   }
-  if (workspace === 'feedback') return <OfficeFeedbackPanel embedded mode="admin" />;
+  if (workspace === 'feedback') return <OfficeFeedbackPanel embedded />;
   if (workspace === 'crm') return <OfficeCrmPanel embedded />;
   if (workspace === 'newsletters') return <OfficeNewslettersPanel embedded />;
   if (workspace === 'settings') {
@@ -105,16 +105,16 @@ function OfficeCenterInner() {
           <p className="font-bold text-foreground">Office Center is for administrators</p>
           <p className="mt-2">
             Use{' '}
-            <Link className="font-semibold text-primary underline" href="/dashboard/cases">
+            <Link className="font-semibold text-primary" href="/dashboard/cases">
               Help Requests
             </Link>{' '}
             or{' '}
-            <Link className="font-semibold text-primary underline" href="/dashboard/inbox">
+            <Link className="font-semibold text-primary" href="/dashboard/inbox">
               WhatsApp Inbox
             </Link>{' '}
             for your role.
           </p>
-          <Link href="/dashboard" className="mt-4 inline-block min-h-11 font-bold text-primary underline">
+          <Link href="/dashboard" className="mt-4 inline-block min-h-11 font-bold text-primary">
             Back to dashboard
           </Link>
         </div>

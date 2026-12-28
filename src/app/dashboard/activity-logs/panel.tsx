@@ -912,7 +912,7 @@ export default function ActivityLogsPage({
                 setTo("");
                 setPage(1);
               }}
-              className="px-2 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground underline"
+              className="px-2 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground"
             >
               Clear dates
             </button>

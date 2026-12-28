@@ -1,3 +1,4 @@
+import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest) {
   if (!profile || !['teacher', 'admin', 'school'].includes(profile.role ?? '')) {
     return NextResponse.json({ error: 'Only staff can create flashcard decks' }, { status: 403 });
   }
+  if (profile.role === 'school') return NextResponse.json({ error: SCHOOL_VIEW_ONLY }, { status: 403 });
 
   const {
     title,

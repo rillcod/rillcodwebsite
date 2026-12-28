@@ -97,6 +97,7 @@ export type Backlog = {
 export type AccountabilityTab =
   | 'overview'
   | 'schools'
+  | 'payments'
   | 'people'
   | 'teachers'
   | 'reports'

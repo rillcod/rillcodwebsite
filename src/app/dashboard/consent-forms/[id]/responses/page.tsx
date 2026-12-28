@@ -1,6 +1,5 @@
 'use client';
 
-import { ReplyFamilies } from '@/components/consent/ReplyFamilies';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HdQrCode } from '@/components/qr/HdQrCode';
 import { downloadQrCard } from '@/lib/qr-card';
@@ -12,6 +11,7 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { toast } from 'sonner';
 import { brandContact } from '@/config/brand';
 import { consentAccessUrl } from '@/lib/consent/access-code';
+import { CorrectChild, type ChildToCorrect } from '@/components/consent/CorrectChild';
 import {
   ArrowLeftIcon, ArrowPathIcon, PrinterIcon, UserGroupIcon,
   MagnifyingGlassIcon, CheckCircleIcon, ArrowDownTrayIcon,
@@ -696,6 +696,9 @@ export default function ResponsesPage() {
   const appBase = typeof window !== 'undefined' ? window.location.origin : '';
 
   const isStaff = ['teacher', 'admin', 'school'].includes(profile?.role ?? '');
+  /** The school reads the answers. Accounts, matching, messages and deleting are office work. */
+  const canManage = profile?.role === 'admin' || profile?.role === 'teacher';
+  const [correcting, setCorrecting] = useState<ChildToCorrect | null>(null);
 
   // ── Fetch ────────────────────────────────────────────────────────────────
 
@@ -1443,7 +1446,7 @@ export default function ResponsesPage() {
           key: 0,
           name: String(primaryName),
           linked: primaryLinked,
-          openName: rd.child_name || '',
+          openName: childrenArr?.[0]?.name || rd.child_name || '',
         }]
       : childrenArr!.map((child, ci) => {
           const activeLink = (lead.child_links ?? []).find((link) =>
@@ -1464,6 +1467,16 @@ export default function ResponsesPage() {
             openName: child.name || '',
           };
         });
+
+    // A school reads the replies. Writing to families and changing records is for staff.
+    if (!canManage) {
+      return form ? (
+        <button onClick={() => printFilledForm(form, lead, appBase)} className={btnQuietMuted} title="Print submission">
+          <PrinterIcon className="w-3.5 h-3.5" />
+          Print
+        </button>
+      ) : null;
+    }
 
     return (
       <div className="flex flex-col items-stretch gap-3 text-left">
@@ -1492,6 +1505,25 @@ export default function ResponsesPage() {
               Print
             </button>
           )}
+          {childRows.filter((row) => !row.linked).map((row) => {
+            const wrote = childrenArr?.[row.key] ?? {};
+            const first = row.key === 0;
+            return (
+              <button
+                key={`correct-${row.key}`}
+                onClick={() => setCorrecting({
+                  leadId: lead.id, childIndex: row.key, parentName, name: row.openName,
+                  gender: String(wrote.gender ?? (first ? rd.child_gender : '') ?? ''),
+                  grade: String(wrote.class ?? (first ? rd.child_class : '') ?? ''),
+                  age: String(wrote.age ?? (first ? rd.child_age : '') ?? ''),
+                })}
+                className={btnQuietMuted}
+                title="Correct the name, gender, class or age"
+              >
+                {childRows.length > 1 ? `Correct ${row.openName.split(' ')[0] || `child ${row.key + 1}`}` : 'Correct child'}
+              </button>
+            );
+          })}
         </div>
 
         {hasEmail && (
@@ -1621,7 +1653,7 @@ export default function ResponsesPage() {
               </button>
               <div className="flex-1 min-w-0">
                 <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[10px] font-semibold tracking-wide rounded-full shadow-sm mb-2">
-                  Form replies
+                  Form response workspace
                 </span>
                 {loading ? (
                   <div className="h-7 w-48 sm:w-64 bg-muted animate-pulse rounded-md" />
@@ -1722,8 +1754,6 @@ export default function ResponsesPage() {
           </div>
         )}
 
-        {isStaff && <ReplyFamilies formId={id} onChanged={load} />}
-
         {/* Stats + Funnel */}
         {!loading && leads.length > 0 && (() => {
           const total     = leads.length;
@@ -1731,18 +1761,20 @@ export default function ResponsesPage() {
           const contacted2 = leads.filter(l => l.status === 'contacted').length;
           const enrolled2  = leads.filter(l => l.status === 'enrolled').length;
           const lost2      = leads.filter(l => l.status === 'lost').length;
+          const convRate   = total > 0 ? Math.round((enrolled2 / total) * 100) : 0;
           const hasPortal  = leads.filter(l => l.matched_parent_id).length;
           return (
             <div className="space-y-3">
               {/* Stat tiles */}
-              <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+              <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3">
                 {[
-                  { label: 'All',     value: total,      cls: 'text-foreground', action: () => openLeadQueue('all'), active: activeTab === 'leads' && statusFilter === 'all' },
+                  { label: 'Total',     value: total,      cls: 'text-foreground', action: () => openLeadQueue('all'), active: activeTab === 'leads' && statusFilter === 'all' },
                   { label: 'New',       value: newCount,   cls: 'text-amber-600 dark:text-amber-400', action: () => openLeadQueue('new'), active: activeTab === 'leads' && statusFilter === 'new' },
                   { label: 'Contacted', value: contacted2, cls: 'text-blue-600 dark:text-blue-400', action: () => openLeadQueue('contacted'), active: activeTab === 'leads' && statusFilter === 'contacted' },
-                  { label: 'In class',  value: enrolled2,  cls: 'text-emerald-600 dark:text-emerald-400', action: () => openLeadQueue('enrolled'), active: activeTab === 'leads' && statusFilter === 'enrolled' },
-                  { label: 'Not coming', value: lost2,      cls: 'text-muted-foreground', action: () => openLeadQueue('lost'), active: activeTab === 'leads' && statusFilter === 'lost' },
-                  { label: 'Have login', value: hasPortal,  cls: 'text-primary', action: openPortalLog, active: activeTab === 'portal-log' },
+                  { label: 'Enrolled',  value: enrolled2,  cls: 'text-emerald-600 dark:text-emerald-400', action: () => openLeadQueue('enrolled'), active: activeTab === 'leads' && statusFilter === 'enrolled' },
+                  { label: 'Lost',      value: lost2,      cls: 'text-muted-foreground', action: () => openLeadQueue('lost'), active: activeTab === 'leads' && statusFilter === 'lost' },
+                  { label: 'Portals',   value: hasPortal,  cls: 'text-primary', action: openPortalLog, active: activeTab === 'portal-log' },
+                  { label: 'Conv. %',   value: `${convRate}%`, cls: convRate >= 30 ? 'text-emerald-600 dark:text-emerald-400' : convRate >= 10 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400', action: () => openLeadQueue('enrolled'), active: false },
                 ].map(s => (
                   <button
                     type="button"
@@ -1752,9 +1784,30 @@ export default function ResponsesPage() {
                     className={`bg-card border rounded-lg sm:rounded-xl px-2 py-2.5 sm:p-3 text-center transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${s.active ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border'}`}
                   >
                     <p className={`text-lg sm:text-xl font-semibold tabular-nums ${s.cls}`}>{s.value}</p>
-                    <p className="mt-0.5 text-xs font-medium leading-tight text-muted-foreground">{s.label}</p>
+                    <p className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider mt-0.5 leading-tight">{s.label}</p>
                   </button>
                 ))}
+              </div>
+              {/* Conversion funnel — desktop only */}
+              <div className="hidden sm:block bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
+                <p className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider mb-3">Conversion funnel</p>
+                <div className="flex items-end gap-1 h-10">
+                  {[
+                    { label: 'New',       n: newCount,   color: 'bg-amber-500' },
+                    { label: 'Contacted', n: contacted2, color: 'bg-blue-500' },
+                    { label: 'Enrolled',  n: enrolled2,  color: 'bg-emerald-500' },
+                    { label: 'Lost',      n: lost2,      color: 'bg-zinc-500' },
+                  ].map(({ label, n, color }) => (
+                    <div key={label} className="flex-1 flex flex-col items-center gap-1">
+                      <span className="text-[9px] font-medium text-muted-foreground tabular-nums">{n}</span>
+                      <div
+                        className={`w-full rounded-t ${color}`}
+                        style={{ height: total > 0 ? `${Math.max(4, Math.round((n / total) * 36))}px` : '4px' }}
+                      />
+                      <span className="text-[8px] text-muted-foreground">{label}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           );
@@ -1763,7 +1816,7 @@ export default function ResponsesPage() {
         {/* Bulk portal result banner */}
         {bulkPortalResult && (
           <div className="flex items-center gap-3 px-4 py-2.5 bg-muted/40 border border-border rounded-md text-sm">
-            <span className="font-medium text-foreground">Parent logins</span>
+            <span className="font-medium text-foreground">Portal accounts</span>
             <span className="text-muted-foreground">
               {bulkPortalResult.created} created · {bulkPortalResult.skipped} skipped · {bulkPortalResult.no_email} no email · {bulkPortalResult.errors} errors
             </span>
@@ -1780,7 +1833,7 @@ export default function ResponsesPage() {
                 onClick={() => setActiveTab('leads')}
                 className={`flex-1 sm:flex-none px-3 py-2.5 min-h-11 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${activeTab === 'leads' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                All replies ({leads.length})
+                Registrations ({leads.length})
               </button>
               <button
                 onClick={() => setActiveTab('signed')}
@@ -1792,7 +1845,7 @@ export default function ResponsesPage() {
                 onClick={() => setActiveTab('portal-log')}
                 className={`flex-1 sm:flex-none px-3 py-2.5 min-h-11 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${activeTab === 'portal-log' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                Logins sent{portalLogLeads.length > 0 ? ` (${portalLogLeads.length})` : ''}
+                Portal log{portalLogLeads.length > 0 ? ` (${portalLogLeads.length})` : ''}
               </button>
             </div>
           );
@@ -1880,7 +1933,7 @@ export default function ResponsesPage() {
         </div>
 
         {/* Bulk action bar */}
-        {activeTab === 'leads' && selected.size > 0 && (
+        {canManage && activeTab === 'leads' && selected.size > 0 && (
           <div className="sticky bottom-3 z-20 sm:static flex flex-col sm:flex-row sm:items-center gap-3 px-3 sm:px-4 py-3 bg-card/95 backdrop-blur border border-border rounded-xl shadow-lg sm:shadow-none">
             <span className="text-xs font-semibold text-foreground">{selected.size} selected</span>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 sm:ml-auto">
@@ -1981,20 +2034,20 @@ export default function ResponsesPage() {
                         key={lead.id}
                         className={`rounded-xl border border-border bg-background p-3.5 space-y-3 shadow-sm transition-colors ${isPending ? 'border-amber-500/30 bg-amber-500/5' : ''} ${selected.has(lead.id) ? 'border-primary/40 bg-primary/5' : ''}`}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        {canManage && <div className="flex items-center justify-between gap-2">
                           <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold ${workflow.tone}`}>
                             {workflow.label}
                           </span>
                           <span className="text-[10px] text-muted-foreground">Next step</span>
-                        </div>
+                        </div>}
                         <div className="flex items-start gap-3">
-                          <input
+                          {canManage && <input
                             type="checkbox"
                             checked={selected.has(lead.id)}
                             onChange={() => toggleSelect(lead.id)}
                             className="mt-1.5 h-4 w-4 rounded accent-primary cursor-pointer shrink-0"
                             aria-label={`Select ${rd.parent_name || 'lead'}`}
-                          />
+                          />}
                           <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -2005,7 +2058,7 @@ export default function ResponsesPage() {
                                   {rd.parent_name || '—'}
                                 </p>
                               </div>
-                              <select
+                              {!canManage ? <span className={`shrink-0 rounded-md border px-2 py-1.5 text-[11px] font-medium ${cfg.cls}`}>{cfg.label}</span> : <select
                                 value={status}
                                 disabled={updatingId === lead.id}
                                 onChange={e => updateStatus(lead.id, e.target.value as FormLead['status'])}
@@ -2015,7 +2068,7 @@ export default function ResponsesPage() {
                                 {Object.entries(STATUS_CFG).map(([val, c]) => (
                                   <option key={val} value={val} className="bg-card text-foreground">{c.label}</option>
                                 ))}
-                              </select>
+                              </select>}
                             </div>
 
                             <div className="rounded-lg bg-muted/40 px-3 py-2 space-y-1">
@@ -2071,7 +2124,7 @@ export default function ResponsesPage() {
                           </div>
                         </div>
 
-                        {isPending && lead.match_candidate ? (
+                        {!canManage ? null : isPending && lead.match_candidate ? (
                           <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
                             <div>
                               <p className={metaLabel}>Possible match</p>
@@ -2105,7 +2158,7 @@ export default function ResponsesPage() {
                           <p className={metaOk}>Match approved</p>
                         ) : null}
 
-                        <details className="group rounded-lg border border-border bg-background">
+                        {canManage && <details className="group rounded-lg border border-border bg-background">
                           <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-medium text-foreground flex items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
                             <span>Actions &amp; portal</span>
                             <span className="text-muted-foreground group-open:rotate-180 transition-transform">▾</span>
@@ -2114,7 +2167,7 @@ export default function ResponsesPage() {
                             <p className="mb-3 text-xs text-muted-foreground">{workflow.description}</p>
                             {renderLeadActions(lead)}
                           </div>
-                        </details>
+                        </details>}
                       </article>
                     );
                   })}
@@ -2288,7 +2341,7 @@ export default function ResponsesPage() {
                                       .join(' · ')}
                                   </p>
                                 </div>
-                                <div className="flex gap-1.5">
+                                {canManage && <div className="flex gap-1.5">
                                   <button
                                     disabled={reviewingId === lead.id}
                                     onClick={() => reviewLead(lead.id, 'approve')}
@@ -2304,7 +2357,7 @@ export default function ResponsesPage() {
                                   >
                                     Dismiss
                                   </button>
-                                </div>
+                                </div>}
                               </div>
                             ) : isApproved ? (
                               <div>
@@ -2322,7 +2375,7 @@ export default function ResponsesPage() {
                           </td>
 
                           <td className="px-3 py-2.5">
-                            <select
+                            {!canManage ? <span className={`rounded-md border px-2.5 py-1.5 text-xs font-medium ${cfg.cls}`}>{cfg.label}</span> : <select
                               value={status}
                               disabled={updatingId === lead.id}
                               onChange={e => updateStatus(lead.id, e.target.value as FormLead['status'])}
@@ -2332,7 +2385,7 @@ export default function ResponsesPage() {
                               {Object.entries(STATUS_CFG).map(([val, c]) => (
                                 <option key={val} value={val} className="bg-card text-foreground">{c.label}</option>
                               ))}
-                            </select>
+                            </select>}
                           </td>
 
                           <td className="px-3 py-2.5 min-w-[220px]">
@@ -3075,6 +3128,8 @@ export default function ResponsesPage() {
           </div>
         );
       })()}
+
+      {correcting && <CorrectChild child={correcting} onClose={() => setCorrecting(null)} onSaved={() => { toast.success('Saved.'); void refreshLeadState(correcting.leadId); }} />}
 
       {/* ── WhatsApp message modal ─────────────────────────────────────────── */}
       {waBlastOpen && (

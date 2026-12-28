@@ -3,6 +3,7 @@
  * so what staff check is what is handed out.
  */
 import { brandContact } from '@/config/brand';
+import { gapsIn } from '@/lib/messages/ready';
 import { renderMarkdown } from '@/lib/newsletter-markdown';
 
 export type NewsletterTextSize = 'small' | 'normal' | 'large';
@@ -76,8 +77,7 @@ code{background:#f3f4f6;padding:.1em .3em;font-size:.9em}
 
 /** Words left in square brackets, such as [date], that still have to be filled in. */
 export function unfilledGaps(title: string, content: string): string[] {
-  const text = `${title}\n${content}`;
-  return [...new Set([...text.matchAll(/\[([^\]\n]{2,60})\](?!\()/g)].map((match) => match[1].trim()))];
+  return gapsIn(title, content);
 }
 
 /**

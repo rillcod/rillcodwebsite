@@ -1,7 +1,7 @@
-import { joinStoppedClaim, loadStoppedClaims } from '@/lib/parent-claim/stopped';
+import { BROUGHT_BACK, joinStoppedClaim, loadStoppedClaims, SET_ASIDE } from '@/lib/parent-claim/stopped';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
-import { crmAuthErrorResponse, requireCustomerBookCaller } from '@/lib/crm/auth';
+import { crmAuthErrorResponse, requireCrmStaff } from '@/lib/crm/auth';
 import { getCallerSchoolIds, getIsolatedTeacherContactIds } from '@/lib/crm/scope';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { joinFormFamily, loadFormFamilies } from '@/lib/parents/form-families';
@@ -16,7 +16,7 @@ const MOST_AT_ONCE = 25;
 
 /** What this member of staff may see: everyone, their schools, or only their own classes. */
 async function scope() {
-  const { caller, db } = await requireCustomerBookCaller();
+  const { caller, db } = await requireCrmStaff();
   const schools = await getCallerSchoolIds(db as any, caller);
   const schoolIds = schools === 'all' ? undefined : schools;
   const own = caller.role === 'teacher' && await isTeacherIsolationOn(db as any)
@@ -72,8 +72,23 @@ export async function POST(req: NextRequest) {
     if (body.action === 'finish_claim') {
       const claim = (await loadStoppedClaims(db, schoolIds)).find((c) => c.key === body.key && (!own || own.has(c.learnerId)));
       if (!claim) return NextResponse.json({ error: 'This child is already joined, or is not in your classes.' }, { status: 409 });
-      const done = await joinStoppedClaim(db, claim, caller.id);
+      const done = await joinStoppedClaim(db, claim, caller.id, typeof body.email === 'string' ? body.email : undefined);
       return done.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: done.error }, { status: done.status ?? 500 });
+    }
+
+    // "Not the parent" only takes them off the list. Nothing they sent us is deleted, and it can be undone.
+    if (body.action === 'set_aside_claim') {
+      const claim = (await loadStoppedClaims(db, schoolIds)).find((c) => c.key === body.key && (!own || own.has(c.learnerId)));
+      if (!claim) return NextResponse.json({ error: 'This one is no longer on the list.' }, { status: 409 });
+      const kept = await logAudit(db, { action: SET_ASIDE, actorId: caller.id, resourceType: 'parent_claim', newValue: claim.key });
+      return kept ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'It did not work. Try again.' }, { status: 500 });
+    }
+    if (body.action === 'bring_back_claim') {
+      const key = String(body.key ?? '');
+      const { data: learner } = await db.from('portal_users').select('id, school_id').eq('id', key.split(':')[0]).maybeSingle();
+      if (!learner || (schoolIds && !schoolIds.includes(learner.school_id)) || (own && !own.has(learner.id))) return NextResponse.json({ error: 'This child is not in your classes.' }, { status: 403 });
+      const kept = await logAudit(db, { action: BROUGHT_BACK, actorId: caller.id, resourceType: 'parent_claim', newValue: key });
+      return kept ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'It did not work. Try again.' }, { status: 500 });
     }
 
     if (body.action === 'invite') {

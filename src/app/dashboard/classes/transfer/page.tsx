@@ -328,7 +328,7 @@ export default function ClassTransferPage() {
               Open Destination Roster →
             </Link>
           )}
-          <button onClick={() => setResult(null)} className="text-xs underline opacity-80 hover:opacity-100">Dismiss</button>
+          <button onClick={() => setResult(null)} className="text-xs opacity-80 hover:opacity-100 font-semibold">Dismiss</button>
         </div>
       )}
 
