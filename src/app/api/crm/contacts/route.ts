@@ -13,11 +13,7 @@ import {
   rowMatchesSchoolNames,
 } from '@/lib/crm/scope';
 import { mergeContactMetadata } from '@/lib/supabase/json';
-import {
-  classifyStudentSessionStatus,
-  getSessionBoundary,
-  shouldReplaceRosterRow,
-} from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
 import { allRows, fetchAllSupabaseRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { findBookContact, normalizeCrmPhone } from '@/lib/crm/contact-book';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
@@ -98,54 +94,15 @@ export async function GET(req: NextRequest) {
 
     const ids = (portalUsers || []).map((u: any) => u.id);
     const stageMap: Record<string, string> = {};
-    const rosterByStudent = new Map<string, any>();
-    const sessionBoundary = getSessionBoundary();
-    let canonicalTermId: string | null = null;
-    if (ids.length > 0) {
-      const studentIds = (portalUsers || []).filter((u: any) => u.role === 'student').map((u: any) => u.id);
-      const [{ data: pipes }, termRes, rosterRes] = await Promise.all([
-        fetchRowsByIds<any>(ids, (batch) => db.from('crm_pipeline').select('contact_id, stage').in('contact_id', batch)),
-        studentIds.length > 0
-          ? db
-              .from('academic_terms')
-              .select('id')
-              .eq('term_label', sessionBoundary.termLabel)
-              .eq('academic_year', sessionBoundary.periodLabel)
-              .maybeSingle()
-          : Promise.resolve({ data: null }),
-        studentIds.length > 0
-          ? fetchAllSupabaseRows<any>((from, to) =>
-              (db as any)
-                .from('class_term_rosters')
-                .select('student_id, class_id, status, term_id, started_at, ended_at, reinstated_at')
-                .range(from, to),
-            )
-          : Promise.resolve({ data: [] }),
-      ]);
-      ((pipes || []) as any[]).forEach((p: any) => { stageMap[p.contact_id] = p.stage; });
-      canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
-      const classByStudent = new Map<string, string | null>(((portalUsers || []) as any[]).map((u: any) => [u.id, u.class_id]));
-      for (const r of (rosterRes.data ?? []) as any[]) {
-        if (!r?.student_id || !classByStudent.has(r.student_id)) continue;
-        const existing = rosterByStudent.get(r.student_id);
-        const liveCid = classByStudent.get(r.student_id);
-        if (shouldReplaceRosterRow(existing, r, liveCid)) {
-          rosterByStudent.set(r.student_id, r);
-        }
-      }
-    }
+    const learners = (portalUsers || []).filter((u: any) => u.role === 'student');
+    const [{ data: pipes }, standings] = await Promise.all([
+      fetchRowsByIds<any>(ids, (batch) => db.from('crm_pipeline').select('contact_id, stage').in('contact_id', batch)),
+      loadStandings(db, learners),
+    ]);
+    ((pipes || []) as any[]).forEach((p: any) => { stageMap[p.contact_id] = p.stage; });
 
     let contacts: any[] = (portalUsers || []).map((u: any) => {
-      const ar = u.role === 'student' ? (rosterByStudent.get(u.id) ?? null) : null;
-      const session_status = u.role === 'student'
-        ? classifyStudentSessionStatus(
-            { is_active: u.is_active, created_at: u.created_at ?? null, metadata: u.metadata ?? null },
-            ar
-              ? { status: ar.status, term_id: ar.term_id ?? null, started_at: ar.reinstated_at ?? ar.started_at ?? null }
-              : null,
-            { canonicalTermId, boundary: sessionBoundary },
-          )
-        : undefined;
+      const session_status = standings.get(u.id);
       return {
         ...u,
         ...(session_status ? { session_status } : {}),

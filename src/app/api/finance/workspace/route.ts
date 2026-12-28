@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { billingDocsDb, requireBillingDocsCaller } from '@/lib/billing/docs-auth';
+import { docsToList } from '@/lib/finance/record-payment';
 import { getCallerSchoolIds } from '@/lib/auth/school-scope';
 import {
   deleteWorkspaceRecord,
@@ -71,6 +72,8 @@ export async function PUT(req: NextRequest) {
     }
     return NextResponse.json({ error: result.error, record: result.record ?? null }, { status: result.status });
   }
+  // The document itself is safe already. If the list is busy, the payments page still reads the document directly.
+  if (parsed.kind === 'manual_receipts') await docsToList(billingDocsDb(), parsed.schoolId, `${parsed.academicYear}-${parsed.termNumber}`, body.payload, auth.caller!.id).catch((cause) => console.error('[finance workspace] receipts not copied to the list', cause));
   return NextResponse.json({ data: result.record });
 }
 

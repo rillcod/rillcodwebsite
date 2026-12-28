@@ -1,3 +1,4 @@
+import { applyFill, loadSettling } from '@/lib/classes/settle-server';
 import { stillInside } from '@/lib/classes/still-inside';
 import { logAudit } from '@/lib/audit/log';
 import { makeMissingCards } from '@/lib/cards/missing-cards';
@@ -46,10 +47,14 @@ function grouped<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   return out;
 }
 
-/** Holidays never count: a class is only empty once a term has been running without anybody in it. */
+/**
+ * A class goes away only when nobody is in it any more. A class whose teacher is late with names or
+ * results still has its children, so it always stays. Holidays never count: only days of term do.
+ */
 export function classesToPutAway(input: EmptyInput): Array<{ id: string; name: string }> {
-  const term = input.terms.find((t) => t.start_date <= input.today && input.today <= t.end_date);
+  const term = input.terms.filter((t) => t.start_date <= input.today).sort((a, b) => b.start_date.localeCompare(a.start_date))[0];
   if (!term) return [];
+  const upTo = input.today < term.end_date ? input.today : term.end_date;
   const people = grouped(input.attached, (row) => row.class_id);
   const register = grouped(input.register, (row) => row.class_id);
   return input.classes.filter((room) => {
@@ -58,7 +63,7 @@ export function classesToPutAway(input: EmptyInput): Array<{ id: string; name: s
     if (stillInside(room.id, (people.get(room.id) ?? []).map((p) => p.id), rows).inside.length > 0) return false;
     const lastEvent = Math.max(at(room.created_at), ...rows.flatMap((r) => [at(r.started_at), at(r.reinstated_at), at(r.ended_at)]));
     if (at(input.putAwayBefore.get(room.id)) > lastEvent) return false;
-    return at(input.today) - Math.max(lastEvent, at(term.start_date)) >= EMPTY_DAYS * DAY;
+    return at(upTo) - Math.max(lastEvent, at(term.start_date)) >= EMPTY_DAYS * DAY;
   }).map(({ id, name }) => ({ id, name }));
 }
 
@@ -69,7 +74,7 @@ async function read<T = any>(query: any, what: string): Promise<T[]> {
 }
 
 export async function putEmptyClassesAway(db: any, today: string): Promise<{ away: string[]; tooMany: number }> {
-  const terms = await read<Term>(db.from('academic_terms').select('id, start_date, end_date').lte('start_date', today).gte('end_date', today).order('id'), 'terms');
+  const terms = await read<Term>(db.from('academic_terms').select('id, start_date, end_date').lte('start_date', today).order('id'), 'terms');
   if (!terms.length) return { away: [], tooMany: 0 };
   const [classes, attached, register, waiting, before] = await Promise.all([
     read(db.from('classes').select('id, name, status, created_at').eq('status', 'active').order('id'), 'classes'),
@@ -94,6 +99,31 @@ export async function putEmptyClassesAway(db: any, today: string): Promise<{ awa
     away.push(room.name);
   }
   return { away, tooMany: 0 };
+}
+
+/** More children than this in one night is left for a person to press. */
+export const MOST_MOVES = 120;
+
+/** Children still sitting in last year's class go to the class their own teacher has for their grade. */
+export async function fillClassesByGrade(db: any): Promise<{ moved: number; splits: number }> {
+  const { rooms, fills, splits } = await loadSettling(db);
+  let moved = 0;
+  if (fills.reduce((sum, fill) => sum + fill.ids.length, 0) <= MOST_MOVES) for (const fill of fills) moved += (await applyFill(db, fill, rooms, null)).moved.length;
+  return { moved, splits: splits.length };
+}
+
+/** A holiday programme that has ended closes its classes. The learners, results and balances stay as they are. */
+export async function closeFinishedProgrammes(db: any, today: string): Promise<string[]> {
+  const rooms = await read(db.from('classes').select('id, name, academic_offerings!inner(enrollment_type, ends_on)').eq('status', 'active').eq('academic_offerings.enrollment_type', 'special').lt('academic_offerings.ends_on', today).order('id'), 'finished programmes');
+  const closed: string[] = [];
+  for (const room of rooms) {
+    const { data, error } = await db.from('classes').update({ status: 'completed' }).eq('id', room.id).eq('status', 'active').select('id');
+    if (error) { console.error('[night-office] finished programme', room.id, error.message); continue; }
+    if (!data?.length) continue;
+    await logAudit(db, { action: 'class_programme_finished', resourceType: 'class', resourceId: room.id, tableName: 'classes', recordId: room.id, oldValue: 'active', newValue: 'completed' });
+    closed.push(room.name);
+  }
+  return closed;
 }
 
 /** This term's unpublished work that still points to the programme its class has left. */
@@ -125,6 +155,7 @@ const DECISIONS: Array<[string, (n: number) => string]> = [
   ['papers', (n) => `${some(n, 'exam paper has', 'exam papers have')} waited over a week for marking`],
   ['families', (n) => `${some(n, 'child is', 'children are')} joined to more than one parent account`],
   ['noClass', (n) => `${some(n, 'learner has', 'learners have')} no class`],
+  ['splits', (n) => `${some(n, 'grade has', 'grades have')} enough children for a class of their own`],
   ['noCourse', (n) => `${some(n, 'class has', 'classes have')} no course`],
   ['askFamilies', (n) => `${some(n, 'form names a child', 'forms name children')} we need you to confirm`],
   ['callParents', (n) => `${some(n, 'parent needs', 'parents need')} a call to open their account`],
@@ -163,7 +194,9 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
     try { return await work(); } catch (cause) { errors.push(cause instanceof Error ? cause.message : String(cause)); return otherwise; }
   };
 
+  const { moved, splits } = await attempt(() => fillClassesByGrade(db), { moved: 0, splits: 0 });
   const { away, tooMany } = await attempt(() => putEmptyClassesAway(db, today), { away: [], tooMany: 0 });
+  const finished = await attempt(() => closeFinishedProgrammes(db, today), [] as string[]);
   const mended = await attempt(() => mendProgrammeLinks(db), 0);
   const cards = await attempt(() => makeMissingCards(db), 0);
   // Straight first, so a child is never joined through somebody else's line.
@@ -182,14 +215,16 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   const noCourse = await attempt(() => count(db.from('classes').select('id', head).eq('status', 'active').is('current_course_id', null).not('term_id', 'is', null), 'courses'), 0);
 
   const done = [
+    moved ? `moved ${some(moved, 'child', 'children')} to the class for their grade` : '',
     away.length ? `put away ${some(away.length, 'empty class', 'empty classes')} (${away.slice(0, 3).join(', ')}${away.length > 3 ? ' and others' : ''})` : '',
+    finished.length ? `closed ${some(finished.length, 'class', 'classes')} whose programme has ended (${finished.slice(0, 3).join(', ')}${finished.length > 3 ? ' and others' : ''})` : '',
     mended ? `corrected the programme on ${some(mended, 'record', 'records')}` : '',
     cards ? `made ${some(cards, 'missing card', 'missing cards')}, ready to print` : '',
     joined ? `joined ${some(joined, 'child', 'children')} to the parent who filled their form` : '',
     tidied.siblingsLinked ? `joined ${some(tidied.siblingsLinked, 'child', 'children')} to a parent already on file` : '',
     tidied.gradesRepaired ? `corrected ${some(tidied.gradesRepaired, 'learner’s grade', 'learners’ grades')}` : '',
   ].filter(Boolean);
-  const counts: Counts = { papers, noClass, noCourse, tooMany, askFamilies: ask, callParents, families: Number(tidied.duplicateParentLinks ?? 0) };
+  const counts: Counts = { papers, splits, noClass, noCourse, tooMany, askFamilies: ask, callParents, families: Number(tidied.duplicateParentLinks ?? 0) };
 
   const { data: saved } = await db.from('app_settings').select('value').eq('key', LAST_NOTE).maybeSingle();
   const before: Counts = await attempt(async () => JSON.parse(saved?.value || '{}'), {});

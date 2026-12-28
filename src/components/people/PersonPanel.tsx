@@ -78,7 +78,7 @@ export function PersonPanel({ person, admin, self, seesPasswords, password, does
         {person.startingPoint && <p className="font-semibold text-foreground">Starts at Level {person.startingPoint.level}.{person.startingPoint.tips?.length ? ` ${person.startingPoint.tips.join(' ')}` : ''}</p>}
         <p className="text-muted-foreground">{[
           person.login ? null : person.status, person.source && person.source !== '—' ? `Came from: ${person.source}` : null, `Registered ${registeredOn}`, person.program,
-          person.sessionStatus === 'confirmed_current' ? 'In class this term' : person.sessionStatus === 'carryover_unconfirmed' ? 'Not confirmed this term' : null,
+          person.sessionStatus === 'confirmed_current' ? 'Here this year' : person.sessionStatus === 'carryover_unconfirmed' ? 'Not checked yet this year' : person.sessionStatus === 'withdrawn' ? 'Left' : null,
           person.paid === 'paid' ? 'Paid' : person.paid ? 'Part paid' : null,
         ].filter(Boolean).join(' · ')}</p>
         <div className="flex flex-wrap gap-2">

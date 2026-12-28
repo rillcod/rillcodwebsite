@@ -45,6 +45,16 @@ export function remarkBand(score: number): RemarkBand {
   return 'support';
 }
 
+export type CommentField = 'key_strengths' | 'areas_for_growth';
+/** Comments the system wrote by itself, and the level of the total it wrote them for. */
+export type AutoDraft = { studentId: string } & { [field in CommentField]?: { words: string; band: RemarkBand } };
+
+/** True when the box still holds the system's own words but the total has since moved to another level. */
+export function draftNoLongerFits(draft: AutoDraft | null, studentId: string, field: CommentField, words: string, overallScore: number): boolean {
+  const written = draft?.studentId === studentId ? draft[field] : undefined;
+  return Boolean(written && written.words === words && written.band !== remarkBand(overallScore));
+}
+
 const clean = (value?: string | null) => String(value ?? '').replace(/^(?:module|week|lesson)\s*\d+\s*[:.–-]\s*/i, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
 
 /** Unknown is never guessed from a name; the name itself is used instead. */

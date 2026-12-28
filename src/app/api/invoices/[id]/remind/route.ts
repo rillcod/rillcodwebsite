@@ -1,3 +1,4 @@
+import { withRiver } from '@/lib/finance/load-river';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -61,7 +62,11 @@ export async function POST(
     return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
   }
 
-  const diagnostics = analyzeInvoiceIntelligence(invoice);
+  const [known] = await withRiver<any>(admin, [invoice]);
+  if (known.from_credit && invoiceOutstandingAmount(known) <= 0.01) {
+    return NextResponse.json({ error: 'Money already with Rillcod pays this invoice, so there is nothing to remind the school about.' }, { status: 409 });
+  }
+  const diagnostics = analyzeInvoiceIntelligence(known);
   const requestedStage = Number(body.reminder_number);
   const reminderNumber: 1 | 2 | 3 =
     requestedStage === 1 || requestedStage === 2 || requestedStage === 3

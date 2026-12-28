@@ -9,7 +9,7 @@ import {
 import { containsMonetaryFigure } from './proposal-narrative';
 
 const ANGLES = OUTREACH_ANGLES.map((a) => a.id);
-const CTX = { schoolName: 'Bay-Flowers International School', contactName: 'Mrs Eze' };
+const CTX = { schoolName: 'Greenfield International School', contactName: 'Mrs Eze' };
 
 /** Every string a school will actually read, for one angle. */
 function everyString(angle: OutreachAngle): string[] {
@@ -73,8 +73,8 @@ describe('outreach copy', () => {
   it('addresses a named contact when there is one, and the school when there is not', () => {
     expect(buildOutreachMessage('cold_pitch', CTX).opening[0]).toBe('Dear Mrs Eze,');
     expect(
-      buildOutreachMessage('cold_pitch', { schoolName: 'Bay-Flowers' }).opening[0],
-    ).toBe('Dear Bay-Flowers Leadership,');
+      buildOutreachMessage('cold_pitch', { schoolName: 'Greenfield' }).opening[0],
+    ).toBe('Dear Greenfield Leadership,');
   });
 
   it('names the reference in a follow-up, so the school knows which document', () => {

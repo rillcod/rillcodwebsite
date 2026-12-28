@@ -1,3 +1,5 @@
+import { loadStandings } from '@/lib/academic/standing';
+import { gradesOf } from '@/lib/classes/place-learner';
 import { SCHOOL_VIEW_ONLY } from '@/lib/auth/school-view-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
@@ -6,7 +8,7 @@ import { logAudit } from '@/lib/audit/log';
 import { takenOffRegister } from '@/lib/reports/term-students';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isClosedClass, isSameClassName } from '@/lib/classes/naming';
+import { canonicalGrade, buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isClosedClass, isSameClassName } from '@/lib/classes/naming';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { selectAutomaticClassTeacher } from '@/lib/classes/teacher-allocation';
@@ -181,7 +183,7 @@ export async function GET(request: NextRequest) {
       fetchAllSupabaseRows<any>((from, to) =>
         admin
           .from('portal_users')
-          .select('id, class_id, is_active, created_at, metadata, enrollment_type')
+          .select('id, class_id, is_active, created_at, metadata, enrollment_type, grade')
           .eq('role', 'student')
           .eq('is_active', true)
           .eq('is_deleted', false)
@@ -257,33 +259,18 @@ export async function GET(request: NextRequest) {
     const directStudents = directStudentsRes.data ?? [];
     const allRosters = allRostersRes.data ?? [];
     const canonicalTermId = (canonicalTerm as { id?: string } | null)?.id ?? null;
-    const classEnrById = new Map<string, string | null>(
-      classData.map((c: any) => [c.id, c.academic_offerings?.enrollment_type ?? null]),
-    );
-    const rosterByKey = new Map<string, any>();
-    for (const r of allRosters) {
-      const k = `${r.class_id}::${r.student_id}`;
-      const prev = rosterByKey.get(k);
-      if (shouldReplaceRosterRow(prev, r, r.class_id)) {
-        rosterByKey.set(k, r);
-      }
-    }
+    // The one answer to who is here this year, the same as on every other page.
+    const standings = await loadStandings(admin, directStudents);
 
+    // Learners whose own grade is not one this class is for, such as last session's children who have moved up.
+    // A class whose name gives no grade, like one for apps, takes everybody.
+    const gradesFor = new Map((classData ?? []).map((c: any) => [c.id as string, new Set(parseGrades(c.name).length ? gradesOf(c) : [])]));
+    const misplaced = new Map<string, Record<string, number>>();
     directStudents.forEach((s: any) => {
       if (!s.class_id) return;
-      const ar = rosterByKey.get(`${s.class_id}::${s.id}`) ?? null;
-      const status = classifyStudentSessionStatus(
-        { is_active: s.is_active, created_at: s.created_at ?? null, metadata: s.metadata ?? null, enrollment_type: s.enrollment_type ?? null },
-        ar
-          ? {
-              status: ar.status,
-              term_id: ar.term_id ?? null,
-              started_at: ar.reinstated_at ?? ar.started_at ?? null,
-              reinstated_at: ar.reinstated_at ?? null,
-            }
-          : null,
-        { canonicalTermId, boundary, classEnrollmentType: classEnrById.get(s.class_id) ?? null },
-      );
+      const status = standings.get(s.id);
+      const fits = gradesFor.get(s.class_id), own = canonicalGrade(s.grade);
+      if (own && fits?.size && !fits.has(own) && (status === 'confirmed_current' || status === 'carryover_unconfirmed')) misplaced.set(s.class_id, { ...misplaced.get(s.class_id), [own]: (misplaced.get(s.class_id)?.[own] ?? 0) + 1 });
       if (status === 'confirmed_current') {
         confirmedMap[s.class_id] = (confirmedMap[s.class_id] ?? 0) + 1;
         countMap[s.class_id] = (countMap[s.class_id] ?? 0) + 1;
@@ -327,6 +314,7 @@ export async function GET(request: NextRequest) {
         total_active_students: countMap[c.id] ?? 0,
         confirmed_students: confirmedMap[c.id] ?? 0,
         unconfirmed_students: unconfirmedMap[c.id] ?? 0,
+        other_grades: misplaced.get(c.id) ?? null,
         term_counts: Object.fromEntries([...(termPeople.get(c.id) ?? [])].map(([term, people]) => [term, people.size])),
       };
     });

@@ -22,7 +22,7 @@ html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Coding and Robotics Partnership Proposal - Rillcod Technologies & Bay-Flowers International School</title>
+<title>Coding and Robotics Partnership Proposal - Rillcod Technologies & Greenfield International School</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap');
 
@@ -474,7 +474,7 @@ table.dense-table tr.highlight-row {{
             <div class="cover-parties-box">
                 <div class="party-col">
                     <h4>PREPARED FOR:</h4>
-                    <h3>Bay-Flowers Int'l School</h3>
+                    <h3>Greenfield Int'l School</h3>
                     <p>Benin City, Edo State, Nigeria<br><em>Host Partner Institution</em></p>
                 </div>
                 <div class="party-col">
@@ -515,7 +515,7 @@ table.dense-table tr.highlight-row {{
 
     <p style="margin-top:0; margin-bottom:0; text-align:justify; font-size:10.2pt; line-height:1.5;">
         <strong>Rillcod Technologies</strong>, a subsidiary of Rillcod Technologies, provides future-ready, skill-based education in coding, robotics, AI, and digital technology for schools in Nigeria. With <strong>over 10 years of STEM experience</strong>, our trained facilitators deliver hands-on learning that inspires creativity, innovation, and academic excellence.<br><br>
-        This partnership aims to introduce <strong>Bay-Flowers International School</strong> students to coding and robotics while positioning the school as a leading STEM-focused institution in Benin City.
+        This partnership aims to introduce <strong>Greenfield International School</strong> students to coding and robotics while positioning the school as a leading STEM-focused institution in Benin City.
     </p>
 
     <div class="sec-banner-eco">
@@ -525,7 +525,7 @@ table.dense-table tr.highlight-row {{
 
     <p style="margin-top:0; margin-bottom:0; text-align:justify; font-size:10.2pt; line-height:1.5;">
         With the world becoming increasingly digital, early exposure to STEM skills helps young students develop their minds, build creative and analytical thinking, and nurture innovation—preparing them for the future. Many schools globally have already integrated technology as a core part of their curriculum.<br><br>
-        For <strong>Bay-Flowers International School</strong>, this presents a key opportunity to distinguish itself from other schools in Benin City by giving its students strong exposure to practical tech skills. Through structured coding and robotics education, the school can strengthen its academic offering and become a leader in modern, future-focused learning.
+        For <strong>Greenfield International School</strong>, this presents a key opportunity to distinguish itself from other schools in Benin City by giving its students strong exposure to practical tech skills. Through structured coding and robotics education, the school can strengthen its academic offering and become a leader in modern, future-focused learning.
     </p>
 
     <div class="sec-banner-eco">
@@ -569,7 +569,7 @@ table.dense-table tr.highlight-row {{
             <div class="compact-card-title"><span>FOR OPTION A (EXTRACURRICULAR):</span><span class="badge-micro badge-blue">Option A</span></div>
             <div style="font-size:9pt; color:#334155; line-height:1.42;">
                 • <strong>Rillcod Technologies:</strong> Provides trained facilitators, lesson notes, curriculum, robotics components, and monitoring & evaluation reports.<br>
-                • <strong>Bay-Flowers School:</strong> Provides ICT lab space, electricity, student access, and management support.<br>
+                • <strong>Greenfield School:</strong> Provides ICT lab space, electricity, student access, and management support.<br>
                 • <strong>Schedule:</strong> Conducted once per week for 2 hours. Monthly progress reports shared with school.
             </div>
         </div>
@@ -578,7 +578,7 @@ table.dense-table tr.highlight-row {{
             <div class="compact-card-title"><span>FOR OPTION B (CURRICULUM INTEGRATION):</span><span class="badge-micro badge-teal">Option B</span></div>
             <div style="font-size:9pt; color:#334155; line-height:1.42;">
                 • <strong>Rillcod Technologies:</strong> Provides trained facilitators, lesson notes, curriculum, robotics components, and termly evaluation reports.<br>
-                • <strong>Bay-Flowers School:</strong> Provides ICT lab space, electricity, student access, and management support.<br>
+                • <strong>Greenfield School:</strong> Provides ICT lab space, electricity, student access, and management support.<br>
                 • <strong>Schedule:</strong> Conducted twice per week across all classes. Continuous termly evaluation.
             </div>
         </div>
@@ -599,11 +599,11 @@ table.dense-table tr.highlight-row {{
     </div>
 
     <p style="margin-top:0; margin-bottom:0; font-size:10pt; text-align:justify;">
-        All necessary materials and equipment, including laptops and robotics components, will be provided by <strong>Rillcod Technologies</strong>. No additional special resources are required from Bay-Flowers International School beyond what is listed in the Implementation Plan.
+        All necessary materials and equipment, including laptops and robotics components, will be provided by <strong>Rillcod Technologies</strong>. No additional special resources are required from Greenfield International School beyond what is listed in the Implementation Plan.
     </p>
 
     <div class="sec-banner-eco">
-        <h2>6.0 Benefits to Bay-Flowers International School</h2>
+        <h2>6.0 Benefits to Greenfield International School</h2>
         <span class="sec-tag-eco">SCHOOL VALUE</span>
     </div>
 
@@ -611,7 +611,7 @@ table.dense-table tr.highlight-row {{
         <div style="font-size:9.5pt; color:#334155; line-height:1.48;">
             • <strong>Enhanced Student Engagement & Creativity:</strong> Students participate in hands-on coding and robotics activities.<br>
             • <strong>Early Exposure to Tech & STEM Skills:</strong> Prepares students for future academic and career opportunities.<br>
-            • <strong>Competitive Advantage in Benin City:</strong> Positions Bay-Flowers International School as a leader in innovative, future-ready education.
+            • <strong>Competitive Advantage in Benin City:</strong> Positions Greenfield International School as a leader in innovative, future-ready education.
         </div>
     </div>
 
@@ -666,7 +666,7 @@ table.dense-table tr.highlight-row {{
     </div>
 
     <p style="margin-top:0; margin-bottom:0; font-size:9.8pt; text-align:justify;">
-        We look forward to meeting with your team to discuss the next steps and begin implementation next term. Together, we can explore the best approach that aligns with Bay-Flowers International School’s goals, ensure seamless planning, and set up a roadmap for a successful partnership that delivers tangible outcomes for students, teachers, and the school community.
+        We look forward to meeting with your team to discuss the next steps and begin implementation next term. Together, we can explore the best approach that aligns with Greenfield International School’s goals, ensure seamless planning, and set up a roadmap for a successful partnership that delivers tangible outcomes for students, teachers, and the school community.
     </p>
 
     <!-- DUAL SIGNATURE BLOCK -->
@@ -680,7 +680,7 @@ table.dense-table tr.highlight-row {{
         </div>
 
         <div class="sig-box">
-            <div class="sig-title">FOR: BAY-FLOWERS INT'L SCHOOL</div>
+            <div class="sig-title">FOR: GREENFIELD INT'L SCHOOL</div>
             <div class="sig-line"></div>
             <strong>Authorized Signatory:</strong> Proprietor / School Principal<br>
             <strong>Name:</strong> ____________________________<br>
@@ -939,7 +939,7 @@ table.dense-table tr.highlight-row {{
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center; font-size:7.8pt; color:#64748B; margin-top:4px;">
-        <span>CODING & ROBOTICS PARTNERSHIP PROPOSAL — RILLCOD TECHNOLOGIES & BAY-FLOWERS INT'L SCHOOL</span>
+        <span>CODING & ROBOTICS PARTNERSHIP PROPOSAL — RILLCOD TECHNOLOGIES & GREENFIELD INT'L SCHOOL</span>
         <span>© 2026 RILLCOD TECHNOLOGIES. All Rights Reserved.</span>
     </div>
 </div>
@@ -949,7 +949,7 @@ table.dense-table tr.highlight-row {{
 """
 
 # Write HTML file
-html_path = os.path.join(scratch_dir, "bay_flowers_proposal_cover_curriculum.html")
+html_path = os.path.join(scratch_dir, "sample_proposal_cover_curriculum.html")
 with open(html_path, "w", encoding="utf-8") as f:
     f.write(html_content)
 
@@ -980,7 +980,7 @@ for i, page in enumerate(reader.pages):
 
 # Save to Desktop
 import shutil
-desktop_pdf_proposal = os.path.join(desktop_dir, "Coding_and_Robotics_Partnership_Proposal_Bay_Flowers.pdf")
+desktop_pdf_proposal = os.path.join(desktop_dir, "Coding_and_Robotics_Partnership_Proposal_Sample.pdf")
 
 try:
     if os.path.exists(desktop_pdf_proposal):

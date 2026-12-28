@@ -31,41 +31,41 @@ describe('short names of classes', () => {
       { id: '3', name: 'Regila · AI Film Studio · JSS 1-3', school_id: 's' }, { id: '4', name: 'Other · Teen Developers · JSS 1-3', school_id: 't' },
       { id: '5', name: 'Summer School 2026', school_id: null }, { id: '6', name: 'Regila · Young Innovators · Basic 1', school_id: 's' },
     ]);
-    expect([...codes.values()]).toEqual(['B4-6', 'J1-3 TD', 'J1-3 AFS', 'J1-3', 'SS2026', 'B1']);
+    expect([...codes.values()]).toEqual(['Basic4-6', 'JSS1-3 TD', 'JSS1-3 AFS', 'JSS1-3', 'SS2026', 'Basic1']);
   });
 });
 
 describe('classes that run over two levels', () => {
   it('show where they start and end', () => {
     const codes = classCodes([{ id: '1', name: 'Abundant Grace · Teen Dev · JSS 1 - SS 3', school_id: 's' }, { id: '2', name: 'Abundant Grace · Young Innov · KG 3 & Basic 1 - 3', school_id: 's' }]);
-    expect([...codes.values()]).toEqual(['J1-S3', 'N3-B3']);
+    expect([...codes.values()]).toEqual(['JSS1-SS3', 'Nursery3-Basic3']);
   });
 });
 
 describe('contacts', () => {
-  const schools = new Map([['s', 'REG']]), classes = new Map([['a', 'B4-6'], ['b', 'J1-3']]);
+  const schools = new Map([['s', 'REG']]), classes = new Map([['a', 'Basic4-6'], ['b', 'JSS1-3']]);
   const row = (learnerId: string, learner: string, classId: string, name: string, phone: string | null) => ({ learnerId, learner, schoolId: 's', classId, parents: [{ name, phone }] });
   it('put brothers and sisters under one number', () => {
     const list = buildContacts([row('1', 'Ada Obi', 'a', 'Mrs Obi', '2348031112222'), row('2', 'Musa Obi', 'b', 'Parent/Guardian', '2348031112222'), row('3', 'Efe Ojo', 'a', 'Parent', null)], schools, classes);
-    expect(list).toEqual([{ phone: '2348031112222', name: 'REG B4-6 Ada Obi, REG J1-3 Musa Obi (Mrs Obi)', learners: ['Ada Obi', 'Musa Obi'], classIds: ['a', 'b'], tags: [{ classId: 'a', tag: 'REG B4-6' }, { classId: 'b', tag: 'REG J1-3' }], number: 'fine' }]);
+    expect(list).toEqual([{ phone: '2348031112222', name: 'REG Basic4-6 Ada Obi, REG JSS1-3 Musa Obi (Mrs Obi)', learners: ['Ada Obi', 'Musa Obi'], classIds: ['a', 'b'], tags: [{ classId: 'a', tag: 'REG Basic4-6' }, { classId: 'b', tag: 'REG JSS1-3' }], number: 'fine' }]);
   });
   it('give each child their own grade', () => {
     const list = buildContacts([{ ...row('1', 'Ada Obi', 'a', 'Mrs Obi', '2348031112222'), grade: 'Basic 4' }, { ...row('2', 'Musa Obi', 'b', '', '2348031112222'), grade: 'JSS3' }], schools, classes);
-    expect(list[0].name).toBe('REG B4 Ada Obi, REG J3 Musa Obi (Mrs Obi)');
+    expect(list[0].name).toBe('REG Basic4 Ada Obi, REG JSS3 Musa Obi (Mrs Obi)');
   });
   it('also name the class when two classes in the school teach that grade', () => {
     const rooms = [{ id: 'a', name: 'R · Young · Basic 1', school_id: 's' }, { id: 'b', name: 'R · Young · Basic 1-6', school_id: 's' }, { id: 'c', name: 'T · Young · Basic 1', school_id: 't' }];
     const codes = classCodes(rooms), shared = sharedGrades(rooms, codes);
-    expect([...shared]).toEqual(['s|B1']);
+    expect([...shared]).toEqual(['s|Basic1']);
     const name = (classId: string, grade: string) => buildContacts([{ ...row('1', 'Ada Obi', classId, 'Mrs Obi', '2348031112222'), grade }], schools, codes, shared)[0].name;
-    expect(name('b', 'Basic 1')).toBe('REG B1 Ada Obi (Mrs Obi, class B1-6)');
-    expect(name('a', 'Basic 1')).toBe('REG B1 Ada Obi (Mrs Obi)');
-    expect(name('b', 'Basic 4')).toBe('REG B4 Ada Obi (Mrs Obi)');
+    expect(name('b', 'Basic 1')).toBe('REG Basic1 Ada Obi (Mrs Obi, class Basic1-6)');
+    expect(name('a', 'Basic 1')).toBe('REG Basic1 Ada Obi (Mrs Obi)');
+    expect(name('b', 'Basic 4')).toBe('REG Basic4 Ada Obi (Mrs Obi)');
   });
   it('know what is new, changed and already saved', () => {
-    const saved = new Map([['1', { phone: '1', name: 'REG B1-3 Ada', class_ids: [] }]]);
-    expect(contactState({ phone: '1', name: 'REG B4-6 Ada' }, saved)).toEqual({ state: 'changed', was: 'REG B1-3 Ada' });
-    expect(contactState({ phone: '1', name: 'REG B1-3 Ada' }, saved).state).toBe('saved');
+    const saved = new Map([['1', { phone: '1', name: 'REG Basic1-3 Ada', class_ids: [] }]]);
+    expect(contactState({ phone: '1', name: 'REG Basic4-6 Ada' }, saved)).toEqual({ state: 'changed', was: 'REG Basic1-3 Ada' });
+    expect(contactState({ phone: '1', name: 'REG Basic1-3 Ada' }, saved).state).toBe('saved');
     expect(contactState({ phone: '2', name: 'x' }, saved).state).toBe('new');
   });
   it('spot a wrong number', () => {
@@ -76,9 +76,9 @@ describe('contacts', () => {
     expect(numberLooksRight('447911123456')).toBe(true);
   });
   it('write a file a phone can open', () => {
-    const file = contactFile([{ phone: '2348031112222', name: 'REG B4 Ada Obi, REG J1 Musa\nEND:VCARD' }]);
+    const file = contactFile([{ phone: '2348031112222', name: 'REG Basic4 Ada Obi, REG JSS1 Musa\nEND:VCARD' }]);
     expect(file).toContain('TEL;TYPE=CELL:+2348031112222');
-    expect(file).toContain('FN:REG B4 Ada Obi\\, REG J1 Musa END:VCARD\r\n');
+    expect(file).toContain('FN:REG Basic4 Ada Obi\\, REG JSS1 Musa END:VCARD\r\n');
     expect(file.match(/^END:VCARD/gm)).toHaveLength(1);
   });
 });

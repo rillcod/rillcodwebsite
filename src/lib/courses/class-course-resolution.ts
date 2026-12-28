@@ -289,7 +289,7 @@ export function resolveClassLinkedCourse(
     if (scoped.length) programCourses = scoped;
   }
 
-  // Bayflower-style mis-tag: class is Teen Dev but stored under another programme.
+  // Greenfield-style mis-tag: class is Teen Dev but stored under another programme.
   // Look at the whole catalogue when the home course lives outside the stored programme.
   const homeTitle = homeCourseTitle({ programme: labelSchool || programmeHint, className });
   if (

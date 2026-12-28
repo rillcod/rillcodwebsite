@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { NextRequest, NextResponse } from 'next/server';
 import { isId } from '@/lib/academic/own-plan';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
@@ -8,7 +9,7 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { nextStep, readProgress, TEAM_KINDS } from '@/lib/teams/teams';
 import { isReady } from '@/lib/teams/team-work';
-import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, type TeamRoom } from '@/lib/teams/term-teams';
+import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, classNow, type TeamRoom } from '@/lib/teams/term-teams';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -56,12 +57,13 @@ async function overview() {
   ]);
   if (learners.error) throw learners.error;
   if (groups.error) throw groups.error;
+  const here = await onlyHere(db, learners.data ?? []);
   return reply({ data: rooms.map((room) => {
     const teams = (groups.data ?? []).filter((team) => team.class_id === room.id && team.term_id === (room.academic_terms?.id ?? null)).map((team) => readProgress(team.progress));
     const last = teams.length ? teams.reduce((low, team) => (team.done.length < low.done.length ? team : low)) : null;
     const steps = teams.reduce((sum, team) => sum + TEAM_KINDS[team.kind].steps.length, 0);
     return {
-      id: room.id, name: room.name, school: room.schools?.name ?? '', mine: room.teacher_id === me.id, learners: (learners.data ?? []).filter((one) => one.class_id === room.id).length,
+      id: room.id, name: room.name, school: room.schools?.name ?? '', mine: room.teacher_id === me.id, learners: here.filter((one: any) => one.class_id === room.id).length,
       teams: teams.length, percent: steps ? Math.round((teams.reduce((sum, team) => sum + team.done.length, 0) / steps) * 100) : 0, next: last ? nextStep(last) : null, ready: teams.filter(isReady).length,
     };
   }).filter((room) => room.learners > 0).sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.teams > 0) - Number(a.teams > 0) || a.name.localeCompare(b.name, 'en', { numeric: true })) });
@@ -87,20 +89,20 @@ export async function GET(req: NextRequest) {
     }
     const [groups, learners, term, lessons] = await Promise.all([
       inTerm(db.from('project_groups').select('id, name, progress, project_group_members(student_id, joined_at, portal_users!project_group_members_student_id_fkey(full_name, grade, is_active, is_deleted))').eq('class_id', room.id), room.term_id).order('name'),
-      db.from('portal_users').select('id, full_name, grade').eq('class_id', room.id).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false'),
+      classNow(db, room.id),
       room.term_id ? db.from('academic_terms').select('term_label').eq('id', room.term_id).maybeSingle() : { data: null, error: null },
       classLessons(db, room.id, room.term_id),
     ]);
-    for (const result of [groups, learners, term]) if (result.error) throw result.error;
+    for (const result of [groups, term]) if (result.error) throw result.error;
     const [now, away] = await Promise.all([
-      teamsOf(db, learners.data.map((one: { id: string }) => one.id), room.term_id),
+      teamsOf(db, learners.map((one) => one.id), room.term_id),
       // Without the register the teams still show; everyone simply has a role.
       catchingUp(db, groups.data.flatMap((team: any) => team.project_group_members.map((one: any) => one.student_id))).catch((error) => { console.error('[teams] register', error); return new Set<string>(); }),
     ]);
     return reply({ data: {
       term: term.data?.term_label ?? '', lessons,
-      waiting: learners.data.filter((one: { id: string }) => !now.has(one.id)).length,
-      people: learners.data.map((one: Person) => ({ id: one.id, name: one.full_name ?? 'Learner', grade: one.grade, waiting: !now.has(one.id) })).sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)),
+      waiting: learners.filter((one) => !now.has(one.id)).length,
+      people: learners.map((one) => ({ id: one.id, name: one.full_name ?? 'Learner', grade: one.grade, waiting: !now.has(one.id) })).sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)),
       teams: groups.data.map((team: any) => ({
         id: team.id, name: team.name, progress: readProgress(team.progress), path: `/my-team/${teamLink(team.id)}`,
         members: team.project_group_members.filter(stillHere).sort((a: any, b: any) => a.joined_at.localeCompare(b.joined_at) || a.student_id.localeCompare(b.student_id)).map((one: any) => ({ id: one.student_id, name: one.portal_users?.full_name ?? 'Learner', grade: one.portal_users?.grade ?? null, away: away.has(one.student_id) })),

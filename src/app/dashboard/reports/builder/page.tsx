@@ -90,7 +90,7 @@ import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@
 import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, formatHostTotalWithPercent, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildSmartStudentRemarks, teacherFacts, teacherPoints, type SmartRemarksInput } from '@/lib/reports/smart-remarks';
+import { buildSmartStudentRemarks, draftNoLongerFits, remarkBand, teacherFacts, teacherPoints, type AutoDraft, type SmartRemarksInput } from '@/lib/reports/smart-remarks';
 import { habitWordChoices, habitWordsFromScores } from '@/lib/reports/learning-habits';
 import { attendanceRate } from '@/lib/attendance/policy';
 import { convertPapers, recallSplit, rememberSplit, splitFromPreset, splitOfClass } from '@/lib/reports/mark-split';
@@ -2993,12 +2993,15 @@ function ReportBuilderInner() {
     });
 
     // Preemptive AI Narrative Generation
+    // The first mark typed gives a low total. Words written then must not stay when the rest go in.
+    const autoDraft = useRef<AutoDraft | null>(null);
     useEffect(() => {
         if (step !== 'edit' || !selectedStudent || loading || saving || generating) return;
 
         // Only run if either field needs drafting
-        const needsStrengths = !form.key_strengths.trim();
-        const needsGrowth = !form.areas_for_growth.trim();
+        const stale = (field: 'key_strengths' | 'areas_for_growth', words: string) => draftNoLongerFits(autoDraft.current, selectedStudent.id, field, words, overallScore);
+        const needsStrengths = !form.key_strengths.trim() || stale('key_strengths', form.key_strengths);
+        const needsGrowth = !form.areas_for_growth.trim() || stale('areas_for_growth', form.areas_for_growth);
 
         if (!needsStrengths && !needsGrowth) return;
 
@@ -3009,6 +3012,23 @@ function ReportBuilderInner() {
         const triggerPreemptiveAI = async () => {
             // Set by every move to another learner, so a late answer is dropped.
             const startedFor = selectionVersion.current;
+            const replacing = { key_strengths: form.key_strengths, areas_for_growth: form.areas_for_growth };
+            const band = remarkBand(overallScore);
+            const ready = readyWords();
+            /** Fills only what is still empty, or still the words being replaced. A teacher's own words stay. */
+            const put = (strengths: string, growth: string) => {
+                const kept = autoDraft.current?.studentId === selectedStudent.id ? autoDraft.current : null;
+                autoDraft.current = {
+                    studentId: selectedStudent.id,
+                    key_strengths: needsStrengths ? { words: strengths, band } : kept?.key_strengths,
+                    areas_for_growth: needsGrowth ? { words: growth, band } : kept?.areas_for_growth,
+                };
+                setForm((f) => ({
+                    ...f,
+                    ...(needsStrengths && (!f.key_strengths.trim() || f.key_strengths === replacing.key_strengths) ? { key_strengths: strengths } : {}),
+                    ...(needsGrowth && (!f.areas_for_growth.trim() || f.areas_for_growth === replacing.areas_for_growth) ? { areas_for_growth: growth } : {}),
+                }));
+            };
             try {
                 setGenerating(needsStrengths ? 'key_strengths' : 'areas_for_growth');
                 const res = await apiFetch('/api/ai/generate', {
@@ -3025,24 +3045,15 @@ function ReportBuilderInner() {
                     const rawStrengths = aiData.key_strengths || '';
                     const rawGrowth = aiData.areas_for_growth || '';
 
-                    setForm(f => {
-                        const updates: Partial<typeof f> = {};
-                        if (needsStrengths && !f.key_strengths.trim() && rawStrengths) {
-                            updates.key_strengths = compactStrengthText(limitStudentNameMentions(rawStrengths, f.student_name));
-                        }
-                        if (needsGrowth && !f.areas_for_growth.trim() && rawGrowth) {
-                            updates.areas_for_growth = compactGrowthText(limitStudentNameMentions(rawGrowth, f.student_name));
-                        }
-                        return { ...f, ...updates };
-                    });
+                    put(
+                        rawStrengths ? compactStrengthText(limitStudentNameMentions(rawStrengths, form.student_name)) : ready.key_strengths,
+                        rawGrowth ? compactGrowthText(limitStudentNameMentions(rawGrowth, form.student_name)) : ready.areas_for_growth,
+                    );
                 }
             } catch (err) {
                 console.error('Preemptive AI comment generation failed', err);
                 // With the writer away, the ready words still fit this learner's marks.
-                if (startedFor === selectionVersion.current) {
-                    const ready = readyWords();
-                    setForm(f => ({ ...f, key_strengths: f.key_strengths.trim() ? f.key_strengths : ready.key_strengths, areas_for_growth: f.areas_for_growth.trim() ? f.areas_for_growth : ready.areas_for_growth }));
-                }
+                if (startedFor === selectionVersion.current) put(ready.key_strengths, ready.areas_for_growth);
             } finally {
                 if (startedFor === selectionVersion.current) setGenerating(null);
             }
@@ -3050,7 +3061,7 @@ function ReportBuilderInner() {
 
         const timer = setTimeout(triggerPreemptiveAI, 1500);
         return () => clearTimeout(timer);
-    }, [selectedStudent?.id, step, form.theory_score, form.practical_score, form.classwork_score, form.assessment_score, form.attendance_score, form.participation_score, overallScore, overallGradeLetter]);
+    }, [selectedStudent?.id, step, form.theory_score, form.practical_score, form.classwork_score, form.assessment_score, form.attendance_score, form.participation_score, overallScore, overallGradeLetter, generating]);
 
     const returnToResultsHref = useMemo(() => {
         const p = new URLSearchParams();

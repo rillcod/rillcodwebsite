@@ -14,6 +14,7 @@ export function JoinPage({ code }: { code: string }) {
   const [child, setChild] = useState('');
   const [parent, setParent] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -30,7 +31,7 @@ export function JoinPage({ code }: { code: string }) {
 
   const send = async () => {
     setBusy(true); setProblem('');
-    try { setAnswer(await ask({ child, parent, phone })); } catch (cause) { setProblem((cause as Error).message); } finally { setBusy(false); }
+    try { setAnswer(await ask({ child, parent, phone, email })); } catch (cause) { setProblem((cause as Error).message); } finally { setBusy(false); }
   };
   const card = 'space-y-4 rounded-3xl border border-border bg-card p-5';
 
@@ -69,9 +70,10 @@ export function JoinPage({ code }: { code: string }) {
             <label className="block font-semibold">Your child’s first name and surname<input className={FIELD} value={child} autoComplete="off" onChange={(event) => setChild(event.target.value)} /></label>
             <label className="block font-semibold">Your name<input className={FIELD} value={parent} autoComplete="name" onChange={(event) => setParent(event.target.value)} /></label>
             <label className="block font-semibold">Your WhatsApp number<input className={FIELD} type="tel" inputMode="tel" autoComplete="tel" value={phone} placeholder="0803 123 4567" onChange={(event) => setPhone(event.target.value)} /></label>
+            <label className="block font-semibold">Your email<input className={FIELD} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} placeholder="If you have one" onChange={(event) => setEmail(event.target.value)} /></label>
             {problem && <p role="alert" className="text-destructive">{problem}</p>}
             <button type="submit" disabled={busy || !child.trim() || !parent.trim() || !phone.trim()} className={`${MAIN_BUTTON} w-full`}>{busy ? 'Sending…' : 'Continue'}</button>
-            <p className="text-sm text-muted-foreground">Only Rillcod and your child’s teacher will use this number.</p>
+            <p className="text-sm text-muted-foreground">Only Rillcod and your child’s teacher will use your number and email.</p>
           </form>
         )}
       </div>

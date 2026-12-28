@@ -2,6 +2,7 @@
 
 import { printWhenReady } from '@/lib/print/print-document';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { billTerm, termName, termsOf, thisTerm } from '@/lib/finance/invoice-term';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -76,6 +77,8 @@ interface InvoiceRow {
   reminder_2_sent_at?: string | null;
   reminder_3_sent_at?: string | null;
   proof_count?: number;
+  /** Money from another term that already pays this invoice. */
+  from_credit?: number;
   metadata?: {
     academic_year?: number | string;
     term_number?: number | string;
@@ -159,6 +162,11 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'partial' | 'paid' | 'overdue' | 'overpaid'>('all');
   const [streamFilter, setStreamFilter] = useState<'all' | FinanceStream>('all');
+  // One term at a time. A link can name the term; a search looks in every term.
+  const [term, setTerm] = useState(() => {
+    const year = String(searchParams.get(FINANCE_ACADEMIC_YEAR_PARAM) ?? '').slice(0, 4), n = searchParams.get(FINANCE_TERM_NUMBER_PARAM);
+    return /^\d{4}$/.test(year) && /^[123]$/.test(n ?? '') ? `${year}-${n}` : thisTerm();
+  });
   const [showForm, setShowForm] = useState(false);
   const [showGeneratorChoice, setShowGeneratorChoice] = useState(false);
   const [showSchoolGenerator, setShowSchoolGenerator] = useState(false);
@@ -671,9 +679,17 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id]);
 
+  const terms = useMemo(() => termsOf(invoices), [invoices]);
+  const ofTerm = useMemo(() => invoices.filter((inv) => term === 'all' || billTerm(inv) === term), [invoices, term]);
+  /** Unpaid bills of the terms before this one, so they are seen without being mixed in. */
+  const before = useMemo(() => {
+    const list = term === 'all' ? [] : invoices.filter((inv) => (billTerm(inv) ?? '') < term && !['cancelled', 'void', 'draft', 'paid'].includes(String(inv.status || '').toLowerCase()) && invoiceOutstandingAmount(inv as any) > 0.01);
+    return { count: list.length, sum: list.reduce((n, inv) => n + invoiceOutstandingAmount(inv as any), 0) };
+  }, [invoices, term]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return invoices
+    return (q ? invoices : ofTerm)
       .map((inv) => ({
         ...inv,
         stream: classifyInvoiceStream({
@@ -700,7 +716,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
         }
         if (statusFilter === 'overpaid') return invoiceOverpaidAmount(inv as any) > 0;
         // "open" = anything still collectible, overdue included.
-        return ['sent', 'draft', 'overdue', 'partially_paid'].includes(inv.status);
+        return ['sent', 'draft', 'overdue', 'partially_paid'].includes(inv.status) && (inv.status === 'draft' || invoiceOutstandingAmount(inv as any) > 0.01);
       })
       .filter((inv) => {
         if (!q) return true;
@@ -712,7 +728,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
           (inv.resolved_recipient?.email || '').toLowerCase().includes(q)
         );
       });
-  }, [invoices, search, statusFilter, streamFilter]);
+  }, [invoices, ofTerm, search, statusFilter, streamFilter]);
 
   const ledgerMetrics = useMemo(() => {
     let totalBilled = 0;
@@ -721,7 +737,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
     let totalOverpaid = 0;
     let overpaidCount = 0;
     let partialCount = 0;
-    for (const inv of invoices) {
+    for (const inv of ofTerm) {
       if (['cancelled', 'void'].includes(String(inv.status || '').toLowerCase())) continue;
       if (streamFilter !== 'all') {
         const s = classifyInvoiceStream({
@@ -747,7 +763,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
       }
     }
     return { totalBilled, totalPaid, totalOutstanding, totalOverpaid, overpaidCount, partialCount };
-  }, [invoices, streamFilter]);
+  }, [ofTerm, streamFilter]);
 
   return (
     <div className="space-y-4">
@@ -808,9 +824,10 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
                   return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
                 };
-                const headers = ['Invoice #', 'Stream', 'Status', 'Payer / School', 'Contact Email', 'Amount', 'Paid', 'Remaining', 'Currency', 'Issued', 'Due'];
+                const headers = ['Invoice #', 'Term', 'Stream', 'Status', 'Payer / School', 'Contact Email', 'Amount', 'Paid', 'Remaining', 'Currency', 'Issued', 'Due'];
                 const rows = filtered.map((inv) => [
                   esc(inv.invoice_number),
+                  esc(billTerm(inv) ? termName(billTerm(inv)!) : ''),
                   esc(streamLabel(inv.stream)),
                   esc(inv.status),
                   esc(inv.schools?.name || inv.portal_users?.full_name || '—'),
@@ -849,23 +866,28 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Term" value={term} onChange={(e) => { setTerm(e.target.value); setSearch(''); }} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground sm:w-auto">
+            {terms.some((t) => t.key === term) || term === 'all' ? null : <option value={term}>{termName(term)}</option>}
+            {terms.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+            <option value="all">All terms together</option>
+          </select>
           <div className="flex items-center overflow-x-auto border border-border rounded-xl p-0.5 bg-muted/30 text-xs max-w-full scrollbar-hide">
             {(['all', 'open', 'partial', 'overdue', 'paid', 'overpaid'] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setStatusFilter(s)}
-                className={`shrink-0 px-3 py-1.5 rounded-lg font-bold capitalize transition-colors ${
+                className={`shrink-0 px-3 py-1.5 rounded-lg font-bold transition-colors ${
                   statusFilter === s
                     ? 'bg-card text-foreground shadow-sm border border-border'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {s === 'overpaid' && ledgerMetrics.overpaidCount > 0
-                  ? `Overpaid (${ledgerMetrics.overpaidCount})`
+                  ? `Paid too much (${ledgerMetrics.overpaidCount})`
                   : s === 'partial' && ledgerMetrics.partialCount > 0
-                  ? `Partial (${ledgerMetrics.partialCount})`
-                  : s}
+                  ? `Part paid (${ledgerMetrics.partialCount})`
+                  : { all: 'All', open: 'Not fully paid', partial: 'Part paid', overdue: 'Late', paid: 'Paid', overpaid: 'Paid too much' }[s]}
               </button>
             ))}
           </div>
@@ -883,7 +905,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  {s === 'all' ? 'All Streams' : streamLabel(s)}
+                  {s === 'all' ? 'All payers' : streamLabel(s)}
                 </button>
               ))}
             </div>
@@ -895,15 +917,15 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
       {!loading && invoices.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl border border-border bg-card/60 p-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Total Billed</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Billed</p>
             <p className="text-base font-black text-foreground mt-0.5">{formatMoney(ledgerMetrics.totalBilled, 'NGN')}</p>
           </div>
           <div className="rounded-xl border border-border bg-card/60 p-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Total Received</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Received</p>
             <p className="text-base font-black text-emerald-700 dark:text-emerald-300 mt-0.5">{formatMoney(ledgerMetrics.totalPaid, 'NGN')}</p>
           </div>
           <div className="rounded-xl border border-border bg-card/60 p-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Outstanding Due</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Still to be paid</p>
             <p className="text-base font-black text-amber-700 dark:text-amber-300 mt-0.5">{formatMoney(ledgerMetrics.totalOutstanding, 'NGN')}</p>
           </div>
           <button
@@ -916,17 +938,24 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
             }`}
           >
             <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
-              Overpaid / School Credit
+              Paid too much
             </p>
             <p className="text-base font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
               +{formatMoney(ledgerMetrics.totalOverpaid, 'NGN')}
             </p>
             <p className="text-[10px] text-muted-foreground mt-0.5">
               {ledgerMetrics.overpaidCount > 0
-                ? `${ledgerMetrics.overpaidCount} invoice(s) with credit · click to filter`
-                : 'Overpayments auto-captured here'}
+                ? `On ${ledgerMetrics.overpaidCount} invoice${ledgerMetrics.overpaidCount === 1 ? '' : 's'}. Tap to see.`
+                : 'Nothing extra'}
             </p>
           </button>
+        </div>
+      )}
+
+      {!loading && before.count > 0 && !search.trim() && (
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p><b>{formatMoney(before.sum, 'NGN')}</b> is still unpaid on {before.count} invoice{before.count === 1 ? '' : 's'} from earlier terms. It is not counted above.</p>
+          <button type="button" onClick={() => { setTerm('all'); setStatusFilter('open'); }} className="min-h-11 shrink-0 text-left font-semibold text-primary">See them</button>
         </div>
       )}
 
@@ -937,7 +966,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
       ) : filtered.length === 0 ? (
         <div className="border border-dashed border-border rounded-xl p-10 text-center">
           <DocumentTextIcon className="w-10 h-10 mx-auto text-muted-foreground/40" />
-          <p className="text-sm font-bold text-foreground mt-2">No invoices found</p>
+          <p className="text-sm font-bold text-foreground mt-2">{search.trim() || term === 'all' ? 'No invoices found' : `No invoices here for ${termName(term)}`}</p>
           <p className="text-xs text-muted-foreground mt-1">
             {canCreateInvoices ? 'Create an invoice above. Term invoices include automatic reminders and collections.' : 'No invoices are available in your permitted scope.'}
           </p>
@@ -984,20 +1013,9 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                           {diag.urgencyLabel}
                         </span>
                       )}
-                      {inv.stream === 'school' && inv.billing_cycle_id ? (
-                        (() => {
-                          const session =
-                            inv.metadata?.term_label
-                            || (inv.metadata?.term_number != null && inv.metadata?.academic_year != null
-                              ? schoolSessionDisplay(String(inv.metadata.academic_year), String(inv.metadata.term_number))
-                              : null);
-                          return (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-primary/30 bg-primary/10 text-primary">
-                              {session ? `Term billing · ${session}` : 'Term billing'}
-                            </span>
-                          );
-                        })()
-                      ) : null}
+                      {billTerm(inv) && (
+                        <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{termName(billTerm(inv)!)}</span>
+                      )}
                       {academicCoverageLabel(inv) && (
                         <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-400">
                           {academicCoverageLabel(inv)}
@@ -1056,6 +1074,11 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                       {diag.remaining > 0.01 && diag.paid > 0 && (
                         <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
                           Remaining {formatMoney(diag.remaining, inv.currency)}
+                        </span>
+                      )}
+                      {Number(inv.from_credit) > 0 && (
+                        <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                          {invoiceOutstandingAmount(inv as any) <= 0.01 ? 'Paid' : `${formatMoney(Number(inv.from_credit), inv.currency)} paid`} with money the school paid before
                         </span>
                       )}
                       {diag.overpaid > 0 && (

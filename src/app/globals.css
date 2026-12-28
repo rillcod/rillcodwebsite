@@ -238,15 +238,6 @@
       z-index: 60;
     }
 
-    :is(.app-shell-scroll, main.fixed) :has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)) {
-      transform: none !important;
-      filter: none !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      will-change: auto !important;
-      contain: none !important;
-    }
-
     /* Any dashboard fixed overlay that isn't portaled yet. */
     .app-fixed-overlay {
       z-index: 120 !important;
@@ -405,10 +396,25 @@
     pointer-events: none !important;
   }
 
+  :is(.app-shell-scroll, main.fixed) :has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)) {
+    transform: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    will-change: auto !important;
+    contain: none !important;
+  }
+
+  /* On a computer the top bar must not lie over an open window either. */
+  .app-shell-scroll:has([class~="fixed"][class*="inset-0"]:not([class*="pointer-events-none"]):not([class*="translate-x-full"]):not(.hidden):not(.invisible)) > header {
+    z-index: 0 !important;
+  }
+
   .app-page-main {
     /* Opacity only — a lingering transform here traps every position:fixed
-       descendant inside the scroll shell (modals open at the bottom of the page). */
-    animation: app-page-enter var(--duration-fast) var(--ease-out-expo) both;
+       descendant inside the scroll shell (modals open at the bottom of the page).
+       It must also end: an animation that is kept on holds every window under the top bar. */
+    animation: app-page-enter var(--duration-fast) var(--ease-out-expo) backwards;
   }
 
   @keyframes app-page-enter {

@@ -329,7 +329,7 @@ function transformStatsForAdmin(stats: any) {
     { label: 'Approved Schools', value: stats.activeSchools || stats.totalSchools || 0, icon: BuildingOfficeIcon, gradient: 'from-primary to-primary' },
     { label: 'School Accounts', value: stats.totalPartners || 0, icon: ShieldCheckIcon, gradient: 'from-primary to-primary' },
     { label: 'Active Teachers', value: stats.totalTeachers || 0, icon: AcademicCapIcon, gradient: 'from-primary to-primary' },
-    { label: 'Active Students', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary' },
+    { label: stats.studentsToCheck ? `Students here this year. ${stats.studentsToCheck} not checked yet` : 'Students here this year', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary' },
     { label: 'Graded Results', value: stats.totalGraded || 0, icon: ChartBarIcon, gradient: 'from-primary to-primary' },
   ];
 }
@@ -338,7 +338,7 @@ function transformStatsForTeacher(stats: any) {
   if (!stats) return [];
   return [
     { label: 'My Classes', value: stats.classes || 0, icon: BookOpenIcon, gradient: 'from-primary to-primary', href: '/dashboard/classes' },
-    { label: 'Students', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary', href: '/dashboard/students' },
+    { label: stats.studentsToCheck ? `Students here. ${stats.studentsToCheck} not checked yet` : 'Students here this year', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary', href: '/dashboard/students' },
     { label: 'To mark', value: stats.pendingGrading || 0, icon: ClipboardDocumentListIcon, gradient: 'from-primary to-primary', href: '/dashboard/grades' },
   ];
 }

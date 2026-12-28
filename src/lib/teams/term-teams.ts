@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import 'server-only';
 import { schemeCoverage, schemeWeeks, taughtWeeks } from '@/lib/academic/term-scheme';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
@@ -17,6 +18,13 @@ export const inTerm = (query: any, term: string | null, column = 'term_id') => (
 
 const LEARNER = 'id, full_name, grade, class_id';
 const present = (query: any) => query.eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false');
+
+/** The learners of a class who are here this year. Last year's list never fills a team. */
+export async function classNow(db: any, classId: string): Promise<{ id: string; full_name: string | null; grade: string | null; class_id: string }[]> {
+  const { data, error } = await present(db.from('portal_users').select(LEARNER).eq('class_id', classId));
+  if (error) throw error;
+  return onlyHere(db, data);
+}
 
 /** A learner who has left keeps their record, but the team goes on without them. */
 export const stillHere = (one: { portal_users?: { is_active?: boolean | null; is_deleted?: boolean | null } | null }) => !!one.portal_users?.is_active && !one.portal_users.is_deleted;
@@ -75,13 +83,12 @@ async function joinLonely(db: any, groups: any[]): Promise<void> {
 /** Gives a team to every learner of the class who has none. Returns how many were placed. */
 export async function placeClass(db: any, room: TeamRoom, options: { size?: number; by?: string | null } = {}): Promise<number> {
   const [learners, groups] = await Promise.all([
-    present(db.from('portal_users').select(LEARNER).eq('class_id', room.id)),
+    classNow(db, room.id),
     inTerm(db.from('project_groups').select('id, name, progress, project_group_members(id, student_id, portal_users!project_group_members_student_id_fkey(is_active, is_deleted))').eq('class_id', room.id), room.term_id),
   ]);
-  if (learners.error) throw learners.error;
   if (groups.error) throw groups.error;
-  const now = await teamsOf(db, learners.data.map((one: Teammate) => one.id), room.term_id);
-  const waiting = (learners.data as Teammate[]).filter((one) => !now.has(one.id));
+  const now = await teamsOf(db, learners.map((one) => one.id), room.term_id);
+  const waiting = (learners as Teammate[]).filter((one) => !now.has(one.id));
   // A new learner goes to the smallest team first, so nobody is moved when somebody is coming.
   if (!waiting.length) { await joinLonely(db, groups.data); return 0; }
   if (!groups.data.length && waiting.length < 2) return 0;

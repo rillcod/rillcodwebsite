@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/sync/student-parent-identity', () => ({ correctChildFromForm: vi.fn() }));
+vi.mock('@/lib/sync/student-parent-identity', () => ({ correctChildFromForm: vi.fn(), syncStudentIdentityAcrossStores: vi.fn() }));
 vi.mock('@/lib/parents/links', () => ({ isParentLinkConflict: () => false, syncExplicitParentStudentLink: vi.fn() }));
 vi.mock('@/lib/consent/lead-child-links', () => ({ upsertLeadChildLink: vi.fn() }));
 vi.mock('@/lib/audit/log', () => ({ logAudit: vi.fn() }));
@@ -51,4 +51,20 @@ it('closes a line only when the same parent already has the child', () => {
   expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'mum']]) })).toMatchObject([{ leadId: 'f', childIndex: 0, learnerId: 'ada', parentId: 'mum' }]);
   expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'other']]) })).toEqual([]);
   expect(linesToClose({ ...world, heldBy: new Map([['r-ada', 'mum']]), closed: new Set(['f:0']) })).toEqual([]);
+});
+
+describe('a name we copied badly from paper', () => {
+  const duke: Learner = { ...ada, full_name: 'Duke Deuson Eloghosa', grade: 'Basic 4', gender: 'male' };
+  const sent = { submitted_at: new Date().toISOString(), matched_parent_id: 'mum' };
+  const said = { child_name: 'Duke Delison', child_class: 'Basic 4', child_gender: 'male' };
+  it('joins when two names and the class fit and nobody else does', () => expect(find([form(sent, said)], duke)).toMatchObject([{ sure: true, misspelt: true }]));
+  it('asks when the class or gender is different, or staff did not make the account', () => {
+    expect(find([form(sent, { ...said, child_class: 'Basic 1' })], duke).some((f) => f.sure)).toBe(false);
+    expect(find([form(sent, { ...said, child_gender: 'female' })], duke).some((f) => f.sure)).toBe(false);
+    expect(find([form({ ...sent, matched_parent_id: null }, said)], duke).some((f) => f.sure)).toBe(false);
+  });
+  it('never takes a brother or sister with the same double surname', () => {
+    const zora = { ...duke, full_name: 'Kevwe-Madago Zora', gender: null };
+    expect(find([form(sent, { child_name: 'Kevwe-madago Amarachi Kendra', child_class: 'Basic 4' })], zora).some((f) => f.sure)).toBe(false);
+  });
 });

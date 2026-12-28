@@ -28,7 +28,8 @@ export function isSpecializedProgramRecord(
 }
 
 export type ReinstateActor = {
-  id: string;
+  /** Empty when the system moves a learner by itself. */
+  id: string | null;
   role: string;
 };
 
@@ -74,7 +75,7 @@ async function upsertRoster(
   cls: { id: string; term_id?: string | null; school_id?: string | null; program_id?: string | null },
   studentId: string,
   status: 'active' | 'withdrawn',
-  actorId: string,
+  actorId: string | null,
 ) {
   let lookup = (admin as any)
     .from('class_term_rosters')
@@ -86,8 +87,7 @@ async function upsertRoster(
   const { data: existing, error: lookupErr } = await lookup.maybeSingle();
   if (lookupErr?.code === '42P01') return;
   if (lookupErr) {
-    console.warn('[reinstate] roster lookup failed', lookupErr);
-    return;
+    throw new Error(`The class register could not be read: ${lookupErr.message}`);
   }
 
   const active = status === 'active';
@@ -112,7 +112,8 @@ async function upsertRoster(
         started_at: new Date().toISOString(),
         created_by: actorId,
       });
-  if (error && error.code !== '42P01') console.warn('[reinstate] roster upsert failed', error);
+  // A learner moved on their account but not on the register would be in two places at once.
+  if (error && error.code !== '42P01') throw new Error(`The class register was not saved: ${error.message}`);
 }
 
 async function besidePrograms(admin: SupabaseClient, studentId: string): Promise<string[]> {
@@ -133,7 +134,17 @@ export async function resyncClassCount(admin: SupabaseClient, classId: string) {
  * - portal_users.primary_teacher_id
  * - class_term_rosters active on dest / withdrawn on previous class
  */
-export async function reinstateStudentToClass(
+/** Doing it again is safe, so a register that could not be saved is tried once more and then said plainly. */
+export async function reinstateStudentToClass(admin: SupabaseClient, opts: ReinstateToClassOptions): Promise<ReinstateToClassResult> {
+  try {
+    return await placeInClass(admin, opts);
+  } catch (first) {
+    console.warn('[reinstate] trying again', (first as Error).message);
+    try { return await placeInClass(admin, opts); } catch (cause) { return { ok: false, code: 'UPDATE', error: (cause as Error).message }; }
+  }
+}
+
+async function placeInClass(
   admin: SupabaseClient,
   opts: ReinstateToClassOptions,
 ): Promise<ReinstateToClassResult> {

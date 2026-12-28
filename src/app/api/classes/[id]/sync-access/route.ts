@@ -4,7 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createEngagementAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { syncStudentAccessAndAllocation } from '@/lib/students/student-access-sync';
-import { classifyStudentSessionStatus } from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
 import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
@@ -67,45 +67,19 @@ export async function POST(
       : [];
 
     if (targetStudentIds.length === 0) {
-      const [{ data: directRows }, { data: rosterRows }] = await Promise.all([
-        admin
-          .from('portal_users')
-          .select('id, is_active, created_at, metadata, enrollment_type')
-          .eq('class_id', classId)
-          .eq('role', 'student')
-          .neq('is_active', false)
-          .or('is_deleted.is.null,is_deleted.eq.false'),
-        allRows((admin as any)
-          .from('class_term_rosters')
-          .select('student_id, status, term_id, started_at, reinstated_at, updated_at')
-          .eq('class_id', classId)),
-      ]);
+      const { data: directRows, error: directError } = await admin
+        .from('portal_users')
+        .select('id, class_id, is_active, created_at, metadata, enrollment_type')
+        .eq('class_id', classId)
+        .eq('role', 'student')
+        .neq('is_active', false)
+        .or('is_deleted.is.null,is_deleted.eq.false');
+      if (directError) throw new Error(directError.message);
+      const standings = await loadStandings(admin, directRows ?? []);
 
-      const classEnrollmentType = (cls as any)?.academic_offerings?.enrollment_type ?? null;
-      const latestRosterByStudent = new Map<string, any>();
-      for (const r of (rosterRows ?? []) as any[]) {
-        if (!r?.student_id) continue;
-        const prev = latestRosterByStudent.get(r.student_id);
-        const rMs = Date.parse(r.reinstated_at || r.updated_at || r.started_at || '') || 0;
-        const pMs = Date.parse(prev?.reinstated_at || prev?.updated_at || prev?.started_at || '') || 0;
-        if (!prev || rMs >= pMs) latestRosterByStudent.set(r.student_id, r);
-      }
-
-      // Only sync students currently placed in THIS class who are active and confirmed for the current session
-      // (never pull moved/historical students or silently confirm 3rd-term carryovers).
-      targetStudentIds = ((directRows ?? []) as any[])
-        .filter((row) => {
-          const ar = latestRosterByStudent.get(row.id) ?? null;
-          if (ar && ['withdrawn', 'ended', 'removed', 'completed'].includes(String(ar.status ?? '').toLowerCase())) {
-            return false;
-          }
-          const sessionStatus = classifyStudentSessionStatus(
-            { is_active: row.is_active, created_at: row.created_at ?? null, metadata: row.metadata ?? null, enrollment_type: row.enrollment_type ?? null },
-            ar ? { status: ar.status ?? null, term_id: ar.term_id ?? null, started_at: ar.reinstated_at ?? ar.started_at ?? null } : null,
-            { classEnrollmentType },
-          );
-          return sessionStatus === 'confirmed_current';
-        })
+      // Only learners here this year. Someone who left, or whom nobody has checked, is never let in quietly.
+      targetStudentIds = (directRows ?? [])
+        .filter((row) => standings.get(row.id) === 'confirmed_current')
         .map((row) => row.id);
     }
 

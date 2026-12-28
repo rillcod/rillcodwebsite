@@ -3,8 +3,8 @@ import { priceTerms } from './load-who-paid';
 import { whoPaidHtml } from './print-who-paid';
 import { isReceiptPhoto, receiptPhotoKey, schoolOfPhoto } from './receipt-photo';
 import { markWithFees, putPayment } from './record-payment';
-import { feeLink, readFeeLink } from '@/lib/practice/link';
-import { asksUs, feeFor, lineUp, mayRemind, owes, reminderWords, share, totals, watched, whoIsIt, type ListRow, type Member, type PriceTerms, type WhoPaidData } from './who-paid';
+import { feeLink, readFeeLink, phoneLink, readPhoneLink } from '@/lib/practice/link';
+import { allPayers, asksUs, claimIsFull, docReceipts, docsIntoList, feeFor, gradesOf, narrow, sayTo, lineUp, mayRemind, owes, proofOf, reminderWords, share, totals, watched, whoIsIt, type ListRow, type Member, type PriceTerms, type WhoPaidData } from './who-paid';
 
 vi.mock('server-only', () => ({}));
 const terms: PriceTerms = { how: 'receipt', fee: 20000, classPrices: { 'JSS 2': '15000' }, people: {}, keep: 0, pct: 70, online: false };
@@ -12,7 +12,7 @@ const m = (id: string, name: string, grade = 'Basic 4'): Member => ({ id, name, 
 const members = [m('1', 'Jotham Ikharo'), m('2', 'Ada Obi'), m('3', 'Bola Ade', 'JSS 2'), m('4', 'Chidi Eze')];
 const row = (uid: string, full_name: string, o: Partial<ListRow> = {}): ListRow => ({ uid, student_id: null, full_name, class_label: 'Basic 4', amount: 20000, receipt_no: uid, payment_date: '2026-10-05', on_system: false, ...o });
 const by = { name: 'Teacher One', on: '2026-10-06T09:00:00.000Z' };
-const page = (o: Partial<Parameters<typeof lineUp>[0]> = {}): WhoPaidData => ({ ...lineUp({ members, rows: [], terms, ...o }), schoolId: 's', schoolName: 'Hill <School>', term: { key: '2026-1', label: 'First Term 2026/2027', current: true }, choices: [], terms: o.terms ?? terms, termsFrom: 'saved', mayRecord: true, auto: null, sent: { list: [], invoices: 0 } });
+const page = (o: Partial<Parameters<typeof lineUp>[0]> = {}): WhoPaidData => ({ ...lineUp({ members, rows: [], terms, ...o }), schoolId: 's', schoolName: 'Hill <School>', term: { key: '2026-1', label: 'First Term 2026/2027', current: true }, choices: [], terms: o.terms ?? terms, termsFrom: 'saved', mayRecord: true, auto: null, bend: null, river: null, sent: { list: [], invoices: 0 } });
 
 describe('who has paid', () => {
   it('joins a name in another order, and asks when it is not certain', () => {
@@ -135,5 +135,97 @@ describe('reminders and paper', () => {
     const id = '2f8bbc82-2573-4cd9-9ddc-e3c46d910c64', link = feeLink(id, '2026-1');
     expect(readFeeLink(link)).toEqual({ learnerId: id, term: '2026-1' });
     expect(readFeeLink(`${link.slice(0, -2)}${link.endsWith('AA') ? 'BB' : 'AA'}`)).toBeNull();
+  });
+});
+
+describe('each term and each class by itself', () => {
+  const rooms = new Map([['c1', { teacher: 'Mr One', mine: true }], ['c2', { teacher: 'Mrs Two', mine: false }]]);
+  const two = [...members, { ...m('5', 'Ngozi Udo', 'JSS 1'), classId: 'c2', className: 'Hill · JSS 1-3' }];
+  it("keeps last session's learners apart until they are checked or pay", () => {
+    const list = members.map((x) => (x.id === '1' || x.id === '2' ? { ...x, unchecked: true as const } : x));
+    const data = page({ members: list, rows: [row('9', 'Ada Obi')] });
+    expect(data.waiting.map((p) => p.name)).toEqual(['Jotham Ikharo']);
+    expect(totals(data)).toMatchObject({ learners: 3, paid: 1, none: 2 });
+    expect(allPayers(data)).toHaveLength(4);
+  });
+  it('asks about a badly copied name and never decides it', () => {
+    const near = whoIsIt({ full_name: 'Ikhuru Jotham', student_id: null }, members);
+    expect(near.member).toBeNull();
+  });
+  it('notices a newer class on a receipt, never an older one', () => {
+    const people = (rows: ListRow[]) => page({ rows }).classes[0].people;
+    expect(people([row('9', 'Ada Obi', { class_label: 'Basic 5' })]).find((p) => p.id === '2')?.newGrade).toBe('Basic 5');
+    expect(people([row('9', 'Ada Obi', { class_label: 'Basic 3' })]).find((p) => p.id === '2')?.newGrade).toBeUndefined();
+  });
+  it('counts only the classes and grade chosen', () => {
+    const data = page({ members: two, rooms, rows: [row('9', 'Ngozi Udo'), row('8', 'Nobody Known')] });
+    expect(totals(narrow(data, { mine: true }))).toMatchObject({ learners: 4, paid: 0, received: 0 });
+    expect(totals(narrow(data, { klass: 'c2' }))).toMatchObject({ learners: 1, paid: 1, received: 20000 });
+    expect(gradesOf(data)).toEqual(['Basic 4', 'JSS 1', 'JSS 2']);
+    expect(narrow(data, { grade: 'JSS 2' }).classes.flatMap((c) => c.people.map((p) => p.name))).toEqual(['Bola Ade']);
+  });
+  it('tells a family its own child, class and what was seen', () => {
+    const words = reminderWords({ how: 'receipt', term: 'First Term', school: 'Hill' });
+    const one = page({ rows: [row('9', 'Ada Obi', { amount: 5000 })] }).classes[0].people.find((p) => p.id === '2')!;
+    const said = sayTo(words, one);
+    expect(said).toContain('Ada Obi in Basic 4');
+    expect(said).toContain('₦5,000');
+    expect(said).toContain('₦15,000 is still to come');
+    expect(said).not.toMatch(/[{}]|owe|debt|overdue|outstanding/i);
+    // Words saved before this change still work.
+    expect(sayTo('Hello, {child} is learning.', one)).toBe('Hello, Ada Obi is learning.');
+  });
+});
+
+describe('the billing document and the payment list are one', () => {
+  const doc = (id: string, receipt: string) => ({ id, receipt, date: '2026-10-07', amount: 20000 });
+  const find = (o: Parameters<typeof page>[0], id: string) => page(o).classes.flatMap((c) => c.people).find((p) => p.id === id)!;
+  it('shows a receipt written only in the billing document as paid', () => {
+    expect(find({ docs: [doc('2', '777')] }, '2')).toMatchObject({ state: 'paid', payments: [{ receipt: '777', inDoc: true }] });
+  });
+  it('never counts the same receipt twice, and says both agree', () => {
+    const one = find({ rows: [row('777', 'Ada Obi')], docs: [doc('2', '0777')] }, '2');
+    expect(one.payments).toHaveLength(1);
+    expect(proofOf(one.payments[0])).toBe('Billing document');
+  });
+  it('uses the document to tell whose badly copied name it is', () => {
+    expect(find({ rows: [row('777', 'Ikharu Jotham')], docs: [doc('1', '777')] }, '1').state).toBe('paid');
+  });
+  it('points out two different numbers for one learner', () => {
+    const one = find({ rows: [row('555', 'Ada Obi')], docs: [doc('2', '777')] }, '2');
+    expect(one.payments).toHaveLength(1);
+    expect(proofOf(one.payments[0])).toBe('Billing document says 777');
+  });
+  it('opens a phone list link for 30 minutes and for its own place only', () => {
+    const me = '11111111-1111-4111-8111-111111111111', room = '22222222-2222-4222-8222-222222222222', until = Date.parse('2026-12-28T10:30:00Z');
+    const token = phoneLink(me, { classId: room }, until);
+    expect(token.length).toBeLessThanOrEqual(90);
+    expect(readPhoneLink(token, until - 1000)).toEqual({ ownerId: me, classId: room, schoolId: null });
+    expect(readPhoneLink(token, until + 1000)).toBeNull();
+    expect(readPhoneLink(`${token.slice(0, -2)}AA`, until - 1000)).toBeNull();
+  });
+  it('knows when a parent sent only a photo', () => {
+    const c = { uid: 'sent-1', term: '2026-1', learner: '2', receipt: '', date: '', photo: 'x', on: '2026-12-01' };
+    expect([claimIsFull({ ...c, amount: 0 }), claimIsFull({ ...c, amount: 5000 })]).toEqual([false, true]);
+  });
+  it('puts document receipts in the one list, follows changes there, and never touches what a person wrote', () => {
+    const who = new Map([['1', { name: 'Jotham', classLabel: 'JSS 1' }], ['2', { name: 'Ada Obi', classLabel: 'Basic 3' }]]);
+    const first = docsIntoList([], [doc('2', '7')], who);
+    expect(first).toMatchObject([{ uid: 'doc-2', receipt_no: '7', class_label: 'Basic 3' }]);
+    const more = docsIntoList(first, [doc('2', '777')], who);
+    expect(more).toMatchObject([{ uid: 'doc-2', receipt_no: '777' }]);
+    expect(docsIntoList(more, [], who)).toEqual([]);
+    const written = [{ ...more[0], by: { name: 'Zainab', on: '2026-10-08' } }];
+    expect(docsIntoList(written, [doc('2', '999')], who)).toEqual(written);
+  });
+  it('fills a blank row, and clears only that when the document is cleared', () => {
+    const who = new Map([['2', { name: 'Ada Obi', classLabel: 'Basic 3' }]]);
+    const blank = [{ uid: 'a', student_id: '2', full_name: 'Ada Obi', class_label: 'Basic 3', amount: 20000, receipt_no: '', payment_date: '', on_system: true }];
+    const filled = docsIntoList(blank, [doc('2', '777')], who);
+    expect(filled).toMatchObject([{ uid: 'a', receipt_no: '777' }]);
+    expect(docsIntoList(filled, [], who)[0]).toMatchObject({ uid: 'a', receipt_no: '' });
+  });
+  it('does not read a price without a receipt as a payment', () => {
+    expect(docReceipts({ a: { receiptNo: '', amount: '20000' }, b: { receiptNo: '5' } }, 20000)).toEqual([{ id: 'b', receipt: '5', date: '', amount: 20000 }]);
   });
 });

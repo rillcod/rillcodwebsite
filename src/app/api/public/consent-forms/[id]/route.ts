@@ -133,13 +133,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const parentNumber = String(rawData.parent_whatsapp || '').trim();
   if ((parentEmail || parentNumber) && normalizedChildNames.length > 0) {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const sentBefore = (sb as any)
-      .from('form_leads')
-      .select('id, submitted_at, response_data')
-      .eq('form_id', id);
-    const { data: existingForContact } = await (parentEmail ? sentBefore.eq('email', parentEmail) : sentBefore.eq('response_data->>parent_whatsapp', parentNumber))
-      .gte('submitted_at', thirtyDaysAgo)
-      .limit(50);
+    // Looked for by the email and by the number: a parent may add the one they left out the first time.
+    const lookFor = (column: string, value: string) => (sb as any).from('form_leads').select('id, submitted_at, email, response_data').eq('form_id', id).eq(column, value).gte('submitted_at', thirtyDaysAgo).order('submitted_at', { ascending: false }).limit(50);
+    const found = await Promise.all([parentEmail ? lookFor('email', parentEmail) : null, parentNumber ? lookFor('response_data->>parent_whatsapp', parentNumber) : null]);
+    // Somebody else's email on the same number is a different parent, so it is a new form.
+    const existingForContact = [...new Map(found.flatMap((r) => r?.data ?? []).map((row: any) => [row.id, row])).values()].filter((row: any) => !parentEmail || !row.email || String(row.email).toLowerCase() === parentEmail) as any[];
     const alreadySubmittedNames = new Set<string>();
     for (const row of existingForContact ?? []) {
       const rd = (row?.response_data ?? {}) as Record<string, any>;
@@ -154,6 +152,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
     const allSubmittedAlreadyPresent = normalizedChildNames.every((nm) => alreadySubmittedNames.has(nm));
     if (allSubmittedAlreadyPresent) {
+      for (const row of existingForContact) {
+        const rd = (row.response_data ?? {}) as Record<string, any>;
+        const addEmail = parentEmail && !row.email && !rd.parent_email, addNumber = parentNumber && !rd.parent_whatsapp;
+        if (!addEmail && !addNumber) continue;
+        const { error } = await (sb as any).from('form_leads').update({ ...(addEmail && { email: parentEmail }), response_data: { ...rd, ...(addEmail && { parent_email: parentEmail }), ...(addNumber && { parent_whatsapp: parentNumber }) } }).eq('id', row.id);
+        if (error) { console.error('[consent-submit] the added contact was not saved', error); return NextResponse.json({ error: 'We could not save that just now. Please try again.' }, { status: 500 }); }
+      }
       return NextResponse.json({
         success: true,
         duplicate: true,
@@ -188,7 +193,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       school_id: form.school_id ?? null,
       matched_school_id,
       child_current_school: child_current_school?.trim() || null,
-      email: email?.trim() || null,
+      email: parentEmail || null,
       response_data: enrichedResponseData,
       match_status:       'new_prospect',
     })

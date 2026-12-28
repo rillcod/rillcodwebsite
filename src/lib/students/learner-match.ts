@@ -30,6 +30,29 @@ export function oneSlip(a: string, b: string): boolean {
   return swapped || a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
 }
 
+/** Two spellings of one word, as when a name is copied from handwriting: Delison and Deuson, Onyenze and Orgenze. */
+export function misread(a: string, b: string): boolean {
+  if (oneSlip(a, b)) return true;
+  if (Math.min(a.length, b.length) < 6 || Math.abs(a.length - b.length) > 2) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] <= 2;
+}
+
+/** How many names of the child on the form are on our learner too. A double surname like Kevwe-Madago is one name. */
+export function sharedNames(formName: string, ourName: string | null | undefined): number {
+  const left = nameWords(ourName);
+  return formName.split(/\s+/).filter((part) => nameWords(part).filter((word) => {
+    const at = left.findIndex((w) => misread(word, w));
+    if (at >= 0) left.splice(at, 1);
+    return at >= 0;
+  }).length > 0).length;
+}
+
 /** Pairs every word of the shorter name with its own word in the longer one. */
 function pairUp(a: string[], b: string[]): { paired: number; short: number; slips: number; initials: number } {
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];

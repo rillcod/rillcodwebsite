@@ -6,6 +6,8 @@
  *
  * Admin only: it adds up every school's money.
  */
+import { withRiver } from '@/lib/finance/load-river';
+import { stillWithUs } from '@/lib/academic/standing';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -108,7 +110,7 @@ export async function GET(req: NextRequest) {
     allRows(
       db
         .from('finance_workspace_records')
-        .select('id, school_id, row_count')
+        .select('id, school_id, kind, row_count, payload')
         .in('kind', ['sbs_register', 'manual_receipts'])
         .eq('academic_year', term.academic_year.slice(0, 4))
         .eq('term_number', String(term.term_number))
@@ -132,7 +134,7 @@ export async function GET(req: NextRequest) {
   }
 
   const learnersBySchool = new Map<string, number>();
-  for (const l of (learners as any).data ?? []) {
+  for (const l of await stillWithUs<any>(db, (learners as any).data ?? [])) {
     learnersBySchool.set(l.school_id, (learnersBySchool.get(l.school_id) ?? 0) + 1);
   }
 
@@ -140,7 +142,9 @@ export async function GET(req: NextRequest) {
   const registerBySchool = new Map<string, number>();
   for (const r of (registers as any).data ?? []) {
     if (r.school_id) {
-      registerBySchool.set(r.school_id, Math.max(registerBySchool.get(r.school_id) ?? 0, Number(r.row_count) || 0));
+      // The documents write the price beside every learner. Only one with a receipt has paid.
+      const paid = r.kind === 'manual_receipts' ? Object.values(r.payload ?? {}).filter((v: any) => String(v?.receiptNo ?? '').trim()).length : Number(r.row_count) || 0;
+      registerBySchool.set(r.school_id, Math.max(registerBySchool.get(r.school_id) ?? 0, paid));
     }
   }
 
@@ -153,7 +157,7 @@ export async function GET(req: NextRequest) {
     schools: partners,
     learnersBySchool,
     registerBySchool,
-    invoices: ((invoices as any).data ?? []) as CheckInvoice[],
+    invoices: (await withRiver<any>(db, (invoices as any).data ?? [])) as CheckInvoice[],
   });
   const targets = targetsFor(term.academic_year, term.term_number, parseTargets((saved as any).data?.value));
   const owners = (met as any).data ?? [];

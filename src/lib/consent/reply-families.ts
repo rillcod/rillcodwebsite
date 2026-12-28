@@ -3,7 +3,7 @@ import { placeLearner } from '@/lib/classes/place-learner';
 import type { PromotionClassRow } from '@/lib/classes/class-promotion';
 import { formFamilies, type Learner, type Lead, type Parent } from '@/lib/parents/form-families';
 import { startingPoint, type StartAnswers, type StartingPoint } from '@/lib/consent/starting-point';
-import { nameWords, rankLearners } from '@/lib/students/learner-match';
+import { nameWords, rankLearners, sharedNames } from '@/lib/students/learner-match';
 
 /**
  * Every child on a form who has not reached their place yet, with the one thing left to do.
@@ -55,7 +55,10 @@ export function waitingChildren(world: World, classes: PromotionClassRow[], scho
       const today = childToday(child, lead.submitted_at);
       const { grade } = today;
       const pool = (bySchool.get(schoolId) ?? []).filter((l) => !world.refused.has(`${lead.id}:${l.id}`));
-      const looksLike = rankLearners(child.name, pool, { phone: String(rd.parent_whatsapp ?? '') }).filter((m) => m.level !== 'maybe').slice(0, 4).map(({ learner }) => ({
+      const ranked = rankLearners(child.name, pool, { phone: String(rd.parent_whatsapp ?? '') }).filter((m) => m.level !== 'maybe').map((m) => m.learner);
+      // Names copied badly from paper still look like the child.
+      const near = pool.filter((l) => !ranked.includes(l) && sharedNames(child.name, l.full_name) >= 2);
+      const looksLike = [...ranked, ...near].slice(0, 4).map((learner) => ({
         id: learner.id, name: learner.full_name ?? '', grade: learner.grade ?? null, classId: learner.class_id ?? null, className: className.get(learner.class_id ?? '') ?? null,
         heldBy: parentName.get(world.heldBy.get(learner.rowId) ?? '') ?? null,
         shouldBe: isBehind(today, learner.grade) ? grade : null,

@@ -112,7 +112,7 @@ export function billedLearners(inv: CheckInvoice, onClassLists: number): number 
 }
 
 /** Money taken off a bill because it had already been paid, such as a deposit. */
-function paidEarlier(inv: CheckInvoice): number {
+export function paidEarlier(inv: CheckInvoice): number {
   return itemsOf(inv)
     .filter((i) => Number(i.total) < 0 && /deposit|previous.*pay/i.test(String(i.description ?? '')))
     .reduce((n, i) => n + Math.abs(Number(i.total)), 0);

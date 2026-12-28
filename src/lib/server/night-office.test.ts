@@ -19,6 +19,14 @@ describe('empty classes put themselves away', () => {
     expect(names('2027-01-21')).toEqual([]);
     expect(names('2027-01-22')).toEqual(['empty']);
   });
+  it('puts away in the holiday what already stood empty for two weeks of the term that ended', () => {
+    expect(names('2026-12-28', { register: [left('empty', 'a', '2026-11-23'), base.register[1]] })).toEqual(['empty']);
+    expect(names('2026-12-28', { register: [left('empty', 'a', '2026-12-10'), base.register[1]] })).toEqual([]);
+  });
+  it('keeps a class whose teacher is late, however long it takes', () => {
+    const late = { class_id: 'empty', student_id: 'a', status: 'active', started_at: '2026-01-08', reinstated_at: null, ended_at: null };
+    expect(names('2027-04-10', { register: [late, base.register[1]] })).toEqual([]);
+  });
   it('counts from the last day anybody left', () => {
     expect(names('2027-02-10', { register: [left('empty', 'a', '2027-02-01'), base.register[1]] })).toEqual([]);
   });

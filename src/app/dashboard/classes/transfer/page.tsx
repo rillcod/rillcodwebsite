@@ -245,7 +245,7 @@ export default function ClassTransferPage() {
     if (!confirm(
       `Withdraw ${selected.size} student(s) from ${sourceClass?.name ?? 'this class'}?\n\n`
       + 'They leave the active roster but keep class history and portal login.\n'
-      + 'Published reports stay available; use Reinstate when they return.',
+      + 'Published reports stay available; press Bring back when they return.',
     )) return;
     setMoving(true);
     setResult(null);

@@ -85,11 +85,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     const form = await req.formData().catch(() => null);
     if (!form) return reply({ error: 'Please try again.' }, 400);
     if (one.state === 'paid' || one.state === 'free') return reply({ error: 'This is already marked as paid. Thank you.' }, 400);
-    const file = form.get('file'), amount = Math.round(Number(String(form.get('amount') ?? '').replace(/[^\d.]/g, '')));
+    const file = form.get('file'), has = file instanceof File && file.size > 0, amount = Math.round(Number(String(form.get('amount') ?? '').replace(/[^\d.]/g, '')));
     const date = String(form.get('date') ?? '').slice(0, 10), receipt = String(form.get('receipt') ?? '').trim().slice(0, 60);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) return reply({ error: 'Please type how much you paid.' }, 400);
+    // With a photo the teacher can read the amount, so a parent who only snaps it is not sent back.
+    if (!Number.isFinite(amount) || amount > 10_000_000 || (amount <= 0 && !has)) return reply({ error: 'Please type how much you paid.' }, 400);
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return reply({ error: 'Please check the date.' }, 400);
-    const has = file instanceof File && file.size > 0;
     if (!has && page.terms.how !== 'school') return reply({ error: 'Please add a photo of the receipt.' }, 400);
     let photo: string | null = null;
     if (has) {
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const asked = !one.claim || one.claim.no;
     const done = await changeRecord<{ claims?: Claim[] }>(db, pricingKey(page.schoolId), null, (before) => ({ ...before, claims: [...(Array.isArray(before?.claims) ? before.claims : []).filter((c) => !(c.learner === one.id && c.term === page.term.key)), claim] }));
     if (!done.ok) return reply({ error: 'This was not sent. Please try again.' }, 500);
-    if (asked) void notifyStaffOfPayment({ schoolId: page.schoolId, title: `${one.name}: a parent says this is paid`, message: `₦${amount.toLocaleString('en-NG')} for ${page.term.label} at ${page.schoolName}. Please check and approve it.`, actionUrl: `/dashboard/finance?workspace=paid&school=${page.schoolId}&term=${page.term.key}` });
+    if (asked) void notifyStaffOfPayment({ schoolId: page.schoolId, title: `${one.name}: a parent says this is paid`, message: amount > 0 ? `₦${amount.toLocaleString('en-NG')} for ${page.term.label} at ${page.schoolName}. Please check and approve it.` : `Only a photo of the receipt came, for ${page.term.label} at ${page.schoolName}. Please read it and fill in the amount.`, actionUrl: `/dashboard/finance?workspace=paid&school=${page.schoolId}&term=${page.term.key}` });
     return reply({ data: show({ ...fee, one: { ...one, claim } }) });
   } catch (cause) {
     console.error('[fee page]', cause);

@@ -667,8 +667,8 @@ export function SchoolBillingDocsPanel() {
     for (const doc of recentDocs) {
       if (doc.archived) continue;
       if (doc.schoolId && doc.schoolId !== schoolId) continue;
-      if (doc.academicYear && String(doc.academicYear) !== String(academicYear)) continue;
-      if (doc.termNumber && String(doc.termNumber) !== String(termNumber)) continue;
+      // A document that does not say its term is never used to fill another one.
+      if (String(doc.academicYear ?? '') !== String(academicYear) || String(doc.termNumber ?? '') !== String(termNumber)) continue;
       const snapReceipts = doc.entrySnapshot?.manualReceipts;
       if (snapReceipts && typeof snapReceipts === 'object') {
         for (const [sid, val] of Object.entries(snapReceipts)) {
@@ -775,7 +775,7 @@ export function SchoolBillingDocsPanel() {
       academicYear,
       termNumber,
     });
-    if (includeHistorical || isHistoricalSelected || selectedClassId) params.set('includeHistorical', '1');
+    if (includeHistorical || selectedClassId) params.set('includeHistorical', '1');
     if (selectedClassId) params.set('classId', selectedClassId);
     return `/api/billing/docs/data?${params.toString()}`;
   }, [schoolId, academicYear, termNumber, includeHistorical, isHistoricalSelected, selectedClassId]);

@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
+import { billTerm, termName, termsOf, thisTerm } from '@/lib/finance/invoice-term';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeSubscriptionRow, type SubscriptionUiRow } from '@/lib/finance/subscription-records';
@@ -452,7 +453,9 @@ async function fetchAllFinanceInvoices(): Promise<Invoice[]> {
 
 function OverviewTab({ profile }: { profile: any }) {
   const [analytics, setAnalytics] = useState<any>(null);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [everyInvoice, setInvoices] = useState<Invoice[]>([]);
+  const [term, setTerm] = useState(() => thisTerm());
+  const invoices = useMemo(() => everyInvoice.filter((i) => term === 'all' || billTerm(i as any) === term), [everyInvoice, term]);
   const [archivedDocs, setArchivedDocs] = useState<ArchivedBillingDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -468,7 +471,7 @@ function OverviewTab({ profile }: { profile: any }) {
     try {
       const [allInvoices, analyticsRes, archiveRes] = await Promise.all([
         fetchAllFinanceInvoices(),
-        fetch('/api/payments/analytics', { cache: 'no-store' }),
+        fetch(`/api/payments/analytics${term === 'all' ? '' : `?term=${term}`}`, { cache: 'no-store' }),
         isSchoolView
           ? fetch('/api/billing/docs/archive?limit=20', { cache: 'no-store' })
           : Promise.resolve(null),
@@ -493,21 +496,21 @@ function OverviewTab({ profile }: { profile: any }) {
     } finally {
       setLoading(false);
     }
-  }, [profile?.id, isSchoolView]); // eslint-disable-line
+  }, [profile?.id, isSchoolView, term]); // eslint-disable-line
 
   useEffect(() => { load(); }, [load]);
 
   function exportInvoicesCsv() {
     if (!invoices.length) { toast.error('No invoices to export'); return; }
-    const header = 'Invoice #,Amount,Currency,Status,Due Date,Created';
+    const header = 'Invoice #,Term,Amount,Currency,Status,Due Date,Created';
     const rows = invoices.map(i =>
-      [(i as any).invoice_number ?? i.id, i.amount, i.currency, i.status, i.due_date, i.created_at].join(',')
+      [(i as any).invoice_number ?? i.id, billTerm(i as any) ? termName(billTerm(i as any)!) : '', i.amount, i.currency, i.status, i.due_date, i.created_at].join(',')
     );
     const csv = [header, ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = `invoices-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.href = url; a.download = `invoices-${term}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click(); URL.revokeObjectURL(url);
   }
 
@@ -542,6 +545,10 @@ function OverviewTab({ profile }: { profile: any }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select aria-label="Term" value={term} onChange={(e) => setTerm(e.target.value)} className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground">
+            {termsOf(everyInvoice as any).map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+            <option value="all">All terms together</option>
+          </select>
           <button
             type="button"
             onClick={exportInvoicesCsv}
@@ -584,10 +591,10 @@ function OverviewTab({ profile }: { profile: any }) {
       )}
 
       {!loadError && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <KpiCard label="Net Revenue" value={fmt('NGN', totalRevenue)} sub={refundedAmount ? `${fmt('NGN', refundedAmount)} refunded` : 'Completed payments less refunds'} color="bg-emerald-500" />
-        <KpiCard label="Outstanding" value={fmt('NGN', outstanding)} sub={`${openInvoices.length} open invoices · NGN balance`} color="bg-amber-500" />
-        <KpiCard label="Overdue" value={overdue.toString()} sub="Invoices past due date" color="bg-rose-500" />
-        <KpiCard label="Paid Invoices" value={activeCount.toString()} sub="Successfully settled" color="bg-primary" />
+        <KpiCard label="Money received" value={fmt('NGN', totalRevenue)} sub={refundedAmount ? `${fmt('NGN', refundedAmount)} refunded` : 'Paid during the term'} color="bg-emerald-500" />
+        <KpiCard label="Still to be paid" value={fmt('NGN', outstanding)} sub={`On ${openInvoices.length} invoice${openInvoices.length === 1 ? '' : 's'} of this term`.replace('of this term', term === 'all' ? 'in all terms' : 'of the term')} color="bg-amber-500" />
+        <KpiCard label="Late" value={overdue.toString()} sub="Invoices past the date to pay" color="bg-rose-500" />
+        <KpiCard label="Paid invoices" value={activeCount.toString()} sub="Paid in full" color="bg-primary" />
       </div>}
 
       {/* Outstanding Invoices shown only in School view (for PDF download & proof upload); Staff manage invoices in the Invoices tab */}

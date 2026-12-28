@@ -1,5 +1,6 @@
 'use client';
 
+import { countHere, hereOf, WhoIsHere, type HereFilter } from '@/components/people/WhoIsHere';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -22,7 +23,10 @@ import { matchesPerson } from '@/lib/people/search';
 
 type Batch = { id: string; label: string };
 type SortKey = 'registered' | 'name' | 'school' | 'klass' | 'type' | 'login' | 'batch';
-type FamilyFilter = 'all' | 'current_term' | 'old_term' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
+/** The four boxes on top and the filter below them are the same choice. */
+const FAMILY_OF: Record<HereFilter, FamilyFilter> = { here: 'current_term', check: 'old_term', left: 'gone', all: 'all' };
+const HERE_OF: Partial<Record<FamilyFilter, HereFilter>> = { current_term: 'here', old_term: 'check', gone: 'left' };
+type FamilyFilter = 'all' | 'current_term' | 'old_term' | 'gone' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
 
 const SORTS = [
   { value: 'registered:desc', label: 'Newest first' }, { value: 'registered:asc', label: 'Oldest first' }, { value: 'name:asc', label: 'Name, A to Z' },
@@ -159,6 +163,7 @@ export default function RecordsPage() {
     const learner = r.type === 'Student';
     if (wanted === 'current_term') return learner && r.sessionStatus === 'confirmed_current';
     if (wanted === 'old_term') return learner && r.sessionStatus === 'carryover_unconfirmed';
+    if (wanted === 'gone') return learner && hereOf(r) === 'left';
     if (wanted === 'linked') return learner && Boolean(r.parentLinked);
     if (wanted === 'unlinked') return learner && !r.parentLinked;
     if (wanted === 'siblings') return (['Student', 'Lead'].includes(r.type) && (r.siblingCount ?? 0) >= 1) || (r.type === 'Parent' && (r.familyChildren?.length ?? 0) >= 2);
@@ -340,7 +345,7 @@ export default function RecordsPage() {
     { key: 'school', label: 'School', value: fSchool, choices: choices(uniq('school')), onChange: setFSchool },
     { key: 'class', label: 'Class', value: fClass, choices: choices(uniq('klass').sort(compareClassNames)), onChange: setFClass },
     { key: 'family', label: 'Term and family', value: fFamily, onChange: (value) => setFFamily(value as FamilyFilter), choices: counted([
-      { value: 'current_term', label: 'In class this term' }, { value: 'old_term', label: 'Not confirmed this term' }, { value: 'linked', label: 'Parent linked' }, { value: 'unlinked', label: 'No parent linked' },
+      { value: 'current_term', label: 'Here this year' }, { value: 'old_term', label: 'Not checked yet' }, { value: 'gone', label: 'Left' }, { value: 'linked', label: 'Parent linked' }, { value: 'unlinked', label: 'No parent linked' },
       { value: 'siblings', label: 'Has brothers or sisters' }, { value: 'qr_claim', label: 'Parent joined by code' }, { value: 'consent_form', label: 'From a consent form' },
     ], (value) => rows.filter((r) => inFamily(r, value as FamilyFilter)).length, fFamily) },
     { key: 'batch', label: 'Registration list', value: fBatch, choices: batches.map((b) => ({ value: b.id, label: b.label })), onChange: setFBatch },
@@ -348,6 +353,7 @@ export default function RecordsPage() {
     { key: 'source', label: 'Where they came from', value: fSource, choices: choices(uniq('source')), onChange: setFSource },
     { key: 'status', label: 'Enquiry', value: fStatus, choices: choices(uniq('status', rows.filter((r) => !r.login))), onChange: setFStatus },
   ];
+  const learners = rows.filter((r) => r.type === 'Student' && r.login === 'on');
   const progress = (name: string) => (busy.startsWith(`${name}:`) ? `Sending ${busy.slice(name.length + 1)}…` : '');
 
   return (
@@ -367,6 +373,9 @@ export default function RecordsPage() {
           <button type="button" onClick={() => setAdding(true)} className={MAIN_BUTTON}>Add an account</button>
         </div>}
       </div>
+
+      {learners.length > 0 && <WhoIsHere counts={countHere(learners)} value={fType === 'Student' ? HERE_OF[fFamily] ?? (fFamily === 'all' ? 'all' : null) : null}
+        onChange={(value) => { setFType('Student'); setFFamily(FAMILY_OF[value]); }} />}
 
       <PeopleTools
         search={q} onSearch={setQ} kinds={{}} kind="all" total={rows.length} onKind={() => {}} hint="Name, phone, email or card"

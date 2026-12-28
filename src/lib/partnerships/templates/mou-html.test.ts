@@ -45,7 +45,7 @@ const curriculum: CurriculumProgression = {
 };
 
 const base = {
-  school: { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' },
+  school: { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' },
   terms,
   curriculum,
   reference: 'RC-MOU-0001',
@@ -57,7 +57,7 @@ describe('the Memorandum of Understanding', () => {
     const html = buildPartnershipMouHTML(base);
     expect(html).toContain('Party A');
     expect(html).toContain('Party B');
-    expect(html).toContain('Bay-Flowers International School');
+    expect(html).toContain('Greenfield International School');
   });
 
   it('states the agreed terms in the same sentence every document uses', () => {

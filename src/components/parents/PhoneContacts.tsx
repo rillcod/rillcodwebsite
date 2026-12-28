@@ -6,7 +6,7 @@ import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
 import { buildWhatsAppShareHref, normalizeWhatsAppPhone } from '@/lib/finance/smart-communication';
 import type { PhoneBook } from '@/lib/parents/load-phone-contacts';
-import { contactFile } from '@/lib/parents/phone-contacts';
+import { contactFile, readyForPhone } from '@/lib/parents/phone-contacts';
 import { isApplePhone, sendContactsToPhone } from '@/lib/parents/send-to-phone';
 import { printHtml } from '@/lib/print/print-document';
 
@@ -15,8 +15,7 @@ type Scope = { classId?: string; schoolId?: string };
 export const FIELD = 'mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground outline-none focus:border-primary';
 export const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 const shown = (phone: string) => (phone.startsWith('234') ? `0${phone.slice(3)}` : `+${phone}`);
-/** Ready to go onto the phone without a person looking. One already there is never added a second time, even when its name changed. */
-export const ready = (c: Contact) => c.state === 'new' && c.number === 'fine' && c.onWhatsApp && !c.quiet;
+export const ready = (c: Contact) => readyForPhone(c);
 
 export async function call(url: string, body?: unknown) {
   const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
@@ -55,6 +54,38 @@ export function useBook(scope: Scope) {
   return { book, setBook, canChange, problem, load, save };
 }
 
+/** The first names, as the phone will show them, before anything is saved. */
+export function NamesPreview({ list }: { list: Contact[] }) {
+  if (!list.length) return null;
+  return <div className="rounded-xl bg-muted p-3 text-sm"><p className="text-muted-foreground">On your phone they will show like this:</p><ul className="mt-1 font-semibold text-foreground">{list.slice(0, 3).map((c) => <li key={c.phone} className="break-words">{c.name}</li>)}</ul>{list.length > 3 && <p className="mt-1 text-muted-foreground">and {list.length - 3} more</p>}</div>;
+}
+
+/** On a computer: scan the square with the phone, and the parents are saved there. Nothing to download or send across. */
+export function PhoneSquare({ scope, onBack }: { scope: Scope; onBack: () => Promise<void> }) {
+  const [square, setSquare] = useState('');
+  const [problem, setProblem] = useState('');
+  const show = async () => {
+    setProblem('');
+    try {
+      const { url } = await call('/api/parents/phone-contacts', { do: 'phone', class_id: scope.classId, school_id: scope.schoolId });
+      setSquare(await (await import('qrcode')).default.toDataURL(url, { margin: 2, width: 480 }));
+    } catch (cause) { setProblem(said(cause)); }
+  };
+  return square ? (
+    <div className="rounded-xl border border-border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-4"><img src={square} alt="Code to scan with your phone" className="h-44 w-44 rounded-lg bg-white" /><p className="min-w-0 flex-1">Point your phone&apos;s camera at this square and open the link. Tap <b>Save them all</b> there.<span className="mt-1 block text-muted-foreground">It works for 30 minutes. It opens parents&apos; numbers, so do not share it.</span></p></div>
+      <button type="button" className={`${PLAIN_BUTTON} mt-3`} onClick={() => { setSquare(''); void onBack(); }}>I have saved them</button>
+    </div>
+  ) : <><button type="button" className={MAIN_BUTTON} onClick={() => void show()}>Save with my phone&apos;s camera</button>{problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}</>;
+}
+/** A phone or tablet, where a file opens straight into Contacts. */
+export function useOnPhone() {
+  const [on, setOn] = useState(true);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- only the device itself knows
+  useEffect(() => setOn(isApplePhone(navigator) || /Android|Mobile/i.test(navigator.userAgent)), []);
+  return on;
+}
+
 type Picked = Array<{ name?: string[]; tel?: string[] }>;
 const phonePicker = () => (typeof navigator !== 'undefined' && (navigator as unknown as { contacts?: { select: (what: string[], how: { multiple: boolean }) => Promise<Picked> } }).contacts) || null;
 
@@ -85,7 +116,7 @@ export function PhoneContacts() {
   const [open, setOpen] = useState(false);
   const [after, setAfter] = useState(false);
   const [busy, setBusy] = useState(false);
-  const waiting = book?.contacts.filter(ready) ?? [];
+  const waiting = book?.contacts.filter(ready) ?? [], onPhone = useOnPhone();
   const title = 'Rillcod parents';
   const saveAll = async () => {
     setBusy(true);
@@ -98,10 +129,12 @@ export function PhoneContacts() {
       <p className="mt-0.5 text-sm text-muted-foreground">
         {problem || (!book ? 'Checking…' : waiting.length ? `${many(waiting.length, 'parent')} new since you last saved.` : book.contacts.length ? 'Everyone is saved. New parents will show here.' : 'No parent numbers yet.')}
       </p>
+      {waiting.length > 0 && <div className="mt-2"><NamesPreview list={waiting} /></div>}
       {(problem || !!book?.contacts.length) && (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-2 flex flex-wrap items-start gap-2">
           {problem && <button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button>}
-          {waiting.length > 0 && <button type="button" disabled={busy} className={MAIN_BUTTON} onClick={() => void saveAll()}>{busy ? 'Saving…' : `Save all ${waiting.length} to my phone`}</button>}
+          {waiting.length > 0 && !onPhone && <PhoneSquare scope={{}} onBack={load} />}
+          {waiting.length > 0 && onPhone && <button type="button" disabled={busy} className={MAIN_BUTTON} onClick={() => void saveAll()}>{busy ? 'Saving…' : `Save all ${waiting.length} to my phone`}</button>}
           {!!book?.contacts.length && <button type="button" className={PLAIN_BUTTON} onClick={() => { setAfter(false); setOpen(true); }}>See the list</button>}
         </div>
       )}

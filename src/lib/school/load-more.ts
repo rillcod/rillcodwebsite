@@ -1,3 +1,4 @@
+import { stillWithUs } from '@/lib/academic/standing';
 import { schemePosition, schemeWeeks, taughtWeeks } from '@/lib/academic/term-scheme';
 import { isClosedClass } from '@/lib/classes/naming';
 import { invoiceOutstandingAmount, isOpenInvoice, isOverdueInvoice } from '@/lib/finance/invoice-state';
@@ -19,7 +20,7 @@ async function teachers(db: any, schoolId: string): Promise<SchoolMore['teachers
     rows(db.from('classes').select('id, name, status, teacher_id').eq('school_id', schoolId)),
     rows(db.from('portal_users').select('id, class_id').eq('role', 'student').eq('school_id', schoolId).eq('is_active', true).not('is_deleted', 'is', true)),
   ]);
-  const used = new Set(people.map((p) => p.class_id));
+  const used = new Set((await stillWithUs(db, people)).map((p) => p.class_id));
   const mine = classes.filter((c) => c.teacher_id && used.has(c.id) && !isClosedClass(c));
   const { data: names, error } = await fetchRowsByIds<any>([...new Set(mine.map((c) => c.teacher_id as string))], (ids) => db.from('portal_users').select('id, full_name').in('id', ids));
   if (error) throw new Error(error.message);

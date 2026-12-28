@@ -381,7 +381,7 @@ export function TeacherSwapModal({
                 </p>
                 <p className="text-[10px] mt-0.5 opacity-80">Create fresh account &amp; swap</p>
               </button>
-              <button
+              {impact?.classCount === 0 && <button
                 type="button"
                 onClick={() => {
                   setMode('unassign');
@@ -393,9 +393,9 @@ export function TeacherSwapModal({
                     : 'border-border bg-background text-muted-foreground hover:bg-muted'
                 }`}
               >
-                <p className="text-xs font-black">Unassign / Delete</p>
-                <p className="text-[10px] mt-0.5 opacity-80">Detach classes, keep students</p>
-              </button>
+                <p className="text-xs font-black">Remove only</p>
+                <p className="text-[10px] mt-0.5 opacity-80">No classes to hand over</p>
+              </button>}
             </div>
 
             {(mode === 'existing' || mode === 'exchange') && (
@@ -522,7 +522,7 @@ export function TeacherSwapModal({
 
             {mode === 'unassign' && (
               <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-                Classes stay active with no teacher assigned yet. Every student, score, exam, and published report remains 100% intact.
+                This teacher has no classes, so nothing needs handing over. All results stay.
               </p>
             )}
           </div>

@@ -22,7 +22,7 @@ html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Memorandum of Understanding (MoU) - Rillcod Technologies & Bay-Flowers International School (100% Equal 4-Page Fill)</title>
+<title>Memorandum of Understanding (MoU) - Rillcod Technologies & Greenfield International School (100% Equal 4-Page Fill)</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap');
 
@@ -446,11 +446,11 @@ table.dense-table tr.highlight-row {{
 
     <div class="compact-card card-teal">
         <div class="compact-card-title">
-            <span>PARTY B: BAY-FLOWERS INT'L SCHOOL</span>
+            <span>PARTY B: GREENFIELD INT'L SCHOOL</span>
             <span class="badge-micro badge-teal">Host School</span>
         </div>
         <div style="font-size:8pt; color:#334155; line-height:1.35;">
-            <strong>Bay-Flowers International School</strong>, located in Benin City, Edo State, committed to academic excellence and modern skill-based learning.<br>
+            <strong>Greenfield International School</strong>, located in Benin City, Edo State, committed to academic excellence and modern skill-based learning.<br>
             <em>Represented by School Management & Proprietorship.</em>
         </div>
     </div>
@@ -463,7 +463,7 @@ table.dense-table tr.highlight-row {{
 
 <p style="margin-top:0; margin-bottom:6px; text-align:justify;">
     <strong>Rillcod Technologies</strong> provides future-ready, skill-based education in coding, robotics, AI, and digital technology for schools in Nigeria. With over a decade of STEM experience, our trained facilitators deliver hands-on learning that inspires creativity, innovation, and academic excellence. 
-    This partnership aims to introduce <strong>Bay-Flowers International School</strong> students to practical coding and robotics, positioning the school as a premier STEM-focused institution in Benin City.
+    This partnership aims to introduce <strong>Greenfield International School</strong> students to practical coding and robotics, positioning the school as a premier STEM-focused institution in Benin City.
 </p>
 
 <div class="grid-2">
@@ -473,7 +473,7 @@ table.dense-table tr.highlight-row {{
             <span class="badge-micro badge-amber">STEM Imperative</span>
         </div>
         <div style="font-size:7.8pt; color:#334155; line-height:1.35;">
-            Early exposure to STEM skills builds creative confidence, analytical thinking, and logical problem-solving, giving Bay-Flowers International School a distinct competitive edge over peer schools in Benin City.
+            Early exposure to STEM skills builds creative confidence, analytical thinking, and logical problem-solving, giving Greenfield International School a distinct competitive edge over peer schools in Benin City.
         </div>
     </div>
 
@@ -485,7 +485,7 @@ table.dense-table tr.highlight-row {{
         <div style="font-size:7.8pt; color:#334155; line-height:1.35;">
             • <strong>₦15.7T Digital Economy:</strong> Projected West African market value by 2030.<br>
             • <strong>85% Tech Deficit:</strong> High demand for skilled AI engineers in Nigeria.<br>
-            • <strong>PR & Enrollment:</strong> Position Bay-Flowers as a tech pioneer.
+            • <strong>PR & Enrollment:</strong> Position Greenfield as a tech pioneer.
         </div>
     </div>
 </div>
@@ -811,7 +811,7 @@ table.dense-table tr.highlight-row {{
     </div>
 
     <div class="compact-card card-teal">
-        <div class="compact-card-title"><span>BAY-FLOWERS INT'L SCHOOL COMMITS TO:</span><span class="badge-micro badge-teal">Party B</span></div>
+        <div class="compact-card-title"><span>GREENFIELD INT'L SCHOOL COMMITS TO:</span><span class="badge-micro badge-teal">Party B</span></div>
         <div style="font-size:8.2pt; color:#334155; line-height:1.42;">
             • Provide functional ICT computer lab space & stable power supply.<br>
             • Timetable access to students according to agreed schedule.<br>
@@ -882,7 +882,7 @@ table.dense-table tr.highlight-row {{
     </div>
 
     <div class="sig-box">
-        <div class="sig-title">FOR: BAY-FLOWERS INT'L SCHOOL (PARTY B)</div>
+        <div class="sig-title">FOR: GREENFIELD INT'L SCHOOL (PARTY B)</div>
         <div class="sig-line"></div>
         <strong>Authorized Signatory:</strong> Proprietor / School Principal<br>
         <strong>Name:</strong> ____________________________<br>
@@ -906,7 +906,7 @@ table.dense-table tr.highlight-row {{
 </div>
 
 <div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5pt; color:#64748B; margin-top:6px;">
-    <span>MEMORANDUM OF UNDERSTANDING (MoU) — RILLCOD TECHNOLOGIES & BAY-FLOWERS INTERNATIONAL SCHOOL</span>
+    <span>MEMORANDUM OF UNDERSTANDING (MoU) — RILLCOD TECHNOLOGIES & GREENFIELD INTERNATIONAL SCHOOL</span>
     <span>© 2026 RILLCOD TECHNOLOGIES. All Rights Reserved.</span>
 </div>
 
@@ -915,7 +915,7 @@ table.dense-table tr.highlight-row {{
 """
 
 # Write HTML file
-html_path = os.path.join(scratch_dir, "bay_flowers_mou_master_4page.html")
+html_path = os.path.join(scratch_dir, "sample_mou_master_4page.html")
 with open(html_path, "w", encoding="utf-8") as f:
     f.write(html_content)
 
@@ -946,8 +946,8 @@ for i, page in enumerate(reader.pages):
 
 # Save to Desktop
 import shutil
-desktop_pdf_mou_master = os.path.join(desktop_dir, "MoU_Rillcod_Academy_Bay_Flowers_International_School_Master.pdf")
-desktop_pdf_mou_final = os.path.join(desktop_dir, "MoU_Rillcod_Academy_Bay_Flowers_International_School_Final.pdf")
+desktop_pdf_mou_master = os.path.join(desktop_dir, "MoU_Rillcod_Academy_Sample_International_School_Master.pdf")
+desktop_pdf_mou_final = os.path.join(desktop_dir, "MoU_Rillcod_Academy_Sample_International_School_Final.pdf")
 
 try:
     shutil.copyfile(pdf_scratch_path, desktop_pdf_mou_master)

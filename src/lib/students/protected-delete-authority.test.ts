@@ -16,14 +16,19 @@ describe('protected deletion authority', () => {
     expect(migration).toContain('consent_responses');
   });
 
-  it('checks protected records before deleting any school cloud objects', () => {
+  it('wipes a school only when it is closed, for an admin who typed its name, and deletes files last', () => {
     const route = source('src/app/api/schools/[id]/wipe/route.ts');
     const post = route.slice(route.indexOf('export async function POST'));
+    const migration = source('supabase/migrations/20261228000008_wipe_a_closed_school.sql');
 
-    expect(post.indexOf('loadProtectedEvidence(admin, id)')).toBeGreaterThanOrEqual(0);
-    expect(post.indexOf("code: 'PROTECTED_RECORDS_PRESENT'")).toBeGreaterThanOrEqual(0);
-    expect(post.indexOf('loadProtectedEvidence(admin, id)')).toBeLessThan(post.indexOf('r2Delete(key)'));
-    expect(post.indexOf("rpc('hard_delete_school'")).toBeGreaterThan(post.indexOf('r2Delete(key)'));
+    expect(route).toContain("caller.role !== 'admin'");
+    expect(post.indexOf('confirmName.toLowerCase()')).toBeGreaterThanOrEqual(0);
+    expect(post.indexOf('confirmName.toLowerCase()')).toBeLessThan(post.indexOf('p_really: true'));
+    expect(post.indexOf('p_really: true')).toBeLessThan(post.indexOf('r2Delete(key)'));
+    expect(route.slice(0, route.indexOf('export async function POST'))).not.toContain('p_really: true');
+    expect(migration).toContain('SCHOOL_NOT_CLOSED');
+    expect(migration).toContain('p_really boolean default false');
+    expect(migration).toContain('revoke all on function public.wipe_school(uuid, boolean, boolean) from public, anon, authenticated');
   });
 
   it('routes individual and legacy submission deletion through protected server commands', () => {

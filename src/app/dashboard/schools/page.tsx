@@ -348,7 +348,7 @@ export default function SchoolsPage() {
       }
       // Restored school leaves the archived list
       setSchools(prev => prev.filter(s => s.id !== id));
-      toast.success('School restored to active list');
+      toast.success('School open again, with the classes and logins it had.');
     } catch (e: any) {
       toast.error(e.message ?? 'Failed to restore school');
     } finally {
@@ -357,19 +357,20 @@ export default function SchoolsPage() {
   };
 
   const handleDeleteSchool = async (id: string) => {
-    if (!confirm('Archive this school? It will be removed from all lists but its records (students, staff, finance, reports) are preserved and it can be restored later.')) return;
+    const name = schools.find(s => s.id === id)?.name ?? 'this school';
+    if (!confirm(`Close ${name}?\n\nEverything for it stops now: its classes, the children\'s logins, the owner\'s login, its teachers and its reminders.\n\nResults, invoices and what is still owed are kept. You can open it again, or wipe it, from Closed schools.`)) return;
     setDeleting(id);
     try {
       const res = await fetch(`/api/schools/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error ?? 'Failed to archive school');
+        throw new Error(json.error ?? 'The school was not closed. Please try again.');
       }
       setSchools(prev => prev.filter(s => s.id !== id));
       if (detail?.id === id) setDetail(null);
-      toast.success('School archived safely (records preserved)');
+      toast.success('School closed. Its classes and logins are off.');
     } catch (e: any) {
-      toast.error(e.message ?? 'Failed to archive school');
+      toast.error(e.message ?? 'The school was not closed. Please try again.');
     } finally {
       setDeleting(null);
     }
@@ -744,15 +745,15 @@ export default function SchoolsPage() {
                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
                 : 'bg-card border-border text-muted-foreground hover:text-foreground'
             }`}
-            title={showArchived ? 'Back to active schools' : 'View archived schools'}
+            title={showArchived ? 'Back to open schools' : 'See closed schools'}
           >
-            {showArchived ? '← Active Schools' : '🗄 Archived'}
+            {showArchived ? '← Open schools' : 'Closed schools'}
           </button>
         </div>
 
         {showArchived && (
           <div className="mb-4 px-4 py-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400 font-semibold">
-            Viewing archived schools. Their records are preserved — click <strong>Restore</strong> to bring one back.
+            These schools are closed. <strong>Open again</strong> brings back its classes and logins. <strong>Wipe</strong> deletes everything about it for good, results and payments too. It shows you what will go before anything is deleted.
           </div>
         )}
 
@@ -856,23 +857,23 @@ export default function SchoolsPage() {
                           </Link>
                         </>
                       )}
-                      {showArchived ? (
+                      {showArchived ? (<>
                         <button onClick={() => handleRestore(s.id)} disabled={restoring === s.id}
                           className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-emerald-500/20 whitespace-nowrap">
-                          <CheckCircleIcon className="w-3.5 h-3.5" /> {restoring === s.id ? '…' : 'Restore'}
+                          <CheckCircleIcon className="w-3.5 h-3.5" /> {restoring === s.id ? 'Opening…' : 'Open again'}
                         </button>
-                      ) : (
+                        <SchoolWipeButton school={{ id: s.id, name: s.name }} onWiped={(message) => { setSchools(prev => prev.filter(x => x.id !== s.id)); toast.success(message); }} />
+                      </>) : (
                         <>
                           <button onClick={() => startEdit(s)}
                             className="flex items-center gap-1.5 px-3 py-2 bg-card shadow-sm hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border whitespace-nowrap">
                             <PencilSquareIcon className="w-3.5 h-3.5" /> Edit
                           </button>
                           <button onClick={() => handleDeleteSchool(s.id)} disabled={deleting === s.id}
-                            title="Deactivate (soft) — records preserved, restorable"
+                            title="The contract has ended: stop its classes and logins"
                             className="flex items-center gap-1.5 px-3 py-2 bg-amber-600/10 hover:bg-amber-600/20 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-amber-500/20 whitespace-nowrap">
-                            <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? '…' : 'Archive'}
+                            <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? 'Closing…' : 'Close school'}
                           </button>
-                          <SchoolWipeButton school={{ id: s.id, name: s.name }} onWiped={() => setSchools(prev => prev.filter(x => x.id !== s.id))} />
                           {(s.status === 'pending' || !s.status) && (
                             <button onClick={() => updateStatus(s.id, 'approved')} disabled={acting === s.id}
                               className="flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 whitespace-nowrap shadow-sm">

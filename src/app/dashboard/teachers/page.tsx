@@ -11,7 +11,8 @@ import { matchesPerson } from '@/lib/people/search';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { LOGIN_WORD, MAIN_BUTTON, PLAIN_BUTTON, PeopleTools } from '@/components/people/PeopleList';
 import { ChoosePassword, NewLogin } from '@/components/people/AccountWindows';
-import { TeacherForm, type Teacher } from '@/components/people/TeacherForm';
+import { ClassBoard } from '@/components/teachers/ClassBoard';
+import { TeacherForm, type Teacher, type Room } from '@/components/people/TeacherForm';
 import { TeacherSwapModal } from '@/components/teachers/TeacherSwapModal';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 
@@ -32,6 +33,7 @@ export default function TeachersPage() {
 function Teachers() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [search, setSearch] = useState(useSearchParams().get('search') ?? '');
@@ -43,21 +45,23 @@ function Teachers() {
   const [password, setPassword] = useState<Teacher | null>(null);
   const [swap, setSwap] = useState<Teacher | null>(null);
   const [login, setLogin] = useState<{ name: string; email: string; password: string; phone?: string | null } | null>(null);
+  const [view, setView] = useState<'teachers' | 'classes'>(useSearchParams().get('view') === 'classes' ? 'classes' : 'teachers');
   const [listOpen, setListOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setErr('');
     try {
       const db = createClient();
-      const [res, places, schoolRows] = await Promise.all([
+      const [res, places, schoolRows, classRows] = await Promise.all([
         fetch('/api/portal-users?role=teacher', { cache: 'no-store' }),
         allRows(db.from('teacher_schools').select('id, teacher_id, school_id, schools(name)')),
         db.from('schools').select('id, name').order('name'),
+        allRows(db.from('classes').select('id, name, school_id, teacher_id').eq('status', 'active')),
       ]);
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'The teachers could not be loaded.');
-      if (places.error || schoolRows.error) throw new Error('The schools could not be loaded. Please try again.');
+      if (places.error || schoolRows.error || classRows.error) throw new Error('The schools could not be loaded. Please try again.');
       const list = (json.data ?? []) as Array<Omit<Teacher, 'places'>>;
       const phones = new Map<string, string | null>();
       for (let i = 0; i < list.length; i += 100) {
@@ -69,6 +73,7 @@ function Teachers() {
         if (row.teacher_id && row.school_id) byTeacher.set(row.teacher_id, [...(byTeacher.get(row.teacher_id) ?? []), { id: row.id, school_id: row.school_id, name: row.schools?.name ?? 'School' }]);
       }
       setTeachers(list.map((t) => ({ ...t, full_name: t.full_name || t.email || 'Teacher', email: t.email || '', phone: phones.get(t.id) ?? t.phone ?? null, places: byTeacher.get(t.id) ?? [] })));
+      setRooms(((classRows.data ?? []) as Room[]).sort((a, b) => a.name.localeCompare(b.name)));
       setSchools((schoolRows.data ?? []) as School[]);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'The teachers could not be loaded.');
@@ -113,9 +118,12 @@ function Teachers() {
         </div>
         <button type="button" onClick={() => setEditing('new')} className={MAIN_BUTTON}>Add a teacher</button>
       </div>
+      <div role="group" aria-label="Show" className="inline-flex rounded-2xl border border-border bg-card p-1">
+        {([['teachers', 'Teachers'], ['classes', 'Who teaches each class']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} className={`min-h-11 rounded-xl px-4 text-sm font-semibold ${view === key ? 'bg-primary text-primary-foreground' : 'text-foreground'}`}>{label}</button>)}
+      </div>
 
       <PeopleTools
-        search={search} onSearch={setSearch} hint="Name, phone, email or school"
+        search={search} onSearch={setSearch} hint={view === 'classes' ? 'Class, school or teacher' : 'Name, phone, email or school'}
         kinds={{ on: teachers.filter((t) => is(t, 'on')).length, off: teachers.filter((t) => is(t, 'off')).length, none: teachers.filter((t) => is(t, 'none')).length }}
         labels={{ on: LOGIN_WORD.on, off: LOGIN_WORD.off, none: 'No school yet' }} kind={kind} total={teachers.length} onKind={(value) => setKind(kind === value ? 'all' : value)}
         filters={[{ key: 'school', label: 'School', value: school, choices: schools.map((s) => ({ value: s.id, label: s.name })), onChange: setSchool }]}
@@ -123,7 +131,8 @@ function Teachers() {
       />
       {err && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground"><span>{err}</span><button type="button" onClick={() => void load()} className={PLAIN_BUTTON}>Try again</button></div>}
 
-      <section aria-label="Teachers" className="overflow-hidden rounded-2xl border border-border bg-card">
+      {view === 'classes' && !loading && !err && <ClassBoard teachers={teachers} search={search} school={school} onChanged={() => void load(true)} />}
+      {view === 'teachers' && <section aria-label="Teachers" className="overflow-hidden rounded-2xl border border-border bg-card">
         <p className="border-b border-border bg-muted/40 px-3 py-3 text-right text-sm text-muted-foreground sm:px-4">{shown.length} of {teachers.length}</p>
         {!shown.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading ? 'Loading…' : err ? 'The list could not be loaded.' : teachers.length ? 'Nobody matches. Try fewer letters, or clear the filters.' : 'No teachers yet. Use Add a teacher.'}</p> : (
           <ul className="divide-y divide-border">
@@ -142,7 +151,7 @@ function Teachers() {
                     <div className="mt-3 space-y-3 rounded-xl border border-border bg-background p-3 text-sm sm:p-4">
                       <p className="break-all text-foreground">{t.email}</p>
                       <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => setEditing(t)} className={t.places.length ? PLAIN_BUTTON : MAIN_BUTTON}>{t.places.length ? 'Edit and schools' : 'Choose schools'}</button>
+                        <button type="button" onClick={() => setEditing(t)} className={t.places.length ? PLAIN_BUTTON : MAIN_BUTTON}>{t.places.length ? 'Edit, schools and classes' : 'Choose schools and classes'}</button>
                         <button type="button" onClick={() => setPassword(t)} className={PLAIN_BUTTON}>New password</button>
                         <button type="button" disabled={busy === t.id} onClick={() => void switchLogin(t)} className={PLAIN_BUTTON}>{t.is_active ? 'Switch off' : 'Switch on'}</button>
                         <Link href={`/dashboard/card-studio?mode=issuance&type=teacher&q=${encodeURIComponent(t.full_name || t.email)}`} className={PLAIN_BUTTON}>Card</Link>
@@ -157,11 +166,11 @@ function Teachers() {
             })}
           </ul>
         )}
-      </section>
+      </section>}
 
       {listOpen && <ClassListMaker session="" onClose={() => setListOpen(false)} start={{ title: 'Teachers', columns: ['name', 'contact', 'login', 'school'], sort: 'screen', group: 'none' }}
         people={shown.map((t) => ({ id: t.id, full_name: t.full_name, rc: null, email: t.email, contact: t.phone || null, school_name: t.places.map((p) => p.name).join(', ') || null, status: t.is_active ? LOGIN_WORD.on : LOGIN_WORD.off }))} />}
-      {editing && <TeacherForm key={editing === 'new' ? 'new' : editing.id} teacher={editing === 'new' ? null : editing} schools={schools} onClose={() => setEditing(null)} onSaved={(done) => {
+      {editing && <TeacherForm key={editing === 'new' ? 'new' : editing.id} teacher={editing === 'new' ? null : editing} schools={schools} rooms={rooms} teachers={teachers} onClose={() => setEditing(null)} onSaved={(done) => {
         setEditing(null);
         if (done.login) setLogin(done.login);
         if (done.problem) toast.error(`${done.name} was saved, but: ${done.problem}`, { duration: 12_000 }); else toast.success(`${done.name} saved.`);

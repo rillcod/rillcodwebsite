@@ -1,6 +1,6 @@
 import { parseBandLabel, parseGrades, shortSchoolName } from '@/lib/classes/naming';
 
-/** Parents as they appear on a staff phone: "REG B4 Ada Obi (Mrs Obi)". Each child carries their own grade. */
+/** Parents as they appear on a staff phone: "REG JSS1 Ada Obi (Mrs Obi)". Each child carries their own grade. */
 
 export type PhoneClass = { id: string; name: string; school_id: string | null };
 export type PhoneContact = { phone: string; name: string; learners: string[]; classIds: string[]; /** What to type to find the children of each class. */ tags: Array<{ classId: string; tag: string }>; number: 'fine' | 'check' };
@@ -42,9 +42,9 @@ export function schoolCodes(schools: Array<{ id: string; name: string; short_cod
   return out;
 }
 
-const SHORT: Record<string, string> = { Basic: 'B', JSS: 'J', SS: 'S', Nursery: 'N', Year: 'Y' };
+const SHORT: Record<string, string> = { Basic: 'Basic', JSS: 'JSS', SS: 'SS', Nursery: 'Nursery', Year: 'Year' };
 
-/** "Regila · Young Innovators · Basic 4-6" is B4-6. Two classes that would look the same also carry the programme. */
+/** "Regila · Young Innovators · Basic 4-6" is Basic4-6. Two classes that would look the same also carry the programme. */
 export function classCodes(classes: PhoneClass[]): Map<string, string> {
   const parts = (name: string) => name.split('·').map((p) => p.trim()).filter(Boolean);
   const initials = (text: string) => { const w = text.split(/[^A-Za-z0-9]+/).filter(Boolean); return w.length === 1 ? letters(w[0]).slice(0, 4) : letters(w.map((x) => (/^\d+$/.test(x) ? x : x[0])).join('')).slice(0, 6); };
@@ -74,15 +74,15 @@ export function classCodes(classes: PhoneClass[]): Map<string, string> {
   return out;
 }
 
-const LADDER = [...[1, 2, 3].map((n) => `N${n}`), ...[1, 2, 3, 4, 5, 6].map((n) => `B${n}`), ...[1, 2, 3].map((n) => `J${n}`), ...[1, 2, 3].map((n) => `S${n}`)];
+const LADDER = [...[1, 2, 3].map((n) => `Nursery${n}`), ...[1, 2, 3, 4, 5, 6].map((n) => `Basic${n}`), ...[1, 2, 3].map((n) => `JSS${n}`), ...[1, 2, 3].map((n) => `SS${n}`)];
 function gradesIn(code: string): string[] {
-  const m = code.match(/^([NBJS]\d)(?:-([NBJS]?)(\d))?(?: |$)/);
+  const m = code.match(/^((Nursery|Basic|JSS|SS)\d)(?:-(Nursery|Basic|JSS|SS|)(\d))?(?: |$)/);
   if (!m) return [];
-  const from = LADDER.indexOf(m[1]), to = m[3] ? LADDER.indexOf((m[2] || m[1][0]) + m[3]) : from;
+  const from = LADDER.indexOf(m[1]), to = m[4] ? LADDER.indexOf((m[3] || m[2]) + m[4]) : from;
   return from < 0 ? [] : LADDER.slice(from, Math.max(from, to) + 1);
 }
 
-/** "Basic 4" is B4. */
+/** "Basic 4" is Basic4. */
 export function gradeCode(grade: string | null | undefined): string {
   const found = parseGrades(grade)[0];
   return found ? `${SHORT[found.lvl] ?? letters(found.lvl)}${found.n}` : '';
@@ -143,6 +143,9 @@ export function contactState(contact: Pick<PhoneContact, 'phone' | 'name'>, save
 const vText = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/([\\,;])/g, '\\$1');
 
 /** The file a phone opens as contacts. */
+/** Ready to go onto the phone without a person looking. One already there is never added a second time, even when its name changed. */
+export const readyForPhone = (c: Pick<PhoneContact, 'number'> & { state: string; onWhatsApp: boolean; quiet: boolean }) => c.state === 'new' && c.number === 'fine' && c.onWhatsApp && !c.quiet;
+
 export function contactFile(contacts: Array<Pick<PhoneContact, 'phone' | 'name'>>): string {
   return contacts.map((c) => ['BEGIN:VCARD', 'VERSION:3.0', `N:;${vText(c.name)};;;`, `FN:${vText(c.name)}`, `TEL;TYPE=CELL:+${c.phone}`, 'ORG:Rillcod parents', 'END:VCARD'].join('\r\n')).join('\r\n') + '\r\n';
 }

@@ -44,7 +44,7 @@ const curriculum: CurriculumProgression = {
   ],
 };
 
-const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
 const base = { school, curriculum, reference: 'RC-PROP-0007', dateLabel: '14 August 2026' };
 
 
@@ -54,7 +54,7 @@ const REASON_PHOTO_SRC = REASON_TO_PAY_PHOTO.split('/').filter(Boolean).map(enco
 describe('the partnership proposal', () => {
   it('names the school it was prepared for', () => {
     const html = buildPartnershipProposalHTML(base);
-    expect(html).toContain('Bay-Flowers International School');
+    expect(html).toContain('Greenfield International School');
     expect(html).toContain('Benin City, Edo');
     expect(html).toContain('RC-PROP-0007');
   });
@@ -218,7 +218,7 @@ describe('the partnership proposal', () => {
   it('still renders without a curriculum rather than failing a quote', () => {
     const html = buildPartnershipProposalHTML({ ...base, curriculum: null });
 
-    expect(html).toContain('Bay-Flowers International School');
+    expect(html).toContain('Greenfield International School');
     expect(html).toContain('Option A');
     expect(html).not.toContain('Primary Pathway');
   });
@@ -231,7 +231,7 @@ describe('the partnership proposal', () => {
       const html = buildPartnershipProposalHTML(input);
       expect(html).toContain('Next step');
       expect(html).toContain('For RILLCOD LTD (trading as Rillcod Technologies)');
-      expect(html).toContain('For Bay-Flowers International School');
+      expect(html).toContain('For Greenfield International School');
     }
   });
 
@@ -246,7 +246,7 @@ describe('the partnership proposal', () => {
     it('leads with the quoted option and demotes the rest to one line', () => {
       const html = buildPartnershipProposalHTML({ ...base, scopeToOffer: 'B1' });
 
-      expect(html).toContain('What we recommend for Bay-Flowers International School');
+      expect(html).toContain('What we recommend for Greenfield International School');
       expect(html).toContain('Recommended for your school');
       // Exactly one recommendation, and exactly one full card with it.
       expect(html.match(/Recommended for your school/g)).toHaveLength(1);

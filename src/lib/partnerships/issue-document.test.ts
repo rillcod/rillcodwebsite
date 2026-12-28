@@ -15,7 +15,7 @@ import { REASON_TO_PAY_PHOTO } from './proposal-sections';
 
 const SCHOOL = {
   id: 'school-1',
-  name: 'Bay-Flowers International School',
+  name: 'Greenfield International School',
   address: '12 Airport Road',
   city: 'Benin City',
   state: 'Edo',
@@ -383,7 +383,7 @@ describe('what you previewed is what gets issued', () => {
     const first = {
       headline: 'ignored — the title is house copy',
       opening:
-        'Bay-Flowers has built its name on results, and the parents who choose it are now asking a different question: what will my child be able to build. This is how that gets answered on your own timetable, without hiring a specialist or building a laboratory, and without your teachers carrying anything new.',
+        'Greenfield has built its name on results, and the parents who choose it are now asking a different question: what will my child be able to build. This is how that gets answered on your own timetable, without hiring a specialist or building a laboratory, and without your teachers carrying anything new.',
       benefits: Array.from({ length: 4 }, (_, i) => ({
         title: `A benefit worth ${i + 1} things`,
         body: 'A claim with a concrete reason attached to it, long enough to pass the gate that rejects one-word bodies and thin filler.',

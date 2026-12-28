@@ -43,6 +43,7 @@ export default function ClassesPage() {
   const [away, setAway] = useState<{ learners: string[]; notBack: number; to: string; likely: string | null } | null>(null);
   const [awayError, setAwayError] = useState('');
   const [tidying, setTidying] = useState(false);
+  const [unused, setUnused] = useState<{ id: string; name: string } | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [listMakerOpen, setListMakerOpen] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
@@ -113,6 +114,16 @@ export default function ClassesPage() {
     }
     if (failed.length) setError(`Not put away: ${failed.join(', ')}. Open ${failed.length === 1 ? 'it' : 'each one'} to see who is still in it.`);
     setTidying(false);
+  };
+
+  /** Nobody from last session's list is taught in it this year. The names and results stay with the class. */
+  const notTaught = async (cls: { id: string; name: string }) => {
+    setDeleting(cls.id); setError(null); setUnused(null);
+    const res = await fetch(`/api/classes/${cls.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'completed' }) }).catch(() => null);
+    const json = await res?.json().catch(() => ({}));
+    if (res?.ok) { setClasses(prev => prev.map(c => (c.id === cls.id ? { ...c, status: 'completed' } : c))); setUnused(cls); }
+    else setError(json?.error || 'The class was not put away. Please try again.');
+    setDeleting(null);
   };
 
   const bringBack = async (cls: { id: string; name: string }) => {
@@ -225,6 +236,10 @@ export default function ClassesPage() {
     const matchSchool = filterSchool === 'all' || (c.schools?.name ?? 'Direct / Unassigned') === filterSchool;
     return matchName && matchStatus && matchTerm && matchSchool;
   });
+
+  // A class with only last session's names has not started this year. It waits in its own short list.
+  const notStarted = filterStatus === 'all' && !pastTerm ? filtered.filter(c => !(c.confirmed_students ?? c.current_students ?? 0) && Number(c.unconfirmed_students ?? 0) > 0) : [];
+  const inClass = notStarted.length ? filtered.filter(c => !notStarted.includes(c)) : filtered;
 
   // Compute confirmed student count from the active filtered view so unconfirmed
   // prior-session carryovers never inflate current-session totals.
@@ -514,8 +529,14 @@ export default function ClassesPage() {
         </div>
       </div>
 
+      {unused && (
+        <p role="status" className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground">
+          <span className="min-w-0 break-words">{unused.name} is put away.</span>
+          <button type="button" onClick={() => { void bringBack(unused); setUnused(null); }} className="min-h-11 shrink-0 rounded-xl border border-border px-4 font-bold hover:bg-muted">Undo</button>
+        </p>
+      )}
       {/* Classes list */}
-      {filtered.length === 0 ? (
+      {inClass.length === 0 && notStarted.length > 0 ? null : filtered.length === 0 ? (
         <div className="bg-card/50 backdrop-blur-md shadow-sm border border-border rounded-2xl p-16 flex flex-col items-center justify-center text-center">
           <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-4">
             <AcademicCapIcon className="w-6 h-6 text-primary" />
@@ -537,7 +558,7 @@ export default function ClassesPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map(cls => {
+          {inClass.map(cls => {
             const thenCount = pastTerm ? cls.term_counts?.[pastTerm.id] ?? 0 : null;
             const rosterHref = `/dashboard/classes/${cls.id}?operation=roster${pastTerm ? `&term=${pastTerm.id}` : ''}`;
             const activeHeadcount = typeof cls.confirmed_students === 'number'
@@ -632,6 +653,29 @@ export default function ClassesPage() {
             );
           })}
         </div>
+      )}
+
+      {notStarted.length > 0 && (
+        <section aria-label="Not started this year" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 sm:p-4">
+          <h2 className="text-base font-bold text-foreground">Not started this year ({notStarted.length})</h2>
+          <p className="mt-0.5 text-sm text-foreground">{profile?.role === 'school' ? 'The teacher has not said who came back yet.' : 'These still hold last session\'s names. Say who left and who came, or put the class away.'}</p>
+          <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
+            {notStarted.map(c => (
+              <li key={c.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/dashboard/classes/${c.id}`} className="break-words font-bold text-foreground hover:text-primary">{c.name}</Link>
+                  <p className="text-sm text-muted-foreground">{[`${c.unconfirmed_students} from last session`, whose !== 'mine' && profile?.role !== 'school' ? c.portal_users?.full_name : null].filter(Boolean).join(', ')}</p>
+                </div>
+                {profile?.role !== 'school' && (
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={`/dashboard/classes/${c.id}?operation=roster`} className="inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">Who left, who came</Link>
+                    <button type="button" disabled={deleting === c.id} onClick={() => void notTaught(c)} className="inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl border border-border bg-background px-4 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50">{deleting === c.id ? 'Putting away…' : 'We don\'t teach this class'}</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* New Session Rollover Wizard */}

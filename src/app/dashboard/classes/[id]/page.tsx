@@ -980,52 +980,45 @@ export default function ClassDetailPage() {
     }
   };
 
-  /**
-   * One-tap New Session confirmation for returning carryover students.
-   * Teachers no longer have to open a multi-step modal just to bring last
-   * session's students into the new session.
-   */
-  const confirmStillHere = async (ids: string[]) => {
+  /** The whole class answered at once: who is here this session, and who left. */
+  const saveReturning = async (hereIds: string[], leftIds: string[]) => {
     if (!id || savingSessionConfirm) return;
-    const targets = currentTermStudents.filter(
-      (s: any) => s.session_status === 'carryover_unconfirmed' && ids.includes(s.id),
-    );
-    if (targets.length === 0) return;
-    if (targets.length > 1 && !window.confirm(`Keep these ${targets.length} learners in ${cls?.name || 'this class'} for ${currentSessionLabel}?\n\n${targets.map((s: any) => s.full_name).join(', ')}`)) return;
+    const fallbackGrade = defaultEntryGradeForClass() || '';
+    const targets = currentTermStudents.filter((s: any) => hereIds.includes(s.id));
+    const updates = targets.map((s: any) => ({ studentId: s.id as string, grade: (canonicalGrade(s.grade) || s.grade || '').trim() || fallbackGrade }));
+    const without = targets.filter((_: any, i: number) => !updates[i].grade);
+    if (without.length > 0) {
+      alert(`Choose the grade for ${sayNames(without.map((s: any) => s.full_name))} first.`);
+      return;
+    }
     setSavingSessionConfirm(true);
     setSessionConfirmNotice(null);
     try {
-      const fallbackGrade = defaultEntryGradeForClass() || '';
-      const updates: Array<{ studentId: string; grade: string }> = [];
-      for (const s of targets) {
-        const grade = (canonicalGrade(s.grade) || s.grade || '').trim() || fallbackGrade;
-        if (grade) updates.push({ studentId: s.id, grade });
-      }
-      if (updates.length === 0) {
-        openSessionConfirm();
-        return;
-      }
       const res = await fetch(`/api/classes/${id}/enroll`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updates,
-          withdrawStudentIds: [],
-          defaultGrade: fallbackGrade || undefined,
-        }),
+        body: JSON.stringify({ updates, withdrawStudentIds: leftIds, defaultGrade: fallbackGrade || undefined }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not confirm returning students');
+      if (!res.ok) throw new Error(json.error || 'The class was not saved. Please try again.');
+      const gone = new Set(leftIds);
+      const leaving = currentTermStudents.filter((s: any) => gone.has(s.id));
+      setLastClearedReturningIds(leftIds);
       setSessionConfirmNotice({
-        summary: `${sayNames(targets.map((s: any) => s.full_name))} ${targets.length === 1 ? 'is' : 'are'} in this class for ${currentSessionLabel}.`,
+        summary: [
+          hereIds.length ? `${hereIds.length} ${hereIds.length === 1 ? 'learner is' : 'learners are'} here for ${currentSessionLabel}.` : '',
+          leaving.length ? `${sayNames(leaving.map((s: any) => s.full_name))} left. The results are kept.` : '',
+          'Did anybody new come?',
+        ].filter(Boolean).join(' '),
         added: [],
         errors: [],
       });
-      setEnrollments((prev) => prev.map((s: any) => (ids.includes(s.id) ? { ...s, session_status: 'confirmed_current' } : s)));
-      void refreshRosterSilently();
+      setEnrollments((prev) => prev.filter((s: any) => !gone.has(s.id)).map((s: any) => (hereIds.includes(s.id) ? { ...s, session_status: 'confirmed_current' } : s)));
+      setFormerEnrollments((prev) => [...leaving.map((s: any) => ({ ...s, roster_status: 'withdrawn' })), ...prev.filter((s: any) => !gone.has(s.id))]);
       setRosterFilter('current_session');
+      void refreshRosterSilently();
     } catch (e: any) {
-      alert(e?.message || 'Could not confirm returning students');
+      alert(e?.message || 'The class was not saved. Please try again.');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -1084,7 +1077,9 @@ export default function ClassDetailPage() {
         : unconfirmedTargets;
     if (targets.length === 0) return;
     // One learner answered for by name can be undone at once, so no second question is asked.
+    const here = targets.filter((s: any) => s.session_status === 'confirmed_current').length;
     const confirmed = Boolean(only) || window.confirm(
+      (here ? `Careful: ${here === 1 ? '1 of them is' : `${here} of them are`} in this class this school year.\n\n` : '') +
       `Take ${targets.length === 1 ? 'this learner' : `these ${targets.length} learners`} out of ${cls?.name || 'this class'}?\n\n${targets.map((s: any) => s.full_name).join(', ')}\n\nTheir results are kept, and you can undo this.`,
     );
     if (!confirmed) return;
@@ -1154,7 +1149,9 @@ export default function ClassDetailPage() {
   const submitSessionConfirm = async () => {
     if (!id) return;
     const leaving = currentTermStudents.filter((s: any) => !confirmKeepIds.has(s.id));
+    const leavingHere = leaving.filter((s: any) => s.session_status === 'confirmed_current').length;
     if (leaving.length > 0 && !window.confirm(
+      (leavingHere ? `Careful: ${leavingHere === 1 ? '1 of them is' : `${leavingHere} of them are`} in this class this school year.\n\n` : '') +
       `Take ${leaving.length} learner${leaving.length === 1 ? '' : 's'} off this class?\n\n${leaving.map((s: any) => s.full_name).join(', ')}\n\nTheir results stay safe.`,
     )) return;
     setSavingSessionConfirm(true);
@@ -2653,12 +2650,10 @@ export default function ClassDetailPage() {
                               learners={unconfirmedReturning}
                               grades={classGrades}
                               lastSession={liveSessionBoundary.previousPeriodLabel}
-                              thisSession={currentSessionLabel}
                               busy={savingSessionConfirm}
                               savingGradeId={savingGradeId}
                               onGrade={(learner, grade) => void changeGrade(learner, grade)}
-                              onHere={(ids) => void confirmStillHere(ids)}
-                              onLeft={(learner) => void clearReturningStudentsAfresh('unconfirmed_only', learner.id)}
+                              onSave={(hereIds, leftIds) => void saveReturning(hereIds, leftIds)}
                             />
                           )}
                           {isStaff && (lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
@@ -2678,10 +2673,15 @@ export default function ClassDetailPage() {
                                   </p>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                 {unconfirmedReturning.length === 0 && confirmedCount === 0 && comingUp > 0 && !sessionConfirmNotice && (
                                   <button type="button" onClick={() => openAdd()} className="inline-flex min-h-11 items-center text-sm font-bold text-primary">
                                     See who
+                                  </button>
+                                )}
+                                {sessionConfirmNotice && !showSessionConfirm && (
+                                  <button type="button" onClick={() => openAdd()} className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800">
+                                    Add who came
                                   </button>
                                 )}
                                 {lastClearedReturningIds.length > 0 && (
@@ -2821,7 +2821,7 @@ export default function ClassDetailPage() {
                                   Nobody is confirmed for {currentSessionLabel} yet
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                  {askIfStillHere(unconfirmedCarryoverStudents.map((s: any) => s.full_name || 'Learner'), liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} Answer for each one above.
+                                  {askIfStillHere(unconfirmedCarryoverStudents.map((s: any) => s.full_name || 'Learner'), liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} Tap who left in the list above, then save.
                                 </p>
                               </div>
                               {isStaff && (
@@ -3325,11 +3325,11 @@ export default function ClassDetailPage() {
                                                   headers: { 'Content-Type': 'application/json' },
                                                   body: JSON.stringify({ reinstateStudentIds: [...checkedWithdrawnIds] }),
                                                 });
-                                                if (!res.ok) throw new Error('Could not reinstate selected students');
+                                                if (!res.ok) throw new Error('They were not brought back. Please try again.');
                                                 setCheckedWithdrawnIds(new Set());
                                                 await fetchData();
                                               } catch (e: any) {
-                                                alert(e.message || 'Reinstate failed');
+                                                alert(e.message || 'They were not brought back. Please try again.');
                                               } finally {
                                                 setSavingSessionConfirm(false);
                                               }
@@ -3377,8 +3377,7 @@ export default function ClassDetailPage() {
                                             )}
                                           </div>
                                           <p className="truncate text-xs font-semibold text-muted-foreground">
-                                            {(student.roster_status ?? 'withdrawn').toString().replace('_', ' ')}
-                                            {student.roster_ended_at ? ` · ${new Date(student.roster_ended_at).toLocaleDateString('en-GB')}` : ''}
+                                            {student.roster_ended_at ? `Taken off on ${new Date(student.roster_ended_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Taken off'}
                                             {student.email ? ` · ${student.email}` : ''}
                                           </p>
                                         </div>

@@ -1,3 +1,4 @@
+import { stillWithUs } from '@/lib/academic/standing';
 import { listAllAuthUsers, type ListedAuthUser } from '@/lib/auth/list-all-users';
 import { deliverPortalCredentials } from '@/lib/credentials/deliver-portal-credentials';
 import { phoneKey } from '@/lib/students/learner-match';
@@ -117,7 +118,7 @@ export async function loadParentSetup(db: any, now = Date.now(), schoolIds?: rea
     };
   });
   const parentOf = new Map<string, string>(links.map((l) => [l.student_id, l.parent_id]));
-  const learners = people.map((p) => {
+  const learners = (await stillWithUs<any>(db, people)).map((p) => {
     const r = recordFor.get(p.id);
     return { id: p.id, school_id: p.school_id, school_name: p.school_name, rowId: r?.id ?? null, phone: r?.parent_phone ?? null, email: r?.parent_email ?? null };
   });

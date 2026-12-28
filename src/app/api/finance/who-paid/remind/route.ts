@@ -6,7 +6,7 @@ import { loadContacts } from '@/lib/finance/reach';
 import { familyLink } from '@/lib/finance/pay-link';
 import { aboutReminder, emailFamilies, familyName } from '@/lib/finance/remind-families';
 import { deliverReminder } from '@/lib/finance/reminders/orchestrator';
-import { mayRemind, owes } from '@/lib/finance/who-paid';
+import { mayRemind, owes, sayTo } from '@/lib/finance/who-paid';
 import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
       const [one] = people, to = (await loadContacts(db, [one.id])).get(one.id)?.find((c) => c.phone);
       if (!to?.phone) return reply({ error: 'This family has no WhatsApp number.' }, 400);
       await deliverReminder({ ...aboutReminder(page, today, caller.id), entityId: one.id, channel: 'whatsapp', deliver: async () => {} });
-      return reply({ data: { link: manualWhatsAppUrl(to.phone, `Hello ${familyName(to)}. ${words.replaceAll('{child}', one.name)}${body.link !== false ? `\n\n${page.terms.online ? 'Pay or send your receipt here' : 'Send your receipt here'}: ${familyLink(one.id, page.term.key)}` : ''}\n\nRillcod Technologies`) } });
+      return reply({ data: { link: manualWhatsAppUrl(to.phone, `Hello ${familyName(to)}. ${sayTo(words, one)}${body.link !== false ? `\n\n${page.terms.online ? 'Pay or send your receipt here' : 'Send your receipt here'}: ${familyLink(one.id, page.term.key)}` : ''}\n\nRillcod Technologies`) } });
     }
     const { sent, failed } = await emailFamilies(db, page, people, words, { today, by: caller.id, automated: false, link: body.link !== false });
     return reply({ data: { sent, failed, left: Math.max(0, asked.size - people.length) } });

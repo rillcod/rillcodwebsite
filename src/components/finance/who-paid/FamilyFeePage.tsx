@@ -93,10 +93,10 @@ export function FamilyFeePage({ token }: { token: string }) {
             <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
               <h2 className="text-xl font-bold">Tell us what you paid</h2>
               <ReceiptPick picture={seen} note={fee.withFees ? 'If you have one' : undefined} disabled={!!doing} onPick={(one) => { setFile(one); setSeen(URL.createObjectURL(one)); }} />
-              <label className="block"><span className="mb-1 block font-semibold">How much (₦)</span><input inputMode="numeric" value={paid} onChange={(e) => setPaid(e.target.value)} className={FIELD} /></label>
+              <label className="block"><span className="mb-1 block font-semibold">{file ? 'How much (₦), if you know' : 'How much (₦)'}</span><input inputMode="numeric" value={paid} onChange={(e) => setPaid(e.target.value)} className={FIELD} /></label>
               <label className="block"><span className="mb-1 block font-semibold">Date paid</span><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} className={FIELD} /></label>
               {!fee.withFees && <label className="block"><span className="mb-1 block font-semibold">Receipt number (if you have it)</span><input value={receipt} onChange={(e) => setReceipt(e.target.value)} className={FIELD} /></label>}
-              <div className="grid grid-cols-2 gap-2"><button type="button" className={`${MAIN_BUTTON} min-h-12`} disabled={!!doing || !number(paid) || (!file && !fee.withFees)} onClick={() => void send()}>{doing === 'send' ? 'Sending…' : 'Send'}</button><button type="button" className={`${PLAIN_BUTTON} min-h-12`} disabled={!!doing} onClick={() => setSending(false)}>Back</button></div>
+              <div className="grid grid-cols-2 gap-2"><button type="button" className={`${MAIN_BUTTON} min-h-12`} disabled={!!doing || (!file && (!fee.withFees || !number(paid)))} onClick={() => void send()}>{doing === 'send' ? 'Sending…' : 'Send'}</button><button type="button" className={`${PLAIN_BUTTON} min-h-12`} disabled={!!doing} onClick={() => setSending(false)}>Back</button></div>
             </section>
           )}
           <p className="text-center text-muted-foreground">Any question? <a href={`tel:${brandContact.phone.replace(/\s/g, '')}`} className="font-semibold text-primary">Call {brandContact.phoneShort}</a></p>

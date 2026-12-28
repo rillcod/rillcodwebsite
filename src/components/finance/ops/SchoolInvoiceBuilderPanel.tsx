@@ -1,5 +1,6 @@
 'use client';
 
+import type { River } from '@/lib/finance/school-river';
 import { printHtml } from '@/lib/print/print-document';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -186,6 +187,7 @@ export function SchoolInvoiceBuilderPanel({
   const [contextError, setContextError] = useState('');
   const [contextRevision, setContextRevision] = useState(0);
   const [priorSchoolCredit, setPriorSchoolCredit] = useState<number>(0);
+  const [usedCredit, setUsedCredit] = useState(0);
   const [mobilePane, setMobilePane] = useState<'form' | 'preview'>('form');
 
   const hydrateFromInvoicePayload = useCallback((inv: any) => {
@@ -364,18 +366,17 @@ export function SchoolInvoiceBuilderPanel({
       return;
     }
     let cancelled = false;
-    fetch(`/api/invoices?stream=school&school_id=${encodeURIComponent(form.school_id)}&limit=50`, {
+    setUsedCredit(0);
+    fetch(`/api/finance/who-paid?river=${encodeURIComponent(form.school_id)}`, {
       cache: 'no-store',
     })
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
         if (cancelled) return;
-        const rows = Array.isArray(j.data) ? j.data : [];
-        const totalCredit = rows.reduce((sum: number, row: any) => {
-          if (row.id === editingInvoiceId || row.id === linkedInvoice?.id) return sum;
-          return sum + invoiceOverpaidAmount(row);
-        }, 0);
-        setPriorSchoolCredit(Math.round(totalCredit * 100) / 100);
+        // What the school has with us and no invoice has used, plus what already flows into this one.
+        const river = j.data as River | null, own = river?.credits[editingInvoiceId ?? linkedInvoice?.id ?? ''] ?? 0;
+        const free = river?.bends.reduce((n, b) => n + b.spare, 0) ?? 0;
+        setPriorSchoolCredit(Math.round((free + own) * 100) / 100);
       })
       .catch(() => {
         if (!cancelled) setPriorSchoolCredit(0);
@@ -614,6 +615,8 @@ export function SchoolInvoiceBuilderPanel({
           student_count: computed.count,
           ...(computed.deposit > 0 ? { deposit_amount: computed.deposit } : {}),
           ...(computed.overpaymentCredit > 0 ? { overpayment_credit: computed.overpaymentCredit } : {}),
+          // How much of the deposit is money we already held, so it is never counted as new.
+          ...(usedCredit > 0 && inlineDepositDeduction > 0 ? { carried_credit: Math.min(usedCredit, computed.deposit) } : {}),
           ...(form.pay_to_account_id ? { pay_to_account_id: form.pay_to_account_id } : {}),
         }),
         items: computed.revenueShareOn
@@ -689,13 +692,15 @@ export function SchoolInvoiceBuilderPanel({
         }
       }
 
-      if (settlesInFullOrOverpaid && savedInvoiceId) {
+      // Money we already hold pays the invoice by itself. Only new money is written as a payment.
+      const newMoney = Math.max(0, computed.deposit - usedCredit);
+      if (settlesInFullOrOverpaid && savedInvoiceId && newMoney > 0) {
         const paidRes = await fetch('/api/invoices/mark-paid', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             invoiceId: savedInvoiceId,
-            amount: computed.deposit,
+            amount: newMoney,
             method: form.payment_method,
             note:
               computed.overpaymentCredit > 0
@@ -1156,24 +1161,27 @@ export function SchoolInvoiceBuilderPanel({
                 onChange={(e) => setForm((f) => ({ ...f, deposit_amount: e.target.value }))}
                 className="w-full px-3 py-2 bg-card border border-border text-sm rounded-md focus:outline-none focus:border-primary font-bold"
               />
-              {priorSchoolCredit > 0 && (
+              {priorSchoolCredit > 0 && !usedCredit && (
                 <button
                   type="button"
                   onClick={() => {
                     const currentDep = parseFloat(form.deposit_amount) || 0;
-                    const nextDep = currentDep > 0 ? currentDep + priorSchoolCredit : priorSchoolCredit;
+                    // Never more than the invoice. The rest waits for the next one.
+                    const use = Math.min(priorSchoolCredit, Math.max(0, computed.netBilled - currentDep));
+                    const nextDep = currentDep + use;
+                    setUsedCredit(use);
                     setForm((f) => ({
                       ...f,
                       deposit_amount: String(nextDep),
                       notes: f.notes
                         ? f.notes
-                        : `Includes ₦${priorSchoolCredit.toLocaleString()} overpayment credit carried forward`,
+                        : `₦${use.toLocaleString()} paid from money already with Rillcod`,
                     }));
-                    toast.success(`Applied ₦${priorSchoolCredit.toLocaleString()} prior school overpayment credit`);
+                    toast.success(`₦${use.toLocaleString()} taken off this invoice.`);
                   }}
-                  className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase tracking-widest hover:bg-emerald-500/25 transition-colors"
+                  className="mt-1.5 inline-flex items-center gap-1 min-h-11 px-3 py-2 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-500/25 transition-colors"
                 >
-                  + Apply ₦{priorSchoolCredit.toLocaleString()} prior credit
+                  Use ₦{priorSchoolCredit.toLocaleString()} already with us
                 </button>
               )}
             </div>

@@ -10,7 +10,7 @@ import {
   isUsableNarrative,
 } from './proposal-narrative';
 
-const ctx = { school: { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' } };
+const ctx = { school: { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' } };
 
 const good = {
   headline: 'Preparing your students for the work ahead',
@@ -107,7 +107,7 @@ describe('building a narrative', () => {
     expect(generateAIContent.mock.calls[0][0].prompt as string).not.toContain('"headline"');
     // The school and its city reach the model, so the copy can be specific.
     const prompt = generateAIContent.mock.calls[0][0].prompt as string;
-    expect(prompt).toContain('Bay-Flowers International School');
+    expect(prompt).toContain('Greenfield International School');
     expect(prompt).toContain('Benin City');
   });
 

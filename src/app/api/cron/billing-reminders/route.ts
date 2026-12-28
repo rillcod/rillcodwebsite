@@ -1,3 +1,4 @@
+import { loadRivers } from '@/lib/finance/load-river';
 import { assertDispatched } from '@/lib/communication/flood-guard';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
@@ -311,10 +312,21 @@ async function handleRequest(request: Request) {
     return NextResponse.json({ success: false, error: e instanceof Error ? e.message : 'Controls unavailable' }, { status: 503 });
   }
 
+  // A school whose money from another term pays the invoice is not reminded.
+  let rivers: Awaited<ReturnType<typeof loadRivers>>;
+  try {
+    rivers = await loadRivers(db, (cycles ?? []).map((c: any) => (c.owner_type === 'school' ? c.owner_school_id : null)));
+  } catch (e) {
+    console.error('[billing-reminders] school accounts', e);
+    return NextResponse.json({ success: false, error: 'The school accounts could not be read, so no reminders were sent.' }, { status: 503 });
+  }
+
   let processed = 0;
   for (const raw of (cycles ?? [])) {
     if (Date.now() > DEADLINE) break;
     const cycle = raw as BillingCycle;
+    const paidBill = cycle.owner_school_id && rivers.get(cycle.owner_school_id)?.bends.find((b) => b.invoices.some((i) => i.id === (raw as any).invoice_id));
+    if (paidBill && paidBill.left < 1) continue;
     const week = getWeekFromTermStart(cycle.term_start_date);
     // The three week columns hold the first, second and third reminder, whichever weeks the office chose.
     const turn = schoolFeeTurn(schoolFees, week);

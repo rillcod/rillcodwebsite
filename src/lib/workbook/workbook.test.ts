@@ -117,7 +117,7 @@ describe('the greyscale rule', () => {
     trusting the stylesheet's good intentions.
   */
   it('holds every printed mono page to one ink', () => {
-    const html = buildWorkbookHTML({ level: BASIC_1, schoolName: 'Bay-Flowers International School' });
+    const html = buildWorkbookHTML({ level: BASIC_1, schoolName: 'Greenfield International School' });
     const violations = findGreyscaleViolations(html);
 
     expect(
@@ -208,7 +208,7 @@ describe('the printed book', () => {
   });
 
   it('names the school on the cover when there is one to name', () => {
-    expect(buildWorkbookHTML({ level: BASIC_1, schoolName: 'Bay-Flowers' })).toContain('Bay-Flowers');
+    expect(buildWorkbookHTML({ level: BASIC_1, schoolName: 'Greenfield' })).toContain('Greenfield');
     // And leaves a rule to write on when there is not.
     expect(buildWorkbookHTML({ level: BASIC_1 })).toContain('cov-rule');
   });

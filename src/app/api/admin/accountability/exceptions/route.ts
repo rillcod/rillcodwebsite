@@ -61,6 +61,8 @@ export async function GET(req: Request) {
   let hollowAccounts;
   let classRow;
   try {
+    // Registers and results only mark that they changed. The report is brought up to date here.
+    await db.rpc('freshen_accountability_cache' as never);
     [peopleResult, hollowAccounts, classRow] = await Promise.all([
       fetchAllSupabaseRows<Person>((from, to) => db.from('accountability_people_mv' as never).select('*').range(from, to)),
       collectHollowAccounts(db, { minAgeDays: hollowMinAge }),

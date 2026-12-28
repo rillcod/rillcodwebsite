@@ -2,7 +2,7 @@ import { canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 import { nextPromotionGrade } from '@/lib/classes/class-promotion';
 import { academicYearStart, liveAcademicSession } from '@/lib/reports/academic-period';
 import { cleanStudentName } from '@/lib/students/clean-name';
-import { nameWords, oneSlip, rankLearners } from '@/lib/students/learner-match';
+import { misread, nameWords, oneSlip, rankLearners, sharedNames } from '@/lib/students/learner-match';
 
 /**
  * What a consent form may say about a child we already have.
@@ -109,6 +109,26 @@ export function correctedName(formName: string, ourName: string | null | undefin
   const spelt = ours.map((word) => (theirs.includes(word) ? word
     : theirs.find((t) => !ours.includes(t) && oneSlip(t, word) && !sameLetters(t, word)) ?? word));
   return spelt.join(' ') === ours.join(' ') ? null : cleanStudentName(spelt.join(' '));
+}
+
+/**
+ * The learner a form means when our own list has the name spelt badly. Two names must fit, the class must
+ * fit, and nobody else in the school may fit. Anything less stays a question.
+ */
+export function misspeltLearner<T extends { full_name: string | null; grade?: string | null; gender?: string | null }>(child: ChildOnForm, sentOn: string | Date | null | undefined, pool: readonly T[]): T | null {
+  const fits = pool.filter((l) => sharedNames(child.name, l.full_name) >= 2);
+  if (fits.length !== 1) return null;
+  const [one] = fits, theirs = child.gender.toLowerCase()[0], ours = String(one.gender ?? '').toLowerCase()[0];
+  if (theirs && ours && theirs !== ours) return null;
+  return gradesAgree(childToday(child, sentOn), one.grade) ? one : null;
+}
+
+/** The parent's spelling on our record. Names the form leaves out are kept. */
+export function parentSpelling(formName: string, ourName: string | null | undefined): string | null {
+  const theirs = nameWords(formName), ours = nameWords(ourName);
+  if (theirs.length < 2 || sharedNames(formName, ourName) < 2) return null;
+  const spelt = theirs.length >= ours.length ? theirs : ours.map((word) => theirs.find((t) => t === word) ?? theirs.find((t) => misread(t, word)) ?? word);
+  return [...spelt].sort().join(' ') === [...ours].sort().join(' ') ? null : cleanStudentName(theirs.length >= ours.length ? formName : spelt.join(' '));
 }
 
 const joined = (name: string | null | undefined) => nameWords(name).join('');

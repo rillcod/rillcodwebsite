@@ -88,15 +88,7 @@ export const roles: { role: UserRole; title: string; description: string; icon: 
 // Partner schools data
 export const partnerSchools = [
   {
-    name: 'Deeper Life High School',
-    location: 'Benin City, Edo State',
-    students: 420,
-    partnership: 'Premium',
-    image: '/images/schools/school1.jpg',
-    description: 'Faith-based institution delivering STEM excellence'
-  },
-  {
-    name: 'Quincy Academy',
+    name: 'Quincy Academy Montessori School',
     location: 'Benin City, Edo State',
     students: 280,
     partnership: 'Enterprise',

@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { NextRequest, NextResponse } from 'next/server';
 import { ownPlan } from '@/lib/academic/own-plan';
 import { bookLink } from '@/lib/practice/link';
@@ -12,11 +13,12 @@ export async function GET(req: NextRequest) {
     const found = await ownPlan(new URL(req.url).searchParams.get('plan') ?? '', BOOK_PLAN);
     if (found.problem) return reply({ error: found.problem.error }, found.problem.status);
     const { db, me, plan } = found;
-    const [book, { count }] = await Promise.all([
+    const [book, { data: learners, error }] = await Promise.all([
       courseBook(db, plan, me.role === 'admin'),
-      db.from('portal_users').select('id', { count: 'exact', head: true }).eq('class_id', plan.class_id).eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true),
+      db.from('portal_users').select('id').eq('class_id', plan.class_id).eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true),
     ]);
-    return reply({ data: { ...book, learners: count ?? 0, parents: plan.status === 'published' ? `/book/${bookLink(plan.id)}` : null } });
+    if (error) throw error;
+    return reply({ data: { ...book, learners: (await onlyHere(db, learners ?? [])).length, parents: plan.status === 'published' ? `/book/${bookLink(plan.id)}` : null } });
   } catch (error) {
     console.error('[activity-book]', error);
     return reply({ error: 'The parts of this course could not be loaded. Please try again.' }, 500);

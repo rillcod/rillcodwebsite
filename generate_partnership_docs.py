@@ -26,13 +26,13 @@ def run_script(script_name):
         return False
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate Rillcod Academy & Bay-Flowers Partnership Documents (Proposal & MOU)")
+    parser = argparse.ArgumentParser(description="Generate Rillcod Academy & Greenfield Partnership Documents (Proposal & MOU)")
     parser.add_argument("--type", choices=["proposal", "mou", "all"], default="all", help="Document type to generate (proposal, mou, or all)")
     args = parser.parse_args()
 
     print("==================================================")
     print(" Rillcod Academy - Partnership Document Generator ")
-    print(" Target School: Bay-Flowers International School  ")
+    print(" Target School: Greenfield International School  ")
     print("==================================================")
 
     success_count = 0

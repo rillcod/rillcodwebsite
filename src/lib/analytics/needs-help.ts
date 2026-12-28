@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { measuredAttendancePercentage } from '@/lib/attendance/policy';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -70,7 +71,7 @@ export async function loadNeedsHelp(db: SupabaseClient<any>, scope: HelpScope = 
   const [learners, classes, register, tests, handedIn, work] = reads.map((read) => (read.data ?? []) as any[]);
 
   const classById = new Map(classes.map((one) => [one.id, one]));
-  const active = learners.filter((one) => !['completed', 'archived', 'inactive'].includes(classById.get(one.class_id)?.status));
+  const active = (await onlyHere(db, learners)).filter((one) => !['completed', 'archived', 'inactive'].includes(classById.get(one.class_id)?.status));
   const registerBy = groupBy(register, (row) => row.user_id ?? row.student_id);
   const testsBy = groupBy(tests, (row) => row.user_id);
   const workBy = groupBy(handedIn, (row) => row.portal_user_id);

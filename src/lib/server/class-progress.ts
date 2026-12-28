@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import type { ClassFacts, ClassProgressRow } from '@/lib/academic/class-progress';
 import { waitsForMarking } from '@/lib/cbt/final-score';
@@ -42,7 +43,7 @@ async function classFacts(admin: any, ids: string[], termId: string, termStart: 
 
   const facts = new Map<string, ClassFacts>(ids.map((id) => [id, { learners: 0, registers: 0, marked: 0, waiting: 0, published: 0, drafts: 0 }]));
   const members = new Map<string, string>();
-  for (const row of learners.data) { facts.get(row.class_id)!.learners += 1; members.set(row.id, row.class_id); }
+  for (const row of await onlyHere(admin, learners.data)) { facts.get(row.class_id)!.learners += 1; members.set(row.id, row.class_id); }
   for (const row of sessions.data) if (Number(row.attendance?.[0]?.count) > 0) facts.get(row.class_id)!.registers += 1;
   const classOf = new Map<string, string>([...assignments.data, ...exams.data].map((row) => [row.id, row.class_id]));
   for (const row of work.data) {

@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { toast } from 'sonner';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/auth-context';
@@ -18,6 +19,7 @@ import {
 
 type PortalStudent = {
   id: string;
+  session_status?: string | null;
   full_name: string;
   email: string;
   school_id: string | null;
@@ -242,21 +244,16 @@ export default function BulkPaymentsPage() {
 
   async function loadPortalStudents() {
     setLoadingStudents(true);
-    const base = db.from('portal_users')
-      .select('id, full_name, email, school_id, created_at, metadata, schools(name)')
-      .eq('role', 'student')
-      .eq('is_active', true);
-    const { data } = await allRows(
-      isSchool && profile?.school_id
-        ? base.eq('school_id', profile.school_id).order('full_name')
-        : base.order('full_name')
-    );
-    if (data) {
-      type Row = { id: string; full_name: string; email: string; school_id: string | null; created_at?: string | null; metadata?: Record<string, any> | null; schools: { name: string } | null };
-      setPortalStudents((data as unknown as Row[]).map(s => ({
+    // The same list, and the same answer to who is here this year, as the Students page.
+    const res = await fetch('/api/portal-users?role=student&scoped=true', { cache: 'no-store' }).catch(() => null);
+    const { data } = res?.ok ? await res.json().catch(() => ({})) : {};
+    if (!Array.isArray(data)) toast.error('The learners could not be loaded. Refresh to try again.');
+    else {
+      type Row = { id: string; full_name: string; email: string; school_id: string | null; school_name?: string | null; is_active?: boolean | null; created_at?: string | null; metadata?: Record<string, any> | null; session_status?: string | null };
+      setPortalStudents((data as Row[]).filter(s => s.is_active !== false).map(s => ({
         id: s.id, full_name: s.full_name, email: s.email,
-        school_id: s.school_id, school_name: s.schools?.name,
-        created_at: s.created_at, metadata: s.metadata,
+        school_id: s.school_id, school_name: s.school_name ?? undefined,
+        created_at: s.created_at, metadata: s.metadata, session_status: s.session_status,
         source: 'portal' as const,
       })));
     }

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { WriteToGroups } from '@/components/messages/WriteToGroups';
+import { WholeSchool } from '@/components/parents/ClassGroup';
+import { NumbersToJoin } from '@/components/parents/NumbersToJoin';
 import { PhoneContacts } from '@/components/parents/PhoneContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
@@ -74,7 +76,7 @@ export default function WhatsAppGroupsPage() {
     let without = 0;
     for (const room of rooms) {
       const group = inUse.find((row) => row.class_id === room.id);
-      if (!group) without += 1;
+      if (!group) { without += 1; if (!words) continue; }
       if (!fits(room.name, room.schools?.name, group?.name)) continue;
       const name = room.schools?.name ?? 'No school';
       map.set(name, [...(map.get(name) ?? []), { room, group }]);
@@ -123,10 +125,11 @@ export default function WhatsAppGroupsPage() {
         <div className="mx-auto max-w-3xl space-y-4 p-4">
           <div>
             <h1 className="text-xl font-bold">Parents&apos; WhatsApp groups</h1>
-            <p className="mt-1 text-sm text-muted-foreground">One group for each school is enough. Make it from inside any class of that school.</p>
+            <p className="mt-1 text-sm text-muted-foreground">One group for each school is enough. Choose the school and make it here.</p>
           </div>
           {note && <p role="status" className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">{note}</p>}
           {problem && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm"><span>{problem}</span><button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button></div>}
+          <NumbersToJoin />
           <PhoneContacts />
           {(schoolList.length > 1 || classes.length + groups.length > 8) && (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -136,7 +139,8 @@ export default function WhatsAppGroupsPage() {
           )}
           {loading && !groups.length && !classes.length ? <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : !problem && (
             <>
-              {missing > 0 && canAdd && <p className="text-sm text-muted-foreground">{missing} {missing === 1 ? 'class has' : 'classes have'} no group yet.</p>}
+              {canAdd && schoolList.filter(([id, name]) => (!school || id === school) && (!search.trim() || name.toLowerCase().includes(search.trim().toLowerCase()))).map(([id, name]) => <SchoolGroup key={id} id={id} name={name} open={schoolList.length === 1 || id === school} />)}
+              {missing > 0 && canAdd && bySchool.length > 0 && <h2 className="pt-2 text-sm font-bold">Classes with a group of their own</h2>}
               {bySchool.map(([name, rows]) => (
                 <section key={name} className="overflow-hidden rounded-2xl border border-border bg-card">
                   <h2 className="border-b border-border px-3 py-3 text-sm font-bold">{name}</h2>
@@ -178,6 +182,18 @@ export default function WhatsAppGroupsPage() {
       {writing && <WriteToGroups groups={writing} onClose={() => setWriting(null)}
         onSent={(id) => setGroups((now) => now.map((group) => group.id === id ? { ...group, last_broadcast_at: new Date().toISOString() } : group))} />}
     </div>
+  );
+}
+
+/** The list of a school is read only when somebody opens it. */
+function SchoolGroup({ id, name, open }: { id: string; name: string; open: boolean }) {
+  const [on, setOn] = useState(false);
+  const showing = on || open;
+  return (
+    <section className="rounded-2xl border border-border bg-card">
+      <h2><button type="button" aria-expanded={showing} disabled={open} onClick={() => setOn(!on)} className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm font-bold"><span className="min-w-0 break-words">{name}</span>{!open && <span className="shrink-0 font-semibold text-primary">{on ? 'Close' : 'Open'}</span>}</button></h2>
+      {showing && <div className="px-3 pb-1"><WholeSchool schoolId={id} name={name} /></div>}
+    </section>
   );
 }
 

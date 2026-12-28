@@ -1565,10 +1565,14 @@ export async function PATCH(
     const sid = updateStudent.studentId;
     const { data: stu } = await admin
       .from('portal_users')
-      .select('id, full_name, email, grade, school_id, school_name')
+      .select('id, full_name, email, grade, school_id, school_name, class_id')
       .eq('id', sid)
       .eq('role', 'student')
       .maybeSingle();
+    // Being in charge of one class gives no right over a learner of another school.
+    if (stu && caller.role !== 'admin' && stu.class_id !== classId && stu.school_id !== cls.school_id) {
+      return NextResponse.json({ error: 'This learner is not in this school.' }, { status: 403 });
+    }
 
     if (stu) {
       const nextName = updateStudent.full_name?.trim()

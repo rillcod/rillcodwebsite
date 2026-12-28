@@ -1,3 +1,4 @@
+import { withRiver } from '@/lib/finance/load-river';
 import { redactInvoiceListForRole, isSchoolStreamInvoice } from '@/lib/finance/redact-invoice';
 import { isDeliverableExternalEmail } from '@/lib/finance/smart-communication';
 import { NextRequest, NextResponse } from 'next/server';
@@ -271,7 +272,7 @@ export async function GET(request: NextRequest) {
       : rawRows;
   // Same rule as the single-invoice route: a school sees its own bill in full and
   // only a paid/unpaid indicator on a family's — never the figures or family contacts.
-  const rows = redactInvoiceListForRole(enrichedRows, caller.role);
+  const rows = redactInvoiceListForRole(caller.role === 'admin' || caller.role === 'school' ? await withRiver(admin, enrichedRows as any[]) as typeof enrichedRows : enrichedRows, caller.role);
   const total = count ?? rows.length;
   return NextResponse.json({
     data: rows,

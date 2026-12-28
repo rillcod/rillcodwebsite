@@ -9,8 +9,8 @@ interface School {
 
 const Testimonials: React.FC = () => {
   const schools: School[] = [
-    { name: "Deeper Life High School", logo: "DLHS" },
-    { name: "Quincy Academy", logo: "QA" },
+    { name: "Quincy Academy Montessori School", logo: "QA" },
+    { name: "Quincy Preparatory Secondary School", logo: "QP" },
     { name: "Abundant Grace Preparatory", logo: "AGP" },
     { name: "Montessori School", logo: "MS" }
   ];

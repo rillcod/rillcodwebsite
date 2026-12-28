@@ -22,10 +22,10 @@ import {
   classifyReceiptStream,
   streamPillClasses,
   streamLabel,
-  splitSchoolAmount,
-  DEFAULT_COMMISSION_RATE,
   type FinanceStream,
 } from '@/lib/finance/streams';
+import { FINANCE_ACADEMIC_YEAR_PARAM, FINANCE_TERM_NUMBER_PARAM } from '@/lib/school-reports/finance-links';
+import { billTerm, termName, thisTerm } from '@/lib/finance/invoice-term';
 import { contactDirectorySearchUrl, txPrimaryLabel } from '@/lib/finance/contact-link';
 import { invoiceOutstandingAmount, invoiceOverpaidAmount } from '@/lib/finance/invoice-state';
 import { analyzeInvoiceIntelligence } from '@/lib/finance/smart-communication';
@@ -65,6 +65,7 @@ interface InvoiceRow {
   amount_remaining?: number | null;
   currency: string;
   status: string;
+  created_at?: string | null;
   due_date: string | null;
   school_id: string | null;
   portal_user_id: string | null;
@@ -120,6 +121,9 @@ const STATUS_STYLES: Record<string, { label: string; cls: string }> = {
   sent: { label: 'Sent', cls: 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300' },
 };
 
+/** The invoices of one term. */
+const invoicesAt = (term: string | null) => `/dashboard/finance?workspace=invoices&ops=invoices${term ? `&${FINANCE_ACADEMIC_YEAR_PARAM}=${term.split('-')[0]}&${FINANCE_TERM_NUMBER_PARAM}=${term.split('-')[1]}` : ''}`;
+
 function StatusPill({ status }: { status: string }) {
   const s = STATUS_STYLES[status?.toLowerCase()] || { label: status || 'Unknown', cls: 'bg-muted border-border text-muted-foreground' };
   return (
@@ -172,7 +176,7 @@ export default function MoneyHubPage() {
 
       const [txRows, invRes] = await Promise.all([
         loadTransactions(),
-        fetch('/api/invoices?limit=200', { cache: 'no-store' }),
+        fetch('/api/invoices?limit=500', { cache: 'no-store' }),
       ]);
       const invJson = await invRes.json().catch(() => ({}));
       if (!invRes.ok) throw new Error(invJson.error || 'Failed to load invoices');
@@ -192,7 +196,7 @@ export default function MoneyHubPage() {
   }, [authLoading, profile?.id, fetchEverything]);
 
   const outstanding = useMemo(
-    () => invoices.filter((i) => !['paid', 'cancelled', 'void', 'draft'].includes((i.status || '').toLowerCase())),
+    () => invoices.filter((i) => !['paid', 'cancelled', 'void', 'draft'].includes((i.status || '').toLowerCase()) && ((i as any).amounts_hidden || invoiceOutstandingAmount(i as any) > 0.01)),
     [invoices],
   );
   const overdue = useMemo(
@@ -209,7 +213,6 @@ export default function MoneyHubPage() {
   );
 
   const totals = useMemo(() => {
-    const schoolPaid = paidTxs.filter((t) => txStream(t) === 'school');
     const overpaidInvoices = invoices.filter((i) => invoiceOverpaidAmount(i as any) > 0);
     const overpaidSum = overpaidInvoices.reduce((s, i) => s + invoiceOverpaidAmount(i as any), 0);
     return {
@@ -222,10 +225,6 @@ export default function MoneyHubPage() {
       overdueCount: overdue.length,
       overpaidSum,
       overpaidCount: overpaidInvoices.length,
-      commissionSum: schoolPaid.reduce(
-        (s, t) => s + splitSchoolAmount(Number(t.amount || 0), DEFAULT_COMMISSION_RATE).rillcodRetain,
-        0,
-      ),
     };
   }, [paidTxs, pendingTxs, outstanding, overdue, invoices]);
 
@@ -240,9 +239,14 @@ export default function MoneyHubPage() {
         const rb = rank[b.diag.urgency] ?? 9;
         if (ra !== rb) return ra - rb;
         return b.diag.remaining - a.diag.remaining;
-      })
-      .slice(0, 5);
+      });
   }, [outstanding]);
+  // This term first and by itself. Older unpaid bills have their own list, each with its term.
+  const dueLists = useMemo(() => {
+    const now = thisTerm(), sum = (list: typeof priorityInvoices) => list.reduce((n, x) => n + x.diag.remaining, 0);
+    const current = priorityInvoices.filter(({ inv }) => billTerm(inv) === now), older = priorityInvoices.filter(({ inv }) => billTerm(inv) !== now);
+    return [{ key: 'now', name: termName(now), list: current, sum: sum(current) }, { key: 'older', name: 'Earlier terms', list: older, sum: sum(older) }].filter((g) => g.list.length);
+  }, [priorityInvoices]);
 
   const recentTxs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -305,7 +309,7 @@ export default function MoneyHubPage() {
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
             {isStaff
-              ? isSchool ? 'Your open invoices and latest payments. Older ones are under Reports.' : 'Action queue only. Historical payments, KPIs, and exports live under Reports.'
+              ? isSchool ? 'Your open invoices and latest payments. Older ones are under Reports.' : 'What to follow up today. Past payments and totals are under Reports.'
               : 'Balances due and recent payments.'}
           </p>
         </div>
@@ -335,30 +339,25 @@ export default function MoneyHubPage() {
             overdue.length > 0 ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-border text-muted-foreground'
           }`}>
             <AlertCircle className="w-3.5 h-3.5" />
-            {overdue.length} overdue
+            {overdue.length} late
           </span>
           <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold ${
             pendingTxs.length > 0 ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-border text-muted-foreground'
           }`}>
             <Clock className="w-3.5 h-3.5" />
-            {pendingTxs.length} awaiting approval
+            {pendingTxs.length} payment{pendingTxs.length === 1 ? '' : 's'} to check
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-bold text-muted-foreground">
             <FileText className="w-3.5 h-3.5" />
-            {outstanding.length} open invoices
+            {outstanding.length} invoice{outstanding.length === 1 ? '' : 's'} not fully paid
           </span>
-          {isAdmin && totals.commissionSum > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 font-bold text-sky-700 dark:text-sky-300">
-              Est. commission {formatMoney(totals.commissionSum)}
-            </span>
-          )}
           {totals.overpaidSum > 0 && (
             <Link
               href="/dashboard/finance?workspace=invoices&ops=invoices"
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              +{formatMoney(totals.overpaidSum)} overpaid credit ({totals.overpaidCount})
+              +{formatMoney(totals.overpaidSum)} paid too much ({totals.overpaidCount})
             </Link>
           )}
         </div>
@@ -406,24 +405,22 @@ export default function MoneyHubPage() {
       )}
 
       {/* Smart Priority Invoice Queue (staff) */}
-      {isStaff && priorityInvoices.length > 0 && (
-        <div className="rounded-2xl border border-border bg-card overflow-hidden">
+      {isStaff && dueLists.map((group) => (
+        <div key={group.key} className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-primary" />
-              <h3 className="text-[11px] font-black uppercase tracking-widest text-foreground">
-                {isSchool ? 'Invoices to pay' : 'Smart Collection Queue'}
-              </h3>
+              <h3 className="text-base font-bold text-foreground">{group.name}: {formatMoney(group.sum)} still to be paid</h3>
             </div>
             <Link
               href="/dashboard/finance?workspace=invoices&ops=invoices"
               className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1"
             >
-              {isSchool ? 'See all' : 'Manage all'} ({outstanding.length}) <ChevronRight className="w-3.5 h-3.5" />
+              See all ({group.list.length}) <ChevronRight className="w-3.5 h-3.5" />
             </Link>
           </div>
           <ul className="divide-y divide-border">
-            {priorityInvoices.map(({ inv, diag }) => {
+            {group.list.slice(0, 5).map(({ inv, diag }) => {
               const payerName =
                 inv.schools?.name || inv.resolved_recipient?.name || inv.portal_users?.full_name || 'Client';
               const badgeCls =
@@ -447,16 +444,17 @@ export default function MoneyHubPage() {
                       )}
                     </div>
                     <p className="text-sm font-bold text-foreground truncate mt-0.5">{payerName}</p>
+                    {group.key === 'older' && billTerm(inv) && <p className="text-sm text-muted-foreground">{termName(billTerm(inv)!)}</p>}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-black text-foreground">
                       {formatMoney(diag.remaining, inv.currency)}
                     </p>
                     <Link
-                      href="/dashboard/finance?workspace=invoices&ops=invoices"
-                      className="text-[10px] font-black uppercase tracking-widest text-primary hover:underline"
+                      href={invoicesAt(billTerm(inv))}
+                      className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline"
                     >
-                      {isSchool ? 'Open' : 'Collect / Remind'} →
+                      Open
                     </Link>
                   </div>
                 </li>
@@ -464,7 +462,7 @@ export default function MoneyHubPage() {
             })}
           </ul>
         </div>
-      )}
+      ))}
 
       {/* Payer outstanding strip */}
       {isPayer && outstanding.length > 0 && (

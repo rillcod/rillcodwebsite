@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { childOnForm, childToday, correctedName, gradeOnForm, gradesAgree, isBehind, sameChild, slotsForChildren } from './child-on-form';
+import { parentSpelling, childOnForm, childToday, correctedName, gradeOnForm, gradesAgree, isBehind, sameChild, slotsForChildren } from './child-on-form';
 
 describe('what a consent form says about a child', () => {
   it('gives the single-child answers to the first child only', () => {
@@ -44,4 +44,10 @@ describe('a form from an earlier school year', () => {
     expect([gradesAgree(form, 'Basic 3'), gradesAgree(form, 'Basic 4'), gradesAgree(form, 'Basic 5'), gradesAgree(form, 'Basic 2')]).toEqual([true, true, false, false]);
     expect([isBehind(form, 'Basic 3'), isBehind(form, 'Basic 4'), isBehind(form, null)]).toEqual([true, false, false]);
   });
+});
+
+it('takes the parent’s spelling and keeps the names they left out', () => {
+  expect(parentSpelling('Duke Delison', 'Duke Deuson Eloghosa')).toBe('Duke Delison Eloghosa');
+  expect(parentSpelling('Ada Obi', 'Obi Ada')).toBeNull();
+  expect(parentSpelling('Ike Obi', 'Ada Obi')).toBeNull();
 });

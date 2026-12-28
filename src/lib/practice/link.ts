@@ -48,6 +48,18 @@ export function readBookLink(token: string): string | null {
   const body = open('book', token, 16);
   return body && readId(body);
 }
+/** Opens one person's parent list on their phone, to save it there. It stops working after the time given. */
+export function phoneLink(ownerId: string, place: { classId?: string | null; schoolId?: string | null }, until: number): string {
+  const at = Buffer.alloc(4); at.writeUInt32BE(Math.floor(until / 1000));
+  const id = place.classId ?? place.schoolId;
+  return seal('phone', Buffer.concat([packId(ownerId), Buffer.from([place.classId ? 1 : place.schoolId ? 2 : 0]), id ? packId(id) : Buffer.alloc(16), at]));
+}
+export function readPhoneLink(token: string, now = Date.now()): { ownerId: string; classId: string | null; schoolId: string | null } | null {
+  const body = open('phone', token, 37);
+  if (!body || body.readUInt32BE(33) * 1000 < now) return null;
+  const id = readId(body.subarray(17, 33));
+  return { ownerId: readId(body.subarray(0, 16)), classId: body[16] === 1 ? id : null, schoolId: body[16] === 2 ? id : null };
+}
 /** Given to the device after the name is matched, so the child does not type it every week. */
 export const learnerKey = (studentId: string, classId: string) => seal('learner', Buffer.concat([packId(studentId), packId(classId)]));
 export function readLearnerKey(token: string): { studentId: string; classId: string } | null {

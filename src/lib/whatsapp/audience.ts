@@ -1,7 +1,6 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalisePhone } from './send';
-import { classifyStudentSessionStatus } from '@/lib/academic/session-scope';
+import { onlyHere } from '@/lib/academic/standing';
 
 export type ConsentCandidate = { userId: string; phone: string | null; optedIn: boolean; name?: string | null; source: 'parent' | 'student' | 'legacy_parent' };
 export type WhatsAppAudienceRecipient = { studentId: string; recipientUserId: string; phone: string; recipientName: string | null; source: ConsentCandidate['source'] };
@@ -19,45 +18,12 @@ export function chooseConsentedRecipient(candidates: ConsentCandidate[], convers
 }
 
 export async function resolveClassWhatsAppAudience(admin: SupabaseClient<any>, classId: string) {
-  const [{ data: cls }, { data: students, error }, { data: rosterRows }] = await Promise.all([
-    admin
-      .from('classes')
-      .select('id, academic_offerings:academic_offering_id(enrollment_type)')
-      .eq('id', classId)
-      .maybeSingle(),
-    admin.from('portal_users').select(`
-      id, full_name, phone, whatsapp_opt_in, is_active, created_at, metadata, enrollment_type,
+  const { data: students, error } = await admin.from('portal_users').select(`
+      id, full_name, phone, whatsapp_opt_in,
       students!portal_users_student_id_fkey(id, parent_phone, parent_name, phone)
-    `).eq('class_id', classId).eq('role', 'student').neq('is_deleted', true).or('is_active.eq.true,is_active.is.null'),
-    allRows((admin as any)
-      .from('class_term_rosters')
-      .select('student_id, status, term_id, started_at, reinstated_at, updated_at')
-      .eq('class_id', classId)),
-  ]);
+    `).eq('class_id', classId).eq('role', 'student').neq('is_deleted', true).or('is_active.eq.true,is_active.is.null');
   if (error) throw error;
-
-  const classEnrollmentType = (cls as any)?.academic_offerings?.enrollment_type ?? null;
-  const latestRosterByStudent = new Map<string, any>();
-  for (const r of (rosterRows ?? []) as any[]) {
-    if (!r?.student_id) continue;
-    const prev = latestRosterByStudent.get(r.student_id);
-    const rMs = Date.parse(r.reinstated_at || r.updated_at || r.started_at || '') || 0;
-    const pMs = Date.parse(prev?.reinstated_at || prev?.updated_at || prev?.started_at || '') || 0;
-    if (!prev || rMs >= pMs) latestRosterByStudent.set(r.student_id, r);
-  }
-
-  const confirmedRaw = (students ?? []).filter((s: any) => {
-    const ar = latestRosterByStudent.get(s.id) ?? null;
-    if (ar && ['withdrawn', 'ended', 'removed', 'completed'].includes(String(ar.status ?? '').toLowerCase())) {
-      return false;
-    }
-    const sessionStatus = classifyStudentSessionStatus(
-      { is_active: s.is_active, created_at: s.created_at ?? null, metadata: s.metadata ?? null, enrollment_type: s.enrollment_type ?? null },
-      ar ? { status: ar.status ?? null, term_id: ar.term_id ?? null, started_at: ar.reinstated_at ?? ar.started_at ?? null } : null,
-      { classEnrollmentType },
-    );
-    return sessionStatus === 'confirmed_current';
-  });
+  const confirmedRaw = await onlyHere<any>(admin, students ?? []);
 
   // Also resolve shadow `students` rows by `user_id` for intake-created students whose `portal_users.student_id` FK is null
   const missingStudentRowUserIds = confirmedRaw

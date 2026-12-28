@@ -20,7 +20,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   }
 }
 
-/** POST { child, parent, phone } | { tapped: id } */
+/** POST { child, parent, phone, email } | { tapped: id } */
 export async function POST(req: NextRequest, { params }: Params) {
   try { await checkCustomRateLimit({ key: `join-send:${getClientIp(req)}`, max: 30, window: 600 }); } catch { return reply({ error: 'Too many tries. Please wait a few minutes.' }, 429); }
   try {
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (/^[0-9a-f-]{36}$/i.test(String(body.tapped))) await tappedJoin(db, page, String(body.tapped));
       return reply({ ok: true });
     }
-    const result = await answerJoin(db, page, { child: String(body.child ?? ''), parent: String(body.parent ?? ''), phone: String(body.phone ?? '') });
+    const result = await answerJoin(db, page, { child: String(body.child ?? ''), parent: String(body.parent ?? ''), phone: String(body.phone ?? ''), email: String(body.email ?? '') });
     return 'error' in result ? reply({ error: result.error }, 400) : reply({ data: result });
   } catch (error) {
     console.error('[join] send', error);

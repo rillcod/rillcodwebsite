@@ -1,3 +1,4 @@
+import { stillWithUs } from '@/lib/academic/standing';
 import { countsAsAttended, isExcluded } from '@/lib/attendance/policy';
 import { learnersInTerm } from '@/lib/school/in-term';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
@@ -35,13 +36,16 @@ export async function loadSchoolPicture(db: any, schoolId: string, wanted?: stri
   const { data: school, error } = await db.from('schools').select('id, name').eq('id', schoolId).maybeSingle();
   if (error) throw error;
   if (!school) return null;
-  const [people, classes, results, terms] = await Promise.all([
+  const [everyone, classes, results, terms] = await Promise.all([
     read<any>(db.from('portal_users').select('id, full_name, class_id, section_class').eq('role', 'student').eq('school_id', schoolId).eq('is_active', true).not('is_deleted', 'is', true), 'learners'),
     read<any>(db.from('classes').select('id, name').eq('school_id', schoolId), 'classes'),
     read<Report>(db.from('student_progress_reports')
       .select('id, student_id, student_name, section_class, report_term, report_period, overall_score, theory_score, practical_score, attendance_score, participation_score, engagement_metrics, key_strengths, areas_for_growth').eq('school_id', schoolId).eq('is_published', true), 'results'),
     read<Term>(db.from('academic_terms').select('id, term_label, academic_year, term_number, is_current'), 'terms'),
   ]);
+
+  // A child who left is not shown in this term, though earlier terms still remember them.
+  const people = await stillWithUs<any>(db, everyone);
 
   const scores = byTerm(results);
   const all = termHistory(results, Number.MAX_SAFE_INTEGER);
@@ -66,7 +70,7 @@ export async function loadSchoolPicture(db: any, schoolId: string, wanted?: stri
     if (one === currentKey) { for (const p of people) inTerm.set(p.id, { name: p.full_name, className: nowClass(p) }); continue; }
     const past = termByKey.get(one);
     if (past) for (const [id, l] of await learnersInTerm(db, schoolId, past.id)) inTerm.set(id, l);
-    for (const r of results) if (r.student_id && termKey(r) === one && !inTerm.has(r.student_id)) inTerm.set(r.student_id, { name: r.student_name || people.find((p) => p.id === r.student_id)?.full_name || 'No name', className: r.section_class?.trim() || '' });
+    for (const r of results) if (r.student_id && termKey(r) === one && !inTerm.has(r.student_id)) inTerm.set(r.student_id, { name: r.student_name || everyone.find((p) => p.id === r.student_id)?.full_name || 'No name', className: r.section_class?.trim() || '' });
   }
 
   const ids = [...inTerm.keys()];

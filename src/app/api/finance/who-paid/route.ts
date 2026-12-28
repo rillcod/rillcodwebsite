@@ -3,10 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerSchoolIds } from '@/lib/auth/school-scope';
 import { normalizeCollectionClass } from '@/lib/billing/class-grouping';
 import { billingDocsDb, requireBillingDocsCaller } from '@/lib/billing/docs-auth';
+import { loadRivers } from '@/lib/finance/load-river';
 import { loadWhoPaid } from '@/lib/finance/load-who-paid';
+import { thisTerm } from '@/lib/finance/invoice-term';
 import { isReceiptPhoto } from '@/lib/finance/receipt-photo';
 import { changeRecord, markWithFees, pricingKey, putPayment, registerKey } from '@/lib/finance/record-payment';
-import { watched, type Handed, type Claim, type ListRow, type Writer } from '@/lib/finance/who-paid';
+import { allPayers, claimIsFull, watched, type Handed, type Claim, type ListRow, type Writer } from '@/lib/finance/who-paid';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
@@ -42,17 +44,29 @@ export async function GET(req: NextRequest) {
       const now = all.find((t) => t.now)?.key ?? all[0]?.key ?? '';
       return reply({ data: { schools: mine, now, terms: all.filter((t) => t.key <= now).slice(0, 6) } });
     }
+    const flows = params.get('river');
+    if (flows) {
+      if (caller.role === 'teacher' || !mine.some((s) => s.id === flows)) return reply({ error: NOT_YOURS }, 403);
+      return reply({ data: (await loadRivers(db, [flows])).get(flows) ?? null });
+    }
     const asked = params.get('school');
     if (asked && !mine.some((s) => s.id === asked)) return reply({ error: NOT_YOURS }, 403);
-    // Open on a school that has payments, not on an empty one.
-    const chosen = asked ?? ((lists.data ?? []) as Array<{ school_id: string }>).map((l) => l.school_id).find((id) => mine.some((s) => s.id === id)) ?? mine[0]?.id;
+    // A teacher opens on a school where they teach. Everyone else opens on one that has payments.
+    const own = caller.role === 'teacher' && !asked ? ((await db.from('classes').select('school_id').eq('teacher_id', caller.id).eq('status', 'active')).data ?? []).map((c: any) => c.school_id as string) : [];
+    const chosen = asked ?? ((lists.data ?? []) as Array<{ school_id: string }>).map((l) => l.school_id).find((id) => mine.some((s) => s.id === id) && (!own.length || own.includes(id))) ?? mine.find((s) => own.includes(s.id))?.id ?? mine[0]?.id;
     const term = params.get('term');
-    const data = chosen ? await loadWhoPaid(db, chosen, { wanted: term && TERM.test(term) ? term : null, role: caller.role }) : null;
+    const data = chosen ? await loadWhoPaid(db, chosen, { wanted: term && TERM.test(term) ? term : null, role: caller.role, me: caller.id }) : null;
     return reply({ data: { schools: mine, page: data } });
   } catch (cause) {
     console.error('[who-paid]', cause);
     return reply({ error: 'The payments could not be opened. Please try again.' }, 500);
   }
+}
+
+/** Somebody who pays for this term is here this term, so nobody has to say it again on the class page. */
+async function isHere(db: any, term: string, learners: string[]) {
+  if (term !== thisTerm()) return;
+  await Promise.all(learners.slice(0, 200).map((id) => db.rpc('learner_is_here', { p_learner: id }).then(({ error }: any) => { if (error) console.error('[who-paid] not put on the register', error.message); })));
 }
 
 /**
@@ -117,10 +131,11 @@ export async function PUT(req: NextRequest) {
       if (!page || page.term.key !== term) return reply({ error: 'This term could not be found.' }, 400);
       if (page.terms.how !== 'school') return reply({ error: 'Families here pay with a receipt. The office can change this under Price and sharing.' }, 400);
       const wanted = new Set((Array.isArray(body.learners) ? body.learners : []).map(String));
-      const people = page.classes.flatMap((c) => c.people).filter((p) => wanted.has(p.id));
+      const people = allPayers(page).filter((p) => wanted.has(p.id));
       if (!people.length) return reply({ error: 'Choose a learner first.' }, 400);
       if (body.paid === true && people.some((p) => p.fee <= 0)) return reply({ error: 'The price for this school is not set yet. Please ask the Rillcod office to set it.' }, 400);
       const done = await changeRecord<ListRow[]>(db, registerKey(school, term), caller.id, (before) => markWithFees(Array.isArray(before) ? before : [], people.map((p) => ({ id: p.id, name: p.name, fee: p.fee, classLabel: normalizeCollectionClass(p.grade || p.className) })), body.paid === true, by, () => `fees-${randomUUID()}`));
+      if (done.ok && body.paid === true) await isHere(db, term, people.map((p) => p.id));
       return done.ok ? reply({ data: true }) : reply({ error: done.error }, done.status);
     }
     const uid = text(body.uid, 80);
@@ -140,7 +155,8 @@ export async function PUT(req: NextRequest) {
       if (!receipt && !photo) return reply({ error: 'Add the receipt number or a photo of the receipt, so the payment has proof.' }, 400);
       if (photo && !isReceiptPhoto(photo, school)) return reply({ error: 'Please add the photo again.' }, 400);
       let made = '';
-      const done = await change((rows) => putPayment(rows, { learner: { id: learner.id, name: learner.full_name, classLabel: normalizeCollectionClass(learner.grade || learner.section_class || '') }, uid, receipt, date, amount, photo, by }, () => (made = `paid-${randomUUID()}`)));
+      const done = await change((rows) => putPayment(rows, { learner: { id: learner.id, name: learner.full_name, classLabel: normalizeCollectionClass(learner.grade || learner.section_class || '') }, uid, receipt, date, amount, photo, by }, () => (made = uid.startsWith('sent-') ? uid : `paid-${randomUUID()}`)));
+      if (done.ok) await isHere(db, term, [learner.id]);
       return done.ok ? reply({ data: { uid: made || uid } }) : reply({ error: done.error }, done.status);
     }
     if (action === 'same' || action === 'apart') {
@@ -151,16 +167,19 @@ export async function PUT(req: NextRequest) {
     }
     if (action === 'approve' || action === 'not-paid' || action === 'ask-again') {
       const page = await loadWhoPaid(db, school, { wanted: term, role: caller.role, light: true });
-      const one = page?.term.key === term ? page.classes.flatMap((c) => c.people).find((p) => p.claim?.uid === uid) : null;
+      const one = page?.term.key === term ? allPayers(page).find((p) => p.claim?.uid === uid) : null;
       if (!one?.claim) return reply({ error: 'Somebody has answered this already.' }, 409);
       const { claim } = one;
       if (action === 'approve') {
+        if (!claimIsFull(claim) && !money(body.amount)) return reply({ error: 'The amount is missing. Please read the photo and fill it in.' }, 400);
         const paid = await change((rows) => (rows.some((r) => r.uid === claim.uid) ? rows : putPayment(rows, { learner: { id: one.id, name: one.name, classLabel: normalizeCollectionClass(one.grade || one.className) }, receipt: claim.receipt, date: claim.date || claim.on.slice(0, 10), amount: money(body.amount) || claim.amount, photo: claim.photo, by }, () => claim.uid)));
+        if (paid.ok) await isHere(db, term, [one.id]);
         return paid.ok ? reply({ data: true }) : reply({ error: paid.error }, paid.status);
       }
       const done = await changeRecord<{ claims?: Claim[] }>(db, pricingKey(school), caller.id, (before) => { const all = Array.isArray(before?.claims) ? before.claims : []; return { ...before, claims: all.map((c) => { if (c.uid !== uid) return c; const { no: _, ...rest } = c; return action === 'not-paid' ? { ...rest, no: by } : rest; }) }; });
       return done.ok ? reply({ data: true }) : reply({ error: done.error }, done.status);
     }
+    if (uid.startsWith('doc-')) return reply({ error: 'This receipt is written in the billing document. Please change it there.' }, 400);
     if (uid.startsWith('online-')) return reply({ error: 'This was paid online, so it cannot be changed here.' }, 400);
     if (action === 'remove') {
       let gone: ListRow | undefined;

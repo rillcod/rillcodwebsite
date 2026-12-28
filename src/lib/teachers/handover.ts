@@ -7,6 +7,8 @@ export interface TeacherHandoverOptions {
   schoolIds: string[];
   /** When set, only hand over reports/lessons/batches for the whole teacher if unscoped. */
   scopedSchoolId?: string | null;
+  /** Only these classes and their learners change hands. Results already written stay with whoever wrote them. */
+  justClasses?: boolean;
   nowIso?: string;
 }
 
@@ -95,7 +97,9 @@ export async function handoverTeacherWork(
   }
 
   // 3. Transfer authored teaching artifacts (reports, lesson plans, registration history)
-  if (scopedSchoolId) {
+  if (opts.justClasses) {
+    // Nothing more to move.
+  } else if (scopedSchoolId) {
     // School-scoped swap: only move reports belonging to that school
     await requireSupabaseWrite(
       admin

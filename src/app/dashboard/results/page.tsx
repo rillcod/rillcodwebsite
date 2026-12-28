@@ -51,7 +51,7 @@ import {
     resolveEffectiveReportSchoolName,
     shouldIncludeStudentInSessionResultsView,
 } from '@/lib/reports/session-class-isolation';
-import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
+import { getSessionBoundary, isStudentInCurrentSession, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 import { isTermlySchoolCalendar, canonicalizeEnrollmentType } from '@/lib/academic/enrollment-type';
 import {
   rollRosterSessionIfStale,
@@ -577,7 +577,7 @@ function ResultsPageInner() {
                         ),
                         withTimeout(
                             (db as any).from('class_term_rosters')
-                                .select('student_id, class_id, status, term_id, started_at, reinstated_at')
+                                .select('student_id, class_id, status, term_id, started_at, ended_at, reinstated_at')
                                 .in('student_id', chunk),
                             { data: [], error: null },
                             'results student roster chunk',
@@ -590,19 +590,7 @@ function ResultsPageInner() {
                     });
                     (rosterRows ?? []).forEach((r: any) => {
                         if (!r?.student_id) return;
-                        const existing = bestRosterByUserId[r.student_id];
-                        const liveCid = classByUserId.get(r.student_id);
-                        if (!existing) {
-                            bestRosterByUserId[r.student_id] = r;
-                            return;
-                        }
-                        const rMatchesLive = Boolean(liveCid && r.class_id === liveCid);
-                        const exMatchesLive = Boolean(liveCid && existing.class_id === liveCid);
-                        const rMs = Date.parse(r.reinstated_at || r.started_at || '') || 0;
-                        const exMs = Date.parse(existing.reinstated_at || existing.started_at || '') || 0;
-                        if ((rMatchesLive && !exMatchesLive) || (rMatchesLive === exMatchesLive && rMs > exMs)) {
-                            bestRosterByUserId[r.student_id] = r;
-                        }
+                        if (shouldReplaceRosterRow(bestRosterByUserId[r.student_id], r, classByUserId.get(r.student_id))) bestRosterByUserId[r.student_id] = r;
                     });
                 }));
             }

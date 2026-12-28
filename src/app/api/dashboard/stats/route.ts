@@ -1,3 +1,5 @@
+import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { headcount, loadStandings } from '@/lib/academic/standing';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { countWaiting } from '@/lib/grading-waiting';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -37,6 +39,17 @@ interface SchoolStats {
   submissions_count: number;
 }
 
+/** Learners here this school year, and those nobody has checked yet. Finished holiday programmes and leavers are in neither. */
+async function learnersNow(schoolIds: string[] | null) {
+  if (schoolIds && !schoolIds.length) return { here: 0, check: 0, left: 0 };
+  const db = createAdminClient() as any;
+  let query = db.from('portal_users').select('id, class_id, is_active, created_at, enrollment_type, metadata').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
+  if (schoolIds) query = query.in('school_id', schoolIds);
+  const { data, error } = await allRows<any>(query);
+  if (error) throw new Error(error.message);
+  return headcount((await loadStandings(db, data ?? [])).values());
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -66,7 +79,7 @@ export async function GET(req: NextRequest) {
         approvedSchools,
         schoolAccounts,
         activeTeachers,
-        activePortalStudents,
+        learners,
         studentRegistrations,
         gradedCounts,
         paymentsRes,
@@ -89,12 +102,7 @@ export async function GET(req: NextRequest) {
           .eq('role', 'teacher')
           .eq('is_active', true)
           .neq('is_deleted', true),
-        supabase
-          .from('portal_users')
-          .select('id', { count: 'exact', head: true })
-          .eq('role', 'student')
-          .eq('is_active', true)
-          .neq('is_deleted', true),
+        learnersNow(null),
         supabase
           .from('students')
           .select('id', { count: 'exact', head: true })
@@ -202,7 +210,8 @@ export async function GET(req: NextRequest) {
         totalSchools: approvedSchools.count || 0,
         activeSchools: approvedSchools.count || 0,
         totalTeachers: activeTeachers.count || 0,
-        totalStudents: activePortalStudents.count || 0,
+        totalStudents: learners.here,
+        studentsToCheck: learners.check,
         studentRegistrations: studentRegistrations.count || 0,
         totalPartners: schoolAccounts.count || 0,
         totalGraded: graded.total_graded || 0,
@@ -212,16 +221,19 @@ export async function GET(req: NextRequest) {
         partnerSchoolStats,
       };
     } else if (role === 'teacher') {
-      const [{ data, error }, waiting] = await Promise.all([
+      const [{ data, error }, waiting, learners] = await Promise.all([
+
         supabase.rpc('get_teacher_dashboard_stats', { teacher_uuid: profile.id }),
         countWaiting(createAdminClient(), profile),
+        getTeacherSchoolIds(profile.id, profile.school_id).then(learnersNow),
       ]);
 
       if (!error && data) {
         const d = data as unknown as TeacherStats;
         stats = {
           classes: d.classes || 0,
-          totalStudents: (d.portal_students || 0) + (d.registry_students || 0),
+          totalStudents: learners.here,
+          studentsToCheck: learners.check,
           pendingGrading: waiting.assignments + waiting.exams,
           avgPerformance: d.avg_grade || 0,
           ungradedAssignments: waiting.assignments,
@@ -255,16 +267,17 @@ export async function GET(req: NextRequest) {
         };
       }
     } else if (role === 'school') {
-      const { data, error } = await supabase.rpc('get_school_dashboard_stats', {
-        school_uuid: profile.school_id || '',
-        school_name_param: profile.school_name ?? undefined,
-      });
+      const [{ data, error }, learners] = await Promise.all([
+        supabase.rpc('get_school_dashboard_stats', { school_uuid: profile.school_id || '', school_name_param: profile.school_name ?? undefined }),
+        learnersNow(profile.school_id ? [profile.school_id] : []),
+      ]);
 
       if (!error && data) {
         const d = data as unknown as SchoolStats;
         stats = {
-          totalStudents: d.total_students || 0,
-          portalStudents: d.portal_students || 0,
+          totalStudents: learners.here,
+          portalStudents: learners.here,
+          studentsToCheck: learners.check,
           assignedTeachers: d.assigned_teachers || 0,
           totalClasses: d.total_classes || 0,
           avgPerformance: d.avg_performance || 0,

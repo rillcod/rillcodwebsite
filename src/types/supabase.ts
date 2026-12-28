@@ -21872,6 +21872,7 @@ export type Database = {
       }
       hard_delete_portal_user: { Args: { p_id: string }; Returns: Json }
       hard_delete_school: { Args: { p_school: string }; Returns: Json }
+      wipe_school: { Args: { p_copy?: boolean; p_really?: boolean; p_school: string }; Returns: Json }
       hold_prepared_week_atomic: {
         Args: {
           p_held_at?: string

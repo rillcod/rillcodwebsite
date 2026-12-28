@@ -1,12 +1,9 @@
 import { billingDocsDb } from '@/lib/billing/docs-auth';
 import { termOfDate } from '@/lib/finance/extract-finance-rows';
+import { billTerm, dateTerm } from '@/lib/finance/invoice-term';
 import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pricing';
-import {
-  classifyStudentSessionStatus,
-  getSessionBoundary,
-  shouldReplaceRosterRow,
-  type StudentSessionStatus,
-} from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
+import { getSessionBoundary, shouldReplaceRosterRow, type StudentSessionStatus } from '@/lib/academic/session-scope';
 import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 export type BillingDocsStudent = {
@@ -110,7 +107,7 @@ async function loadClassifiedSchoolStudents(
 
   let stuQuery = db
     .from('portal_users')
-    .select('id, full_name, section_class, grade, email, class_id, is_active, created_at, metadata')
+    .select('id, full_name, section_class, grade, email, class_id, is_active, created_at, metadata, enrollment_type')
     .eq('role', 'student')
     .eq('school_id', schoolId)
     .order('full_name');
@@ -118,14 +115,8 @@ async function loadClassifiedSchoolStudents(
     stuQuery = stuQuery.eq('is_active', true);
   }
 
-  const [stuRes, termRes, classesRes, reportsRes, targetTermRowRes] = await Promise.all([
+  const [stuRes, classesRes, reportsRes, targetTermRowRes] = await Promise.all([
     allRows(stuQuery),
-    db
-      .from('academic_terms')
-      .select('id')
-      .eq('is_current', true)
-      .limit(1)
-      .maybeSingle(),
     db
       .from('classes')
       .select('id, name, status')
@@ -156,7 +147,7 @@ async function loadClassifiedSchoolStudents(
   ]);
 
   if (stuRes.error) throw new Error(stuRes.error.message);
-  const canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
+  const standings = await loadStandings(db, (stuRes.data ?? []) as any[]);
   const targetTermId = (targetTermRowRes.data as { id?: string } | null)?.id ?? null;
   const rawClasses = (classesRes.data ?? []) as Array<{ id: string; name: string; status: string | null }>;
   const classIds = rawClasses.map((c) => c.id);
@@ -165,6 +156,8 @@ async function loadClassifiedSchoolStudents(
 
   const rosterByStudent = new Map<string, { class_id?: string | null; status?: string | null; term_id?: string | null; started_at?: string | null; ended_at?: string | null; reinstated_at?: string | null }>();
   const studentIdsInClass = new Map<string, Set<string>>();
+  /** Who was on the register of the term asked for, and in which class. */
+  const inAskedTerm = new Map<string, string | null>();
   for (const s of (stuRes.data ?? []) as any[]) {
     if (s.class_id) {
       if (!studentIdsInClass.has(s.class_id)) studentIdsInClass.set(s.class_id, new Set());
@@ -182,6 +175,7 @@ async function loadClassifiedSchoolStudents(
     );
     for (const r of (rosterRows ?? []) as any[]) {
       if (!r?.student_id) continue;
+      if (targetTermId && r.term_id === targetTermId && r.status !== 'withdrawn') inAskedTerm.set(r.student_id, r.class_id ?? null);
       if (r.class_id) {
         if (!studentIdsInClass.has(r.class_id)) studentIdsInClass.set(r.class_id, new Set());
         studentIdsInClass.get(r.class_id)!.add(r.student_id);
@@ -221,17 +215,7 @@ async function loadClassifiedSchoolStudents(
       email: s.email,
       class_id: effectiveClassId,
       is_active: s.is_active !== false,
-      session_status: classifyStudentSessionStatus(
-        s,
-        ar
-          ? {
-              status: ar.status ?? null,
-              term_id: ar.term_id ?? null,
-              started_at: ar.reinstated_at ?? ar.started_at ?? null,
-            }
-          : null,
-        { canonicalTermId, boundary },
-      ),
+      session_status: standings.get(s.id),
     });
   }
 
@@ -257,16 +241,23 @@ async function loadClassifiedSchoolStudents(
   // When reversing to a historical term, mark students who had reports or roster rows in that term as confirmed
   if (isHistoricalPeriodRequested) {
     for (const [sid, stu] of byId.entries()) {
-      const ar = rosterByStudent.get(sid);
       const hadReport = reportByStudentId.has(sid);
-      const hadRosterInTerm = Boolean(targetTermId && ar?.term_id === targetTermId);
+      const hadRosterInTerm = inAskedTerm.has(sid);
       if (hadReport || hadRosterInTerm) {
         stu.session_status = 'confirmed_current';
+        const then = inAskedTerm.get(sid);
+        if (then && !selectedClassId) stu.class_id = then;
       }
     }
   }
 
   let students = Array.from(byId.values());
+  // Each term has its own learners. Everybody else shows only when a person asks for them, or opens one class.
+  if (!includeHistorical) {
+    students = isHistoricalPeriodRequested
+      ? students.filter((s) => reportByStudentId.has(s.id) || inAskedTerm.has(s.id))
+      : students.filter((s) => s.session_status !== 'withdrawn');
+  }
   if (selectedClassId) {
     const allowedIds = studentIdsInClass.get(selectedClassId) ?? new Set<string>();
     const targetClassName = (classNameById.get(selectedClassId) ?? '').trim().toLowerCase();
@@ -304,7 +295,7 @@ export async function loadPaymentRegisterData(
     loadClassifiedSchoolStudents(schoolId, options),
     db
       .from('invoices')
-      .select('portal_user_id, amount, currency, status, due_date')
+      .select('portal_user_id, amount, currency, status, due_date, metadata, created_at')
       .eq('school_id', schoolId)
       .not('portal_user_id', 'is', null),
     db
@@ -315,16 +306,18 @@ export async function loadPaymentRegisterData(
 
   if (invRes.error) throw new Error(invRes.error.message);
   if (recRes.error) throw new Error(recRes.error.message);
+  // A bill or receipt from another term must never mark a learner as paid in this one.
+  const asked = options?.academicYear && options.termNumber ? `${String(options.academicYear).slice(0, 4)}-${options.termNumber}` : null;
 
   return {
     students,
     classes,
-    invoices: ((invRes.data ?? []) as any[]).map((i) => ({
+    invoices: ((invRes.data ?? []) as any[]).filter((i) => !asked || billTerm(i) === asked).map(({ metadata: _, created_at: __, ...i }) => ({
       ...i,
       currency: i.currency ?? 'NGN',
       amount: Number(i.amount) || 0,
     })) as BillingDocsInvoice[],
-    receipts: ((recRes.data ?? []) as any[]).map((r) => ({
+    receipts: ((recRes.data ?? []) as any[]).filter((r) => !asked || dateTerm(r.issued_at) === asked).map((r) => ({
       id: r.id,
       receipt_number: r.receipt_number,
       amount: Number(r.amount) || 0,

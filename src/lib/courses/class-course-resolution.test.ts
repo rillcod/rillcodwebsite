@@ -79,7 +79,7 @@ describe('class-course-resolution', () => {
     expect(
       resolveClassLinkedCourse(
         {
-          name: 'Bayflower · Teen Dev · JSS 1-3',
+          name: 'Greenfield · Teen Dev · JSS 1-3',
           program_id: 'data-id',
           current_course_id: null,
           programs: { name: 'Data Analysis with Python' },

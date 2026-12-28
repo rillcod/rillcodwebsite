@@ -50,13 +50,16 @@ export function invoiceOutstandingAmount(input: {
   amount_paid?: unknown;
   paid_amount?: unknown;
   amount_remaining?: unknown;
+  /** Money the school paid in another term that already pays this invoice. */
+  from_credit?: unknown;
 }): number {
+  const credit = Math.max(0, Number(input.from_credit) || 0);
   if (input.amount_remaining != null && Number.isFinite(Number(input.amount_remaining))) {
-    return Math.max(0, Number(input.amount_remaining));
+    return Math.max(0, Number(input.amount_remaining) - credit);
   }
   const total = Math.max(0, Number(input.original_amount ?? input.amount ?? 0) || 0);
   const paid = Math.max(0, Number(input.amount_paid ?? input.paid_amount ?? 0) || 0);
-  return Math.max(0, total - paid);
+  return Math.max(0, total - paid - credit);
 }
 
 /**

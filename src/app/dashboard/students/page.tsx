@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { countHere, hereOf, WhoIsHere, type HereFilter } from '@/components/people/WhoIsHere';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -326,7 +327,8 @@ export default function StudentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(useSearchParams().get('search') ?? '');
   const [page, setPage] = useState(1);
-  const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
+  /** Null until someone chooses: then those here this year, or those to check when nobody is marked back yet. */
+  const [wantHere, setWantHere] = useState<HereFilter | null>(null);
   /** When set, the list is "everyone who had a result in this term", in the class they were in then. */
   const [resultTerm, setResultTerm] = useState<ResultTerm | null>(null);
   const [resultKind, setResultKind] = useState<'all' | 'published' | 'draft'>('all');
@@ -646,7 +648,7 @@ export default function StudentsPage() {
     }
   };
 
-  useEffect(() => { setPage(1); }, [search, currentSessionOnly, resultTerm, resultKind, sourceFilter, filter, feeFilter, filterSchoolReg, filterClassReg, filterGradeReg, filterGender]);
+  useEffect(() => { setPage(1); }, [search, wantHere, resultTerm, resultKind, sourceFilter, filter, feeFilter, filterSchoolReg, filterClassReg, filterGradeReg, filterGender]);
 
   useEffect(() => {
     if (authLoading || !profile) return;
@@ -884,11 +886,17 @@ export default function StudentsPage() {
     return status === 'paid' ? 'paid' : 'pending';
   };
 
+  const accounts = normalizedEnrolled.filter((s: any) => s.is_active);
+  const hereCounts = countHere(accounts);
+  const here: HereFilter = wantHere ?? (hereCounts.here || !hereCounts.check ? 'here' : 'check');
+  /** An application has no class yet, so it is shown by the year it came in. */
+  const inGroup = (s: any) => here === 'all' || Boolean(resultTerm)
+    || (s._source === 'enrolled' ? s.is_active && hereOf(s) === here : here === 'here' && isStudentInCurrentSession(s, sessionBoundary));
+
   const filtered = combined.filter(s => {
     const q = search.toLowerCase();
-    if (currentSessionOnly && !resultTerm && q.length < 2 && !isStudentInCurrentSession(s as any, sessionBoundary)) {
-      return false;
-    }
+    // Looking for a name, or for switched off accounts, looks everywhere.
+    if (q.length < 2 && filter !== 'inactive' && !inGroup(s)) return false;
     const code = s._source === 'enrolled' ? s.id : s.user_id;
     const ms = !q.trim() || matchesPerson([s.full_name, s.parent_name, s.parent_email, s.parent_phone, s.student_email, s.email, s.phone, s.school_name, s.city, classNameOf(s), code && accessCardCodeForStudent(code)], q);
     const matchSource = sourceFilter === 'all' ||
@@ -919,12 +927,8 @@ export default function StudentsPage() {
     ...schoolScopedCombined.filter(s => !s._term && s.class_id && classMap[s.class_id]).map(s => classMap[s.class_id]),
   ])].sort(compareClassNames) as string[];
   const distinctGradesReg = [...new Set(combined.map(s => s.grade_level).filter(Boolean))].sort(sortByGrade) as string[];
-  const scopedEnrolled = currentSessionOnly && !resultTerm
-    ? normalizedEnrolled.filter(s => isStudentInCurrentSession(s as any, sessionBoundary))
-    : normalizedEnrolled;
-  const scopedApplications = resultTerm ? [] : currentSessionOnly
-    ? normalizedApplications.filter(s => isStudentInCurrentSession(s as any, sessionBoundary))
-    : normalizedApplications;
+  const scopedEnrolled = normalizedEnrolled.filter(inGroup);
+  const scopedApplications = resultTerm ? [] : normalizedApplications.filter(inGroup);
   const scopedCombined = [...scopedApplications, ...scopedEnrolled];
 
   const unassignedEnrolledCount = scopedEnrolled.filter(s => !s.class_id && !s.section_class).length;
@@ -1037,6 +1041,8 @@ export default function StudentsPage() {
           </div>
         )}
 
+        {!resultTerm && portalStudents.length > 0 && <WhoIsHere counts={hereCounts} value={search.trim().length < 2 ? here : null} onChange={(value) => { setSearch(''); setWantHere(value); }} />}
+
         <PeopleTools
           search={search} onSearch={setSearch}
           labels={{ enrolled: 'In the school', pending: 'Waiting for approval', applications: 'Applications', special: 'Special or summer' }}
@@ -1063,12 +1069,7 @@ export default function StudentsPage() {
                   <option value="published">Has a published result</option>
                   <option value="draft">Has a draft</option>
                 </select>
-              ) : (
-                <select aria-label="Which school year" value={currentSessionOnly ? 'now' : 'all'} onChange={(e) => setCurrentSessionOnly(e.target.value === 'now')} className={FIELD}>
-                  <option value="now">This school year, {sessionBoundary.periodLabel}</option>
-                  <option value="all">Every school year</option>
-                </select>
-              )}
+              ) : null}
               {resultTerm && !termError && <p role="status" className="self-center text-sm text-muted-foreground">{termBusy ? 'Loading that term…' : `${termStudents.length} learners, in the class they were in then.`}</p>}
               {termError && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-foreground">{termError}<button type="button" onClick={() => setTermTick((n) => n + 1)} className={PLAIN_BUTTON}>Try again</button></p>}
             </div>
@@ -1083,7 +1084,7 @@ export default function StudentsPage() {
                 Pick all {visibleEnrolledIds.length}
               </label>
             )}
-            <span className="ml-auto font-normal text-muted-foreground">{filtered.length} of {combined.length}</span>
+            <span className="ml-auto font-normal text-muted-foreground">{filtered.length.toLocaleString('en-GB')} {filtered.length === 1 ? 'student' : 'students'} shown</span>
           </div>
           {!filtered.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading || portalLoading || termBusy ? 'Loading…' : 'Nobody matches. Try fewer letters, or clear the filters.'}</p> : (
             <ul className="divide-y divide-border">

@@ -3,6 +3,7 @@ import {
     PutObjectCommand,
     GetObjectCommand,
     DeleteObjectCommand,
+    ListObjectsV2Command,
     CopyObjectCommand,
     HeadObjectCommand,
     PutBucketCorsCommand,
@@ -76,6 +77,19 @@ export async function r2SignedUrl(
 export async function r2Delete(key: string): Promise<void> {
     const client = getR2Client();
     await client.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+}
+
+/** Every key under a folder, however many there are. */
+export async function r2ListFolder(prefix: string): Promise<string[]> {
+    if (prefix.length < 2 || !prefix.endsWith('/')) throw new Error('Name one folder.');
+    const keys: string[] = [];
+    let next: string | undefined;
+    do {
+        const page = await getR2Client().send(new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: prefix, ContinuationToken: next }));
+        for (const item of page.Contents ?? []) if (item.Key) keys.push(item.Key);
+        next = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (next);
+    return keys;
 }
 
 /**

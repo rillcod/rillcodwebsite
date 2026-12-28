@@ -1,6 +1,6 @@
 import 'server-only';
 import { isParentCaptured } from '@/lib/parent-claim/captured';
-import { normalizeWhatsAppPhone } from '@/lib/finance/smart-communication';
+import { isDeliverableExternalEmail, normalizeWhatsAppPhone } from '@/lib/finance/smart-communication';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 import { phoneKey, rankLearners } from '@/lib/students/learner-match';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -47,11 +47,13 @@ export async function openJoin(db: any, raw: string): Promise<JoinPage | null> {
   };
 }
 
-export async function answerJoin(db: any, page: JoinPage, said: { child: string; parent: string; phone: string }): Promise<{ error: string } | { id: string; found: boolean; group: string | null }> {
-  const child = said.child.replace(/\s+/g, ' ').trim().slice(0, 80), parent = said.parent.replace(/\s+/g, ' ').trim().slice(0, 80), phone = normalizeWhatsAppPhone(said.phone);
+export async function answerJoin(db: any, page: JoinPage, said: { child: string; parent: string; phone: string; email?: string }): Promise<{ error: string } | { id: string; found: boolean; group: string | null }> {
+  const child = said.child.replace(/\s+/g, ' ').trim().slice(0, 80), parent = said.parent.replace(/\s+/g, ' ').trim().slice(0, 80), phone = normalizeWhatsAppPhone(said.phone), email = (said.email ?? '').trim().toLowerCase().slice(0, 160);
   if (child.split(' ').length < 2) return { error: 'Please type the child’s first name and surname.' };
   if (parent.length < 2) return { error: 'Please type your own name.' };
   if (!numberLooksRight(phone)) return { error: 'Please check your WhatsApp number. It has 11 digits, like 0803 123 4567.' };
+
+  if (email && !isDeliverableExternalEmail(email)) return { error: 'Please check your email. It should look like ada@gmail.com. You can also leave it empty.' };
 
   let people = db.from('portal_users').select('id, full_name, class_id, students!students_user_id_fkey(parent_phone)').eq('role', 'student').eq('is_active', true).neq('is_deleted', true);
   people = page.classId ? people.eq('class_id', page.classId) : people.eq('school_id', page.schoolId);
@@ -61,13 +63,21 @@ export async function answerJoin(db: any, page: JoinPage, said: { child: string;
   // The number we already hold for that child needs no second yes.
   const known = !!learner && phoneKey(learner.parent_phone) === phoneKey(phone);
 
-  const before = fine(await db.from('join_answers').select('id, status').eq('code', page.code).eq('phone', phone).ilike('child_name', child.replace(/([\\%_])/g, '\\$1')).neq('status', 'no').limit(1)) as any[];
+  const before = fine(await db.from('join_answers').select('id, status, email').eq('code', page.code).eq('phone', phone).ilike('child_name', child.replace(/([\\%_])/g, '\\$1')).neq('status', 'no').limit(1)) as any[];
   let id = before[0]?.id as string | undefined;
   if (!id) {
-    id = (fine(await db.from('join_answers').insert({ code: page.code, child_name: child, parent_name: parent, phone, learner_id: learner?.id ?? null, status: known ? 'yes' : 'waiting', decided_at: known ? new Date().toISOString() : null }).select('id').single()) as any).id as string;
+    id = (fine(await db.from('join_answers').insert({ code: page.code, child_name: child, parent_name: parent, phone, email: email || null, learner_id: learner?.id ?? null, status: known ? 'yes' : 'waiting', decided_at: known ? new Date().toISOString() : null }).select('id').single()) as any).id as string;
     if (!known) await tellTeacher(db, page, learner?.class_id ?? page.classId).catch((cause) => console.error('[join] teacher not told', cause));
   }
+  else if (email && !before[0].email) fine(await db.from('join_answers').update({ email }).eq('id', id));
+  // Staff said yes to this parent before, or we held the number already, so the email is theirs too. One already there is never replaced.
+  if (email && learner && (known || before[0]?.status === 'yes')) await keepEmail(db, learner.id, email);
   return { id, found: !!learner, group: learner ? page.group : null };
+}
+
+async function keepEmail(db: any, learnerId: string, email: string) {
+  const row = fine(await db.from('students').select('id, parent_email').eq('user_id', learnerId).maybeSingle()) as any;
+  if (row && !row.parent_email?.trim() && !(await isParentCaptured(db, learnerId))) fine(await db.from('students').update({ parent_email: email }).eq('id', row.id));
 }
 
 async function tellTeacher(db: any, page: JoinPage, classId: string | null) {
@@ -105,14 +115,14 @@ export async function decideAnswers(db: any, actorId: string, place: Place, lear
   for (const one of (Array.isArray(yes) ? yes : []).slice(0, 200)) {
     const learnerId = String(one?.learner_id ?? '');
     if (!here.has(learnerId)) continue;
-    const answer = fine(await db.from('join_answers').select('id, phone, parent_name, tapped_at').eq('id', String(one.id)).eq('code', place.join).eq('status', 'waiting').maybeSingle()) as any;
+    const answer = fine(await db.from('join_answers').select('id, phone, parent_name, email, tapped_at').eq('id', String(one.id)).eq('code', place.join).eq('status', 'waiting').maybeSingle()) as any;
     if (!answer) continue;
     // A parent who confirmed their own details changes them on their own page.
     if (await isParentCaptured(db, learnerId)) { not.push(here.get(learnerId)!); continue; }
-    const row = fine(await db.from('students').select('id, parent_name').eq('user_id', learnerId).maybeSingle()) as any;
+    const row = fine(await db.from('students').select('id, parent_name, parent_email').eq('user_id', learnerId).maybeSingle()) as any;
     if (!row) { not.push(here.get(learnerId)!); continue; }
     // The same change on the record also fills Contacts, by the rule in the database.
-    fine(await db.from('students').update({ parent_phone: answer.phone, ...(row.parent_name?.trim() ? {} : { parent_name: answer.parent_name }) }).eq('id', row.id));
+    fine(await db.from('students').update({ parent_phone: answer.phone, ...(row.parent_name?.trim() ? {} : { parent_name: answer.parent_name }), ...(answer.email && !row.parent_email?.trim() ? { parent_email: answer.email } : {}) }).eq('id', row.id));
     fine(await db.from('join_answers').update({ status: 'yes', learner_id: learnerId, decided_by: actorId, decided_at: at }).eq('id', answer.id));
     if (answer.tapped_at && page) await markIn(db, page, actorId, [answer.phone]);
     saved += 1;

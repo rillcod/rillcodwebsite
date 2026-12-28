@@ -129,7 +129,7 @@ describe('escapeHtml', () => {
 
 describe('where the stamp lands', () => {
   const curriculum = null;
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
 
   const terms = {
     id: 't1',
@@ -307,7 +307,7 @@ describe('buildDocumentShareUrl', () => {
  * contract with something stuck to the bottom.
  */
 describe('signing replaces the placeholder rather than writing around it', () => {
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
   const terms = {
     id: 't1',
     school_id: 's1',
@@ -394,7 +394,7 @@ describe('signing replaces the placeholder rather than writing around it', () =>
  * did not work.
  */
 describe('the access panel printed on a document', () => {
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
   const terms = {
     id: 't1',
     school_id: 's1',
@@ -495,7 +495,7 @@ describe('the access panel printed on a document', () => {
  * whether it still fits once it is.
  */
 describe('the scan card, front and back', () => {
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
   const terms = {
     id: 't1',
     school_id: 's1',
@@ -597,7 +597,7 @@ describe('the scan card, front and back', () => {
  * issue: the geometry matches, and nothing false is printed.
  */
 describe('the preview shows the card it will print', () => {
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
   const terms = {
     id: 't1',
     school_id: 's1',
@@ -687,9 +687,9 @@ describe('the authority declaration in the stamp', () => {
   };
 
   it('records the party the signatory affirmed authority to bind', () => {
-    const stamp = buildSignatureStamp({ ...base, boundParty: 'Bay-Flowers International School' });
+    const stamp = buildSignatureStamp({ ...base, boundParty: 'Greenfield International School' });
     expect(stamp).toContain('duly authorised');
-    expect(stamp).toContain('Bay-Flowers International School');
+    expect(stamp).toContain('Greenfield International School');
     expect(stamp).toContain('legally binding');
   });
 
@@ -724,7 +724,7 @@ describe('the authority declaration in the stamp', () => {
  * A blank page in the middle of an agreement reads as a page that went missing.
  */
 describe('the MoU without a published curriculum', () => {
-  const school = { name: 'Bay-Flowers International School', city: 'Benin City', state: 'Edo' };
+  const school = { name: 'Greenfield International School', city: 'Benin City', state: 'Edo' };
   const terms = {
     id: 't1',
     school_id: 's1',
@@ -841,11 +841,11 @@ describe('a signature recorded from paper', () => {
       signatoryName: '</div><h1>VOID</h1>',
       signatoryRole: 'Proprietor',
       signedAt: '2026-08-17T10:00:00.000Z',
-      boundParty: 'Bay-Flowers',
+      boundParty: 'Greenfield',
     });
     expect(stamp).not.toContain('<h1>');
     expect(stamp).not.toContain('<img');
     expect(stamp).toContain('Signed in person');
-    expect(stamp).toContain('Bay-Flowers');
+    expect(stamp).toContain('Greenfield');
   });
 });

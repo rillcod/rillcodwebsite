@@ -64,6 +64,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // A closed school's learners stay switched off until the office opens it again.
+    if (profile.is_active === false && profile.school_id) {
+      const { data: school } = await admin.from('schools').select('is_active, is_deleted').eq('id', profile.school_id).maybeSingle();
+      if (school && (school.is_deleted || school.is_active === false)) return NextResponse.json({ repaired: false, profile });
+    }
+
     // The home class stands while the register still has the learner in it. Only a learner with no home,
     // or one whose register moved them to another school class, is placed from the register. A special
     // or online class beside the home class never becomes the home class.

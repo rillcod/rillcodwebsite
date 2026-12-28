@@ -39,7 +39,7 @@ function db(row: Record<string, unknown> | null) {
   return { from: () => chain };
 }
 
-describe('the Bay-Flowers deal', () => {
+describe('the Greenfield deal', () => {
   it('charges per student and splits that revenue — both, not either', () => {
     const c = computeCharge(base, 100);
 

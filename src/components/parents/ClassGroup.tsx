@@ -10,7 +10,7 @@ import type { Place } from '@/lib/parents/load-phone-contacts';
 import { isApplePhone } from '@/lib/parents/send-to-phone';
 import { printHtml } from '@/lib/print/print-document';
 import { groupLinkFrom } from '@/lib/whatsapp/group-link';
-import { call, CheckPhone, ContactList, FIELD, many, said, useBook, type Contact } from './PhoneContacts';
+import { call, CheckPhone, NamesPreview, PhoneSquare, useOnPhone, ContactList, FIELD, many, said, useBook, type Contact } from './PhoneContacts';
 
 const API = '/api/parents/phone-contacts';
 const shown = (phone: string) => (phone.startsWith('234') ? `0${phone.slice(3)}` : `+${phone}`);
@@ -37,11 +37,13 @@ export function ClassGroup({ classId, className }: { classId: string; className:
     : <GroupCard data={own} scope={{ classId }} name={className} pick={pick} />;
 }
 
-function WholeSchool({ schoolId, name, pick }: { schoolId: string; name: string; pick: ReactNode }) {
+/** The same card on the page of groups, so nobody has to open a class first. */
+export function WholeSchool({ schoolId, name, pick }: { schoolId: string; name: string; pick?: ReactNode }) {
   return <GroupCard data={useBook({ schoolId })} scope={{ schoolId }} name={name} pick={pick} />;
 }
 
-function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typeof useBook>; scope: { classId?: string; schoolId?: string }; name: string; pick: ReactNode }) {
+function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typeof useBook>; scope: { classId?: string; schoolId?: string }; name: string; pick?: ReactNode }) {
+  const onPhone = useOnPhone();
   const { book, setBook, canChange, problem, load, save } = data;
   const [open, setOpen] = useState<'' | 'steps' | 'list' | 'link' | 'asked' | 'write'>('');
   const [savedNow, setSavedNow] = useState(false);
@@ -107,7 +109,7 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
     void run(async () => {
       const code = await theCode(), image = await draw(code);
       const safe = (text: string) => text.replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[x]!);
-      const one = `<div class="n"><img src="${image}" alt=""><div><b>${safe(name)}</b><p>Dear parent, please join the WhatsApp group of your child’s ${school ? 'school' : 'class'}. Scan this with your phone camera, or open</p><p class="a">${safe(plain(joinUrl(code)))}</p><p>No phone camera? Write your WhatsApp number here and send it back.</p><p class="l">Child: ____________________ Number: ____________________</p></div></div>`;
+      const one = `<div class="n"><img src="${image}" alt=""><div><b>${safe(name)}</b><p>Dear parent, please join the WhatsApp group of your child’s ${school ? 'school' : 'class'}. Scan this with your phone camera, or open</p><p class="a">${safe(plain(joinUrl(code)))}</p><p>No phone camera? Write your WhatsApp number and email here and send it back.</p><p class="l">Child: ______________ Number: ______________ Email: ______________</p></div></div>`;
       printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>${safe(name)}</title><style>@page{size:A4;margin:10mm}body{margin:0;font:10.5pt/1.35 Arial,sans-serif;color:#000}.n{display:flex;gap:6mm;align-items:center;height:54mm;border-bottom:1px dashed #777;break-inside:avoid;box-sizing:border-box}.n img{width:42mm;height:42mm}.n b{font-size:13pt}.n p{margin:1.5mm 0 0}.a{font-weight:bold;font-size:13pt}.l{margin-top:4mm!important}</style></head><body>${one.repeat(5)}</body></html>`, { win });
     });
   };
@@ -162,7 +164,8 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
               <>
                 {Step({ n: 1, title: unsaved.length ? `Save ${many(unsaved.length, 'parent')} to your phone` : 'Parents are on your phone', done: !unsaved.length, children: (
                   <>
-                    <button type="button" disabled={busy} className={MAIN_BUTTON} onClick={() => void saveToPhone(unsaved)}>{busy ? 'Saving…' : 'Save them all'}</button>
+                    <NamesPreview list={unsaved} />
+                    {onPhone ? <button type="button" disabled={busy} className={MAIN_BUTTON} onClick={() => void saveToPhone(unsaved)}>{busy ? 'Saving…' : 'Save them all'}</button> : <PhoneSquare scope={scope} onBack={load} />}
                     <CheckPhone book={book} scope={scope} onDone={load} />
                   </>
                 ) })}

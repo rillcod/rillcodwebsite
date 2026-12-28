@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -23,9 +24,9 @@ export async function resolveSessionStudents(session: Audience): Promise<Recipie
       .select('user_id, portal_users!enrollments_user_id_fkey(id, email, full_name, school_id)')
       .eq('program_id', session.program_id)
       .eq('status', 'active'));
-    return (enrollments ?? [])
+    return onlyHere<Recipient>(db, (enrollments ?? [])
       .map((e: any) => (Array.isArray(e.portal_users) ? e.portal_users[0] : e.portal_users))
-      .filter((u: any) => u?.id && (!session.school_id || !u.school_id || u.school_id === session.school_id));
+      .filter((u: any) => u?.id && (!session.school_id || !u.school_id || u.school_id === session.school_id)));
   }
   if (!link && !session.school_id) return [];
   const { data: users } = await allRows(db
@@ -34,7 +35,7 @@ export async function resolveSessionStudents(session: Audience): Promise<Recipie
     .eq(link ? 'class_id' : 'school_id', link ? link.classId : session.school_id)
     .eq('role', 'student')
     .eq('is_active', true));
-  return (users ?? []).filter((u: any) => u?.id);
+  return onlyHere<Recipient>(db, (users ?? []).filter((u: any) => u?.id));
 }
 
 function buildScheduledEmail({ name, title, when, dashUrl }: { name: string; title: string; when: string; dashUrl: string }) {

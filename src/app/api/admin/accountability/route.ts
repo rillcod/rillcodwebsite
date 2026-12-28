@@ -7,11 +7,7 @@ import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
 import { roughBirthday } from '@/lib/students/learner-details';
 import { readRules } from '@/lib/config/platform-rules';
-import {
-  classifyStudentSessionStatus,
-  getSessionBoundary,
-  shouldReplaceRosterRow,
-} from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
 
 /**
  * Full accountability census: every school, every account, where they are placed,
@@ -90,10 +86,11 @@ export async function GET() {
   let settingsRes: { data: { value?: string | null } | null; error: { message: string } | null };
   let schoolsRes: { data: Array<{ id: string; name: string; city: string | null; state: string | null; status: string | null }> | null; error: { message: string } | null };
   let classesRes: { data: Array<{ id: string; name: string; school_id: string | null; term_id: string | null; teacher_id: string | null; status: string | null }> | null; error: { message: string } | null };
-  let rostersRes: { data: Array<{ student_id: string; class_id: string; status: string | null; started_at: string | null; ended_at: string | null; reinstated_at: string | null; term_id: string | null }> | null; error: { message: string } | null };
 
   try {
-    [coverageRes, peopleRes, backlogRes, liveRoleRes, settingsRes, schoolsRes, classesRes, rostersRes] = await Promise.race([
+    // Registers and results only mark that they changed. The report is brought up to date here.
+    await db.rpc('freshen_accountability_cache' as never);
+    [coverageRes, peopleRes, backlogRes, liveRoleRes, settingsRes, schoolsRes, classesRes] = await Promise.race([
       Promise.all([
         db.rpc('get_academic_coverage' as never),
         fetchAllSupabaseRows<any>((from, to) =>
@@ -103,7 +100,7 @@ export async function GET() {
         fetchAllSupabaseRows<{ id: string; role: string; school_id: string | null; class_id: string | null; created_at: string | null; metadata: any }>((from, to) =>
           db
             .from('portal_users')
-            .select('id, role, school_id, class_id, created_at, metadata, gender, date_of_birth')
+            .select('id, role, school_id, class_id, is_active, enrollment_type, created_at, metadata, gender, date_of_birth')
             .not('is_deleted', 'is', true)
             .order('id')
             .range(from, to),
@@ -121,13 +118,6 @@ export async function GET() {
           db
             .from('classes')
             .select('id, name, school_id, term_id, teacher_id, status')
-            .order('id')
-            .range(from, to),
-        ),
-        fetchAllSupabaseRows<{ student_id: string; class_id: string; status: string | null; started_at: string | null; ended_at: string | null; reinstated_at: string | null; term_id: string | null }>((from, to) =>
-          (db as any)
-            .from('class_term_rosters')
-            .select('student_id, class_id, status, started_at, ended_at, reinstated_at, term_id')
             .order('id')
             .range(from, to),
         ),
@@ -163,19 +153,7 @@ export async function GET() {
   });
   const classById = new Map(allClasses.map((c) => [c.id, c]));
   const liveUserMap = new Map((liveRoleRes.data ?? []).map((u) => [u.id, u]));
-  const sessionBoundary = getSessionBoundary(coverageData?.term_context?.academic_year ?? null);
-  const activeRosterByStudent = new Map<
-    string,
-    { class_id: string; status: string | null; started_at: string | null; ended_at: string | null; reinstated_at: string | null; term_id: string | null }
-  >();
-  for (const r of rostersRes.data ?? []) {
-    if (!r?.student_id) continue;
-    const existing = activeRosterByStudent.get(r.student_id);
-    const liveClassId = liveUserMap.get(r.student_id)?.class_id;
-    if (shouldReplaceRosterRow(existing, r, liveClassId)) {
-      activeRosterByStudent.set(r.student_id, r);
-    }
-  }
+  const standings = await loadStandings(db, (liveRoleRes.data ?? []).filter((u) => u.role === 'student') as any[]);
 
   // Enrich every person with authoritative school_id/school_name AND strict session_scope
   // using the canonical session-scope classifier so unconfirmed 3rd-term carryover students
@@ -190,57 +168,11 @@ export async function GET() {
       || (resolvedSchoolId ? schoolById.get(resolvedSchoolId)?.name ?? null : null);
 
     const roleNorm = String(p.role || '').toLowerCase();
-    const flags: string[] = Array.isArray(p.flags) ? p.flags : [];
-    const rosterStatus = String(p.roster_status || '').toLowerCase();
-    const liveClass = live?.class_id ? classById.get(live.class_id) : null;
-    const activeRoster = activeRosterByStudent.get(p.id) ?? null;
 
-    let session_scope: 'current' | 'archive' | 'unassigned' = 'current';
-    if (roleNorm === 'student') {
-      const isWithdrawnOrInactive =
-        !p.is_active
-        || flags.includes('withdrawn')
-        || ['withdrawn', 'ended', 'removed', 'completed'].includes(rosterStatus);
-
-      const meta = live?.metadata && typeof live.metadata === 'object' ? (live.metadata as Record<string, any>) : {};
-      const confirmedByMeta =
-        String(meta.confirmed_session || '') === sessionBoundary.periodLabel ||
-        String(meta.rollover_session || '') === sessionBoundary.periodLabel ||
-        (Array.isArray(meta.session_history) &&
-          meta.session_history.some((h: any) => String(h?.session || '') === sessionBoundary.periodLabel));
-
-      const sessionStatus = classifyStudentSessionStatus(
-        {
-          is_active: Boolean(p.is_active) && !isWithdrawnOrInactive,
-          created_at: live?.created_at ?? null,
-          metadata: meta,
-        },
-        activeRoster
-          ? {
-              status: activeRoster.status,
-              term_id: activeRoster.term_id ?? liveClass?.term_id ?? null,
-              started_at: activeRoster.reinstated_at ?? activeRoster.started_at ?? null,
-            }
-          : null,
-        {
-          canonicalTermId: activeTermId,
-          boundary: sessionBoundary,
-        },
-      );
-
-      if (isWithdrawnOrInactive) {
-        session_scope = 'archive';
-      } else if (!confirmedByMeta && sessionStatus === 'carryover_unconfirmed') {
-        // Prior-session (e.g. 3rd term) student NOT YET confirmed for this session → keep in Archive/Unconfirmed!
-        session_scope = 'archive';
-      } else if (!p.class_from_roster && !live?.class_id) {
-        session_scope = 'unassigned';
-      } else {
-        session_scope = 'current';
-      }
-    } else if (!p.is_active) {
-      session_scope = 'archive';
-    }
+    // Anyone who left, and anyone nobody has checked yet, is kept apart from this year's learners.
+    const session_scope: 'current' | 'archive' | 'unassigned' = roleNorm === 'student'
+      ? standings.get(p.id) !== 'confirmed_current' ? 'archive' : live?.class_id || p.class_from_roster ? 'current' : 'unassigned'
+      : p.is_active ? 'current' : 'archive';
 
     return {
       ...p,

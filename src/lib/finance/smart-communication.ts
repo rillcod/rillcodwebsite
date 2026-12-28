@@ -138,7 +138,7 @@ export function analyzeInvoiceIntelligence(
     };
   }
 
-  if (status === 'paid' || (billed > 0 && remaining <= 0.01 && paid > 0)) {
+  if (status === 'paid' || (billed > 0 && remaining <= 0.01 && (paid > 0 || Number((invoice as any).from_credit) > 0))) {
     return {
       billed,
       paid,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { handoverTeacherWork } from '@/lib/teachers/handover';
 
 function adminClient() {
   return createClient(
@@ -94,6 +95,38 @@ export async function POST(request: NextRequest) {
   }
 }
 
+// PATCH /api/teacher-schools
+// Body: { classes: [{ id, teacher_id }] }  who the main teacher of each class is from now on
+export async function PATCH(request: NextRequest) {
+  try {
+    if (!(await requireAdmin())) return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+    const body = await request.json().catch(() => ({}));
+    const wanted = new Map<string, string>((Array.isArray(body.classes) ? body.classes : []).filter((c: any) => typeof c?.id === 'string' && typeof c?.teacher_id === 'string').map((c: any) => [c.id, c.teacher_id]));
+    if (!wanted.size || wanted.size > 100) return NextResponse.json({ error: 'Choose the classes first.' }, { status: 400 });
+    const db = adminClient();
+    const [rooms, people] = await Promise.all([
+      db.from('classes').select('id, name, school_id, teacher_id').in('id', [...wanted.keys()]),
+      db.from('portal_users').select('id').in('id', [...new Set(wanted.values())]).eq('role', 'teacher').eq('is_active', true).not('is_deleted', 'is', true),
+    ]);
+    if (rooms.error || people.error) throw new Error('The classes could not be read. Please try again.');
+    const able = new Set((people.data ?? []).map((p) => p.id));
+    // Classes that go from one teacher to the same other teacher, in one school, move together.
+    const groups = new Map<string, { from: string; to: string; school: string; ids: string[] }>();
+    for (const room of rooms.data ?? []) {
+      const to = wanted.get(room.id)!;
+      if (!able.has(to)) return NextResponse.json({ error: `The teacher chosen for ${room.name} is switched off. Choose another one.` }, { status: 400 });
+      if (room.teacher_id === to || !room.school_id) continue;
+      const key = `${room.teacher_id}:${to}:${room.school_id}`;
+      groups.set(key, { from: room.teacher_id ?? '', to, school: room.school_id, ids: [...(groups.get(key)?.ids ?? []), room.id] });
+    }
+    let moved = 0;
+    for (const g of groups.values()) moved += (await handoverTeacherWork(db, { outgoingTeacherId: g.from, replacementTeacherId: g.to, classIds: g.ids, schoolIds: [g.school], scopedSchoolId: g.school, justClasses: true })).classesMoved;
+    return NextResponse.json({ moved });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Unexpected error' }, { status: 500 });
+  }
+}
+
 // DELETE /api/teacher-schools
 // Body: { id }  (the teacher_schools row id)
 export async function DELETE(request: NextRequest) {
@@ -104,7 +137,24 @@ export async function DELETE(request: NextRequest) {
     const { id } = await request.json();
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
-    const { error } = await adminClient()
+    const db = adminClient();
+    const { data: place, error: missing } = await db.from('teacher_schools').select('teacher_id, school_id').eq('id', id).maybeSingle();
+    if (missing) throw new Error(missing.message);
+    if (!place) return NextResponse.json({ success: true });
+    const { data: rooms, error: noRooms } = await db.from('classes').select('name').eq('school_id', place.school_id).eq('teacher_id', place.teacher_id).eq('status', 'active');
+    if (noRooms) throw new Error(noRooms.message);
+    if (rooms?.length) return NextResponse.json({ error: `This teacher still teaches ${rooms.map((r) => r.name).join(', ')}. Choose who takes ${rooms.length === 1 ? 'it' : 'them'} first.` }, { status: 409 });
+    // Their home school moves with them, or they would still see the school they left.
+    const { data: person, error: noPerson } = await db.from('portal_users').select('school_id').eq('id', place.teacher_id).maybeSingle();
+    if (noPerson) throw new Error(noPerson.message);
+    if (person?.school_id === place.school_id) {
+      const { data: other } = await db.from('teacher_schools').select('school_id, schools(name)').eq('teacher_id', place.teacher_id).neq('id', id).limit(1);
+      const next = other?.[0] as any;
+      const { error: notMoved } = await db.from('portal_users').update({ school_id: next?.school_id ?? null, school_name: next?.schools?.name ?? null }).eq('id', place.teacher_id);
+      if (notMoved) throw new Error(notMoved.message);
+    }
+
+    const { error } = await db
       .from('teacher_schools')
       .delete()
       .eq('id', id);

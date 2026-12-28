@@ -11,7 +11,7 @@ import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
 import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,8 +109,7 @@ export async function GET() {
     prospectsQuery = prospectsQuery.in('school_id', scopeSchoolIds);
   }
 
-  const boundary = getSessionBoundary();
-  const [users, leads, prospects, allRegResults, regBatches, waitingStudents, childLinks, forms, studentRows, enrollments, parentStudentLinks, classTermRosters, canonicalTermRes] = await Promise.all([
+  const [users, leads, prospects, allRegResults, regBatches, waitingStudents, childLinks, forms, studentRows, enrollments, parentStudentLinks] = await Promise.all([
     fetchAll(usersQuery),
     fetchAll(leadsQuery),
     fetchAll(prospectsQuery),
@@ -124,8 +123,6 @@ export async function GET() {
     fetchAll(sb.from('students').select('id, user_id, full_name, course_interest, school_id, school_name, parent_name, parent_email, parent_phone, status, enrollment_type').not('user_id', 'is', null)),
     fetchAll(sb.from('enrollments').select('user_id, program_id, status').eq('status', 'active')),
     fetchAll(sb.from('parent_student_links').select('parent_id, student_id')),
-    fetchAll((sb as any).from('class_term_rosters').select('student_id, class_id, status, term_id, started_at, reinstated_at, ended_at')),
-    sb.from('academic_terms').select('id').eq('term_label', boundary.termLabel).eq('academic_year', boundary.periodLabel).maybeSingle(),
   ]);
 
   const regResults = (allRegResults as any[]).filter((r) => ['created', 'updated', 'success', 'registered'].includes(r.status));
@@ -140,15 +137,7 @@ export async function GET() {
   }
   const paidWord = (status?: string | null) => (status === 'paid' || status === 'partially_paid' ? status : null);
 
-  const canonicalTermId = (canonicalTermRes?.data as { id?: string } | null)?.id ?? null;
-  const rosterByStudentId = new Map<string, any>();
-  for (const r of classTermRosters as any[]) {
-    if (!r?.student_id) continue;
-    const prev = rosterByStudentId.get(r.student_id);
-    if (shouldReplaceRosterRow(prev, r)) {
-      rosterByStudentId.set(r.student_id, r);
-    }
-  }
+  const standings = await loadStandings(sb, (users as any[]).filter((u) => u.role === 'student'));
 
   // Build fast O(1) maps for students and family/parent links
   const studentByUserId = new Map<string, any>();
@@ -329,6 +318,9 @@ export async function GET() {
     return 'Direct';
   };
 
+  /** A parent belongs where their children are. */
+  const schoolOfFamily = (parentId: string): string => [...new Set((studentRowIdsByParentId.get(parentId) ?? []).map((id) => studentByRowId.get(id)?.school_name).filter(Boolean))].join(', ');
+
   const records: any[] = [];
 
   // 1. Portal accounts (live source of truth).
@@ -353,11 +345,13 @@ export async function GET() {
     const role = u.role ?? 'student';
     const leadMeta = role === 'student' ? metaByStudentId.get(u.id) : metaByParentId.get(u.id);
     const studentRow = studentByUserId.get(u.id);
+    // The school on the account is the true one. What a parent typed on a form only fills a blank.
     const school =
-      leadMeta?.school
+      (role === 'student' ? null : schoolOfFamily(u.id))
       || u.school_name
       || studentRow?.school_name
       || (u.school_id ? schoolNameById.get(u.school_id) : '')
+      || leadMeta?.school
       || '';
     const program = role === 'student'
       ? (programByUserId.get(u.id) || leadMeta?.program || '')
@@ -381,24 +375,7 @@ export async function GET() {
 
     if (role === 'student') {
       rcCode = accessCardCodeForStudent(u.id);
-      const ar = rosterByStudentId.get(u.id) ?? null;
-      sessionStatus = classifyStudentSessionStatus(
-        {
-          is_active: u.is_active,
-          created_at: u.created_at ?? null,
-          enrollment_type: u.enrollment_type ?? null,
-          metadata: u.metadata ?? null,
-        },
-        ar
-          ? {
-              status: ar.status ?? null,
-              term_id: ar.term_id ?? null,
-              started_at: ar.reinstated_at ?? ar.started_at ?? null,
-              reinstated_at: ar.reinstated_at ?? null,
-            }
-          : null,
-        { canonicalTermId, boundary },
-      );
+      sessionStatus = standings.get(u.id) ?? null;
       const linkedParentIds = studentRow?.id ? (parentIdsByStudentRowId.get(studentRow.id) ?? []) : [];
       const primaryParentId = linkedParentIds[0] ?? leadMeta?.parentId ?? null;
       const primaryParent = primaryParentId ? userById.get(primaryParentId) : null;
@@ -442,7 +419,7 @@ export async function GET() {
       studentRowId: studentRow?.id ?? null,
       // For a learner `phone` is the parent's, so the account keeps its own.
       accountPhone: u.phone || '',
-      enrolment: role === 'student' ? normalizeEnrollmentType(studentRow?.enrollment_type || u.enrollment_type) : null,
+      enrolment: role === 'student' ? normalizeEnrollmentType(u.enrollment_type || studentRow?.enrollment_type) : null,
       paid: paidWord(studentRow?.status),
       registered: u.created_at || null,
       href: role === 'student' ? `/dashboard/students?focus=${u.id}` : `/dashboard/directory`,

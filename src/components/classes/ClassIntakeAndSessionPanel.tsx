@@ -996,11 +996,11 @@ export function ClassIntakeAndSessionPanel({
         }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not reinstate student.');
-      toast.success(json.message || `${student.full_name} reinstated!`);
+      if (!res.ok) throw new Error(json.error || 'Not brought back. Please try again.');
+      toast.success(json.message || `${student.full_name} is back in the class.`);
       await onRefresh();
     } catch (err: any) {
-      toast.error(err?.message || 'Reinstate failed.');
+      toast.error(err?.message || 'Not brought back. Please try again.');
     } finally {
       setReinstatingId(null);
     }
@@ -3235,7 +3235,7 @@ export function ClassIntakeAndSessionPanel({
                   Archive All {carryoverStudents.length} Old-Session Students
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Clears {className} immediately. Past results stay safe &amp; anyone who returns can be reinstated in 1 click.
+                  Clears {className} immediately. Past results stay safe &amp; you can bring anyone back.
                 </p>
               </button>
               <button
@@ -3475,7 +3475,7 @@ export function ClassIntakeAndSessionPanel({
                   Learners who left ({formerStudents.length})
                 </span>
                 <span className="text-[10px] font-semibold text-muted-foreground">
-                  Their results are safe. Press Reinstate if one comes back.
+                  Their results are safe. Press Bring back if one returns.
                 </span>
               </div>
               <div className="max-h-56 overflow-y-auto divide-y divide-border bg-card">
@@ -3496,7 +3496,7 @@ export function ClassIntakeAndSessionPanel({
                       onClick={() => void handleReinstateStudent(s)}
                       className="shrink-0 inline-flex items-center rounded-lg border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 disabled:opacity-40"
                     >
-                      {reinstatingId === s.id ? 'Restoring…' : 'Reinstate'}
+                      {reinstatingId === s.id ? 'Bringing back…' : 'Bring back'}
                     </button>
                   </div>
                 ))}

@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { learnerInClass } from '@/lib/programmes/places';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -272,7 +273,7 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
     for (const student of await activeStudentsByIds(db, (beside ?? []).map((row: any) => row.student_id).filter((id: string) => id && !here.has(id)))) {
       if (await learnerInClass(db, student, targetClassId)) visitors.push({ ...student, class_id: targetClassId });
     }
-    return filterStudentsByAssignmentProgram(db, assignment, [...(data ?? []), ...visitors]);
+    return filterStudentsByAssignmentProgram(db, assignment, [...await onlyHere(db, data ?? []), ...visitors]);
   }
 
   if (assignment.school_id || assignment.school_name) {
@@ -291,7 +292,7 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
     if (error) {
       throw error;
     }
-    return data ?? [];
+    return onlyHere(db, data ?? []);
   }
 
   if (assignment.course_id) {
@@ -313,7 +314,7 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
       throw error;
     }
 
-    return activeStudentsByIds(db, (enrollments ?? []).map((e: any) => e.user_id));
+    return onlyHere(db, await activeStudentsByIds(db, (enrollments ?? []).map((e: any) => e.user_id)));
   }
 
   return [];

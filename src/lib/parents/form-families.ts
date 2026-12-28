@@ -1,5 +1,5 @@
-import { correctChildFromForm } from '@/lib/sync/student-parent-identity';
-import { childOnForm, childToday, gradesAgree, slotsForChildren } from '@/lib/consent/child-on-form';
+import { correctChildFromForm, syncStudentIdentityAcrossStores } from '@/lib/sync/student-parent-identity';
+import { childOnForm, childToday, gradesAgree, misspeltLearner, parentSpelling, slotsForChildren } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
 import { logAudit } from '@/lib/audit/log';
 import { isParentLinkConflict, syncExplicitParentStudentLink } from '@/lib/parents/links';
@@ -21,12 +21,13 @@ export type Lead = {
 };
 export type Learner = {
   id: string; rowId: string; full_name: string | null; school_id: string | null;
-  parent_phone: string | null; parent_email: string | null; grade?: string | null;
+  parent_phone: string | null; parent_email: string | null; grade?: string | null; gender?: string | null;
 };
 export type Parent = { id: string; full_name: string | null; email: string | null; phone: string | null };
 export type FormFamily = {
   leadId: string; childIndex: number; formName: string; learner: Learner; parent: Parent;
   /** True when it is safe to join without asking. */ sure: boolean; why: string;
+  /** Our own list has this child's name spelt badly. */ misspelt?: boolean;
 };
 
 const mail = (value: unknown) => String(value ?? '').trim().toLowerCase();
@@ -51,11 +52,14 @@ export function formFamilies(input: {
     for (let i = 0; i < lines; i++) {
       const formName = childOnForm(rd, i).name;
       const phone = String(rd.parent_whatsapp ?? '');
-      const good = rankLearners(formName, pool.filter((l) => !input.refused?.has(`${lead.id}:${l.id}`)), { phone }).filter((m) => m.level !== 'maybe');
-      if (good.length !== 1) continue;
-      const { learner, sameWords } = good[0];
+      const open = pool.filter((l) => !input.refused?.has(`${lead.id}:${l.id}`));
+      const good = rankLearners(formName, open, { phone }).filter((m) => m.level !== 'maybe');
       const child = childOnForm(rd, i);
-      const level = good[0].level === 'likely' && sameWords && gradesAgree(childToday(child, lead.submitted_at), learner.grade) ? 'sure' : good[0].level;
+      const near = good.length <= 1 && good[0]?.level !== 'sure' ? misspeltLearner(child, lead.submitted_at, open) : null;
+      const learner = good[0]?.learner ?? near;
+      if (good.length > 1 || !learner) continue;
+      const misspelt = near === learner && !good[0]?.sameWords;
+      const level = misspelt || (good[0].level === 'likely' && good[0].sameWords && gradesAgree(childToday(child, lead.submitted_at), learner.grade)) ? 'sure' : good[0].level;
       if (input.heldBy.has(learner.rowId)) continue;
       // The number typed on an open form proves nothing: a neighbour knows it too. The account's own number does.
       const known = (phoneKey(learner.parent_phone) && phoneKey(parent.phone) === phoneKey(learner.parent_phone))
@@ -67,18 +71,22 @@ export function formFamilies(input: {
       found.push({
         leadId: lead.id, childIndex: i, formName, learner, parent,
         sure: level === 'sure' && Boolean(proof) && !contradicts,
-        why: contradicts ? 'We hold a different contact for this child.' : level !== 'sure' ? good[0].reason : proof || 'Nobody has checked this form yet.',
+        why: contradicts ? 'We hold a different contact for this child.' : level !== 'sure' ? good[0].reason : proof || 'Nobody has checked this form yet.', ...(misspelt ? { misspelt } : {}),
       });
     }
   }
   // Two parents naming the same child is a question, whichever form came first.
   const claims = new Map<string, Set<string>>();
   for (const f of found) claims.set(f.learner.id, (claims.get(f.learner.id) ?? new Set()).add(f.parent.id));
+  // Two brothers on one form can both look like the one child we have.
+  const lines = new Map<string, Set<string>>();
+  for (const f of found) if (f.misspelt) lines.set(f.learner.id, new Set(found.filter((o) => o.leadId === f.leadId && o.learner.id === f.learner.id).map((o) => String(o.childIndex))));
   const seen = new Set<string>();
   return found.filter((f) => {
     const key = `${f.learner.id}:${f.parent.id}`;
     if (seen.has(key)) return false;
     seen.add(key);
+    if ((lines.get(f.learner.id)?.size ?? 0) > 1) { f.sure = false; f.why = 'Two children on the form fit this learner.'; }
     if ((claims.get(f.learner.id)?.size ?? 0) > 1) { f.sure = false; f.why = 'Two parents named this child.'; }
     return true;
   });
@@ -131,7 +139,7 @@ export async function readForms(db: any, only: Only = {}) {
   let leadQuery = db.from('form_leads').select('id, email, school_id, matched_school_id, matched_parent_id, matched_student_id, response_data, form_id, status, submitted_at, consent_forms ( title )');
   if (schoolIds) leadQuery = leadQuery.in('school_id', schoolIds);
   if (leadId) leadQuery = leadQuery.eq('id', leadId);
-  let learnerQuery = db.from('portal_users').select('id, full_name, school_id, grade, class_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
+  let learnerQuery = db.from('portal_users').select('id, full_name, school_id, grade, gender, class_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true);
   if (schoolIds) learnerQuery = learnerQuery.in('school_id', schoolIds);
   const [leads, people, rows, parents, links, lines] = await Promise.all([
     read<Lead & { matched_student_id: string | null; form_id: string | null; status: string; submitted_at: string; consent_forms: { title: string } | null }>(leadQuery.order('id'), 'forms'),
@@ -144,7 +152,7 @@ export async function readForms(db: any, only: Only = {}) {
   const record = new Map(rows.map((r) => [r.user_id, r]));
   const learners: Array<Learner & { class_id: string | null }> = people.flatMap((p) => {
     const r = record.get(p.id);
-    return r ? [{ id: p.id, full_name: p.full_name, school_id: p.school_id, rowId: r.id, parent_phone: r.parent_phone, parent_email: r.parent_email, grade: p.grade, class_id: p.class_id }] : [];
+    return r ? [{ id: p.id, full_name: p.full_name, school_id: p.school_id, rowId: r.id, parent_phone: r.parent_phone, parent_email: r.parent_email, grade: p.grade, gender: p.gender, class_id: p.class_id }] : [];
   });
   const closed = new Set(lines.filter((l) => CLOSED.includes(l.status) || l.metadata?.settled).flatMap((l) => [`${l.lead_id}:${l.child_index}`, `${l.lead_id}:${l.student_portal_user_id}`]));
   const refused = new Set(lines.filter((l) => l.status === 'unlinked').flatMap((l) => [l.student_portal_user_id, ...(l.metadata?.not_these ?? [])].map((who) => `${l.lead_id}:${who}`)));
@@ -176,6 +184,12 @@ export async function joinFormFamily(db: any, family: FormFamily, actorId: strin
     match_status: 'approved', status: 'contacted', matched_parent_id: parent.id,
     ...(childIndex === 0 ? { matched_student_id: learner.id } : {}), updated_at: new Date().toISOString(),
   }).eq('id', leadId);
+  // Our spelling first, so the rest of the form is seen to be about the same child.
+  const right = parentSpelling(formName, learner.full_name);
+  if (right) {
+    await syncStudentIdentityAcrossStores(db, learner.id, { full_name: right }, 'overwrite');
+    await logAudit(db, { action: 'learner_name_from_form', actorId: actorId ?? undefined, resourceType: 'portal_user', resourceId: learner.id, oldValues: { full_name: learner.full_name }, newValues: { full_name: right, form: leadId } });
+  }
   await correctChildFromForm(db, learner.id, lead?.response_data ?? {}, childIndex, leadId);
   return true;
 }

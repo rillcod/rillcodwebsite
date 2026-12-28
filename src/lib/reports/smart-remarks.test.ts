@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { REPORT_COMMENT_LIMIT } from './builder-suggestions';
-import { buildSmartStudentRemarks, teacherFacts, teacherPoints, type SmartRemarksInput } from './smart-remarks';
+import { buildSmartStudentRemarks, draftNoLongerFits, teacherFacts, teacherPoints, type SmartRemarksInput } from './smart-remarks';
 
 const python: SmartRemarksInput = { studentName: 'Ada Obi', gender: 'female', courseName: 'Python for Beginners', currentModule: 'Loops', nextModule: 'Functions', overallScore: 72 };
 const both = (input: SmartRemarksInput) => { const out = buildSmartStudentRemarks(input); return `${out.keyStrengths} ${out.areasForGrowth}`; };
+
+describe('words the system wrote before all the marks were in', () => {
+  const draft = { studentId: 'a', areas_for_growth: { words: 'Needs our help with the basics.', band: 'support' as const } };
+  it('are written again when the total moves to another level', () => {
+    expect(draftNoLongerFits(draft, 'a', 'areas_for_growth', 'Needs our help with the basics.', 93)).toBe(true);
+  });
+  it('stay when the level is the same, the teacher changed them, or it is another learner', () => {
+    expect(draftNoLongerFits(draft, 'a', 'areas_for_growth', 'Needs our help with the basics.', 20)).toBe(false);
+    expect(draftNoLongerFits(draft, 'a', 'areas_for_growth', 'Bring a tablet.', 93)).toBe(false);
+    expect(draftNoLongerFits(draft, 'b', 'areas_for_growth', 'Needs our help with the basics.', 93)).toBe(false);
+    expect(draftNoLongerFits(null, 'a', 'areas_for_growth', '', 93)).toBe(false);
+  });
+});
 
 describe('what a teacher tells the family', () => {
   it('never speaks of work that was not marked', () => {

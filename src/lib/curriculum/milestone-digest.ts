@@ -1,3 +1,4 @@
+import { onlyHere } from '@/lib/academic/standing';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { assertDispatched } from '@/lib/communication/flood-guard';
@@ -71,9 +72,11 @@ export async function triggerWeeklyMilestoneDigest(opts: MilestoneDigestInput): 
     studentQuery = studentQuery.eq('school_id', opts.schoolId);
   }
 
-  const { data: students, error: studentErr } = await allRows(studentQuery);
+  const { data: everyone, error: studentErr } = await allRows<any>(studentQuery);
+  // A family whose child left, or has not come back, is not told that the child finished this week.
+  const students = studentErr ? [] : await onlyHere<any>(admin, everyone ?? []);
 
-  if (studentErr || !students?.length) {
+  if (!students.length) {
     return { success: true, notifiedParentsCount: 0, whatsappQueuedCount: 0, emailsSentCount: 0 };
   }
 

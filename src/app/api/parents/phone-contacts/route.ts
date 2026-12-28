@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { changeSchoolCode, loadPhoneContacts, rememberHave, rememberSaved, sayInGroup } from '@/lib/parents/load-phone-contacts';
 import { decideAnswers, joinLinkFor } from '@/lib/parents/join';
+import { phoneLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
+const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 async function caller() {
@@ -27,7 +29,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** POST { do: 'saved', phones } | { do: 'whatsapp', phone, on } | { do: 'forget', phones } | { do: 'group', phones, in } | { do: 'have', people: [{ phone, name }] } | { do: 'link' } | { do: 'answers', yes: [{ id, learner_id }], no: [id] } | { do: 'code', school_id, code } */
+/** POST { do: 'saved', phones } | { do: 'whatsapp', phone, on } | { do: 'forget', phones } | { do: 'group', phones, in } | { do: 'have', people: [{ phone, name }] } | { do: 'link' } | { do: 'phone' } | { do: 'answers', yes: [{ id, learner_id }], no: [id] } | { do: 'code', school_id, code } */
 export async function POST(req: NextRequest) {
   const me = await caller();
   if (!me) return reply({ error: 'Only staff can do this.' }, 403);
@@ -37,6 +39,10 @@ export async function POST(req: NextRequest) {
     if (body?.do === 'code') {
       const problem = await changeSchoolCode(db, me, String(body.school_id ?? ''), body.code);
       return problem ? reply({ error: problem }, 400) : reply({ ok: true });
+    }
+    if (body?.do === 'phone') {
+      const link = phoneLink(me.id, { classId: UUID.test(body.class_id ?? '') ? body.class_id : null, schoolId: UUID.test(body.school_id ?? '') ? body.school_id : null }, Date.now() + 30 * 60_000);
+      return reply({ url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://www.rillcod.com').replace(/\/$/, '')}/phone/${link}` });
     }
     if (body?.do === 'link' || body?.do === 'answers') {
       const { place, learners } = await loadPhoneContacts(db, me, { classId: body.class_id, schoolId: body.school_id });

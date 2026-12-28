@@ -208,6 +208,7 @@ export async function POST(req: NextRequest) {
     ]);
 
     const ownedClasses = (ownedClassesRaw ?? []) as Array<{ id: string; name: string; school_id: string | null }>;
+    if (mode === 'unassign' && ownedClasses.length) return NextResponse.json({ error: 'Every class needs a main teacher. Choose who takes these classes.' }, { status: 400 });
     const outgoingDeployments = (outgoingDeploymentsRaw ?? []) as Array<{ id: string; school_id: string }>;
     const allSchoolIds = scopedSchoolId
       ? [scopedSchoolId]
@@ -266,14 +267,6 @@ export async function POST(req: NextRequest) {
       const nowIsoEx = new Date().toISOString();
       const outgoingClassIds = ownedClasses.map((c) => c.id);
 
-      // Clear old school deployments before re-deploying swapped schools so both rosters are clean
-      if (!scopedSchoolId) {
-        await Promise.all([
-          admin.from('teacher_schools').delete().eq('teacher_id', outgoingTeacherId),
-          admin.from('teacher_schools').delete().eq('teacher_id', target.id),
-        ]);
-      }
-
       // Perform both handovers using the pre-captured class & school sets so they never collide
       await handoverTeacherWork(admin, {
         outgoingTeacherId,
@@ -291,6 +284,12 @@ export async function POST(req: NextRequest) {
         scopedSchoolId: null,
         nowIso: nowIsoEx,
       });
+
+      // The old schools come off last: a school cannot be left while a class there still has this teacher.
+      if (!scopedSchoolId) {
+        const leave = (teacherId: string, had: Array<{ id: string; school_id: string }>, now: string[]) => had.filter((d) => !now.includes(d.school_id)).map((d) => requireSupabaseWrite(admin.from('teacher_schools').delete().eq('id', d.id).eq('teacher_id', teacherId), 'Take the old schools off'));
+        await Promise.all([...leave(outgoingTeacherId, outgoingDeployments, targetSchoolIds), ...leave(target.id, targetDeployments, allSchoolIds)]);
+      }
 
       const targetName = target.full_name || target.email || 'Teacher';
       const totalMoved = outgoingClassIds.length + targetClassIds.length;

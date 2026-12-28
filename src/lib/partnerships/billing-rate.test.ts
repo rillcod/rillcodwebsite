@@ -30,7 +30,7 @@ afterEach(() => {
 
 describe('a school on a revenue share', () => {
   it('bills at the agreed share, not a default', async () => {
-    const r = await resolveBillingRate(db(SHARE), { id: 's1', name: 'Bay-Flowers', commission_rate: 15 });
+    const r = await resolveBillingRate(db(SHARE), { id: 's1', name: 'Greenfield', commission_rate: 15 });
 
     expect(r.rate).toBe(70);
     expect(r.source).toBe('agreed_terms');

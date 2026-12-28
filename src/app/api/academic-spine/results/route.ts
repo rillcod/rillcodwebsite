@@ -10,11 +10,7 @@ import { resolveClassReportSession } from '@/lib/reports/session-labels';
 import { autoFillHostSchoolMessage, autoFillResultMessage } from '@/lib/reports/score';
 import { parseScoreAuthority } from '@/lib/reports/complement';
 import { mergeHostSchoolMetrics } from '@/lib/academic/host-marks';
-import {
-  classifyStudentSessionStatus,
-  getSessionBoundary,
-  shouldReplaceRosterRow,
-} from '@/lib/academic/session-scope';
+import { loadStandings } from '@/lib/academic/standing';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 type Actor = { id: string; role: string; school_id: string | null };
@@ -68,8 +64,7 @@ export async function GET() {
   const classIds = (classes ?? []).map((item: any) => item.id);
   if (!classIds.length) return NextResponse.json({ data: { classes: [], students: [], plans: [], reports: [] } });
 
-  const boundary = getSessionBoundary();
-  const [students, plans, termRes, rostersRes] = await Promise.all([
+  const [students, plans] = await Promise.all([
     fetchAllSupabaseRows<any>((from, to) =>
       db
         .from('portal_users')
@@ -81,39 +76,14 @@ export async function GET() {
         .range(from, to),
     ),
     db.from('lesson_plans').select('id,class_id,course_id,curriculum_release_id,status,courses(title)').in('class_id', classIds).neq('status', 'archived'),
-    db.from('academic_terms').select('id').eq('is_current', true).limit(1).maybeSingle(),
-    fetchAllSupabaseRows<any>((from, to) =>
-      (db as any)
-        .from('class_term_rosters')
-        .select('student_id,class_id,status,term_id,started_at,ended_at,reinstated_at')
-        .in('class_id', classIds)
-        .range(from, to),
-    ),
   ]);
   const listError = students.error || plans.error;
   if (listError) return NextResponse.json({ error: listError.message }, { status: 500 });
 
-  const canonicalTermId = (termRes?.data as { id?: string } | null)?.id ?? null;
-  const bestRosterByKey = new Map<string, any>();
-  for (const r of (rostersRes?.data ?? []) as any[]) {
-    if (!r?.class_id || !r?.student_id) continue;
-    const key = `${r.class_id}::${r.student_id}`;
-    const prev = bestRosterByKey.get(key);
-    if (shouldReplaceRosterRow(prev, r, r.class_id)) {
-      bestRosterByKey.set(key, r);
-    }
-  }
-
+  const standings = await loadStandings(db, (students.data ?? []) as any[]);
   const enrichedStudents = ((students.data ?? []) as any[])
     .map((s) => {
-      const ar = bestRosterByKey.get(`${s.class_id}::${s.id}`) ?? null;
-      const session_status = classifyStudentSessionStatus(
-        { is_active: s.is_active, created_at: s.created_at ?? null, metadata: s.metadata ?? null },
-        ar
-          ? { status: ar.status, term_id: ar.term_id ?? null, started_at: ar.reinstated_at ?? ar.started_at ?? null }
-          : null,
-        { canonicalTermId, boundary },
-      );
+      const session_status = standings.get(s.id)!;
       return {
         id: s.id,
         full_name: s.full_name,

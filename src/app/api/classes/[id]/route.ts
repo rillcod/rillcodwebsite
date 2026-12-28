@@ -333,6 +333,12 @@ export async function PATCH(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // The learners follow their class to its new teacher, or a later move of one of them would be refused.
+  if (typeof allowed.teacher_id === 'string' && allowed.teacher_id !== cls.teacher_id) {
+    const { error: notMoved } = await admin.from('portal_users').update({ primary_teacher_id: allowed.teacher_id }).eq('class_id', id).eq('role', 'student');
+    if (notMoved) return NextResponse.json({ error: 'The teacher was changed, but the learners were not moved to them. Please save again.' }, { status: 500 });
+  }
+
   // Keep section_class in sync if name was renamed
   if (nameChanged) {
     await admin
