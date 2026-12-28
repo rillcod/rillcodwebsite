@@ -15,6 +15,7 @@ import { requireSupabaseWrite } from '@/lib/supabase/require-result';
 import { loadTrafficControls } from '@/lib/operations/traffic-controls';
 import { CRON_RUN_HISTORY_PER_JOB_CAP } from '@/lib/operations/cron-history';
 import { resolveUpstashConfig } from '@/lib/redis-config';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -179,7 +180,7 @@ export async function GET() {
 
   const [health, deadLetters, history, financeFailures, generationIncidents, fanout, trafficControls] = await Promise.all([
     actor.db.from('cron_job_health').select('*').order('job_name'),
-    actor.db.from('notification_dead_letters').select('*').in('status', ['pending', 'retrying']).order('created_at', { ascending: false }).limit(100),
+    allRows<any>(actor.db.from('notification_dead_letters').select('*').in('status', ['pending', 'retrying']).order('created_at', { ascending: false })),
     actor.db.from('cron_run_history').select('*').order('created_at', { ascending: false }).limit(CRON_RUN_HISTORY_PER_JOB_CAP),
     // Read state transitions, not only failure rows. A later success closes the
     // incident and must remove the old failure from the staff action queue.

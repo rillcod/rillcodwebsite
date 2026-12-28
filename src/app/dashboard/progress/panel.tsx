@@ -2,6 +2,7 @@
 "use client";
 
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { termAverages } from '@/lib/reports/term-averages';
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -323,8 +324,7 @@ export default function ProgressPage({
                 "report_term, report_period, report_date, overall_score, theory_score, practical_score, course_name, student_name, school_name"
               )
               .eq("is_published", true)
-              .order("report_date", { ascending: true })
-              .limit(200);
+              .order("report_date", { ascending: true });
             if (profile?.role === "teacher" || profile?.role === "school") {
               if (assignedSchoolIds.length > 0) {
                 rQuery = rQuery.in("school_id", assignedSchoolIds);
@@ -332,7 +332,7 @@ export default function ProgressPage({
                 rQuery = rQuery.eq("school_id", profile.school_id);
               }
             }
-            const { data: reports } = await rQuery;
+            const { data: reports } = await allRows(rQuery);
             if (!cancelled) setScoreReports(reports ?? []);
           }
         } catch {
@@ -994,18 +994,18 @@ export default function ProgressPage({
               <ArrowTrendingUpIcon className="w-5 h-5 text-primary" />
               <h3 className="font-bold text-foreground">
                 {isStaff
-                  ? "Score Trends (Published Reports)"
+                  ? "Average scores by term"
                   : "My Score Trends"}
               </h3>
               <span className="ml-auto text-xs text-muted-foreground">
-                {scoreReports.length} report
+                {scoreReports.length.toLocaleString()} {isStaff ? "published result" : "report"}
                 {scoreReports.length !== 1 ? "s" : ""}
               </span>
             </div>
             <div className="p-5">
               <ResponsiveContainer width="100%" height={220}>
                 <LineChart
-                  data={scoreReports.map((r) => ({
+                  data={isStaff ? termAverages(scoreReports) : scoreReports.map((r) => ({
                     term:
                       [r.report_term, r.report_period]
                         .filter(Boolean)

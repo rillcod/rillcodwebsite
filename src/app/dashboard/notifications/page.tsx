@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BellIcon, CheckCircleIcon, ExclamationTriangleIcon,
@@ -137,6 +139,7 @@ export default function NotificationsPage() {
   const isStudent = profile?.role === 'student';
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [shown, setShown] = useState(50);
   const [filter, setFilter] = useState<'all' | 'unread' | 'read'>('all');
   const [studentCategory, setStudentCategory] = useState<StudentCategory>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -219,23 +222,36 @@ export default function NotificationsPage() {
     if (!profile?.id) return;
     try {
       const supabase = createClient();
-      const { data, error } = await supabase
+      const mine = () => supabase
         .from('notifications')
         .select('*')
         .eq('user_id', profile.id)
-        .order('created_at', { ascending: false })
-        .limit(100);
-
-      if (error) throw error;
-      const mapped: Notification[] = (data || []).map((n: any) => ({
+        .order('created_at', { ascending: false });
+      const tidy = (rows: any[] | null): Notification[] => (rows || []).map((n: any) => ({
         ...n,
         type: n.type || 'info',
         is_read: !!n.is_read,
         created_at: n.created_at || new Date().toISOString()
       }));
-      setNotifications(mapped);
+
+      // The newest ones show at once. The rest follow, so the counts and the search cover everything.
+      const { data, error } = await mine().limit(100);
+      if (error) throw error;
+      setNotifications(tidy(data));
+      if ((data?.length ?? 0) < 100) return;
+      setLoading(false);
+      const all = await allRows(mine());
+      if (all.error) throw all.error;
+      setNotifications((now) => {
+        // Anything read or received while the rest was loading stays as it is on the screen.
+        const onScreen = new Map(now.map((n) => [n.id, n]));
+        const everything = tidy(all.data);
+        const known = new Set(everything.map((n) => n.id));
+        return [...now.filter((n) => !known.has(n.id)), ...everything.map((n) => onScreen.get(n.id) ?? n)];
+      });
     } catch (error) {
       console.error('Failed to load notifications:', error);
+      toast.error('Some notifications could not be loaded. Please refresh the page.');
     } finally {
       setLoading(false);
     }
@@ -321,16 +337,18 @@ export default function NotificationsPage() {
   async function toggleReadStatus(notificationId: string, isRead: boolean) {
     try {
       const supabase = createClient();
-      await supabase.from('notifications').update(
+      const { error } = await supabase.from('notifications').update(
         !isRead
           ? { is_read: true, read_at: new Date().toISOString() }
           : { is_read: false }
       ).eq('id', notificationId);
+      if (error) throw error;
       setNotifications(prev =>
         prev.map(n => n.id === notificationId ? { ...n, is_read: !isRead } : n)
       );
     } catch (error) {
       console.error('Failed to update notification:', error);
+      toast.error('That was not saved. Please try again.');
     }
   }
 
@@ -339,15 +357,17 @@ export default function NotificationsPage() {
     if (!profile?.id) return;
     try {
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('user_id', profile.id)
         .eq('is_read', false);
+      if (error) throw error;
 
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     } catch (error) {
       console.error('Failed to mark all as read:', error);
+      toast.error('They could not be marked as read. Please try again.');
     }
   }
 
@@ -356,10 +376,11 @@ export default function NotificationsPage() {
 
     try {
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from('notifications')
         .delete()
         .in('id', Array.from(selectedNotifications));
+      if (error) throw error;
 
       setNotifications(prev => 
         prev.filter(n => !selectedNotifications.has(n.id))
@@ -367,6 +388,7 @@ export default function NotificationsPage() {
       setSelectedNotifications(new Set());
     } catch (error) {
       console.error('Failed to delete notifications:', error);
+      toast.error('They could not be deleted. Please try again.');
     }
   }
 
@@ -408,7 +430,7 @@ export default function NotificationsPage() {
                 </span>
                 {stats.unread > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-black">
-                    {stats.unread} new
+                    {stats.unread.toLocaleString()} new
                   </span>
                 )}
               </div>
@@ -547,7 +569,7 @@ export default function NotificationsPage() {
                       <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                         active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
                       }`}>
-                        {tab.count}
+                        {tab.count.toLocaleString()}
                       </span>
                     )}
                   </button>
@@ -689,7 +711,7 @@ export default function NotificationsPage() {
         ) : (
           <div className="space-y-3">
             <AnimatePresence>
-              {filteredNotifications.map((notification, index) => {
+              {filteredNotifications.slice(0, shown).map((notification, index) => {
                 const config = typeConfig[notification.type] || typeConfig.info;
                 const Icon = config.icon;
                 const isSelected = selectedNotifications.has(notification.id);
@@ -800,6 +822,12 @@ export default function NotificationsPage() {
                 );
               })}
             </AnimatePresence>
+            {filteredNotifications.length > shown && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+                <p className="text-sm text-muted-foreground">Showing {shown} of {filteredNotifications.length.toLocaleString()}</p>
+                <button type="button" onClick={() => setShown((n) => n + 50)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold hover:bg-muted">Show more</button>
+              </div>
+            )}
           </div>
         )}
       </div>
