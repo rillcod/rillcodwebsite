@@ -207,6 +207,24 @@ export function MainActionButton({ action, name }: { action: MainAction; name: s
   );
 }
 
+/** One heading look for every list in Card Studio, on the screen. */
+export const LIST_HEAD = 'bg-primary text-xs font-bold text-primary-foreground';
+/** The same columns for the heading and the rows: tick, name, class, RC number, card, result, action, more. */
+const HOLDER_COLS = 'md:grid-cols-[2.75rem_minmax(0,1fr)_9rem_8.5rem_7rem_8rem_8.5rem_2.75rem]';
+
+export function HolderHead({ who }: { who: 'student' | 'parent' | 'teacher' }) {
+  return (
+    <div aria-hidden="true" className={`hidden items-center gap-2 px-2 py-2.5 md:grid ${HOLDER_COLS} ${LIST_HEAD}`}>
+      <span />
+      <span>{who === 'student' ? 'Student name' : 'Name'}</span>
+      <span>{who === 'student' ? 'Class' : 'School'}</span>
+      <span>RC number</span><span>Card</span>
+      <span>{who === 'student' ? 'Result' : ''}</span>
+      <span /><span />
+    </div>
+  );
+}
+
 export function HolderRow({ r, status, code, showSchool, underClass, selected, onToggle, main, onMore }: {
   r: CardRecord; status: string; code: string; showSchool: boolean; selected: boolean;
   /** The heading above already names the class. */
@@ -216,26 +234,31 @@ export function HolderRow({ r, status, code, showSchool, underClass, selected, o
   const card = CARD_STATUS_TEXT[status] ?? CARD_STATUS_TEXT.unissued;
   const result = resultText(r);
   const place = r.then ?? { grade: r.gradeLevel, section: r.sectionClass, school: r.school, movedTo: null };
-  const grade = place.section.toLowerCase().includes(place.grade.toLowerCase()) ? '' : place.grade;
-  const where = [...(underClass ? [] : [grade, place.section]), showSchool ? place.school : ''].filter(Boolean).join(' · ')
-    || (underClass ? '' : r.badge || r.roleLabel);
+  const student = r.roleLabel === 'Student';
+  const main1 = student ? place.grade || place.section : place.school;
+  // The class name is worth a second line only when it says more than the grade, and no heading says it already.
+  const second = !student || underClass || !place.grade || place.section === place.grade ? '' : place.section;
+  const small = [second, student && showSchool ? place.school : '', student ? '' : r.badge || r.roleLabel].filter(Boolean).join(' · ');
+  const moved = r.then?.movedTo && <span className="font-medium text-sky-800 dark:text-sky-300">Now in {r.then.movedTo}</span>;
+  const resultBit = student && <span className="inline-flex items-center gap-1.5 text-muted-foreground"><span className={`h-2 w-2 rounded-full ${result.dot}`} />{result.label}</span>;
   return (
-    <div className={`flex items-center gap-1 py-2 pl-1 pr-1 sm:gap-2 sm:pl-2 sm:pr-2 ${selected ? 'bg-primary/5' : ''}`}>
+    <div className={`flex items-center gap-1 py-2 pl-1 pr-1 md:grid md:gap-2 md:px-2 md:py-1.5 ${HOLDER_COLS} ${selected ? 'bg-primary/5' : 'md:even:bg-muted/40'}`}>
       <TickBox checked={selected} label={`Select ${r.name}`} onChange={onToggle} />
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm font-bold leading-snug text-foreground">
           {r.name}{r.isHidden && <span className="ml-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300">Hidden</span>}
         </p>
-        {where && <p className="line-clamp-2 break-words text-xs text-muted-foreground">{where}</p>}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-          <span className={`font-medium ${card.tone}`}>{card.label}</span>
-          {r.roleLabel === 'Student' && (
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground"><span className={`h-2 w-2 rounded-full ${result.dot}`} />{result.label}</span>
-          )}
-          {r.then?.movedTo && <span className="font-medium text-sky-800 dark:text-sky-300">Now in {r.then.movedTo}</span>}
+        {small && <p className="hidden break-words text-xs text-muted-foreground md:line-clamp-2">{small}</p>}
+        <p className="text-xs text-muted-foreground md:hidden">{[main1, code].filter(Boolean).join(' · ')}</p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs md:hidden">
+          <span className={`font-medium ${card.tone}`}>{card.label}</span>{resultBit}{moved}
         </p>
+        {moved && <p className="hidden text-xs md:block">{moved}</p>}
       </div>
-      <span className="hidden shrink-0 select-all font-mono text-xs text-muted-foreground lg:block">{code}</span>
+      <span className="hidden min-w-0 break-words text-sm text-foreground md:block">{main1}</span>
+      <span className="hidden select-all whitespace-nowrap font-mono text-xs text-foreground md:block">{code}</span>
+      <span className={`hidden text-xs font-medium md:block ${card.tone}`}>{card.label}</span>
+      <span className="hidden text-xs md:block">{resultBit}</span>
       <MainActionButton action={main} name={r.name} />
       <MoreButton label={`More for ${r.name}`} onClick={onMore} />
     </div>

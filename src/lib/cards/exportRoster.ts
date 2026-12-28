@@ -21,23 +21,6 @@ export type StudentRosterInput = {
   roleLabel?: string;
 };
 
-export type RosterClassGroup = {
-  className: string;
-  rows: StudentRosterRow[];
-};
-
-export type RosterSectionGroup = {
-  sectionName: string;
-  className: string;
-  rows: StudentRosterRow[];
-};
-
-export type RosterPdfGroup = {
-  label: string;
-  subtitle?: string;
-  rows: StudentRosterRow[];
-};
-
 /** Shared copy for Card Studio roster UI and exported PDFs. */
 export const ROSTER_EDUCATOR_HEADING = 'For educator in charge';
 export const ROSTER_PARENT_HEADING = 'For parents / guardians';
@@ -64,24 +47,6 @@ export const ROSTER_SIGNATURE_LABEL = 'Educator in charge signature';
 
 export const ROSTER_LEGACY_NOTE =
   'Older access cards may show letter codes (e.g. RC-AB12-CD34) or work by QR scan only — all formats are accepted.';
-
-/** Short section label for compact roster table cells (single line). */
-export function formatRosterSectionDisplay(raw: string | null | undefined): string {
-  const s = String(raw || '').trim();
-  if (!s || s.includes('No Section')) return '—';
-  if (s.includes(' · ')) {
-    const parts = s.split(' · ').map((p) => p.trim()).filter(Boolean);
-    const last = parts[parts.length - 1] || s;
-    const letter = last.match(/^([A-D])$/i) || last.match(/Section\s*([A-D0-9]+)/i) || last.match(/\b([A-D])\b/i);
-    if (letter) return letter[1].toUpperCase();
-    if (last.length <= 10) return last;
-    return `${last.slice(0, 9)}…`;
-  }
-  const compact = s.match(/^(?:Section\s*)?([A-D0-9]+)$/i);
-  if (compact) return compact[1].toUpperCase();
-  if (s.length > 12) return `${s.slice(0, 11)}…`;
-  return s;
-}
 
 function gradeSortKey(raw: string): number {
   const s = raw.trim();
@@ -118,7 +83,7 @@ export function compareSectionNames(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
-/** Name + class + RC number rows for teachers / parent distribution. */
+/** Name, class and RC number, by class and then by name. */
 export function buildStudentRosterRows(
   records: StudentRosterInput[],
   origin = 'https://www.rillcod.com',
@@ -142,69 +107,16 @@ export function buildStudentRosterRows(
     .sort((a, b) => {
       const classCmp = compareClassNames(a.className || 'zzz', b.className || 'zzz');
       if (classCmp !== 0) return classCmp;
-      const sectionCmp = compareSectionNames(a.section || 'zzz', b.section || 'zzz');
-      if (sectionCmp !== 0) return sectionCmp;
       return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     });
 }
 
-export function groupRosterRowsByClass(rows: StudentRosterRow[]): Map<string, StudentRosterRow[]> {
-  const map = new Map<string, StudentRosterRow[]>();
-  rows.forEach((row) => {
-    const key = row.className || '— No Class —';
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(row);
-  });
-  return map;
-}
-
-/** One group per class (grade) — used for roster PDFs and Card Studio roster view. */
-export function buildRosterClassGroups(rows: StudentRosterRow[]): RosterClassGroup[] {
-  return Array.from(groupRosterRowsByClass(rows).entries())
-    .sort(([a], [b]) => compareClassNames(a, b))
-    .map(([className, classRows]) => ({ className, rows: classRows }));
-}
-
-/** Section groups within each class — for section-specific teacher handouts. */
-export function buildRosterSectionGroups(rows: StudentRosterRow[]): RosterSectionGroup[] {
-  const map = new Map<string, StudentRosterRow[]>();
-  rows.forEach((row) => {
-    const key = `${row.className || '— No Class —'}\0${row.section || '— No Section —'}`;
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(row);
-  });
-  return Array.from(map.entries())
-    .map(([key, sectionRows]) => {
-      const [className, sectionName] = key.split('\0');
-      return { className, sectionName, rows: sectionRows };
-    })
-    .sort((a, b) => {
-      const cc = compareClassNames(a.className, b.className);
-      if (cc !== 0) return cc;
-      return compareSectionNames(a.sectionName, b.sectionName);
-    });
-}
-
-export function buildRosterPdfGroups(
-  rows: StudentRosterRow[],
-  mode: 'class' | 'section' = 'class',
-): RosterPdfGroup[] {
-  if (mode === 'section') {
-    return buildRosterSectionGroups(rows).map((g) => ({
-      label: g.sectionName,
-      subtitle: g.className,
-      rows: g.rows,
-    }));
-  }
-  return buildRosterClassGroups(rows).map((g) => ({
-    label: g.className,
-    rows: g.rows,
-  }));
-}
-
 export type StudentRosterPdfOptions = {
+  /** Whose list it is: the school. Classes are a column, never the heading. */
   title: string;
   filename?: string;
+  /** The term, printed under CLASS LIST. */
+  subtitle?: string;
   /** save = download file; print = open PDF in new tab for printing */
   mode?: 'save' | 'print';
   orgName?: string;
@@ -212,11 +124,6 @@ export type StudentRosterPdfOptions = {
   accentColor?: string;
   /** Site origin for logo fetch (browser PDF export). */
   origin?: string;
-  /** @deprecated Prefer pdfGroups */
-  classGroups?: RosterClassGroup[];
-  pdfGroups?: RosterPdfGroup[];
-  /** How to split pages when pdfGroups/classGroups not provided. */
-  groupMode?: 'class' | 'section';
 };
 
 const DEFAULT_ACCENT = '#1A3A8F';
@@ -225,8 +132,8 @@ type Rgb = [number, number, number];
 const INK: Rgb = [17, 24, 39];
 const MUTED: Rgb = [75, 85, 99];
 const RULE: Rgb = [156, 163, 175];
-const HAIRLINE: Rgb = [220, 224, 230];
 const SHADE: Rgb = [243, 244, 246];
+const STRIPE: Rgb = [248, 249, 251];
 
 /** Clean website / URL for display on printed rosters. */
 function formatWebsiteDisplay(raw: string | undefined | null): string {
@@ -246,6 +153,12 @@ function hexToRgb(hex: string | undefined): Rgb {
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
+/** Letters on the brand colour: white, or black when a school picked a light colour. */
+function inkOn([r, g, b]: Rgb): Rgb {
+  const part = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b) > 0.3 ? INK : [255, 255, 255];
+}
+
 /** The PDF's built-in fonts have no dotted letters (ẹ, ọ, ṣ): print the plain letter, not a wrong symbol. */
 function printable(value: string): string {
   return Array.from(String(value ?? '')).map((ch) => (ch.charCodeAt(0) < 256 || '–—…’‘“”•'.includes(ch)
@@ -262,28 +175,7 @@ function drawFitted(doc: jsPDF, value: string, x: number, y: number, width: numb
   doc.text(text, x, y);
 }
 
-type RosterEntry = { section: string } | { row: StudentRosterRow; number: number };
-
-const cleanSection = (raw: string) => (raw && !raw.includes('No Section') ? raw.trim() : '');
-
-/** Names in order, with a small heading wherever a class holds more than one section. */
-function rosterEntries(group: RosterPdfGroup): { entries: RosterEntry[]; title: string } {
-  const sections = new Set(group.rows.map((r) => cleanSection(r.section)));
-  const split = !group.subtitle && sections.size > 1;
-  const entries: RosterEntry[] = [];
-  let current: string | null = null;
-  group.rows.forEach((row, i) => {
-    const section = cleanSection(row.section);
-    if (split && section !== current) { entries.push({ section: section || 'No class assigned' }); current = section; }
-    entries.push({ row, number: i + 1 });
-  });
-  const only = split ? '' : group.subtitle ? cleanSection(group.label) : [...sections][0] ?? '';
-  const main = group.subtitle || group.label;
-  const title = !only ? main : only.toLowerCase().includes(main.toLowerCase()) ? only : `${main} · ${only}`;
-  return { entries, title };
-}
-
-/** Compact A4 class list: name and RC number, two columns, short classes sharing a sheet. */
+/** Branded A4 class list: one ruled table with the class beside each name. */
 export async function downloadStudentRosterPdf(
   rows: StudentRosterRow[],
   options: StudentRosterPdfOptions,
@@ -307,112 +199,116 @@ export async function downloadStudentRosterPdf(
 
     doc.setProperties({ title: options.title || 'Class list', subject: 'Result access codes', author: org, creator: 'Rillcod Technologies' });
 
-    const groups = options.pdfGroups?.length ? options.pdfGroups
-      : options.classGroups?.length ? options.classGroups.map((g) => ({ label: g.className, rows: g.rows }))
-        : buildRosterPdfGroups(rows, options.groupMode ?? 'class');
-    const lists = groups.filter((g) => g.rows.length > 0).map((group) => ({ group, ...rosterEntries(group) }));
-    const { parts, pages } = planRosterPages(lists.map((l) => l.entries.length));
+    const { parts, pages } = planRosterPages(rows.length);
 
     const drawPageFrame = (page: number) => {
-      doc.setFillColor(...accent);
-      doc.rect(M, 7, contentW, 0.8, 'F');
-      const logoH = 10;
+      const logoH = 13;
       // Ships with the app: printing must not wait for a network image.
-      try { doc.addImage(ROSTER_EMBEDDED_LOGO_DATA_URL, 'PNG', M, 9, logoH * ROSTER_LOGO_ASPECT, logoH); } catch { /* text below is enough */ }
-      const textX = M + logoH * ROSTER_LOGO_ASPECT + 3;
-      doc.setTextColor(...INK);
+      try { doc.addImage(ROSTER_EMBEDDED_LOGO_DATA_URL, 'PNG', M, 8, logoH * ROSTER_LOGO_ASPECT, logoH); } catch { /* text below is enough */ }
+      const textX = M + logoH * ROSTER_LOGO_ASPECT + 4;
+      const half = W - M - textX;
       doc.setFont('helvetica', 'bold');
-      drawFitted(doc, options.title || 'Class list', textX, 13.5, contentW - 60, 11, 8);
+      doc.setTextColor(...INK);
+      drawFitted(doc, org, textX, 13.5, half * 0.45, 13, 9);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(...MUTED);
-      drawFitted(doc, `${org} · ${site}`, textX, 17.8, contentW - 60, 8, 7);
-      doc.setFontSize(8);
-      doc.text(dateStr, W - M, 13.5, { align: 'right' });
-      doc.text(`Page ${page} of ${pages}`, W - M, 17.8, { align: 'right' });
-      doc.setFontSize(7);
+      drawFitted(doc, site, textX, 18.5, half * 0.45, 9, 7);
+      const right = (value: string, y: number, size: number, min: number) => {
+        const text = printable(value);
+        let s = size;
+        doc.setFontSize(s);
+        while (s > min && doc.getTextWidth(text) > half * 0.55) { s -= 0.5; doc.setFontSize(s); }
+        const lines = doc.splitTextToSize(text, half * 0.55) as string[];
+        doc.text(lines.length > 1 ? `${lines[0].trimEnd()}…` : text, W - M, y, { align: 'right' });
+      };
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...INK);
+      right('CLASS LIST', 13.5, 14, 9);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...MUTED);
+      right(options.subtitle || dateStr, 18.5, 9, 7);
+      doc.setFillColor(...accent);
+      doc.rect(M, 23.5, contentW, 1.2, 'F');
+      doc.setFontSize(7.5);
       doc.text(ROSTER_LEGACY_NOTE, M, 291);
+      doc.text(`Printed ${dateStr} · Page ${page} of ${pages}`, W - M, 291, { align: 'right' });
     };
 
-    const gutter = 6;
-    const colW = (contentW - gutter) / 2;
-    const numW = 8;
-    const codeW = 30;
-    let drawn = 0;
-    parts.forEach((part, partIndex) => {
-      if (part.page > drawn) {
-        if (drawn > 0) doc.addPage();
-        drawn = part.page;
-        drawPageFrame(part.page);
-      } else {
-        // Same sheet as the class above: mark where to cut.
-        doc.setDrawColor(...RULE);
-        doc.setLineWidth(0.2);
-        doc.setLineDashPattern([1.5, 1.5], 0);
-        doc.line(M, part.y - ROSTER_BLOCK.gap / 2, W - M, part.y - ROSTER_BLOCK.gap / 2);
-        doc.setLineDashPattern([], 0);
-      }
-      const { group, entries, title } = lists[part.group];
-      const continued = partIndex > 0 && parts[partIndex - 1].group === part.group;
-      let y = part.y;
+    // No, name, class, card number, and a place for whoever collected it to sign.
+    const cols = [10, 74, 32, 36, contentW - 152];
+    const edges = cols.reduce<number[]>((all, w) => [...all, all[all.length - 1] + w], [M]);
+    const middle = (i: number) => (edges[i] + edges[i + 1]) / 2;
+    const onAccent = inkOn(accent);
+    parts.forEach((part) => {
+      if (part.page > 1) doc.addPage();
+      drawPageFrame(part.page);
+      let y: number = ROSTER_PAGE.top;
 
+      doc.setFillColor(...accent);
+      doc.rect(M, y, contentW, ROSTER_BLOCK.title, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(...accent);
-      drawFitted(doc, `${title}${continued ? ' (continued)' : ''}`, M, y + 5, contentW - 35, 12, 9);
-      doc.setTextColor(...INK);
-      doc.setFontSize(9);
-      doc.text(`${group.rows.length} student${group.rows.length === 1 ? '' : 's'}`, W - M, y + 5, { align: 'right' });
+      doc.setTextColor(...onAccent);
+      drawFitted(doc, `${options.title || 'Class list'}${part.page > 1 ? ' (continued)' : ''}`, M + 3, y + 5.5, contentW - 40, 12, 9);
+      doc.setFontSize(10);
+      doc.text(`${rows.length} student${rows.length === 1 ? '' : 's'}`, W - M - 3, y + 5.5, { align: 'right' });
       y += ROSTER_BLOCK.title;
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
+      doc.setFontSize(8.5);
       doc.setTextColor(...MUTED);
-      doc.text(`Parents: open ${RESULT_CHECK_URL}, enter your child's RC number, then the 6-digit code sent to your email.`, M, y + 2.8);
+      doc.text(`Parents: open ${RESULT_CHECK_URL}, enter your child's RC number, then the 6-digit code sent to your email.`, M, y + 3.8);
       y += ROSTER_BLOCK.guide;
 
-      const slice = entries.slice(part.start, part.end);
-      const columns = [slice.slice(0, part.lines), slice.slice(part.lines)];
-      columns.forEach((column, c) => {
-        if (column.length === 0) return;
-        const x = M + c * (colW + gutter);
-        doc.setFillColor(...SHADE);
-        doc.rect(x, y, colW, ROSTER_BLOCK.head, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(...MUTED);
-        doc.text('#', x + numW - 2, y + 3.5, { align: 'right' });
-        doc.text('Student', x + numW + 1, y + 3.5);
-        doc.text('RC number', x + colW - codeW / 2, y + 3.5, { align: 'center' });
+      const tableTop = y;
+      doc.setFillColor(...SHADE);
+      doc.rect(M, y, contentW, ROSTER_BLOCK.head, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...INK);
+      const headBase = y + 4.4;
+      doc.text('No', middle(0), headBase, { align: 'center' });
+      doc.text('Student name', edges[1] + 2, headBase);
+      doc.text('Class', edges[2] + 2, headBase);
+      doc.text('RC number', middle(3), headBase, { align: 'center' });
+      doc.text('Collected by', edges[4] + 2, headBase);
+      y += ROSTER_BLOCK.head;
 
-        column.forEach((entry, i) => {
-          const top = y + ROSTER_BLOCK.head + i * ROSTER_BLOCK.line;
-          const base = top + 4.2;
-          if ('section' in entry) {
-            doc.setFont('helvetica', 'bold');
-            doc.setTextColor(...accent);
-            drawFitted(doc, entry.section, x + 1, base, colW - 2, 8.5, 7);
-          } else {
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(8);
-            doc.setTextColor(...MUTED);
-            doc.text(String(entry.number), x + numW - 2, base, { align: 'right' });
-            doc.setFont('helvetica', 'bold');
-            doc.setTextColor(...INK);
-            drawFitted(doc, entry.row.name, x + numW + 1, base, colW - numW - codeW - 2, 9.5, 7);
-            doc.setFont('courier', 'bold');
-            doc.setFontSize(10);
-            doc.text(entry.row.rcDisplay, x + colW - codeW / 2, base, { align: 'center' });
-          }
-          doc.setDrawColor(...HAIRLINE);
-          doc.setLineWidth(0.15);
-          doc.line(x, top + ROSTER_BLOCK.line, x + colW, top + ROSTER_BLOCK.line);
-        });
+      doc.setDrawColor(...RULE);
+      doc.setLineWidth(0.2);
+      const columnLines = (from: number, to: number) => { for (const x of edges.slice(1, -1)) doc.line(x, from, x, to); };
+      columnLines(tableTop, y);
+      rows.slice(part.start, part.end).forEach((row, i) => {
+        const number = part.start + i + 1;
+        const top = y + i * ROSTER_BLOCK.line;
+        const base = top + 4.5;
+        doc.line(M, top, W - M, top);
+        if (number % 2 === 0) {
+          doc.setFillColor(...STRIPE);
+          doc.rect(M, top, contentW, ROSTER_BLOCK.line, 'FD');
+        }
+        columnLines(top, top + ROSTER_BLOCK.line);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(...MUTED);
+        doc.text(String(number), middle(0), base, { align: 'center' });
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(...INK);
+        drawFitted(doc, row.name, edges[1] + 2, base, cols[1] - 4, 10, 7);
+        doc.setFont('helvetica', 'normal');
+        drawFitted(doc, row.className || row.section || '', edges[2] + 2, base, cols[2] - 4, 9.5, 6.5);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(11);
+        doc.text(row.rcDisplay, middle(3), base, { align: 'center' });
       });
+      const tableEnd = y + (part.end - part.start) * ROSTER_BLOCK.line;
+      doc.setLineWidth(0.3);
+      doc.rect(M, tableTop, contentW, tableEnd - tableTop);
 
       if (part.last) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(...INK);
-        doc.text(`${ROSTER_SIGNATURE_LABEL}: ______________________________    Date: ______________`, M, y + ROSTER_BLOCK.head + part.lines * ROSTER_BLOCK.line + 7.5);
+        doc.text(`${ROSTER_SIGNATURE_LABEL}: ______________________________    Date: ______________`, M, tableEnd + 9);
       }
     });
 

@@ -63,14 +63,14 @@ describe('choosing what to print', () => {
     fill('a1');
     localStorage.setItem('rillcod_manual_collection_sheet_a1_2026_T2', JSON.stringify([row('Funke Two', 'JSS 1', '14')]));
     await show(sheet('a1'));
-    await press('JSS + SSS');
+    await press('Secondary');
     await press('2nd Term');
     await press('1st Term');
-    expect(pressed()).toEqual(['JSS + SSS 1', '2nd Term 1']);
+    expect(pressed()).toEqual(['Secondary 1', '2nd Term 1']);
     await act(async () => root?.unmount());
     document.body.innerHTML = '';
     await show(sheet('a1'));
-    expect(pressed()).toEqual(['JSS + SSS 1', '2nd Term 1']);
+    expect(pressed()).toEqual(['Secondary 1', '2nd Term 1']);
     expect(html()).toContain('Funke Two');
     expect(html()).not.toContain('Emeka One');
   });

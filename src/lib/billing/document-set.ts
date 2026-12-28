@@ -61,12 +61,18 @@ export function readTermBuckets(src: Pick<SetSource, 'schoolId' | 'academicYear'
     .filter((b) => b.rows.length > 0);
 }
 
-function readPrices(schoolId: string): { unitPrice?: string; rillcodPct?: string; showSplit?: boolean } {
+function readPrices(schoolId: string): { unitPrice?: string; rillcodPct?: string; showSplit?: boolean; keep?: number } {
   try {
     return JSON.parse(localStorage.getItem(`rillcod_manual_sheet_pricing_${schoolId}`) || '{}') ?? {};
   } catch {
     return {};
   }
+}
+
+/** How the school's money is shared, as the office saved it under Who has paid → Price and sharing. Null until it is saved there. */
+export function schoolSplit(schoolId: string): { pct: number; keep: number } | null {
+  const { keep, rillcodPct } = readPrices(schoolId);
+  return keep == null || rillcodPct == null ? null : { keep: Number(keep) || 0, pct: Number(rillcodPct) || 0 };
 }
 
 /** How this school likes its papers. The usual look stays until somebody changes it. */

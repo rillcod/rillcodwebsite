@@ -70,7 +70,6 @@ export function SchoolReportAnalyticsPanel({
                 try {
                   const result = await downloadSchoolReportRosterPdf(report.id, {
                     title: `RC Roster — ${report.title}`,
-                    splitByClass: true,
                   });
                   setRosterNote(result.message ?? (result.ok ? 'Roster PDF ready.' : 'Could not print roster.'));
                 } finally {

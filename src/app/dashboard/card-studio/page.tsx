@@ -13,8 +13,6 @@ import {
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import {
   buildStudentRosterRows,
-  buildRosterClassGroups,
-  buildRosterPdfGroups,
   compareClassNames,
   compareSectionNames,
   downloadStudentRosterPdf,
@@ -24,7 +22,6 @@ import {
   ROSTER_PARENT_HEADING,
   ROSTER_PARENT_STEPS,
   ROSTER_LEGACY_NOTE,
-  formatRosterSectionDisplay,
   type StudentRosterRow,
 } from '@/lib/cards/exportRoster';
 import { mapRecordsToRosterInput } from '@/lib/rosters/map-to-roster-input';
@@ -54,7 +51,7 @@ import { resultWord, type ListStudent } from '@/lib/classes/class-list';
 import { fetchTermStudents, reportFlags, type TermStudent } from '@/lib/reports/term-students';
 import { ResultTermPicker, type ResultTerm } from '@/components/reports/ResultTermPicker';
 import {
-  ActionSheet, CARD_STATUS_TEXT, ChipRow, FilterSheet, GroupHeader, HolderRow, MainActionButton, MoreButton, TickBox, resultText,
+  ActionSheet, HolderHead, LIST_HEAD, CARD_STATUS_TEXT, ChipRow, FilterSheet, GroupHeader, HolderRow, MainActionButton, MoreButton, TickBox, resultText,
   type CardRecord, type DbCard, type FilterField, type MainAction, type StudioChip, type StudioMenu, type StudioSuggestion,
 } from '@/components/cards/studio/StudioParts';
 import { permanentWipePortalUserClient, bulkPermanentWipeStudentsClient, wipeFailureMessage } from '@/lib/students/permanent-wipe-client';
@@ -142,7 +139,7 @@ async function shareRosterClass(className: string, rows: StudentRosterRow[]) {
 
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
-      await navigator.share({ title: `RC Roster — ${className}`, text });
+      await navigator.share({ title: `Class list, ${className}`, text });
       return;
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
@@ -444,171 +441,64 @@ function CardPreview({ cfg, scale = 1.25 }: { cfg: CardConfig; scale?: number })
 
 // ─── Manage Tab – Roster table (name + class + RC) ───────────────────────────
 
-function RosterClassInstructions({ className }: { className?: string }) {
-  const label = className ? `Distribution guide — ${className}` : 'Distribution guide';
-  return (
-    <div className="border-b border-border/60 bg-muted/20 overflow-hidden">
-      <p className="text-[9px] font-black uppercase tracking-widest text-foreground text-center py-2 border-b border-border/60 bg-muted/40">{label}</p>
-      <div className="grid grid-cols-2 text-[11px] text-muted-foreground">
-        <div className="border-r border-border/60 bg-indigo-50/40 dark:bg-indigo-950/20">
-          <p className="text-[9px] font-black uppercase tracking-widest text-indigo-900 dark:text-indigo-200 px-3 py-1.5 border-b border-border/50 bg-indigo-100/80 dark:bg-indigo-900/30">{ROSTER_EDUCATOR_HEADING}</p>
-          <div className="px-3 py-2">
-            <p className="text-[10px] italic text-muted-foreground mb-2 leading-relaxed">{ROSTER_EDUCATOR_NOTE}</p>
-            <ol className="list-decimal list-inside space-y-1 leading-relaxed">
-              {ROSTER_EDUCATOR_STEPS.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </div>
-        </div>
-        <div className="bg-emerald-50/30 dark:bg-emerald-950/15">
-          <p className="text-[9px] font-black uppercase tracking-widest text-emerald-900 dark:text-emerald-200 px-3 py-1.5 border-b border-border/50 bg-emerald-100/80 dark:bg-emerald-900/30">{ROSTER_PARENT_HEADING}</p>
-          <div className="px-3 py-2">
-            <ol className="list-decimal list-inside space-y-1 leading-relaxed">
-              {ROSTER_PARENT_STEPS.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ManageRosterTable({
-  rows,
-  className,
-  hideClassColumn = false,
-  compact = false,
-}: {
-  rows: StudentRosterRow[];
-  className?: string;
-  hideClassColumn?: boolean;
-  compact?: boolean;
-}) {
+/** One class as a real table on every screen: number, name, card code, send. */
+function ManageRosterTable({ rows, from }: { rows: StudentRosterRow[]; from: number }) {
   if (!rows.length) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-card/50 p-8 text-center text-sm text-muted-foreground">
-        No student RC numbers in this selection.
+        No student with a published result in this selection.
       </div>
     );
   }
-
+  const cell = 'border-b border-r border-border px-1.5 py-1 last:border-r-0 sm:px-3';
   return (
-    <div className="rounded-xl border border-border overflow-hidden bg-card shadow-sm">
-      {className && !compact && (
-        <div className="border-b border-primary/20 bg-primary/5 px-3 py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[9px] font-black uppercase tracking-[0.14em] text-primary shrink-0">Official RC Roster</span>
-            <span className="text-[10px] font-black uppercase tracking-widest text-foreground truncate">Class: {className}</span>
-            <span className="text-[10px] text-muted-foreground ml-auto shrink-0">{rows.length} student{rows.length === 1 ? '' : 's'}</span>
-          </div>
-        </div>
-      )}
-      {!compact && <RosterClassInstructions className={className} />}
-      <ul className="sm:hidden divide-y divide-border">
+    <table className="w-full table-fixed border-collapse text-left text-sm">
+      <caption className="sr-only">Class list</caption>
+      <thead className={LIST_HEAD}>
+        <tr>
+          <th scope="col" className={`${cell} w-10 text-center sm:w-14`}>No</th>
+          <th scope="col" className={cell}>Student name</th>
+          <th scope="col" className={`${cell} hidden sm:table-cell sm:w-36`}>Class</th>
+          <th scope="col" className={`${cell} w-[7.25rem] text-center sm:w-40`}>RC number</th>
+          <th scope="col" className={`${cell} w-14 text-center sm:w-24`}>Send</th>
+        </tr>
+      </thead>
+      <tbody>
         {rows.map((row, index) => (
-          <li key={`${row.rcNumber}-${index}`} className="p-3.5 space-y-2">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-[11px] font-black text-muted-foreground">
-                {index + 1}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-bold leading-snug text-foreground">{row.name}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {[row.className, formatRosterSectionDisplay(row.section)].filter(Boolean).join(' · ')}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-2 pl-8">
+          <tr key={`${row.rcNumber}-${index}`} className={index % 2 === 1 ? 'bg-muted/40' : ''}>
+            <td className={`${cell} text-center text-xs text-muted-foreground tabular-nums`}>{from + index + 1}</td>
+            <td className={cell}>
+              <span className="block break-words font-semibold leading-snug text-foreground">{row.name}</span>
+              <span className="block text-xs text-muted-foreground sm:hidden">{row.className || row.section}</span>
+            </td>
+            <td className={`${cell} hidden text-foreground sm:table-cell`}>{row.className || row.section}</td>
+            <td className={`${cell} text-center`}>
               <button
                 type="button"
                 onClick={() => {
                   void navigator.clipboard?.writeText(row.rcNumber);
                   toast.success(`Copied ${row.rcDisplay}`);
                 }}
-                title="Tap to copy RC number"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 font-mono text-xs font-black tracking-wide text-primary active:scale-[0.98]"
+                aria-label={`Copy ${row.rcDisplay} for ${row.name}`}
+                className="min-h-10 w-full whitespace-nowrap font-mono text-xs font-bold text-primary sm:text-sm"
               >
-                <span>{row.rcDisplay}</span>
-                <ClipboardIcon className="h-3.5 w-3.5 opacity-75" />
+                {row.rcDisplay}
               </button>
+            </td>
+            <td className={`${cell} text-center`}>
               <button
                 type="button"
-                onClick={() => void shareHolderCard({
-                  name: row.name,
-                  rcNumber: row.rcNumber,
-                  rcDisplay: row.rcDisplay,
-                  className: row.className,
-                })}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-xs font-bold text-white shadow-sm transition-colors"
+                onClick={() => void shareHolderCard({ name: row.name, rcNumber: row.rcNumber, rcDisplay: row.rcDisplay, className: row.className })}
+                aria-label={`Send the code of ${row.name}`}
+                className="min-h-10 w-full text-xs font-bold text-emerald-700 dark:text-emerald-300 sm:text-sm"
               >
                 Send
               </button>
-            </div>
-          </li>
+            </td>
+          </tr>
         ))}
-      </ul>
-      {/* pan-x+y so mobile can scroll the page vertically while still swiping the wide table sideways */}
-      <div className="hidden sm:block overflow-x-auto scrollbar-thin touch-pan-x touch-pan-y">
-        <table className="w-full min-w-[600px] sm:min-w-[640px] text-left text-sm">
-          <thead className="bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-widest">
-            <tr>
-              <th className={`${compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'} w-12 text-center`}>#</th>
-              <th className={compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'}>Student Name</th>
-              {!hideClassColumn && <th className={compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'}>Class</th>}
-              <th className={compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'}>Section</th>
-              <th className={`${compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'} text-center`}>RC Number</th>
-              <th className={`${compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'} text-right`}>Share</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/60">
-            {rows.map((row, index) => (
-              <tr key={`${row.name}-${row.rcNumber}-${index}`} className={`hover:bg-muted/30 ${index % 2 === 1 ? 'bg-muted/20' : ''}`}>
-                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-center text-muted-foreground font-semibold text-xs`}>{index + 1}</td>
-                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} font-semibold text-foreground text-xs`}>{row.name}</td>
-                {!hideClassColumn && <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-foreground text-xs`}>{row.className || '—'}</td>}
-                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-muted-foreground text-xs text-center font-semibold whitespace-nowrap`}>{formatRosterSectionDisplay(row.section)}</td>
-                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-center`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(row.rcNumber);
-                      toast.success(`Copied ${row.rcDisplay}`);
-                    }}
-                    title="Click to copy RC code"
-                    className="inline-flex items-center gap-1 font-mono font-bold tracking-wider text-primary bg-primary/10 hover:bg-primary/20 px-2 py-0.5 rounded text-[11px] transition-colors"
-                  >
-                    {row.rcDisplay}
-                    <ClipboardIcon className="w-3 h-3 opacity-70" />
-                  </button>
-                </td>
-                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-right`}>
-                  <button
-                    type="button"
-                    onClick={() => void shareHolderCard({
-                      name: row.name,
-                      rcNumber: row.rcNumber,
-                      rcDisplay: row.rcDisplay,
-                      className: row.className,
-                    })}
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 transition-colors"
-                  >
-                    Send
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!compact && (
-      <div className="border-t border-border/60 px-3 py-2 text-[10px] italic text-muted-foreground leading-relaxed">
-        {ROSTER_LEGACY_NOTE}
-      </div>
-      )}
-    </div>
+      </tbody>
+    </table>
   );
 }
 
@@ -902,7 +792,7 @@ export default function CardStudioPage() {
   const [reportFilter, setReportFilter] = useState<ReportFilter>('all');
   // Learners from last term whom nobody has said are back yet.
   const [returnFilter, setReturnFilter] = useState<'all' | 'back' | 'waiting'>('all');
-  const [groupMode, setGroupMode] = useState<GroupMode>('hierarchy');
+  const [groupMode, setGroupMode] = useState<GroupMode>('none');
   const [manageSort, setManageSort] = useState<ManageSortMode>('hierarchy');
   const [collapsedClasses, setCollapsedClasses] = useState<Set<string>>(new Set());
   const [showHiddenAccounts, setShowHiddenAccounts] = useState(false);
@@ -1673,16 +1563,6 @@ export default function CardStudioPage() {
 
   const rosterDate = () => new Date().toISOString().slice(0, 10);
 
-  const filteredRosterRows = useMemo(
-    () => rosterRowsFor(filtered.filter((r) => r.has_published_report)),
-    [filtered],
-  );
-
-  const rosterClassGroups = useMemo(
-    () => buildRosterClassGroups(filteredRosterRows),
-    [filteredRosterRows],
-  );
-
   /** Grades in current school scope — for one-tap class roster print. */
   const rosterQuickGrades = useMemo(() => {
     const schoolScope = schoolLock || (selectedSchool !== 'all' ? selectedSchool : null);
@@ -1741,26 +1621,12 @@ export default function CardStudioPage() {
       toast.error('Tick at least one class to print');
       return;
     }
-    const grades = Array.from(selectedRosterGrades).sort(compareClassNames);
-    const title = grades.length === 1
-      ? `RC roster — ${grades[0]}`
-      : `RC roster — ${rosterScopeLabel} (${grades.length} classes)`;
-    await printManageRosterPdf(recordsForSelectedRosterGrades(), title, { splitByClass: true });
+    await exportClassList(recordsForSelectedRosterGrades(), rosterTitle, 'print');
   };
 
-  const rosterPreviewGroups = useMemo(() => {
-    if (selectedRosterGrades.size === 0) return rosterClassGroups;
-    return rosterClassGroups.filter((g) => selectedRosterGrades.has(g.className));
-  }, [rosterClassGroups, selectedRosterGrades]);
-
-  const selectedRosterStudentCount = useMemo(
-    () => rosterPreviewGroups.reduce((n, g) => n + g.rows.length, 0),
-    [rosterPreviewGroups],
-  );
-
-  const visibleRosterGroups = manageView === 'roster'
-    ? buildRosterClassGroups(rosterRowsFor(visibleRecords))
-    : [];
+  const pickedGrades = Array.from(selectedRosterGrades).sort(compareClassNames);
+  const rosterTitle = pickedGrades.length > 0 ? pickedGrades.join(', ') : 'All classes';
+  const rosterRows = manageView === 'roster' ? rosterRowsFor(rosterRecords) : [];
 
   const refreshManage = () => {
     void loadManageConfig(cardType); void loadRecords(cardType); void loadDbCards(cardType);
@@ -1779,94 +1645,28 @@ export default function CardStudioPage() {
     </div>
   );
 
-  const rosterPdfOptions = (
-    rows: StudentRosterRow[],
-    title: string,
-    splitByClass: boolean,
-    groupMode: 'class' | 'section' = 'class',
-  ) => ({
-    title: termOn ? `${title} — ${termOn.term} ${termOn.period}` : title,
-    orgName: manageConfig.orgName,
-    orgWebsite: manageConfig.orgWebsite,
-    accentColor: manageConfig.accentColor,
-    origin: typeof window !== 'undefined' ? window.location.origin : undefined,
-    pdfGroups: splitByClass ? buildRosterPdfGroups(rows, groupMode) : undefined,
-    groupMode: splitByClass ? groupMode : undefined,
-  });
-
-  const printManageRosterPdf = async (
-    list: CardRecord[],
-    title: string,
-    opts?: { splitByClass?: boolean; groupMode?: 'class' | 'section' },
-  ) => {
+  /** One way out for every class list on paper: print it or keep it as a PDF. */
+  const exportClassList = async (list: CardRecord[], title: string, mode: 'print' | 'save') => {
     if (rosterExportBusy.current) { toast.info('Your class list is still being prepared.'); return; }
-    const eligible = list.filter((r) => r.has_published_report);
-    if (!eligible.length) {
-      toast.error('No students with published reports in this selection');
-      return;
-    }
-    if (eligible.length < list.length) {
-      toast.message(`${eligible.length} with published results · ${list.length - eligible.length} skipped (no report yet)`);
-    }
-    const rows = rosterRowsFor(eligible);
-    if (!rows.length) {
-      toast.error('No student RC numbers to print');
-      return;
-    }
-    const groups = buildRosterPdfGroups(rows, opts?.groupMode ?? 'class');
-    const splitByClass = opts?.splitByClass ?? groups.length > 1;
+    const rows = rosterRowsFor(list.filter((r) => r.has_published_report));
+    if (!rows.length) { toast.error('Nobody here has a published result yet.'); return; }
+    if (rows.length < list.length) toast.message(`${rows.length} with a published result. ${list.length - rows.length} left out until theirs is published.`);
+    const schools = [...new Set(list.map((r) => placeOf(r).school).filter(Boolean))];
     rosterExportBusy.current = true;
     const notice = toast.loading('Preparing your class list…');
     try {
-    const ok = await downloadStudentRosterPdf(rows, {
-      ...rosterPdfOptions(rows, title, splitByClass, opts?.groupMode ?? 'class'),
-      mode: 'print',
-    });
-    if (!ok) toast.error('Pop-up blocked — allow pop-ups to print the roster PDF');
-    else toast.success(
-      splitByClass && groups.length > 1
-        ? `Roster PDF ready — ${groups.length} classes · ${rows.length} students`
-        : `Roster PDF ready — ${rows.length} student${rows.length === 1 ? '' : 's'}`,
-    );
-    } catch { toast.error('Could not prepare the roster PDF. Please try again.'); }
-    finally { rosterExportBusy.current = false; toast.dismiss(notice); }
-  };
-
-  const saveManageRosterPdf = async (
-    list: CardRecord[],
-    label: string,
-    opts?: { splitByClass?: boolean; groupMode?: 'class' | 'section' },
-  ) => {
-    if (rosterExportBusy.current) { toast.info('Your class list is still being prepared.'); return; }
-    const eligible = list.filter((r) => r.has_published_report);
-    if (!eligible.length) {
-      toast.error('No students with published reports in this selection');
-      return;
-    }
-    if (eligible.length < list.length) {
-      toast.message(`${eligible.length} with published results · ${list.length - eligible.length} skipped (no report yet)`);
-    }
-    const rows = rosterRowsFor(eligible);
-    if (!rows.length) {
-      toast.error('No student RC numbers to export');
-      return;
-    }
-    const groups = buildRosterPdfGroups(rows, opts?.groupMode ?? 'class');
-    const splitByClass = opts?.splitByClass ?? groups.length > 1;
-    rosterExportBusy.current = true;
-    const notice = toast.loading('Preparing your class list…');
-    try {
-    await downloadStudentRosterPdf(rows, {
-      ...rosterPdfOptions(rows, label, splitByClass, opts?.groupMode ?? 'class'),
-      filename: `${label.replace(/\s+/g, '-').toLowerCase()}-${rosterDate()}.pdf`,
-      mode: 'save',
-    });
-    toast.success(
-      splitByClass && groups.length > 1
-        ? `Saved roster PDF — ${groups.length} classes · ${rows.length} students`
-        : `Saved roster PDF — ${rows.length} student${rows.length === 1 ? '' : 's'}`,
-    );
-    } catch { toast.error('Could not save the roster PDF. Please try again.'); }
+      const ok = await downloadStudentRosterPdf(rows, {
+        title: schools.length === 1 ? schools[0] : 'All schools',
+        subtitle: termOn ? `${termOn.term} ${termOn.period}` : getSessionBoundary().periodLabel,
+        orgName: manageConfig.orgName,
+        orgWebsite: manageConfig.orgWebsite,
+        accentColor: manageConfig.accentColor,
+        filename: `class-list-${title.replace(/[^\w]+/g, '-').toLowerCase()}-${rosterDate()}.pdf`,
+        mode,
+      });
+      if (!ok) toast.error('The class list did not open. Allow pop-ups and try again.');
+      else toast.success(`Class list ${mode === 'save' ? 'saved' : 'ready'}: ${plural(rows.length, 'student')}`);
+    } catch { toast.error('Could not prepare the class list. Please try again.'); }
     finally { rosterExportBusy.current = false; toast.dismiss(notice); }
   };
 
@@ -2312,13 +2112,14 @@ export default function CardStudioPage() {
 
   const listActions = (items: CardRecord[], title: string, bySection: boolean) => {
     const withResult = items.filter((r) => r.has_published_report).length;
+    const listTitle = title === 'Selected' ? 'Selected students' : title === termLabel || title === 'students' ? 'All classes' : title;
     return [
       { label: `Print ${plural(items.length, 'card')}`, icon: <PrinterIcon />, tone: 'primary' as const, disabled: !items.length,
         onSelect: () => void printManageCards(items, `Access Cards — ${title}`, { groupBy: bySection ? 'section' as const : 'grade' as const }) },
-      { label: 'Print card codes', hint: `For parents. ${plural(withResult, 'student')} with a published result`, icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !withResult,
-        onSelect: () => void printManageRosterPdf(items, `RC roster — ${title}`, bySection ? { splitByClass: false } : { splitByClass: true }) },
-      { label: 'Save card codes as PDF', icon: <ArrowDownTrayIcon />, hidden: cardType !== 'student', disabled: !withResult,
-        onSelect: () => void saveManageRosterPdf(items, `rc-roster-${title}`, bySection ? { splitByClass: false } : { splitByClass: true }) },
+      { label: 'Print class list with codes', hint: `For parents. ${plural(withResult, 'student')} with a published result`, icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !withResult,
+        onSelect: () => void exportClassList(items, listTitle, 'print') },
+      { label: 'Save class list as PDF', icon: <ArrowDownTrayIcon />, hidden: cardType !== 'student', disabled: !withResult,
+        onSelect: () => void exportClassList(items, listTitle, 'save') },
     ];
   };
 
@@ -2410,7 +2211,8 @@ export default function CardStudioPage() {
         {shown.map((r) => <ManageCardPreview key={r.id} {...props(r)} config={manageConfig} dbCard={dbCardsMap.get(r.id)} />)}
       </div>
     ) : (
-      <div className="divide-y divide-border/60">
+      <div className="divide-y divide-border">
+        <HolderHead who={cardType} />
         {shown.map((r) => <HolderRow key={r.id} {...props(r)} code={formatAccessCardCodeDisplay(recordRcCode(r))} showSchool={schoolOptions.length > 1 && selectedSchool === 'all'} underClass={underClass} />)}
       </div>
     );
@@ -2472,7 +2274,7 @@ export default function CardStudioPage() {
           <>
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold text-foreground">
-                {selectedRosterGrades.size > 0 ? `${plural(selectedRosterGrades.size, 'class', 'classes')} · ${plural(selectedRosterStudentCount, 'student')}` : 'Tap the classes you want'}
+                {selectedRosterGrades.size > 0 ? `${plural(selectedRosterGrades.size, 'class', 'classes')} · ${plural(rosterRecords.length, 'student')}` : 'Tap the classes you want'}
               </p>
               <button type="button" onClick={selectedRosterGrades.size > 0 ? clearRosterGrades : selectAllRosterGrades} className="min-h-11 px-2 text-xs font-semibold text-primary">
                 {selectedRosterGrades.size > 0 ? 'Clear' : 'All with results'}
@@ -2509,16 +2311,27 @@ export default function CardStudioPage() {
         </div>
       </details>
 
-      {visibleRosterGroups.length === 0 ? <ManageRosterTable rows={[]} /> : visibleRosterGroups.map((group) => {
-        const classRecords = rosterRecords.filter((r) => (placeOf(r).grade || '— No Class —') === group.className);
-        return (
-          <section key={group.className} className="overflow-hidden rounded-2xl border border-border bg-card">
-            <GroupHeader title={group.className} count={classRecords.length}
-              onMore={() => setMenuFor({ kind: 'group', title: group.className, ids: new Set(classRecords.map((r) => r.id)), bySection: true })} />
-            <ManageRosterTable rows={group.rows} className={group.className} hideClassColumn compact />
-          </section>
-        );
-      })}
+      <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex flex-col gap-2 border-b border-border p-3 sm:flex-row sm:items-center">
+          <p className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-foreground">{rosterScopeLabel === 'All schools' && schoolOptions.length === 1 ? schoolOptions[0] : rosterScopeLabel}</span>
+            <span className="block text-xs text-muted-foreground">{plural(rosterRows.length, 'student')}{termLabel ? `, ${termLabel}` : ''}</span>
+          </p>
+          {rosterRows.length > 0 && (
+            <div role="group" aria-label="What to do with this class list" className="grid grid-cols-3 gap-2 sm:flex">
+              {([
+                ['Save PDF', () => void exportClassList(rosterRecords, rosterTitle, 'save')],
+                ['Print cards', () => void printManageCards(rosterRecords, `Access Cards — ${rosterTitle}`, { groupBy: 'grade' })],
+                ['Send list', () => void shareRosterClass(rosterTitle, rosterRows)],
+              ] as const).map(([label, run]) => (
+                <button key={label} type="button" onClick={run}
+                  className="min-h-11 rounded-xl border border-border bg-background px-2 text-sm font-semibold text-foreground hover:bg-muted sm:px-4">{label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <ManageRosterTable rows={rosterRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)} from={(currentPage - 1) * pageSize} />
+      </section>
       <p className="px-1 text-xs text-muted-foreground">{ROSTER_LEGACY_NOTE}</p>
     </div>
   );
@@ -2528,13 +2341,14 @@ export default function CardStudioPage() {
     const selecting = selectedIds.size > 0;
     const rosterView = manageView === 'roster';
     const printLabel = rosterView
-      ? (selectedRosterGrades.size > 0 ? `Print ${plural(selectedRosterGrades.size, 'class list')}` : 'Print all class lists')
+      ? 'Print class list'
       : `Print ${people.length}`;
     const runPrint = () => {
       if (rosterView) {
+        if (rosterSchoolRequired) { toast.error('Choose a school first, so the list is for one school.'); return; }
         void (selectedRosterGrades.size > 0
           ? printSelectedRosterGrades()
-          : printManageRosterPdf(filtered, `${cardType} RC roster`, { splitByClass: true }));
+          : exportClassList(filtered, rosterTitle, 'print'));
         return;
       }
       void printManageCards(people, selecting ? `Selected ${cardType} cards` : `${cardType} access cards`,
@@ -2566,6 +2380,13 @@ export default function CardStudioPage() {
       </div>
 
       <div className="flex-none space-y-2 border-b border-border bg-card px-3 py-2 md:px-4">
+        {cardType === 'student' && !showHiddenAccounts && (
+          <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-3">
+            <ResultTermPicker value={resultTerm} onChange={chooseResultTerm} busy={termBusy} emptyLabel="Now: all students, in today's classes"
+              className="min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base font-medium text-foreground md:min-h-11 md:w-80 md:text-sm" />
+            {termOn && <p className="text-xs text-muted-foreground">A past term: everyone is under the class they were in then. Printed cards still show today&apos;s class.</p>}
+          </div>
+        )}
         <ChipRow chips={filterChips} suggestions={suggestions} onReset={resetManageFilters} />
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           {manageViewControl}
@@ -2609,14 +2430,6 @@ export default function CardStudioPage() {
         resultLabel={termBusy ? 'Loading that term…' : `Show ${plural(filtered.length, cardType)}`}
         canReset={manageFiltersActive}
         onReset={resetManageFilters}
-        extra={cardType === 'student' && !showHiddenAccounts ? (
-          <div>
-            <p className="mb-1 text-xs font-semibold text-muted-foreground">Which students</p>
-            <ResultTermPicker value={resultTerm} onChange={chooseResultTerm} busy={termBusy} emptyLabel="All students, in today's classes"
-              className="min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base font-medium text-foreground sm:min-h-11 sm:text-sm" />
-            {termOn && <p className="mt-1 text-xs text-muted-foreground">Listed under the class they were in that term. Printed cards still show today&apos;s class.</p>}
-          </div>
-        ) : undefined}
       />
 
       <div ref={listTop} className={`scroll-mt-20 space-y-3 p-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain md:p-5 ${selecting ? 'pb-24' : 'pb-8'}`}>

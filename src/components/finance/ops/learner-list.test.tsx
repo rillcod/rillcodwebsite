@@ -74,7 +74,7 @@ describe('the learner list', () => {
     localStorage.setItem(key('2026_T1'), JSON.stringify([row('Dele Uche', 'JSS 3')]));
     const onSeePapers = vi.fn();
     await show(panel({ onSeePapers }));
-    await press('JSS + SSS');
+    await press('Secondary');
     expect(page()).not.toContain('Musa Ali');
     await press('Next: see and print');
     expect(onSeePapers).toHaveBeenLastCalledWith({ year: '2025', terms: ['2'], others: {}, section: 'secondary' });

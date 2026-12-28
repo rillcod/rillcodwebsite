@@ -29,7 +29,8 @@ export async function downloadListPdf(html: string, filename: string): Promise<v
         : { minCellHeight: 7.5, ...(td.classList.contains('c-name') ? { fontStyle: 'bold' as const } : {}) },
     }))),
     styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 1.6, textColor: [17, 24, 39], lineColor: [156, 163, 175], lineWidth: 0.2, valign: 'middle' },
-    headStyles: { fillColor: [243, 244, 246], textColor: [17, 24, 39], fontStyle: 'bold', fontSize: 9 },
+    alternateRowStyles: { fillColor: [248, 249, 251] },
+    headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9 },
     columnStyles: { 0: { cellWidth: 10, halign: 'center' } },
   });
   const sign = Array.from(page.querySelectorAll('footer p')).map((p) => plain(p.textContent ?? ''));

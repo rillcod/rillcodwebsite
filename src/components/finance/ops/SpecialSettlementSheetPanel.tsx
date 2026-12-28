@@ -9,7 +9,9 @@ import { printHtml } from '@/lib/print/print-document';
 import { chip, PaperSteps, QUIET, SECTION_NAMES } from './term-papers-ui';
 import { ScaledIframePreview } from './ScaledIframePreview';
 import { joinPrintableDocuments } from '@/lib/billing/join-documents';
-import { documentSetPages, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource, readLayout, writeLayout, type PaperLayout } from '@/lib/billing/document-set';
+import { documentSetPages, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource, readLayout, schoolSplit, writeLayout, type PaperLayout } from '@/lib/billing/document-set';
+import { onePaymentHtml, onePaymentTables, receivedFor, type SplitLine } from '@/lib/billing/one-payment';
+import type { River } from '@/lib/finance/school-river';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
   downloadStructuredDocx,
@@ -84,7 +86,7 @@ export interface SettlementBankAccount {
 }
 
 /** What was picked for each school, so a refresh from the database never resets it. */
-type Pick = { section: SettlementSection; terms: SettlementTermKey[]; year: number; others: Record<number, SettlementTermKey[]>; allSections: boolean };
+type Pick = { section: SettlementSection; terms: SettlementTermKey[]; year: number; others: Record<number, SettlementTermKey[]>; allSections: boolean; apart?: boolean };
 const lastPick = new Map<string, Pick>();
 
 const TERM_KEYS = ['1', '2', '3'] as const;
@@ -132,6 +134,8 @@ interface SpecialSettlementSheetPanelProps {
   onChangeYear?: (year: string) => void;
   /** Open on this section and these terms, e.g. what an import has just saved. */
   openOn?: { section: SettlementSection; terms: SettlementTermKey[]; others?: Record<number, SettlementTermKey[]>; allSections?: boolean } | null;
+  /** The terms were already picked before coming here, so the choice starts folded. */
+  choiceFolded?: boolean;
 }
 
 const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
@@ -148,6 +152,10 @@ const WOF_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
   { id: 'acct', role: 'ACCOUNTANT/AUDITOR/BOOKSHOP', pct: '3', accountNumber: '' },
   { id: 'sec', role: 'SECRETARY', pct: '2', accountNumber: '2150073130' },
 ];
+
+/** What Junior and Senior take over from the Secondary sheet: how the money is shared and who signs, never its learners. */
+const SPLIT_KEYS = ['enableDeduction', 'deductionLabel', 'facilitiesPerPupil', 'sssFacilitiesPerPupil', 'rillcodPct', 'includeSchoolShareDoc', 'schoolShareRecipients', 'preparedBy', 'auditedBy', 'approvedBy'] as const;
+const asSplit = ({ pct, keep }: { pct: number; keep: number }) => ({ enableDeduction: keep > 0, facilitiesPerPupil: String(keep), sssFacilitiesPerPupil: String(keep), rillcodPct: String(pct) });
 
 const WOF_DEFAULTS = {
   documentTitle: 'WORD OF FAITH PRIMARY SCHOOL CODING LESSON',
@@ -270,6 +278,7 @@ export function SpecialSettlementSheetPanel({
   onEditList,
   onChangeYear,
   openOn = null,
+  choiceFolded = false,
 }: SpecialSettlementSheetPanelProps) {
   // Only for the school and session it was opened with; changing either goes back to the usual choice
   const openOnRef = useRef({ target: openOn, place: `${schoolId}|${academicYear}` });
@@ -313,10 +322,24 @@ export function SpecialSettlementSheetPanel({
 
   /** Terms of other school years to print together with the one being edited. */
   const [others, setOthers] = useState<Record<number, SettlementTermKey[]>>(() => (openOn ? openOn.others : lastPick.get(schoolId)?.others) ?? {});
+  /** Junior and Senior each on their own sheet, side by side, in place of one Secondary sheet. */
+  const [apart, setApart] = useState(() => !openOn && Boolean(lastPick.get(schoolId)?.apart));
+  /** Terms picked for this session that the open section has nobody in. The other sections still show them. */
+  const [alsoTerms, setAlsoTerms] = useState<SettlementTermKey[]>([]);
   const [layout, setLayout] = useState<PaperLayout>(() => readLayout(schoolId));
   const [allSections, setAllSections] = useState(() => (openOn ? Boolean(openOn.allSections) : lastPick.get(schoolId)?.allSections ?? false));
+  // What the school has already sent for each term, from the same records as Who has paid.
+  const [river, setRiver] = useState<{ school: string; data: River | null } | null>(null);
+  useEffect(() => {
+    if (!schoolId) return;
+    const stop = new AbortController();
+    fetch(`/api/finance/who-paid?river=${encodeURIComponent(schoolId)}`, { cache: 'no-store', signal: stop.signal })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => setRiver({ school: schoolId, data: j?.data?.bends ? j.data : null })).catch(() => {});
+    return () => stop.abort();
+  }, [schoolId]);
   const [pullingCount, setPullingCount] = useState(false);
   const [canvasOpen, setCanvasOpen] = useState(true);
+  const [choiceOpen, setChoiceOpen] = useState(!choiceFolded);
   const [figuresOpen, setFiguresOpen] = useState<boolean | null>(null);
   // Which papers of the term set are shown and printed together.
   const [registerVersion, setRegisterVersion] = useState(0);
@@ -526,13 +549,17 @@ export function SpecialSettlementSheetPanel({
       try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
     };
     const own = startAgain ? null : read(makeStorageKey(sec, year));
-    const saved = own ?? readSchoolTemplate() ?? {};
+    // Junior or Senior on its own starts with the offices and split of the Secondary sheet it comes from.
+    const parent = isPart(sec) && !startAgain ? read(makeStorageKey('secondary', year)) : null;
+    const from = own ? null : parent && SPLIT_KEYS.reduce<Partial<SettlementConfig>>((all, k) => (parent[k] == null ? all : { ...all, [k]: parent[k] }), {});
+    const saved = own ?? { ...readSchoolTemplate(), ...from };
     const reg = readRegistersForSection(sec, year);
     const wof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
     const usualFee = defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil;
     const fromList = (list: TermPupilCounts, typed?: Partial<TermPupilCounts>): TermPupilCounts => {
       const out: TermPupilCounts = { t1: '', t2: '', t3: '' };
-      for (const k of TERM_KEYS) out[termSlot(k)] = reg.foundTerms.includes(k) ? list[termSlot(k)] : typed?.[termSlot(k)] ?? '';
+      // A number that was counted from a list goes when the list goes; only typed numbers stay on their own.
+      for (const k of TERM_KEYS) out[termSlot(k)] = reg.foundTerms.includes(k) ? list[termSlot(k)] : saved.sourceAudits?.[k] ? '' : typed?.[termSlot(k)] ?? '';
       return out;
     };
     const pupils = fromList(reg.pupils, saved.pupils);
@@ -542,6 +569,8 @@ export function SpecialSettlementSheetPanel({
     const asked = wanted ?? (own ? resolveIncludedTerms(own) : reg.foundTerms);
     const kept = TERM_KEYS.filter((k) => asked.includes(k) && hasFigures(k));
     const terms = kept.length ? kept : reg.foundTerms.length ? reg.foundTerms : [present];
+    // The one price of the school, the same as Who has paid uses. A sheet with its own split keeps it, and is pointed out.
+    const agreed = schoolId ? schoolSplit(schoolId) : null;
     const people = saved.schoolShareRecipients?.length ? saved.schoolShareRecipients : wof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS;
     return {
       enableDeduction: wof,
@@ -553,6 +582,7 @@ export function SpecialSettlementSheetPanel({
       preparedBy: wof ? WOF_DEFAULTS.preparedBy : '',
       auditedBy: wof ? WOF_DEFAULTS.auditedBy : '',
       approvedBy: wof ? WOF_DEFAULTS.approvedBy : '',
+      ...(agreed && asSplit(agreed)),
       ...saved,
       deductionLabel: saved.deductionLabel || 'LESS FOR SCHOOL FACILITIES',
       section: sec,
@@ -573,11 +603,23 @@ export function SpecialSettlementSheetPanel({
 
   const openSheet = (sec: SettlementSection, wanted: SettlementTermKey[] | null, startAgain = false) => {
     loadedKeyRef.current = makeStorageKey(sec);
-    setCfg(configFor(sec, startYr, wanted, startAgain));
+    const next = configFor(sec, startYr, wanted, startAgain);
+    setAlsoTerms((wanted ?? []).filter((k) => !next.includedTerms?.includes(k)));
+    setCfg(next);
   };
 
   /** Another section, same terms. */
-  const switchSection = (sec: SettlementSection) => openSheet(sec, resolveIncludedTerms(cfg));
+  const switchSection = (sec: SettlementSection) => openSheet(sec, termsPicked());
+
+  /** Every term picked for this session, also those the open section has nobody in. */
+  const termsPicked = () => TERM_KEYS.filter((k) => alsoTerms.includes(k) || resolveIncludedTerms(cfg).includes(k));
+  const isPart = (sec: SettlementSection) => sec === 'junior_secondary' || sec === 'senior_secondary';
+  const keepApart = (on: boolean) => {
+    setApart(on);
+    if (!on && isPart(cfg.section)) switchSection('secondary');
+    // Open the part that has learners in the terms picked, so no other term is brought in.
+    if (on && cfg.section === 'secondary') switchSection((['junior_secondary', 'senior_secondary'] as const).find((sec) => countRows(startYr, termsPicked(), sec) > 0) ?? 'junior_secondary');
+  };
 
   // Apply recalled config when user clicks Edit on a saved Settlement Pack in the Vault
   useEffect(() => {
@@ -629,8 +671,9 @@ export function SpecialSettlementSheetPanel({
   }, [storageKey, cfg]);
 
   useEffect(() => {
-    if (schoolId) lastPick.set(schoolId, { section: cfg.section, terms: resolveIncludedTerms(cfg), year: startYr, others, allSections });
-  }, [schoolId, startYr, cfg, others, allSections]);
+    if (schoolId) lastPick.set(schoolId, { section: cfg.section, terms: termsPicked(), year: startYr, others, allSections, apart });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, startYr, cfg, others, allSections, apart, alsoTerms]);
 
   // Live auto-sync whenever Manual Entry Add-On or AI Smart Import updates register data
   useEffect(() => {
@@ -818,7 +861,7 @@ export function SpecialSettlementSheetPanel({
     if (year === startYr || !onChangeYear) return;
     openOnRef.current = { target: { section: cfg.section, terms: others[year] ?? [] }, place: `${schoolId}|${year}` };
     if (!others[year]?.length) openOnRef.current.target = null;
-    setOthers(({ [year]: _opened, ...rest }) => ({ ...rest, [startYr]: resolveIncludedTerms(cfg) }));
+    setOthers(({ [year]: _opened, ...rest }) => ({ ...rest, [startYr]: termsPicked() }));
     onChangeYear(String(year));
   };
 
@@ -1628,21 +1671,26 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   /** Every sheet in the set: the open one, plus the other sections and sessions picked. */
   type Sheet = { year: number; open: boolean; cfg: SettlementConfig; calc: ReturnType<typeof settle>; buckets: ReturnType<typeof readTermBuckets> };
   const sheets = useMemo<Sheet[]>(() => {
-    const sections: SettlementSection[] = !allSections ? [cfg.section]
-      : cfg.section === 'junior_secondary' || cfg.section === 'senior_secondary'
-        ? ['primary', 'junior_secondary', 'senior_secondary'] : ['primary', 'secondary'];
+    const both: SettlementSection[] = ['junior_secondary', 'senior_secondary'];
+    const split = apart || isPart(cfg.section);
+    const sections: SettlementSection[] = allSections ? ['primary', ...(split ? both : ['secondary' as const])]
+      : apart && isPart(cfg.section) ? both : [cfg.section];
     const years = [startYr, ...Object.keys(others).map(Number)].filter((y, i, all) => all.indexOf(y) === i).sort((a, b) => a - b);
-    return years.flatMap((year) => sections.flatMap((section): Sheet[] => {
+    const all = years.flatMap((year) => sections.flatMap((section): Sheet[] => {
       const open = year === startYr && section === cfg.section;
       if (open) return [{ year, open, cfg, calc, buckets: registerBuckets }];
-      const wanted = year === startYr ? calc.activeTerms : others[year];
+      const wanted = year === startYr ? [...calc.activeTerms, ...alsoTerms] : others[year];
       const terms = readRegistersForSection(section, year).foundTerms.filter((k) => wanted.includes(k));
       if (!terms.length) return [];
       const sheet = configFor(section, year, terms);
       return [{ year, open, cfg: sheet, calc: settle(sheet), buckets: readTermBuckets({ schoolId, academicYear: String(year), terms, section }) }];
     }));
+    // An open sheet with nobody in it is not printed beside sheets that have learners.
+    const filled = all.filter((x) => x.calc.grand.count > 0);
+    return filled.length ? filled : all;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, calc, registerBuckets, others, allSections, startYr, schoolId, schoolName, registerVersion]);
+  }, [cfg, calc, registerBuckets, others, allSections, apart, alsoTerms, startYr, schoolId, schoolName, registerVersion]);
+  const pickName = allSections ? 'All sections' : apart ? 'Junior and Senior, apart' : SECTION_NAMES[cfg.section];
   const hasRegister = sheets.some((x) => x.buckets.length > 0);
   const hasDoc2 = sheets.some((x) => x.cfg.includeSchoolShareDoc !== false);
   const picked = {
@@ -1650,6 +1698,32 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     schedule: parts.schedule && hasRegister,
     account: parts.account,
     admin: parts.admin && hasDoc2,
+  };
+  /** The whole set added up, and the different splits used in it. */
+  const setTotal = sheets.reduce((a, { calc: { grand: g } }) => ({
+    count: a.count + g.count, amountPaid: a.amountPaid + g.amountPaid, facilities: a.facilities + g.facilities,
+    rillcod: a.rillcod + g.rillcod, schoolOthers: a.schoolOthers + g.schoolOthers, totalSchoolRetained: a.totalSchoolRetained + g.totalSchoolRetained,
+  }), { count: 0, amountPaid: 0, facilities: 0, rillcod: 0, schoolOthers: 0, totalSchoolRetained: 0 });
+  const setTerms = new Set(sheets.flatMap((x) => x.calc.activeTerms.map((t) => `${x.year}${t}`))).size;
+  const splits = [...sheets.reduce((m, x) => {
+    const key = `${x.calc.rPct}|${x.calc.fac}|${x.cfg.includeSchoolShareDoc !== false}`;
+    return m.set(key, [...(m.get(key) ?? []), x]);
+  }, new Map<string, Sheet[]>()).values()];
+  const shareWords = (pct: number, keep: number) => `Rillcod ${pct}%, ${keep > 0 ? `${fmtNaira(keep, currency)} taken out first for each learner` : 'nothing taken out first'}`;
+  const splitWords = ({ calc: c }: Sheet) => shareWords(c.rPct, c.fac);
+  const agreed = schoolId ? schoolSplit(schoolId) : null;
+  const unlike = agreed ? sheets.filter((x) => x.calc.rPct !== agreed.pct || x.calc.fac !== agreed.keep) : [];
+  const applySplit = (split: Partial<SettlementConfig>, said: string) => {
+    for (const x of sheets) {
+      if (x.open) setCfg((prev) => ({ ...prev, ...split }));
+      else financeStore.setItem(makeStorageKey(x.cfg.section, x.year), JSON.stringify({ ...x.cfg, ...split }));
+    }
+    setRegisterVersion((v) => v + 1);
+    toast.success(said);
+  };
+  const applyOneSplit = (from: Sheet) => {
+    const { enableDeduction, deductionLabel, facilitiesPerPupil, sssFacilitiesPerPupil, rillcodPct, includeSchoolShareDoc, schoolShareRecipients } = from.cfg;
+    applySplit({ enableDeduction, deductionLabel, facilitiesPerPupil, sssFacilitiesPerPupil, rillcodPct, includeSchoolShareDoc, schoolShareRecipients }, `Every sheet now uses this split: ${splitWords(from)}.`);
   };
   // With no learner list the figures are typed by hand, so they start open.
   const figuresShown = figuresOpen ?? !hasRegister;
@@ -1662,8 +1736,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   // Learners who paid different amounts cannot be shown as one fee per pupil.
   const listFeeUneven = registerBuckets.some((b) => new Set(b.rows.map((x) => Number(x.amount) || 0)).size > 1);
 
+  const splitLines = sheets.flatMap((x) => x.calc.activeTerms.map((term): SplitLine => {
+    const c = settle({ ...x.cfg, includedTerms: [term], scopeMode: 'single_term', activeTerm: term }), g = c.grand;
+    return {
+      year: x.year, term, section: SECTION_NAMES[x.cfg.section], count: g.count, amountPaid: g.amountPaid, facilities: g.facilities, balance: g.balance,
+      rillcod: g.rillcod, offices: g.schoolOthers, pct: c.rPct, keep: c.fac, shares: c.recipients.map((r) => ({ role: r.role, account: r.accountNumber, amount: r.grandAmt })),
+    };
+  }));
+  /** More than one term or section: they are also added up, so the money can be paid once. */
+  const inOne = splitLines.filter((l) => l.count > 0).length > 1;
+  const received = receivedFor(river?.school === schoolId ? river.data : null, splitLines);
+  const onePayment = {
+    schoolName: schoolName || cfg.documentTitle, sections: allSections ? 'All sections' : apart ? SECTION_NAMES.secondary : SECTION_NAMES[cfg.section], lines: splitLines, banks: bankAccounts,
+    money: (n: number) => fmtNaira(n, currency), received, offices: hasDoc2,
+  };
+  /** The same record as tables, first in the PDF, Word and Excel downloads. */
+  const onePaymentPages = (): PdfTableSection[] => (inOne ? onePaymentTables(onePayment) : []).map((t) => ({
+    ...t, signatories: [{ role: 'Prepared by', name: cfg.preparedBy }, { role: 'Audited by', name: cfg.auditedBy }, { role: 'Approved by', name: cfg.approvedBy }],
+  }));
+  const onePaymentPaper = (alone = false) => {
+    const after = [picked.statement && 'account statement', picked.schedule && 'learner list', picked.account && 'settlement', picked.admin && 'school share'].filter(Boolean).join(', ');
+    return onePaymentHtml({
+      ...onePayment, offices: hasDoc2 && (alone || picked.admin), next: alone ? '' : `The pages after this: ${after}, for each section and session.`,
+      signed: { prepared: cfg.preparedBy, audited: cfg.auditedBy, approved: cfg.approvedBy },
+    });
+  };
+
+  /** Prints only the first record: one amount for all the terms, with every part of it. */
+  const printOnePayment = () => printHtml(onePaymentPaper(true), { features: 'width=1100,height=780' });
+
   const buildSet = (embeddedPreview: boolean) => {
-    const pages = sheets.flatMap((x) => {
+    const papers = sheets.flatMap((x) => {
       const doc2 = x.cfg.includeSchoolShareDoc !== false;
       const kind = settlementKind === 'both' && !doc2 ? 'account' : settlementKind === 'admin' && !doc2 ? null : settlementKind;
       return documentSetPages(
@@ -1673,6 +1776,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         kind ? buildSettlementHtml(x.cfg, x.calc, x.open ? editingRef : null, kind, false, embeddedPreview, x.year).html : null,
       );
     });
+    const pages = inOne && settlementKind ? [onePaymentPaper(), ...papers] : papers;
     const title = `${schoolName || cfg.documentTitle} · ${sheets.length > 1 ? 'Term documents' : buildTermsSummary(calc.activeTerms)}`;
     return pages.length === 1 ? pages[0] : joinPrintableDocuments(title, pages);
   };
@@ -1915,6 +2019,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       ...doc2Sheets,
     ];
     });
+    books.unshift(...onePaymentPages().map((t, i): XlsxSheetSpec => ({ name: i ? 'School part' : 'One payment', rows: [[t.title], [t.subtitle ?? ''], ...(t.summaryItems ?? []).map((s) => [s.label, s.value]), [], t.head, ...t.body, [], ...(t.signatories ?? []).map((s) => [s.role, s.name ?? '', 'Sign/Date'])] })));
     downloadXlsxWorkbook(`${fileSlug}.xlsx`, books);
     toast.success(`Downloaded Excel workbook (.xlsx) with ${books.length} sheet${books.length === 1 ? '' : 's'}.`);
   };
@@ -1970,6 +2075,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       ...doc2Pages,
     ];
     });
+    pages.unshift(...onePaymentPages());
     downloadStructuredDocx(`${fileSlug}.docx`, pages, pageOrientation);
     toast.success(`Downloaded genuine Word document (.docx · ${pageOrientation}) with ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
   };
@@ -2036,6 +2142,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       ...doc2Pages,
     ];
     });
+    pages.unshift(...onePaymentPages());
     await downloadStructuredPdf(`${fileSlug}.pdf`, pages, pageOrientation);
     toast.success(`Downloaded ${pages.length}-page PDF (.pdf · ${pageOrientation}).`);
   };
@@ -2043,7 +2150,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   const liveCanvasHtml = useMemo(
     () => (pickedCount > 0 ? buildSet(true) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sheets, picked.statement, picked.schedule, picked.account, picked.admin, bankAccounts, currency, startYr, pageOrientation, layout],
+    [sheets, picked.statement, picked.schedule, picked.account, picked.admin, bankAccounts, currency, startYr, pageOrientation, layout, received],
   );
 
   return (
@@ -2051,21 +2158,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       <PaperSteps step={2} onGo={onEditList && editList} />
 
       {/* What to print: any sections, any terms, from any session with a learner list */}
-      <div className="space-y-4 rounded-xl border border-border bg-muted/25 p-3 sm:p-4">
+      <details open={choiceOpen} className="rounded-xl border border-border bg-muted/25">
+        <summary
+          onClick={(e) => { e.preventDefault(); setChoiceOpen((v) => !v); }}
+          className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
+        >
+          <span className="text-sm font-bold text-foreground">Choose terms and sections</span>
+          <span className="text-xs text-muted-foreground">
+            {pickName}, {setTerms || calc.activeTerms.length} term{(setTerms || calc.activeTerms.length) === 1 ? '' : 's'} {choiceOpen ? '▴' : '▾'}
+          </span>
+        </summary>
+        {choiceOpen && (
+        <div className="space-y-4 border-t border-border p-3 sm:p-4">
         <div>
           <p className="mb-2 text-sm font-bold text-foreground">Section</p>
           <div className="flex flex-wrap gap-2">
             {(['primary', 'junior_secondary', 'senior_secondary', 'secondary'] as const).map((sec) => {
-              const on = !allSections && cfg.section === sec;
+              const on = !allSections && (apart ? sec === 'secondary' : cfg.section === sec);
               const paid = countPaid(sec);
               return (
-                <button key={sec} type="button" aria-pressed={on} onClick={() => { setAllSections(false); if (sec !== cfg.section) switchSection(sec); }} className={chip(on)}>
+                <button key={sec} type="button" aria-pressed={on} onClick={() => { setAllSections(false); setApart(false); if (sec !== cfg.section) switchSection(sec); }} className={chip(on)}>
                   {SECTION_NAMES[sec]} <span className="font-semibold opacity-80">{paid}</span>
                 </button>
               );
             })}
-            <button type="button" aria-pressed={allSections} onClick={() => setAllSections((v) => !v)} className={chip(allSections)}>All sections</button>
+            <button type="button" aria-pressed={allSections} onClick={() => { setApart(isPart(cfg.section) || (!allSections && apart)); setAllSections((v) => !v); }} className={chip(allSections)}>All sections</button>
           </div>
+          {(allSections || apart || cfg.section === 'secondary') && countPaid('secondary') > 0 && (
+            <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-foreground">
+              <input type="checkbox" checked={apart} onChange={(e) => keepApart(e.target.checked)} className="h-5 w-5 accent-primary" /> Keep Junior and Senior apart
+            </label>
+          )}
         </div>
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -2082,10 +2205,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <div key={year} className="flex flex-wrap items-center gap-2">
                   <span className="w-24 text-sm font-semibold text-foreground">{year}/{year + 1}</span>
                   {TERM_KEYS.filter((k) => open || listed.includes(k)).map((k) => {
-                    const on = (open ? calc.activeTerms : others[year] ?? []).includes(k);
-                    const paid = countRows(year, [k], allSections ? 'all' : cfg.section);
+                    const also = open && (allSections || apart) && alsoTerms.includes(k);
+                    const on = also || (open ? calc.activeTerms : others[year] ?? []).includes(k);
+                    const paid = countRows(year, [k], allSections ? 'all' : apart ? 'secondary' : cfg.section);
                     return (
-                      <button key={k} type="button" aria-pressed={on} onClick={() => (open ? toggleTerm(k) : toggleOther(year, k))} className={chip(on)}>
+                      <button key={k} type="button" aria-pressed={on} onClick={() => (also ? setAlsoTerms((all) => all.filter((t) => t !== k)) : open ? toggleTerm(k) : toggleOther(year, k))} className={chip(on)}>
                         {k === '1' ? '1st' : k === '2' ? '2nd' : '3rd'} Term {paid > 0 && <span className="font-semibold opacity-80">{paid}</span>}
                       </button>
                     );
@@ -2100,10 +2224,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
         {sheets.length > 1 && (
           <p className="text-sm text-muted-foreground">
-            {sheets.length} sheets will print together. The figures below are for {SECTION_NAMES[cfg.section]}, {startYr}/{startYr + 1}.
+            {sheets.length} sheets will print together. “Change the figures” below is for {SECTION_NAMES[cfg.section]}, {startYr}/{startYr + 1}.
           </p>
         )}
-      </div>
+        </div>
+        )}
+      </details>
 
       {/* The papers, by plain name, and one button for all of them */}
       <div className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
@@ -2198,41 +2324,77 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       {/* Live Consolidated At-a-Glance Summary Strip */}
       <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 p-3 space-y-2">
         <p className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
-          {SECTION_NAMES[cfg.section]}, {buildTermsSummary(calc.activeTerms)}
+          {sheets.length > 1 ? `The whole document, ${setTerms} term${setTerms === 1 ? '' : 's'}` : `${SECTION_NAMES[cfg.section]}, ${buildTermsSummary(calc.activeTerms)}`}
         </p>
-        <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-6' : 'sm:grid-cols-4'} gap-2.5`}>
+        <div className={`grid grid-cols-2 ${setTotal.facilities > 0 ? 'sm:grid-cols-6' : 'sm:grid-cols-4'} gap-2.5`}>
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">
-              {calc.isSec ? 'Total Students' : 'Total Pupils'}
+            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">
+              Payments
             </p>
-            <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{calc.grand.count}</p>
+            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{setTotal.count}</p>
           </div>
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">Gross Paid</p>
-            <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(calc.grand.amountPaid, currency)}</p>
+            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Total paid</p>
+            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.amountPaid, currency)}</p>
           </div>
-          {cfg.enableDeduction !== false && (
+          {setTotal.facilities > 0 && (
             <div>
-              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">Facilities</p>
-              <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(calc.grand.facilities, currency)}</p>
+              <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Facilities</p>
+              <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.facilities, currency)}</p>
             </div>
           )}
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">Rillcod ({calc.rPct}%)</p>
-            <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(calc.grand.rillcod, currency)}</p>
+            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">Rillcod’s part{splits.length > 1 ? '' : ` (${calc.rPct}%)`}</p>
+            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.rillcod, currency)}</p>
           </div>
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">School Pool ({calc.sPct}%)</p>
-            <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(calc.grand.schoolOthers, currency)}</p>
+            <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">School offices{splits.length > 1 ? '' : ` (${calc.sPct}%)`}</p>
+            <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.schoolOthers, currency)}</p>
           </div>
-          {cfg.enableDeduction !== false && (
+          {setTotal.facilities > 0 && (
             <div>
-              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-900/75 dark:text-emerald-300">School Total</p>
-              <p className="text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(calc.grand.totalSchoolRetained, currency)}</p>
+              <p className="text-xs font-semibold text-emerald-900/75 dark:text-emerald-300">School in all</p>
+              <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">{fmtNaira(setTotal.totalSchoolRetained, currency)}</p>
             </div>
           )}
         </div>
+        {inOne && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-emerald-300 pt-3 dark:border-emerald-500/30">
+            <p className="min-w-[14rem] flex-1 text-sm text-emerald-950 dark:text-emerald-100">
+              {received != null && received >= setTotal.rillcod
+                ? <strong>Rillcod’s part is fully paid for these terms.</strong>
+                : <>{setTerms > 1 ? 'Pay Rillcod once' : 'Pay Rillcod'}: <strong>{fmtNaira(setTotal.rillcod - (received ?? 0), currency)}</strong>{received ? ` (${fmtNaira(received, currency)} has been received already)` : ''}. When it comes, record it under Who has paid{setTerms > 1 ? ', one time. It pays the oldest term first' : ''}.</>}
+            </p>
+            <button type="button" onClick={printOnePayment} className={QUIET}>{setTerms > 1 ? 'Print the one-payment record' : 'Print the settlement summary'}</button>
+          </div>
+        )}
       </div>
+
+      {agreed && unlike.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-3">
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+            The school’s price says {shareWords(agreed.pct, agreed.keep)}. {unlike.length === 1 ? 'One sheet is different' : `${unlike.length} sheets are different`}, so the totals will not match Who has paid.
+          </p>
+          <ul className="text-sm text-foreground">
+            {unlike.map((x) => <li key={`${x.year}${x.cfg.section}`}><strong>{SECTION_NAMES[x.cfg.section]} {x.year}/{x.year + 1}</strong>: {splitWords(x)}</li>)}
+          </ul>
+          <button type="button" onClick={() => applySplit(asSplit(agreed), `Every sheet now uses this split: ${shareWords(agreed.pct, agreed.keep)}.`)} className={QUIET}>Use the school’s price on every sheet</button>
+          <p className="text-xs text-muted-foreground">Leave it if that is what was agreed then. To change the school’s price, open Who has paid, then Price and sharing.</p>
+        </div>
+      )}
+      {!agreed && splits.length > 1 && (
+        <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-3">
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">The money is not shared the same way on every sheet. Pick the right one, or leave them if that is what was agreed.</p>
+          {splits.map((group) => (
+            <div key={splitWords(group[0]) + String(group[0].cfg.includeSchoolShareDoc)} className="flex flex-wrap items-center gap-2">
+              <p className="min-w-[14rem] flex-1 text-sm text-foreground">
+                <strong>{splitWords(group[0])}</strong>: {group.map((x) => `${SECTION_NAMES[x.cfg.section]} ${x.year}/${x.year + 1}`).join('; ')}
+              </p>
+              <button type="button" onClick={() => applyOneSplit(group[0])} className={QUIET}>Use this on every sheet</button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Portal Fullscreen) */}
       {canvasOpen && (() => {
@@ -2617,6 +2779,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                       className="min-h-9 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
                     >
                       Auto-Balance 100%
+                    </button>
+                  )}
+                  {sheets.length > 1 && (
+                    <button type="button" onClick={() => applySplit({ includeSchoolShareDoc: true, schoolShareRecipients: cfg.schoolShareRecipients.map((r) => ({ ...r })) }, `These offices and shares are now on all ${sheets.length} sheets.`)} className={QUIET}>
+                      Use these offices on every sheet
                     </button>
                   )}
                   <button

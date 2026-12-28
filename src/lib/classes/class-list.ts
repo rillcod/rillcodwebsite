@@ -204,14 +204,14 @@ export function classListHtml(groups: readonly ListGroup[], config: ListConfig, 
 @page{size:A4 ${listIsLandscape(config) ? 'landscape' : 'portrait'};margin:10mm}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:#fff;color:#111827;font:10.5pt/1.3 Arial,Helvetica,sans-serif}
-header{display:flex;align-items:center;gap:10px;border-bottom:2px solid #111827;padding-bottom:7px;margin-bottom:8px}
+header{display:flex;align-items:center;gap:10px;border-bottom:3px solid #1a3a8f;padding-bottom:7px;margin-bottom:8px}
 header img{width:40px;height:40px;object-fit:contain}h1{font-size:15pt;margin:0}header p{margin:2px 0 0;font-size:10pt;color:#374151}
 header aside{margin-left:auto;text-align:right;font-size:9.5pt;color:#374151;white-space:nowrap}
 table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #9ca3af;padding:5px 6px;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
-th{background:#f3f4f6;font-size:9.5pt}.n{width:30px;text-align:center;color:#4b5563}
+th{background:#1a3a8f;color:#fff;border-color:#1a3a8f;font-size:9.5pt}tbody tr:nth-child(even) td{background:#f8f9fb}.n{width:30px;text-align:center;color:#4b5563}
 .c-name{font-weight:700;min-width:36mm}.c-phone,.c-rc,.c-registered,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
-.b{min-width:9mm}.spare td{height:27px}.g{break-after:avoid}.g td{background:#e5e7eb;font-weight:700}.g span{font-weight:400;color:#374151}
+.b{min-width:9mm}.spare td{height:27px}.g{break-after:avoid}tbody .g td{background:#e5e7eb;font-weight:700}.g span{font-weight:400;color:#374151}
 footer{display:flex;gap:24px;margin-top:22mm;break-inside:avoid}footer p{flex:1;margin:0;border-top:1px solid #111827;padding-top:4px;font-size:10pt}
 @media screen{body{padding:14px}}
 </style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1><p>${esc(info.subtitle)}</p></div><aside>${total} ${word}${girlsAndBoys}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table>${sign}</body></html>`;

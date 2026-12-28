@@ -44,6 +44,7 @@ import { LearnerListPanel } from './LearnerListPanel';
 import { readRegister } from '@/lib/billing/document-set';
 import type { ManualSheetEntry } from '@/lib/billing/statement-html';
 import { savedLists } from '@/lib/finance/learner-list';
+import { PaymentDocumentFront } from './PaymentDocumentFront';
 import { FinanceWorkspaceSyncBar } from './FinanceWorkspaceSyncBar';
 import { registerRole, deriveDocCoverage, type DocCoverage } from '@/lib/billing/doc-coverage';
 import { joinPrintableDocuments, prepareSavedDocument } from '@/lib/billing/join-documents';
@@ -525,12 +526,13 @@ export function SchoolBillingDocsPanel() {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
-  const [docType, showDocType] = useState<DocType>('billing_statement');
+  const [docType, showDocType] = useState<DocType>('settlement_pack');
   const [showSaved, setShowSaved] = useState(false);
-  // Once a person opens a tab, the page stops choosing one for them.
-  const tabChosenRef = useRef(false);
+  // The page opens on the front of the payment document: the total, its terms, and their papers.
+  const [atFront, setAtFront] = useState(true);
+  const [showOtherBills, setShowOtherBills] = useState(false);
   const setDocType = useCallback((next: DocType) => {
-    tabChosenRef.current = true;
+    setAtFront(false);
     setShowSaved(false);
     showDocType(next);
   }, []);
@@ -1183,6 +1185,20 @@ export function SchoolBillingDocsPanel() {
       });
   }, [schoolId, academicYear, termNumber, editingDoc, buildEntrySnapshot, fetchArchiveList, showArchivedDocs]);
 
+  /** Back to the front of the payment document, with nothing half open. */
+  const goToFront = useCallback(() => {
+    setEditingDoc(null);
+    setManualDocRef('');
+    setRecalledSettlementConfig(null);
+    setRecalledManualEntries(null);
+    setRosterResult(null);
+    setInvoiceCreated(null);
+    setPreviewHtml(null);
+    showDocType('settlement_pack');
+    setShowSaved(false);
+    setAtFront(true);
+  }, []);
+
   /**
    * Recall a saved/published document's FULL entry back into the generator
    * (all rates, dates, class filters, PDF toggles, revenue split, and manual
@@ -1190,6 +1206,15 @@ export function SchoolBillingDocsPanel() {
    * created before snapshots existed. Optionally converts the document type in-place.
    */
   const recallArchivedDoc = useCallback(async (doc: RecentDoc, targetType?: DocType) => {
+    // A paper of several terms is changed term by term: its rows must never be put into one term's list.
+    const terms = doc.coverage?.periods.length;
+    const place = doc.schoolId || '';
+    if (place && terms !== undefined && terms !== 1 && (doc.type === 'manual_sheet' || savedLists(place).length > 0)) {
+      setSchoolId(place);
+      goToFront();
+      toast.info('This paper joins several terms. Change the term you need and the total follows.');
+      return;
+    }
     setRecallingRef(doc.ref);
     try {
       let snapshot: BillingEntrySnapshot | undefined = doc.entrySnapshot;
@@ -1408,7 +1433,7 @@ export function SchoolBillingDocsPanel() {
     } finally {
       setRecallingRef(null);
     }
-  }, [schools]);
+  }, [schools, goToFront]);
 
   const openArchivedDoc = useCallback(async (doc: RecentDoc) => {
     try {
@@ -2899,13 +2924,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     }
   }, [lastStatement, schoolId, recipientEmail]);
 
-  // A school with a learner list opens on its papers, which is what people come here for.
-  useEffect(() => {
-    if (!schoolId || tabChosenRef.current) return;
-    const has = savedLists(schoolId).length > 0;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the saved list is only known in the browser
-    showDocType(has ? 'settlement_pack' : 'billing_statement');
-  }, [schoolId, workspaceVersion]);
+  /** Working on the payment document: its front, one of its lists, or its papers. */
+  const inDocument = !showSaved && (atFront || docType === 'manual_sheet' || docType === 'settlement_pack');
 
   const canGenerate = docType === 'payment_register'
     ? !!schoolId
@@ -2918,7 +2938,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       <h2 className="text-lg font-bold text-foreground">School documents</h2>
 
       {/* ── Overdue schools alert ──────────────────────────────────── */}
-      {overdueSchools.length > 0 && (
+      {overdueSchools.length > 0 && !inDocument && (
         <details className="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
           <summary className="flex cursor-pointer list-none items-center gap-2">
             <span className="text-red-600 dark:text-red-400 text-sm">⚠ </span>
@@ -2969,6 +2989,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 setSchoolId(nextId);
                 setRecalledSettlementConfig(null);
                 setRecalledManualEntries(null);
+                if (inDocument) goToFront();
                 if (typeof window !== 'undefined' && nextId) {
                   try { financeStore.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
                 }
@@ -2979,9 +3000,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             </DocsSelect>
           </div>
 
-          {docType !== 'attendance_roster' && (
+          {!inDocument && docType !== 'attendance_roster' && (
             <>
-              <div className={docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-4' : 'lg:col-span-3'}>
+              <div className="lg:col-span-3">
                 <DocsLbl>Session</DocsLbl>
                 <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
                   {YEAR_OPTIONS.map(y => (
@@ -3002,7 +3023,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             </>
           )}
 
-          <div className={docType === 'attendance_roster' || docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-3' : 'lg:col-span-2'}>
+          <div className={docType === 'attendance_roster' || inDocument ? 'lg:col-span-3' : 'lg:col-span-2'}>
             <DocsLbl>Currency</DocsLbl>
             <DocsSelect value={currency} onChange={e => setCurrency(e.target.value)}>
               <option value="NGN">NGN (₦)</option>
@@ -3017,20 +3038,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         const tabs = [
               {
                 id: 'settlement' as const,
-                label: 'Term papers',
-                hint: 'One list of who paid, and every paper made from it.',
-                active: !showSaved && (docType === 'settlement_pack' || docType === 'manual_sheet'),
-                onPick: () => {
-                  if (editingDoc?.type !== 'settlement_pack') {
-                    setRecalledSettlementConfig(null);
-                  }
-                  // Nothing to print yet: start with the list.
-                  if (docType !== 'manual_sheet') setDocType(savedLists(schoolId).length ? 'settlement_pack' : 'manual_sheet');
-                  else setDocType('manual_sheet');
-                  setRosterResult(null);
-                  setInvoiceCreated(null);
-                  setPreviewHtml(null);
-                },
+                label: 'Payment document',
+                hint: 'Who paid in each term, the total, and every paper made from it.',
+                active: inDocument,
+                onPick: goToFront,
               },
               {
                 id: 'payment' as const,
@@ -3071,14 +3082,17 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 label: `Saved (${recentDocs.filter((d) => !d.archived).length})`,
                 hint: 'Every paper already made. Open, print, change or put away.',
                 active: showSaved,
-                onPick: () => { tabChosenRef.current = true; setShowSaved(true); },
+                onPick: () => setShowSaved(true),
               },
         ];
+        const main = ['settlement', 'saved'];
+        const otherOpen = showOtherBills || tabs.some((x) => x.active && !main.includes(x.id));
+        const shown = [...tabs.filter((x) => main.includes(x.id)), ...(otherOpen ? tabs.filter((x) => !main.includes(x.id)) : [])];
         return (
           <div className="space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:inline-flex sm:flex-wrap">
-                {tabs.map((tab) => (
+                {shown.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -3089,6 +3103,11 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     {tab.label}
                   </button>
                 ))}
+                {!otherOpen && (
+                  <button type="button" aria-expanded={false} onClick={() => setShowOtherBills(true)} className="col-span-2 min-h-11 rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">
+                    Other bills
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -3104,7 +3123,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       })()}
 
       {/* Active Edit Mode Banner (in-place CRUD & Document Type Conversion) */}
-      {editingDoc && (() => {
+      {editingDoc && inDocument && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/50 bg-primary/5 px-3 py-2">
+          <p className="min-w-[14rem] flex-1 text-sm text-foreground">You are changing the saved paper <strong>{editingDoc.ref}</strong>. Saving replaces it.</p>
+          <button type="button" onClick={goToFront} className="min-h-11 px-2 text-sm font-bold text-primary">Stop changing it</button>
+        </div>
+      )}
+      {editingDoc && !inDocument && (() => {
         const currentEffectiveType: DocType =
           docType === 'billing_statement' && printMode === 'individual' ? 'fee_slips' : docType;
         const typeChanged = currentEffectiveType !== editingDoc.type;
@@ -3227,8 +3252,47 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onViewAsOne={(docs, title) => void viewDocsAsOne(docs as RecentDoc[], title)}
         onTidyDuplicates={isAdmin ? () => void tidyDuplicates() : undefined}
       />
+      ) : atFront ? (
+        schoolId ? (
+          <PaymentDocumentFront
+            schoolId={schoolId}
+            schoolName={school?.name || ''}
+            currency={currency}
+            years={YEAR_OPTIONS.map(String)}
+            papers={recentDocs.filter((d) => !d.schoolId || d.schoolId === schoolId)}
+            version={workspaceVersion + aiSyncVersion}
+            onSeePapers={(lists) => {
+              const last = lists[lists.length - 1];
+              const rows = lists.flatMap((l) => l.rows);
+              const primary = rows.filter((r) => classifyBillingSection(r.class_label) === 'primary').length;
+              const others: Record<number, Array<'1' | '2' | '3'>> = {};
+              for (const l of lists) if (l.year !== last.year) others[Number(l.year)] = [...(others[Number(l.year)] ?? []), l.term];
+              setAcademicYear(last.year);
+              setTermNumber(last.term);
+              setOpenSetOn({
+                section: primary > 0 ? 'primary' : 'secondary',
+                terms: lists.filter((l) => l.year === last.year).map((l) => l.term),
+                others,
+                allSections: primary > 0 && primary < rows.length,
+              });
+              setDocType('settlement_pack');
+            }}
+            onChangeList={(year, term) => {
+              setAcademicYear(year);
+              setTermNumber(term);
+              setListOnAll(false);
+              setDocType('manual_sheet');
+            }}
+            onImport={() => setAiBatchOpen(true)}
+            onOpenPaper={(paper) => void openArchivedDoc(paper)}
+            onPutAway={isAdmin ? (paper) => void deleteArchivedDoc(paper) : undefined}
+          />
+        ) : <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Choose a school to see its payment document.</p>
       ) : (
       <>
+      {inDocument && (
+        <button type="button" onClick={goToFront} className="min-h-11 px-1 text-sm font-bold text-primary">‹ Back to the payment document</button>
+      )}
       {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
       <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5">
         {/* Fee Per Student + Quick Chips (Payment Account mode) */}
@@ -3820,6 +3884,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             bankAccounts={bankAccounts}
             recalledConfig={recalledSettlementConfig}
             openOn={openSetOn}
+            choiceFolded={Boolean(openSetOn)}
             preparedBy={profile?.full_name || 'Finance Officer'}
             logoSrc={logoSrc}
             savedDocs={recentDocs.filter((d) => !d.schoolId || d.schoolId === schoolId)}

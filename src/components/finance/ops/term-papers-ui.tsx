@@ -2,7 +2,7 @@
 
 /** Shared looks of the two steps of the term papers, so they read as one screen. */
 export const SECTION_NAMES = {
-  primary: 'Primary', junior_secondary: 'JSS', senior_secondary: 'SSS', secondary: 'JSS + SSS',
+  primary: 'Primary', junior_secondary: 'JSS', senior_secondary: 'SSS', secondary: 'Secondary',
 } as const;
 
 export const chip = (on: boolean) => `inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition-colors ${on
