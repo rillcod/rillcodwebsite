@@ -108,7 +108,7 @@ export async function GET() {
         item: {
           id: `case-${row.id}`,
           caseId: row.id,
-          person: row.requester_name || row.requester_email || 'Customer name not supplied',
+          person: row.requester_name || row.requester_email || 'Name not given',
           item: row.subject,
           owner: row.assigned_to ? names.get(row.assigned_to) || 'Assigned staff' : 'Not assigned yet',
           assignedToId: row.assigned_to || null,
@@ -132,7 +132,7 @@ export async function GET() {
   if (old.length) attention.push({
     id: 'old-emails', caseId: null, openTarget: 'health',
     person: `${old.length} old ${old.length === 1 ? 'email' : 'emails'} never sent`, item: 'They are too old to send now', owner: 'Office', assignedToId: null,
-    reason: 'Delivery still needs help', nextAction: 'Look through them, then close them together', dueAt: null, priority: 'normal', restricted: false,
+    reason: 'They never went out', nextAction: 'Look through them, then close them together', dueAt: null, priority: 'normal', restricted: false,
     updatedAt: old[0].created_at, needsAttention: true,
   });
   if (changes.length || stopped.length) attention.push({
@@ -146,12 +146,12 @@ export async function GET() {
       id: `delivery-help-${failure.id}`,
       caseId: null,
       openTarget: 'health',
-      person: names.get(failure.user_id) || 'Recipient details available in Scheduled Work',
-      item: `${String(failure.job_type || 'Message').replace(/[-_.]+/g, ' ')} delivery`,
-      owner: 'Delivery system',
+      person: names.get(failure.user_id) || 'Somebody we could not name',
+      item: `${String(failure.job_type || 'Message').replace(/[-_.]+/g, ' ')} did not go out`,
+      owner: 'the system',
       assignedToId: null,
-      reason: 'Delivery still needs help',
-      nextAction: 'Retry or close it in Scheduled Work',
+      reason: 'A message failed',
+      nextAction: 'Send it again, or close it',
       dueAt: null,
       priority: 'high',
       restricted: false,
@@ -163,7 +163,7 @@ export async function GET() {
   const activity = [
     ...notices.map((row: any) => ({
       id: `notice-${row.id}`,
-      person: names.get(row.user_id) || 'Recipient name unavailable',
+      person: names.get(row.user_id) || 'Name not recorded',
       item: row.title,
       kind: friendlyKind(row.title, row.type),
       summary: row.message,

@@ -34,26 +34,26 @@ type ViewId = "lms" | "ai" | "activity" | "health";
 const VIEWS = [
   {
     id: "lms" as const,
-    label: "Platform behaviour",
-    purpose: "App-wide learning and access defaults",
+    label: "How the app behaves",
+    purpose: "Colour, lessons and logins",
     icon: Cog6ToothIcon,
   },
   {
     id: "ai" as const,
-    label: "AI provider",
-    purpose: "Models, limits and safety defaults",
+    label: "AI keys",
+    purpose: "Whether they are in place",
     icon: CpuChipIcon,
   },
   {
     id: "activity" as const,
-    label: "System activity",
-    purpose: "Operational events across the platform",
+    label: "Who did what",
+    purpose: "A record of changes",
     icon: ClipboardDocumentListIcon,
   },
   {
     id: "health" as const,
-    label: "System health",
-    purpose: "Integrity checks and repair guidance",
+    label: "Records check",
+    purpose: "Find and mend wrong records",
     icon: ShieldCheckIcon,
   },
 ];
@@ -75,7 +75,7 @@ function PlatformOperationsContent() {
   if (loading)
     return (
       <div className="p-8 text-sm text-muted-foreground">
-        Opening Platform Configuration…
+        Opening…
       </div>
     );
   if (profile?.role !== "admin") return null;
@@ -84,17 +84,7 @@ function PlatformOperationsContent() {
     <main className="min-h-screen bg-background text-foreground mobile-page-root">
       <div className="mx-auto max-w-[96rem] space-y-5 px-3 py-5 sm:px-6">
         <header className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-          <p className="text-xs font-black uppercase tracking-widest text-primary">
-            Administration
-          </p>
-          <h1 className="mt-2 text-2xl font-black sm:text-3xl">
-            Platform Configuration
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-            One owner for app-wide behaviour, brand and AI provider settings.
-            Message templates live in Office; academic and finance rules stay with the workflows they
-            govern; personal controls remain under Account Settings.
-          </p>
+          <h1 className="text-xl font-bold sm:text-2xl">App settings</h1>
         </header>
 
         <nav
@@ -129,8 +119,8 @@ function PlatformOperationsContent() {
                   }`}
                 />
                 <span>
-                  <span className="block text-xs font-black">{item.label}</span>
-                  <span className="mt-1 block text-[11px] leading-snug text-muted-foreground">
+                  <span className="block text-xs font-bold">{item.label}</span>
+                  <span className="mt-1 block text-xs leading-snug text-muted-foreground">
                     {item.purpose}
                   </span>
                 </span>
@@ -143,11 +133,8 @@ function PlatformOperationsContent() {
           className="rounded-2xl border border-border bg-card"
           open={MONITORING_VIEWS.some((item) => item.id === view) || undefined}
         >
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-black [&::-webkit-details-marker]:hidden">
-            <span>Monitoring & related rules</span>
-            <span className="text-xs font-medium text-muted-foreground">
-              Health, history and workflow-owned settings
-            </span>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
+            <span>More settings</span>
           </summary>
           <div className="grid gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-5">
             {MONITORING_VIEWS.map((item) => {
@@ -172,8 +159,8 @@ function PlatformOperationsContent() {
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                   <span>
-                    <span className="block text-xs font-black">{item.label}</span>
-                    <span className="mt-1 block text-[11px] text-muted-foreground">
+                    <span className="block text-xs font-bold">{item.label}</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">
                       {item.purpose}
                     </span>
                   </span>
@@ -183,26 +170,26 @@ function PlatformOperationsContent() {
             {[
               {
                 href: "/dashboard/learner-progress?view=rules",
-                label: "Academic rules",
-                purpose: "Terms, progression and teaching policy",
+                label: "Teaching rules",
+                purpose: "Terms and moving up",
                 icon: AcademicCapIcon,
               },
               {
                 href: "/dashboard/office?workspace=settings&section=automation",
-                label: "Office automation",
-                purpose: "Communication jobs and event controls",
+                label: "Automatic messages",
+                purpose: "What goes out, and when",
                 icon: BoltIcon,
               },
               {
                 href: "/dashboard/office?workspace=settings&section=templates",
-                label: "Message templates",
-                purpose: "Wording, versions, approval and delivery evidence",
+                label: "Wording of messages",
+                purpose: "Change the words",
                 icon: DocumentTextIcon,
               },
               {
                 href: "/dashboard/finance?workspace=settings",
                 label: "Finance settings",
-                purpose: "Accounts, billing and reminder rules",
+                purpose: "Bank accounts, prices and reminders",
                 icon: BanknotesIcon,
               },
             ].map((item) => {
@@ -215,8 +202,8 @@ function PlatformOperationsContent() {
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   <span>
-                    <span className="block text-xs font-black">{item.label}</span>
-                    <span className="mt-1 block text-[11px] text-muted-foreground">
+                    <span className="block text-xs font-bold">{item.label}</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">
                       {item.purpose}
                     </span>
                   </span>
@@ -242,7 +229,7 @@ export default function PlatformOperationsPage() {
     <Suspense
       fallback={
         <div className="p-8 text-sm text-muted-foreground">
-          Opening Platform Configuration…
+          Opening…
         </div>
       }
     >

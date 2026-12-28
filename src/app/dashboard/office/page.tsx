@@ -8,9 +8,7 @@ import { OfficeCommandBar } from '@/components/office/OfficeCommandBar';
 import { OfficeTabs } from '@/components/office/OfficeTabs';
 import { OfficeNavigation } from '@/components/office/OfficeNavigation';
 import {
-  OFFICE_ZONES,
   SETTINGS_SECTIONS,
-  officeZoneForWorkspace,
   type InboxSection,
   type OfficeWorkspace,
   type SettingsSection,
@@ -26,13 +24,6 @@ import { AutomationControlsPanel } from '@/components/office/AutomationControlsP
 import { CommunicationTemplatesPanel } from '@/components/office/CommunicationTemplatesPanel';
 import { OperationsHealthPanel } from '@/components/office/OperationsHealthPanel';
 import { OperationsPerformancePanel } from '@/components/office/OperationsPerformancePanel';
-
-function ZoneIntro() {
-  const { workspace } = useOffice();
-  const zone = OFFICE_ZONES.find((item) => item.key === officeZoneForWorkspace(workspace));
-  if (!zone) return null;
-  return <p className="mb-4 hidden text-sm text-muted-foreground lg:block">{zone.intro}</p>;
-}
 
 function OfficeWorkspaceBody() {
   const { workspace, section, caseId, setWorkspace } = useOffice();
@@ -51,7 +42,7 @@ function OfficeWorkspaceBody() {
     const settingsSection = (section as SettingsSection) || 'automation';
     return (
       <div className="min-w-0">
-        <OfficeTabs quiet label="Settings" className="mb-4" tabs={SETTINGS_SECTIONS} current={settingsSection}
+        <OfficeTabs quiet label="Settings" className="mb-4 lg:hidden" tabs={SETTINGS_SECTIONS} current={settingsSection}
           onSelect={(key) => setWorkspace('settings', key as SettingsSection)} />
         {settingsSection === 'automation' ? <AutomationControlsPanel embedded /> : null}
         {settingsSection === 'templates' ? <CommunicationTemplatesPanel embedded /> : null}
@@ -65,7 +56,7 @@ function OfficeWorkspaceBody() {
 
 function OfficeCenterInner() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
-  const { workspace, summary, duty, snapshotMeta, setWorkspace } = useOffice();
+  const { workspace, summary, duty, setWorkspace } = useOffice();
 
   useEffect(() => {
     const shortcuts: Record<string, () => void> = {
@@ -102,17 +93,17 @@ function OfficeCenterInner() {
     return (
       <div className="mx-auto max-w-lg px-4 py-12 mobile-page-root">
         <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-          <p className="font-bold text-foreground">Office Center is for administrators</p>
+          <p className="font-bold text-foreground">This page is for the office</p>
           <p className="mt-2">
             Use{' '}
             <Link className="font-semibold text-primary" href="/dashboard/cases">
-              Help Requests
+              Help requests
             </Link>{' '}
             or{' '}
             <Link className="font-semibold text-primary" href="/dashboard/inbox">
-              WhatsApp Inbox
-            </Link>{' '}
-            for your role.
+              Inbox
+            </Link>
+            .
           </p>
           <Link href="/dashboard" className="mt-4 inline-block min-h-11 font-bold text-primary">
             Back to dashboard
@@ -129,8 +120,7 @@ function OfficeCenterInner() {
           <div className="min-w-0">
             <h1 className="text-xl font-bold leading-tight text-foreground sm:text-3xl">Office Center</h1>
             <p className="mt-0.5 truncate text-sm text-muted-foreground">
-              {duty ? `On duty: ${duty.primaryName || 'Admin review'}` : 'The daily work of the office'}
-              {snapshotMeta?.stale ? ' · numbers may be old' : ''}
+              {duty ? `On duty: ${duty.primaryName || 'nobody yet'}` : ''}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -169,8 +159,6 @@ function OfficeCenterInner() {
           </aside>
 
           <div className="min-w-0">
-            <ZoneIntro />
-
             <div className="pb-6">
               <OfficeWorkspaceBody />
             </div>

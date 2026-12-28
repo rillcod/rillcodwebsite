@@ -31,12 +31,14 @@ const directionName = (value: string) =>
   ({ inbound: 'Received', outbound: 'Sent', internal: 'Staff note' }[value] || value);
 const stageName = (value: string) =>
   ({
-    active: 'Active',
+    active: 'To do',
+    nobody: 'Nobody on it',
+    finished: 'Finished',
     all: 'All',
     open: 'Open',
     reopened: 'Needs help again',
     in_progress: 'Being handled',
-    pending_customer: 'Waiting for customer',
+    pending_customer: 'Waiting for the family',
     resolved: 'Solved',
     closed: 'Closed',
     queued: 'Waiting to send',
@@ -56,7 +58,7 @@ function localDateTime(value?: string | null) {
 
 const FINISHED = ['resolved', 'closed'];
 const inStage = (row: CaseRow, stage: string) =>
-  stage === 'all' || (stage === 'active' ? !FINISHED.includes(row.status) : row.status === stage);
+  stage === 'all' || (stage === 'active' ? !FINISHED.includes(row.status) : stage === 'finished' ? FINISHED.includes(row.status) : stage === 'nobody' ? !FINISHED.includes(row.status) && !row.assigned_to : row.status === stage);
 const isLate = (row: CaseRow) =>
   !FINISHED.includes(row.status) && !!row.next_action_due_at && new Date(row.next_action_due_at).getTime() < Date.now();
 
@@ -212,54 +214,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
 
   return (
     <div className={embedded ? 'space-y-4' : 'mx-auto max-w-7xl space-y-6 p-4 md:p-8'}>
-      {!embedded ? (
-        <header>
-          <p className="text-xs font-black uppercase tracking-widest text-primary">Help requests</p>
-          <h1 className="mt-2 text-3xl font-black">One place for every conversation</h1>
-          <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-            Choose a person and item, read the complete history, choose the real staff owner, and follow the clearly marked
-            next step.
-          </p>
-        </header>
-      ) : (
-        <div className="hidden space-y-2 lg:block">
-          <p className="text-sm text-muted-foreground">
-            Choose a person and item, assign the staff owner, and complete the next step.
-          </p>
-          {office?.duty ? (
-            <p className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-              Current duty owner:{' '}
-              <span className="font-bold text-foreground">{office.duty.primaryName || 'Admin review'}</span>
-              {office.summary && office.summary.unassigned > 0 ? (
-                <>
-                  {' '}
-                  · {office.summary.unassigned} unassigned — assign them here so Desk stays clear.
-                </>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
-      )}
-      <section className={embedded ? 'hidden rounded-xl border border-blue-500/20 bg-blue-500/5 p-3 lg:block' : 'rounded-2xl border border-blue-500/25 bg-blue-500/5 p-4'}>
-        {embedded ? (
-          <details className="group">
-            <summary className="cursor-pointer list-none font-bold text-sm [&::-webkit-details-marker]:hidden">
-              Quick routine <span className="text-muted-foreground font-normal">— tap to expand</span>
-            </summary>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Open Active → pick the oldest → assign a staff owner → complete the next step → update the stage.
-            </p>
-          </details>
-        ) : (
-          <>
-            <p className="font-black">Simple daily routine</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              1. Open Active. 2. Choose the oldest request. 3. Choose a teacher or administrator. 4. Complete “What must happen
-              next?” 5. Update the stage. Private requests stay with approved administrators.
-            </p>
-          </>
-        )}
-      </section>
+      {!embedded && <h1 className="text-xl font-bold text-foreground">Help requests</h1>}
       {error ? (
         <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
           {error}
@@ -267,15 +222,15 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
       ) : null}
       {role === 'admin' && selectedIds.length ? (
         <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
-          <p className="w-full text-sm font-black">{selectedIds.length} selected</p>
+          <p className="w-full text-sm font-bold">{selectedIds.length} selected</p>
           <label className="min-w-[220px] flex-1 space-y-1">
-            <span className="text-xs font-black uppercase text-muted-foreground">Assign all to</span>
+            <span className="text-xs font-bold text-muted-foreground">Who will do them?</span>
             <select
               value={bulkAssignTo}
               onChange={(event) => setBulkAssignTo(event.target.value)}
               className="min-h-11 w-full rounded-xl border border-border bg-background p-3 text-sm"
             >
-              <option value="">Choose staff owner</option>
+              <option value="">Choose a person</option>
               {staff.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.full_name} — {person.role === 'teacher' ? 'Teacher' : 'Administrator'}
@@ -287,26 +242,26 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
             type="button"
             disabled={!bulkAssignTo || bulkWorking}
             onClick={() => void bulkAssign()}
-            className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground disabled:opacity-50"
+            className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50"
           >
-            {bulkWorking ? 'Assigning…' : 'Bulk assign'}
+            {bulkWorking ? 'Saving…' : 'Give to them'}
           </button>
           <button
             type="button"
             onClick={() => setSelectedIds([])}
-            className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-black"
+            className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-bold"
           >
             Clear
           </button>
         </div>
       ) : null}
       <div className={`-mx-1 gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide ${selected ? 'hidden lg:flex' : 'flex'}`}>
-        {['active', 'open', 'reopened', 'in_progress', 'pending_customer', 'resolved', 'closed', 'all'].map((value) => (
+        {['active', 'nobody', 'pending_customer', 'finished', 'all'].filter((value) => value !== 'nobody' || role === 'admin').map((value) => (
           <button
             key={value}
             type="button"
             onClick={() => setFilter(value)}
-            className={`min-h-11 shrink-0 touch-manipulation rounded-full px-3 py-2 text-xs font-black ${
+            className={`min-h-11 shrink-0 touch-manipulation rounded-full px-3 py-2 text-xs font-bold ${
               filter === value ? 'bg-primary text-primary-foreground' : 'bg-muted'
             }`}
           >
@@ -336,26 +291,26 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               >
               <div className="flex justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-black uppercase text-muted-foreground">
+                  <p className="text-xs font-bold text-muted-foreground">
                     {(row.channels || []).map(channelName).join(' + ') || 'Office message'}
                   </p>
                   <h2 className="mt-1 break-words font-bold">
-                    {row.requester_name || 'Customer'} — {row.subject}
+                    {row.requester_name || 'Somebody'}: {row.subject}
                   </h2>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Staff owner: {row.assigned_name || 'Not assigned yet'} | Updated {new Date(row.updated_at).toLocaleString()}
+                    {row.assigned_name ? `With ${row.assigned_name}` : 'Nobody is on it'}, {new Date(row.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </p>
                   {isLate(row) ? <p className="mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300">Late: due {new Date(row.next_action_due_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p> : null}
-                  <p className="mt-3 text-xs font-bold text-primary">Do next: {row.next_action || 'Review and respond'}</p>
+                  <p className="mt-3 text-xs font-bold text-primary">To do: {row.next_action || 'Read it and answer'}</p>
                 </div>
-                <span className="h-fit shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-black">{stageName(row.status)}</span>
+                <span className="h-fit shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-bold">{stageName(row.status)}</span>
               </div>
               </button>
             </div>
           ))}
           {visible.length === 0 ? (
             <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-              {loading ? 'Loading requests…' : search ? 'No request matches that search.' : 'Nothing needs attention in this view.'}
+              {loading ? 'Loading requests…' : search ? 'No request matches that search.' : 'Nothing here.'}
             </p>
           ) : null}
         </div>
@@ -365,20 +320,20 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               <button type="button" onClick={closeCase} className="min-h-11 touch-manipulation rounded-xl border border-border px-4 text-sm font-semibold lg:hidden">Back to the list</button>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-black uppercase text-primary">{selected.requester_name || 'Customer'}</p>
+                  <p className="text-xs font-bold text-primary">{selected.requester_name || 'Somebody'}</p>
                   <h2 className="mt-1 break-words text-xl font-bold sm:text-2xl">{selected.subject}</h2>
                   <p className="mt-2 text-xs font-bold text-muted-foreground">
-                    Staff owner: {selected.assigned_name || 'Not assigned yet'}
-                    {selected.restricted ? ' | Private — administrator only' : ''}
+                    {selected.assigned_name ? `With ${selected.assigned_name}` : 'Nobody is on it'}
+                    {selected.restricted ? '. Private, for the office only' : ''}
                   </p>
                 </div>
-                <span className="rounded-full bg-muted px-3 py-1 text-xs font-black uppercase">{selected.priority}</span>
+                {['high', 'urgent'].includes(selected.priority) && <span className="rounded-full bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-900 dark:text-rose-200">Urgent</span>}
               </div>
               {canManage ? (
                 <>
                   {role === 'admin' ? (
                     <div>
-                      <label className="text-xs font-black uppercase text-muted-foreground">Choose the real staff owner</label>
+                      <label className="text-xs font-bold text-muted-foreground">Who will do it?</label>
                       <select
                         value={selected.assigned_to || ''}
                         disabled={saving}
@@ -392,24 +347,20 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                           </option>
                         ))}
                       </select>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Give normal class and learning work to the responsible teacher. Keep private, finance, access, and
-                        exception work with the administrator.
-                      </p>
                       {!selected.assigned_to && office?.duty?.primaryId ? (
                         <button
                           type="button"
                           disabled={saving}
                           onClick={() => void save({ assignedTo: office.duty!.primaryId })}
-                          className="mt-3 min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
+                          className="mt-3 min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground"
                         >
-                          Assign to duty owner ({office.duty.primaryName || 'on duty'})
+                          Give to {office.duty.primaryName || 'the person on duty'}
                         </button>
                       ) : null}
                     </div>
                   ) : null}
                   <div>
-                    <p className="text-xs font-black uppercase text-muted-foreground">Choose the current stage</p>
+                    <p className="text-xs font-bold text-muted-foreground">How is it going?</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {['reopened', 'in_progress', 'pending_customer', 'resolved', 'closed'].map((status) => (
                         <button
@@ -418,7 +369,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                           disabled={saving}
                           onClick={() => void save({ status })}
                           aria-pressed={selected.status === status}
-                          className={`min-h-11 touch-manipulation rounded-lg border px-3 py-2 text-xs font-black ${selected.status === status ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}
+                          className={`min-h-11 touch-manipulation rounded-lg border px-3 py-2 text-xs font-bold ${selected.status === status ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}
                         >
                           {stageName(status)}
                         </button>
@@ -426,16 +377,15 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                     </div>
                   </div>
                   <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-                    <p className="font-black">What must happen next?</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Write one clear action so the next staff member knows exactly what to do.
-                    </p>
+                    <p className="font-bold">What is to be done next?</p>
                     <input
                       value={nextAction}
                       onChange={(event) => setNextAction(event.target.value)}
-                      className="mt-3 min-h-11 w-full rounded-lg border border-border bg-background p-3 text-sm"
+                      aria-label="What is to be done next"
+                      className="mt-3 min-h-11 w-full rounded-lg border border-border bg-background p-3 text-base sm:text-sm"
                     />
                     <input
+                      aria-label="By when"
                       type="datetime-local"
                       value={nextActionDue}
                       onChange={(event) => setNextActionDue(event.target.value)}
@@ -450,31 +400,31 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                           nextActionDueAt: nextActionDue ? new Date(nextActionDue).toISOString() : null,
                         })
                       }
-                      className="mt-2 min-h-11 touch-manipulation rounded-lg bg-primary px-4 py-3 text-sm font-black text-primary-foreground"
+                      className="mt-2 min-h-11 touch-manipulation rounded-lg bg-primary px-4 py-3 text-sm font-bold text-primary-foreground"
                     >
-                      {saving ? 'Saving...' : 'Save next step'}
+                      {saving ? 'Saving…' : 'Save'}
                     </button>
                   </div>
                 </>
               ) : null}
               {selected.incident ? (
                 <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm">
-                  <p className="font-black">Administrator attention required</p>
+                  <p className="font-bold">For the office only</p>
                   <p className="mt-1">
-                    This is private {selected.incident.risk_level}-risk work. Status: {stageName(selected.incident.status)}.
+                    Private matter, {selected.incident.risk_level} risk. {stageName(selected.incident.status)}.
                   </p>
                 </div>
               ) : null}
               {!canManage && ['resolved', 'closed'].includes(selected.status) ? (
                 <div className="rounded-xl border border-border p-4">
-                  <p className="font-black">Did this solve your need?</p>
+                  <p className="font-bold">Did this solve your need?</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {[1, 2, 3, 4, 5].map((value) => (
                       <button
                         key={value}
                         type="button"
                         onClick={() => setScore(value)}
-                        className={`min-h-11 min-w-11 touch-manipulation rounded-lg border px-3 py-2 font-black ${
+                        className={`min-h-11 min-w-11 touch-manipulation rounded-lg border px-3 py-2 font-bold ${
                           score === value ? 'bg-primary text-primary-foreground' : ''
                         }`}
                       >
@@ -492,20 +442,19 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                     type="button"
                     disabled={!score || saving}
                     onClick={() => void save({ satisfactionScore: score, outcome })}
-                    className="mt-2 min-h-11 touch-manipulation rounded-lg bg-primary px-4 py-2 text-sm font-black text-primary-foreground disabled:opacity-50"
+                    className="mt-2 min-h-11 touch-manipulation rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50"
                   >
                     {saving ? 'Saving...' : 'Save my answer'}
                   </button>
                 </div>
               ) : null}
               <div>
-                <h3 className="font-black">Conversation history</h3>
+                <h3 className="font-bold">What was said</h3>
                 <div className="mt-3 space-y-3">
                   {(selected.events || []).map((event) => (
                     <div key={event.id} className="rounded-xl bg-muted/50 p-4">
-                      <p className="text-[11px] font-black uppercase text-muted-foreground">
-                        {channelName(event.channel)} | {directionName(event.direction)} |{' '}
-                        {new Date(event.created_at).toLocaleString()}
+                      <p className="text-xs font-bold text-muted-foreground">
+                        {directionName(event.direction)}, {channelName(event.channel)}, {new Date(event.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </p>
                       {event.subject ? <p className="mt-2 font-bold">{event.subject}</p> : null}
                       <p className="mt-2 whitespace-pre-wrap break-words text-sm">{event.body}</p>
@@ -515,11 +464,11 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               </div>
               {selected.delivery?.length ? (
                 <div>
-                  <h3 className="font-black">Was it delivered?</h3>
+                  <h3 className="font-bold">Was it delivered?</h3>
                   <div className="mt-2 space-y-2">
                     {selected.delivery.map((item) => (
                       <p key={item.id} className="rounded-lg bg-muted p-3 text-xs">
-                        {channelName(item.channel)} | {stageName(item.status)} | {new Date(item.created_at).toLocaleString()}
+                        {channelName(item.channel)}: {stageName(item.status)}, {new Date(item.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </p>
                     ))}
                   </div>
@@ -528,7 +477,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Choose a person and item on the left. The full history and next step will appear here.
+              Choose a request to read it.
             </p>
           )}
         </div>

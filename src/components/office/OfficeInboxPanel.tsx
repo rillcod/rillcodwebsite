@@ -24,13 +24,13 @@ export function OfficeInboxPanel({ embedded = false, section = 'chats' }: Props)
   return (
     <div className={embedded ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-3'}>
       {office ? (
-        <OfficeTabs quiet label="WhatsApp" className="shrink-0" tabs={INBOX_SECTIONS} current={section}
+        <OfficeTabs quiet label="WhatsApp" className="shrink-0 lg:hidden" tabs={INBOX_SECTIONS} current={section}
           onSelect={(key) => office.setWorkspace('inbox', key as 'chats' | 'groups')} />
       ) : null}
       {office && unassigned > 0 ? (
         <button type="button" onClick={() => office.setWorkspace('cases')}
           className="min-h-11 shrink-0 touch-manipulation rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-left text-sm font-semibold text-amber-950 dark:text-amber-100">
-          {unassigned} help {unassigned === 1 ? 'request has' : 'requests have'} no staff owner. Choose one
+          {unassigned} help {unassigned === 1 ? 'request has nobody on it' : 'requests have nobody on them'}. Choose someone
         </button>
       ) : null}
       <div

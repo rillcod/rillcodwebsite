@@ -1,6 +1,7 @@
 // @refresh reset
 "use client";
 
+import { MyMessages } from "@/components/settings/MyMessages";
 import { PlatformCalendarAndRules } from "@/components/settings/PlatformCalendarAndRules";
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
@@ -143,16 +144,14 @@ function Toggle({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`relative w-11 h-6 rounded-full transition-all ${
-        checked ? "bg-primary" : "bg-muted"
+      className={`min-h-11 min-w-20 shrink-0 rounded-xl border px-3 text-sm font-semibold ${
+        checked ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" : "border-border bg-muted text-muted-foreground"
       }`}
     >
-      <span
-        className={`absolute top-0.5 w-5 h-5 bg-card rounded-full shadow transition-all ${
-          checked ? "left-5.5 translate-x-0.5" : "left-0.5"
-        }`}
-      />
+      {checked ? "On" : "Off"}
     </button>
   );
 }
@@ -285,22 +284,6 @@ function SettingsPageContent({
     bio: "",
   });
   const [pwData, setPwData] = useState({ newPw: "", confirm: "" });
-  const [notifs, setNotifs] = useState<Record<string, boolean>>(() => {
-    try {
-      const s = localStorage.getItem("rillcod_notif_prefs");
-      if (s) return JSON.parse(s);
-    } catch {
-      // Unreadable or blocked storage falls through to the defaults below, which
-      // is the same state a first-time visitor gets.
-    }
-    return {
-      assignments: true,
-      grades: true,
-      announcements: true,
-      newsletters: false,
-    };
-  });
-
   // ── Effects ────────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -817,9 +800,9 @@ function SettingsPageContent({
       >
         {!embedded ? (
           <MobilePageHero
-            badge="Account · Settings"
+            badge="My account"
             title="Settings"
-            description="Manage your profile, password and personal notification preferences."
+            description="Your details, password and messages."
             icon={CogIcon}
           />
         ) : null}
@@ -851,7 +834,7 @@ function SettingsPageContent({
           <div className={embedded ? "hidden" : "lg:col-span-1 space-y-4"}>
             <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl text-center">
               <div className="relative inline-block mb-4">
-                <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center text-2xl font-black text-foreground mx-auto overflow-hidden border border-primary/20">
+                <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center text-2xl font-bold text-foreground mx-auto overflow-hidden border border-primary/20">
                   {profile.profile_image_url ? (
                     <img
                       src={profile.profile_image_url}
@@ -959,7 +942,7 @@ function SettingsPageContent({
                   </div>
                   <div className="p-6 space-y-5">
                     <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         Full Name
                       </label>
                       {editing ? (
@@ -981,7 +964,7 @@ function SettingsPageContent({
                       )}
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         Email Address
                       </label>
                       <div className="flex items-center gap-2">
@@ -989,13 +972,13 @@ function SettingsPageContent({
                         <p className="text-muted-foreground text-sm">
                           {profileData.email}
                         </p>
-                        <span className="text-[10px] font-bold px-2 py-0.5 bg-card border border-border rounded-full text-muted-foreground">
+                        <span className="text-xs font-bold px-2 py-0.5 bg-card border border-border rounded-full text-muted-foreground">
                           Cannot edit
                         </span>
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         Phone Number
                       </label>
                       {editing ? (
@@ -1025,7 +1008,7 @@ function SettingsPageContent({
                       )}
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         Bio
                       </label>
                       {editing ? (
@@ -1048,7 +1031,7 @@ function SettingsPageContent({
                       )}
                     </div>
                     <div className="pt-4 border-t border-border">
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         Account Role
                       </label>
                       <span
@@ -1068,9 +1051,9 @@ function SettingsPageContent({
 
                 {/* Danger Zone */}
                 <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-6">
-                  <h3 className="text-sm font-black text-foreground flex items-center gap-2 uppercase tracking-wider">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                     <ExclamationTriangleIcon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                    Danger Zone
+                    Delete my account
                   </h3>
                   <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
                     Permanently delete your account and all associated personal
@@ -1078,10 +1061,10 @@ function SettingsPageContent({
                   </p>
                   <a
                     href="/account-deletion"
-                    className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-all uppercase tracking-wider"
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-all"
                   >
                     <TrashIcon className="w-3.5 h-3.5" />
-                    Request Account Deletion
+                    Ask to delete my account
                   </a>
                 </div>
               </div>
@@ -1107,10 +1090,10 @@ function SettingsPageContent({
                   <form onSubmit={changePassword} className="p-6 space-y-4">
                     {(["newPw", "confirm"] as const).map((field) => (
                       <div key={field}>
-                        <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                           {field === "newPw"
-                            ? "New Password"
-                            : "Confirm New Password"}
+                            ? "New password"
+                            : "The same password again"}
                         </label>
                         <div className="relative">
                           <input
@@ -1177,7 +1160,7 @@ function SettingsPageContent({
                       ) : (
                         <ShieldCheckIcon className="w-4 h-4" />
                       )}{" "}
-                      Update Password
+                      Save new password
                     </button>
                   </form>
                 </div>
@@ -1217,70 +1200,25 @@ function SettingsPageContent({
             {tab === "notifications" && (
               <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
                 <div className="p-6 border-b border-border">
-                  <h2 className="font-bold">Notification Preferences</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Choose what you want to be notified about
-                  </p>
+                  <h2 className="font-bold">Messages you get</h2>
                 </div>
                 <div className="p-6 space-y-4">
-                  {Object.entries(notifs).map(([key, val]) => (
-                    <div
-                      key={key}
-                      className="flex items-center justify-between py-3 border-b border-border last:border-0"
-                    >
-                      <div>
-                        <p className="font-semibold capitalize text-sm">
-                          {key}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {key === "assignments" &&
-                            "New assignments and due date reminders"}
-                          {key === "grades" &&
-                            "When your submissions are graded"}
-                          {key === "announcements" &&
-                            "Important school announcements"}
-                          {key === "newsletters" &&
-                            "Monthly newsletters and updates"}
-                        </p>
-                      </div>
-                      <Toggle
-                        checked={val}
-                        onChange={(v) => setNotifs((p) => ({ ...p, [key]: v }))}
-                      />
-                    </div>
-                  ))}
-                  <button
-                    onClick={() => {
-                      try {
-                        localStorage.setItem(
-                          "rillcod_notif_prefs",
-                          JSON.stringify(notifs)
-                        );
-                        showToast("Preferences saved");
-                      } catch {
-                        showToast("Failed to save", false);
-                      }
-                    }}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-primary rounded-xl text-sm font-bold transition-all mt-4"
-                  >
-                    <CheckIcon className="w-4 h-4" /> Save Preferences
-                  </button>
+                  <MyMessages role={profile.role} />
                   <div className="mt-8 pt-6 border-t border-border">
-                    <h3 className="font-bold text-sm">App & device alerts</h3>
+                    <h3 className="font-bold text-sm">Alerts on this phone or computer</h3>
                     <p className="text-xs text-muted-foreground mt-1 mb-4">
                       {pushState === "granted"
-                        ? "Alerts are enabled on this device for classes, payments, and important updates. You can turn them off anytime in system settings."
+                        ? "Alerts are on. You can turn them off in your phone’s settings."
                         : pushState === "denied"
-                        ? "Notifications are blocked. Enable them in your phone or browser settings if you want alerts."
-                        : "Optional: enable alerts for classes, payments, and important updates. You can decline and still use the app fully."}
+                        ? "Alerts are blocked. Allow them in your phone or browser settings."
+                        : "Get a small alert when something is for you."}
                     </p>
                     {pushState !== "granted" && pushState !== "denied" && (
                       <button
                         onClick={enablePush}
                         className="flex items-center gap-2 px-4 py-2 bg-card border border-border hover:bg-muted text-foreground rounded-xl text-xs font-bold transition-all"
                       >
-                        <BellIcon className="w-4 h-4 text-primary" /> Enable
-                        alerts on this device
+                        <BellIcon className="w-4 h-4 text-primary" /> Turn on alerts
                       </button>
                     )}
                     {pushState === "granted" && (
@@ -1299,10 +1237,10 @@ function SettingsPageContent({
                         }}
                         className="flex items-center gap-2 px-4 py-2 bg-primary/10 border border-primary/20 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-all"
                       >
-                        <BellIcon className="w-4 h-4" /> Send test notification
+                        <BellIcon className="w-4 h-4" /> Send me a test
                       </button>
                     )}
-                    <p className="text-[11px] text-muted-foreground mt-3">
+                    <p className="text-xs text-muted-foreground mt-3">
                       See our{" "}
                       <a
                         href="/privacy-policy"
@@ -1475,11 +1413,11 @@ function SettingsPageContent({
                           {/* Program selector */}
                           <div className="p-4">
                             <div className="flex items-center justify-between mb-1.5">
-                              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest">
+                              <label className="block text-xs font-semibold text-muted-foreground">
                                 Select Program
                               </label>
                               {policyDirty && (
-                                <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full animate-pulse">
+                                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full animate-pulse">
                                   Unsaved changes
                                 </span>
                               )}
@@ -1513,7 +1451,7 @@ function SettingsPageContent({
                           <fieldset disabled={!isAdmin} className="contents">
                           {/* Program Basics */}
                           <div className="p-4 space-y-4">
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
+                            <p className="text-xs font-bold text-foreground">
                               Program Basics
                             </p>
                             <div className="flex items-center justify-between py-2">
@@ -1535,7 +1473,7 @@ function SettingsPageContent({
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                   Programme participation
                                 </label>
                                 <select
@@ -1556,12 +1494,12 @@ function SettingsPageContent({
                                     </option>
                                   ))}
                                 </select>
-                                <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                <p className="mt-1 text-xs leading-4 text-muted-foreground">
                                   Teaching style only. School paper versus Rillcod result authority is set on the school record.
                                 </p>
                               </div>
                               <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                   Sessions / Week
                                 </label>
                                 <select
@@ -1582,11 +1520,11 @@ function SettingsPageContent({
                           </div>
                           {/* Programme Calendar */}
                           <div className="p-4 space-y-4 border-b border-border">
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
+                            <p className="text-xs font-bold text-foreground">
                               Programme Calendar
                             </p>
                             <div>
-                              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                              <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                 Which term does this programme start?
                               </label>
                               <select
@@ -1609,7 +1547,7 @@ function SettingsPageContent({
                                   Term 3 — May (started coding in third term)
                                 </option>
                               </select>
-                              <p className="text-[10px] text-muted-foreground mt-1.5">
+                              <p className="text-xs text-muted-foreground mt-1.5">
                                 This tells the AI which national calendar term
                                 is "Year 1 — Foundations" for schools running
                                 this programme. Curriculum generation will place
@@ -1619,11 +1557,11 @@ function SettingsPageContent({
                           </div>
                           {/* Learning Experience */}
                           <div className="p-4 space-y-4">
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
+                            <p className="text-xs font-bold text-foreground">
                               How Students Learn
                             </p>
                             <div>
-                              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                              <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                 Content Unlocking
                               </label>
                               <select
@@ -1699,7 +1637,7 @@ function SettingsPageContent({
                           </div>
                           {/* Quality Standards */}
                           <div className="p-4 space-y-4">
-                            <p className="text-xs font-bold text-foreground uppercase tracking-widest">
+                            <p className="text-xs font-bold text-foreground">
                               Quality Standards
                             </p>
                             <div className="grid grid-cols-3 gap-4">
@@ -1724,7 +1662,7 @@ function SettingsPageContent({
                                 },
                               ].map((f) => (
                                 <div key={f.key}>
-                                  <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                     {f.label}
                                   </label>
                                   <input
@@ -1769,7 +1707,7 @@ function SettingsPageContent({
                                 },
                               ].map((f) => (
                                 <div key={f.key}>
-                                  <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                                     {f.label}
                                   </label>
                                   <select
@@ -1924,7 +1862,7 @@ function SettingsPageContent({
                           {(catalogData?.lane_counts ?? []).length > 0 && (
                             <div className="border border-border rounded-xl overflow-hidden">
                               <div className="px-4 py-3 border-b border-border bg-muted/20">
-                                <p className="text-xs font-bold text-foreground uppercase tracking-widest">
+                                <p className="text-xs font-bold text-foreground">
                                   Template Coverage by Skill Lane
                                 </p>
                               </div>
@@ -1947,7 +1885,7 @@ function SettingsPageContent({
                                       key={row.lane_index}
                                       className="px-4 py-3 flex items-center gap-4"
                                     >
-                                      <span className="text-[10px] font-black bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded px-2 py-0.5 shrink-0 w-12 text-center">
+                                      <span className="text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded px-2 py-0.5 shrink-0 w-12 text-center">
                                         L{row.lane_index}
                                       </span>
                                       <div className="flex-1 min-w-0 space-y-1">
@@ -2110,14 +2048,14 @@ function SettingsPageContent({
                                             }}
                                             className="w-full flex items-center gap-3 px-4 py-4 active:bg-muted/20 hover:bg-muted/10 transition-colors text-left min-h-[56px]"
                                           >
-                                            <span className="shrink-0 w-9 h-9 flex items-center justify-center rounded-xl bg-primary/10 border border-primary/20 text-primary text-[11px] font-black">
+                                            <span className="shrink-0 w-9 h-9 flex items-center justify-center rounded-xl bg-primary/10 border border-primary/20 text-primary text-xs font-bold">
                                               {laneIdx}
                                             </span>
                                             <div className="flex-1 min-w-0">
                                               <p className="text-sm font-bold text-foreground leading-snug">
                                                 {label}
                                               </p>
-                                              <p className="text-[11px] text-muted-foreground mt-0.5">
+                                              <p className="text-xs text-muted-foreground mt-0.5">
                                                 {laneRows.length} week
                                                 {laneRows.length !== 1
                                                   ? "s"
@@ -2140,13 +2078,13 @@ function SettingsPageContent({
                                                   <div key={yr}>
                                                     {/* Year header */}
                                                     <div className="px-4 py-2 bg-muted/15 border-b border-border/20 flex items-center gap-2">
-                                                      <span className="text-[10px] font-black uppercase tracking-widest text-primary">
+                                                      <span className="text-xs font-bold text-primary">
                                                         Year {yr}
                                                       </span>
-                                                      <span className="text-[10px] text-muted-foreground/50">
+                                                      <span className="text-xs text-muted-foreground/50">
                                                         ·
                                                       </span>
-                                                      <span className="text-[10px] text-muted-foreground">
+                                                      <span className="text-xs text-muted-foreground">
                                                         {yr === 1
                                                           ? "Foundations"
                                                           : yr === 2
@@ -2165,7 +2103,7 @@ function SettingsPageContent({
                                                         <div key={tm}>
                                                           {/* Term divider */}
                                                           <div className="px-4 py-1.5 bg-muted/10 border-b border-border/15">
-                                                            <span className="text-[10px] font-bold text-muted-foreground">
+                                                            <span className="text-xs font-bold text-muted-foreground">
                                                               {TERM_NAMES[tm] ??
                                                                 `Term ${tm}`}
                                                             </span>
@@ -2198,19 +2136,19 @@ function SettingsPageContent({
                                                                       /* ── Edit mode ── */
                                                                       <div className="space-y-3">
                                                                         <div className="flex items-center gap-2 mb-1">
-                                                                          <span className="text-[10px] font-black text-primary/70 bg-primary/10 rounded px-2 py-0.5">
+                                                                          <span className="text-xs font-bold text-primary/70 bg-primary/10 rounded px-2 py-0.5">
                                                                             W
                                                                             {
                                                                               row.week_number
                                                                             }
                                                                           </span>
-                                                                          <span className="text-[10px] text-muted-foreground">
+                                                                          <span className="text-xs text-muted-foreground">
                                                                             Editing
                                                                             topic
                                                                           </span>
                                                                         </div>
                                                                         <div className="space-y-1">
-                                                                          <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                                                                          <label className="text-xs font-bold text-muted-foreground">
                                                                             Topic
                                                                           </label>
                                                                           <input
@@ -2253,7 +2191,7 @@ function SettingsPageContent({
                                                                               100
                                                                             }
                                                                           />
-                                                                          <p className="text-right text-[10px] text-muted-foreground/50">
+                                                                          <p className="text-right text-xs text-muted-foreground/50">
                                                                             {
                                                                               editRowTopic.length
                                                                             }
@@ -2261,7 +2199,7 @@ function SettingsPageContent({
                                                                           </p>
                                                                         </div>
                                                                         <div className="space-y-1">
-                                                                          <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                                                                          <label className="text-xs font-bold text-muted-foreground">
                                                                             Classroom
                                                                             activities{" "}
                                                                             <span className="font-normal">
@@ -2304,7 +2242,7 @@ function SettingsPageContent({
                                                                                 row.id ||
                                                                               !editRowTopic.trim()
                                                                             }
-                                                                            className="flex-1 py-2.5 text-sm font-black rounded-xl border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 active:scale-95 disabled:opacity-50 transition-all"
+                                                                            className="flex-1 py-2.5 text-sm font-bold rounded-xl border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 active:scale-95 disabled:opacity-50 transition-all"
                                                                           >
                                                                             {savingRowId ===
                                                                             row.id
@@ -2326,7 +2264,7 @@ function SettingsPageContent({
                                                                     ) : (
                                                                       /* ── View mode ── */
                                                                       <div className="flex items-start gap-3">
-                                                                        <span className="shrink-0 mt-0.5 w-7 h-7 flex items-center justify-center rounded-lg bg-muted/30 text-[11px] font-black text-muted-foreground">
+                                                                        <span className="shrink-0 mt-0.5 w-7 h-7 flex items-center justify-center rounded-lg bg-muted/30 text-xs font-bold text-muted-foreground">
                                                                           {
                                                                             row.week_number
                                                                           }
@@ -2355,7 +2293,7 @@ function SettingsPageContent({
                                                                               .subtopics
                                                                               .length >
                                                                               0 && (
-                                                                              <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed line-clamp-2">
+                                                                              <p className="text-xs text-muted-foreground mt-1 leading-relaxed line-clamp-2">
                                                                                 {row.subtopics.join(
                                                                                   " · "
                                                                                 )}
@@ -2437,7 +2375,7 @@ function SettingsPageContent({
                       {/* Modal header */}
                       <div className="flex items-start justify-between p-6 border-b border-border shrink-0">
                         <div>
-                          <h2 className="text-xl font-black">
+                          <h2 className="text-xl font-bold">
                             Add Week Template
                           </h2>
                           <p className="text-sm text-muted-foreground mt-0.5">
@@ -2458,7 +2396,7 @@ function SettingsPageContent({
                         {/* Row 1: Program + Catalog Version */}
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                            <label className="block text-xs font-bold text-muted-foreground">
                               Program
                             </label>
                             {programs.length > 0 ? (
@@ -2488,7 +2426,7 @@ function SettingsPageContent({
                             )}
                           </div>
                           <div className="space-y-1.5">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                            <label className="block text-xs font-bold text-muted-foreground">
                               Catalog Version
                             </label>
                             <input
@@ -2507,7 +2445,7 @@ function SettingsPageContent({
 
                         {/* Row 2: Skill Lane (full width) */}
                         <div className="space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <label className="block text-xs font-bold text-muted-foreground">
                             Skill Lane
                           </label>
                           <select
@@ -2531,7 +2469,7 @@ function SettingsPageContent({
                         {/* Row 3: Year · Term · Week */}
                         <div className="grid grid-cols-3 gap-3">
                           <div className="space-y-1.5">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                            <label className="block text-xs font-bold text-muted-foreground">
                               Year
                             </label>
                             <select
@@ -2550,7 +2488,7 @@ function SettingsPageContent({
                             </select>
                           </div>
                           <div className="space-y-1.5">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                            <label className="block text-xs font-bold text-muted-foreground">
                               Term
                             </label>
                             <select
@@ -2569,7 +2507,7 @@ function SettingsPageContent({
                             </select>
                           </div>
                           <div className="space-y-1.5">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                            <label className="block text-xs font-bold text-muted-foreground">
                               Week
                             </label>
                             <input
@@ -2609,7 +2547,7 @@ function SettingsPageContent({
                               ? "Generating…"
                               : "AI Suggest Topic"}
                           </button>
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             Select program + lane first, then let AI fill topic
                             &amp; subtopics.
                           </p>
@@ -2617,7 +2555,7 @@ function SettingsPageContent({
 
                         {/* Topic */}
                         <div className="space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <label className="block text-xs font-bold text-muted-foreground">
                             Week Topic
                           </label>
                           <input
@@ -2635,7 +2573,7 @@ function SettingsPageContent({
 
                         {/* Subtopics */}
                         <div className="space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <label className="block text-xs font-bold text-muted-foreground">
                             Subtopics{" "}
                             <span className="normal-case font-normal text-muted-foreground/60">
                               (one per line)
@@ -2684,7 +2622,7 @@ function SettingsPageContent({
                 <div className="p-6 border-b border-border flex items-center gap-2">
                   <CpuChipIcon className="w-4 h-4 text-primary" />
                   <div>
-                    <h2 className="font-bold">AI Configuration</h2>
+                    <h2 className="font-bold">AI keys</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Shows whether the AI keys are in place.
                     </p>
@@ -2719,7 +2657,7 @@ function SettingsPageContent({
                       ] as const
                     ).map(({ key, label, hint }) => (
                       <div key={key}>
-                        <label className="block text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5">
+                        <label className="block text-xs font-bold text-muted-foreground mb-1.5">
                           {label}
                         </label>
                         <p className="px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm font-mono text-foreground">
@@ -2727,7 +2665,7 @@ function SettingsPageContent({
                             ? "Configured on the server"
                             : "Not set on this host"}
                         </p>
-                        <p className="text-[10px] text-muted-foreground mt-1">
+                        <p className="text-xs text-muted-foreground mt-1">
                           {hint}
                         </p>
                       </div>
@@ -2748,9 +2686,9 @@ function SettingsPageContent({
                     <CogIcon className="w-5 h-5 text-primary" />
                   </div>
                   <div>
-                    <h2 className="font-bold">Platform Experience &amp; Branding</h2>
+                    <h2 className="font-bold">How the app behaves</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      App-wide access defaults, safe cleanup and brand assets.
+                      These apply to everybody.
                     </p>
                   </div>
                 </div>
@@ -2761,13 +2699,13 @@ function SettingsPageContent({
                 ) : (
                   <div className="p-6 space-y-8">
                     <div>
-                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-4">
-                        Branding
+                      <h3 className="text-xs font-bold text-primary mb-4">
+                        Colour
                       </h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                           <label className="block text-xs font-bold mb-1.5">
-                            Brand Color
+                            Main colour
                           </label>
                           <div className="flex items-center gap-3">
                             <input
@@ -2797,20 +2735,20 @@ function SettingsPageContent({
                               className="flex-1 px-4 py-2 bg-background border border-border rounded-xl text-sm font-mono focus:outline-none focus:border-primary"
                             />
                           </div>
-                          <p className="text-[10px] text-muted-foreground mt-1.5">
-                            Affects navigation, buttons, and accents globally.
+                          <p className="text-xs text-muted-foreground mt-1.5">
+                            Used for buttons and menus.
                           </p>
                         </div>
                       </div>
                     </div>
                     <div className="h-px bg-border" />
                     <div>
-                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-4">
-                        Data Cleanup & Retention
+                      <h3 className="text-xs font-bold text-primary mb-4">
+                        Deleting records
                       </h3>
                       <div className="max-w-xl">
                         <label className="block text-xs font-bold mb-1.5">
-                          Cleanup Policy
+                          What may be deleted
                         </label>
                         <select
                           value={aiSettings.data_cleanup_policy || "flexible"}
@@ -2822,61 +2760,61 @@ function SettingsPageContent({
                           }
                           className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary appearance-none cursor-pointer"
                         >
-                          <option value="flexible">Flexible — best while building</option>
-                          <option value="standard">Standard — retain issued documents and consent</option>
-                          <option value="strict">Strict — maximum operational retention</option>
+                          <option value="flexible">Setup mistakes, drafts and unpaid invoices</option>
+                          <option value="standard">Only drafts. Papers sent and consent stay</option>
+                          <option value="strict">Almost nothing</option>
                         </select>
                         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                          Flexible mode lets administrators remove setup mistakes, ungraded drafts, unpaid invoices, and test consent data. Student/manual scores, CBT attempts, published or scored reports, posted payments, and receipts stay protected in every mode.
+                          Scores, exams, results, payments and receipts can never be deleted here.
                         </p>
                       </div>
                     </div>
                     <div className="h-px bg-border" />
                     <div>
-                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-4">
-                        Learning Experience Defaults
+                      <h3 className="text-xs font-bold text-primary mb-4">
+                        Teaching and learning
                       </h3>
                       <div className="space-y-4">
                         {[
                           {
                             key: "lms_teacher_isolation",
-                            label: "Class Privacy for Teachers",
-                            desc: "Teachers only see their own assigned classes.",
+                            label: "Teachers see only their own classes",
+                            desc: "Off lets them see every class in their schools.",
                           },
                           {
                             key: "lms_auto_portals",
-                            label: "Instant Student Access",
-                            desc: "Auto-create accounts for new student registrations.",
+                            label: "Make a login when a learner joins",
+                            desc: "Nobody has to make it by hand.",
                           },
                           {
                             key: "lms_gamification_enabled",
-                            label: "Learning Rewards & Badges",
-                            desc: "XP points, badges, and leaderboard.",
+                            label: "Points and badges",
+                            desc: "Learners see their points and the leaderboard.",
                           },
                           {
                             key: "lms_auto_certificates",
-                            label: "Automatic Certificates",
-                            desc: "Generate certificates when a student finishes a course.",
+                            label: "Make certificates by itself",
+                            desc: "When a learner finishes a course.",
                           },
                           {
                             key: "lms_course_locking",
-                            label: "Step-by-Step Learning Mode",
-                            desc: "Students must finish lessons in order before moving ahead.",
+                            label: "Lessons open in order",
+                            desc: "Learners finish one before the next.",
                           },
                           {
                             key: "show_report_indicator",
-                            label: "Progress Report Indicator",
-                            desc: "Show who still needs a published report on rosters, cards and the dashboard.",
+                            label: "Show who has no result yet",
+                            desc: "On class lists, cards and the home page.",
                           },
                           {
                             key: "allow_paste_claim_students",
-                            label: "Allow Paste-Name Claim",
-                            desc: "Sensitive: lets admins/teachers paste names and immediately claim existing students into a class (including kids under another teacher). Off by default.",
+                            label: "Move learners by pasting names",
+                            desc: "Careful: a teacher can take learners from another teacher’s class this way.",
                           },
                         ].map((opt) => (
                           <div
                             key={opt.key}
-                            className="flex items-start justify-between py-2"
+                            className="flex items-center justify-between gap-3 py-2"
                           >
                             <div className="max-w-md">
                               <p className="font-bold text-sm">{opt.label}</p>
@@ -2899,13 +2837,13 @@ function SettingsPageContent({
                     </div>
                     <div className="h-px bg-border" />
                     <div>
-                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-4">
-                        Conversation Access &amp; Eligibility
+                      <h3 className="text-xs font-bold text-primary mb-4">
+                        Exams
                       </h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                           <label className="block text-xs font-bold mb-1.5">
-                            Attendance Threshold
+                            Attendance needed to sit an exam
                           </label>
                           <div className="flex items-center gap-3">
                             <input
@@ -2925,9 +2863,6 @@ function SettingsPageContent({
                               %
                             </span>
                           </div>
-                          <p className="text-[10px] text-muted-foreground mt-1.5">
-                            Minimum attendance for exam eligibility.
-                          </p>
                         </div>
                       </div>
                     </div>
@@ -2935,18 +2870,18 @@ function SettingsPageContent({
                       <button
                         onClick={() => savePlatformSettings("experience")}
                         disabled={aiSaving}
-                        className="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-primary shadow-lg shadow-primary/20 disabled:opacity-50 rounded-xl text-sm font-black text-white transition-all uppercase tracking-widest"
+                        className="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-primary shadow-lg shadow-primary/20 disabled:opacity-50 rounded-xl text-sm font-bold text-white transition-all"
                       >
                         {aiSaving ? (
                           <ArrowPathIcon className="w-4 h-4 animate-spin" />
                         ) : (
                           <CheckCircleIcon className="w-4 h-4" />
                         )}
-                        {aiSaving ? "Saving…" : "Save Settings"}
+                        {aiSaving ? "Saving…" : "Save"}
                       </button>
                       <button
                         onClick={() => {
-                          if (confirm("Reset all LMS policies to defaults?"))
+                          if (confirm("Put every choice back to how it was at the start? You still have to press Save."))
                             setAiSettings((p) => ({
                               ...p,
                               lms_teacher_isolation: "false",
@@ -2962,7 +2897,7 @@ function SettingsPageContent({
                         }}
                         className="px-6 py-3 border border-border text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl text-sm font-bold transition-all"
                       >
-                        Reset Defaults
+                        Put back the usual choices
                       </button>
                     </div>
                   </div>
@@ -2985,7 +2920,7 @@ function SettingsPageContent({
                 <div className="p-6">
                   <Link
                     href="/dashboard/office?workspace=settings&section=templates"
-                    className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 text-sm font-black text-white"
+                    className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white"
                   >
                     Open Office templates
                   </Link>
@@ -3043,13 +2978,13 @@ function SettingsPageContent({
                         key={log.id}
                         className="px-5 py-3 flex items-center gap-3"
                       >
-                        <span className="px-2 py-0.5 bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-wider text-muted-foreground whitespace-nowrap shrink-0">
+                        <span className="px-2 py-0.5 bg-white/5 border border-white/10 text-xs font-bold text-muted-foreground whitespace-nowrap shrink-0">
                           {log.event_type}
                         </span>
                         <span className="text-xs font-medium flex-1 truncate">
                           {log.portal_users?.full_name ?? "—"}
                         </span>
-                        <span className="text-[10px] text-muted-foreground shrink-0">
+                        <span className="text-xs text-muted-foreground shrink-0">
                           {new Date(log.created_at).toLocaleString("en-GB", {
                             day: "2-digit",
                             month: "short",
@@ -3103,13 +3038,13 @@ function SettingsPageContent({
                       <div className="flex flex-wrap gap-2">
                         <Link
                           href="/dashboard/classes/heal"
-                          className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-primary/90 transition"
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition"
                         >
                           Open roster repair →
                         </Link>
                         <Link
                           href="/dashboard/classes/heal?tab=cleanup"
-                          className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-rose-700 transition"
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl hover:bg-rose-700 transition"
                         >
                           Open full sanitation →
                         </Link>

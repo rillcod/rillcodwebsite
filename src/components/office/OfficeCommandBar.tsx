@@ -17,46 +17,41 @@ export function OfficeCommandBar() {
 
   const baseCommands = useMemo<CommandItem[]>(
     () => [
-      { id: 'desk', label: 'Go to Office Desk', hint: 'Today', run: () => office.setWorkspace('desk') },
-      { id: 'cases', label: 'Go to Help Requests', hint: 'Conversations', run: () => office.setWorkspace('cases') },
-      { id: 'inbox', label: 'Go to WhatsApp Inbox', hint: 'Conversations', run: () => office.setWorkspace('inbox', 'chats') },
-      { id: 'groups', label: 'Go to WhatsApp Groups', hint: 'Conversations', run: () => office.setWorkspace('inbox', 'groups') },
-      { id: 'feedback', label: 'Go to Feedback', hint: 'Conversations', run: () => office.setWorkspace('feedback') },
-      { id: 'duty', label: 'Go to Duty Roster', hint: 'Today', run: () => office.setWorkspace('duty') },
-      { id: 'crm', label: 'Go to Contacts', hint: 'Families, schools and enquiries', run: () => office.setWorkspace('crm') },
-      { id: 'newsletters', label: 'Go to Newsletters', hint: 'Relationships', run: () => office.setWorkspace('newsletters') },
-      { id: 'automation', label: 'Go to Automations', hint: 'Operations', run: () => office.setWorkspace('settings', 'automation') },
-      { id: 'templates', label: 'Go to Message Templates', hint: 'Operations', run: () => office.setWorkspace('settings', 'templates') },
-      { id: 'health', label: 'Go to Scheduled Jobs', hint: 'Operations', run: () => office.setWorkspace('settings', 'health') },
-      { id: 'results', label: 'Go to Office Results', hint: 'Operations', run: () => office.setWorkspace('settings', 'results') },
+      { id: 'desk', label: 'Desk', run: () => office.setWorkspace('desk') },
+      { id: 'cases', label: 'Help requests', run: () => office.setWorkspace('cases') },
+      { id: 'inbox', label: 'WhatsApp chats', run: () => office.setWorkspace('inbox', 'chats') },
+      { id: 'groups', label: 'WhatsApp groups', run: () => office.setWorkspace('inbox', 'groups') },
+      { id: 'feedback', label: 'Feedback and questions', run: () => office.setWorkspace('feedback') },
+      { id: 'duty', label: 'Who is on duty', run: () => office.setWorkspace('duty') },
+      { id: 'crm', label: 'Contacts', hint: 'Families, schools and enquiries', run: () => office.setWorkspace('crm') },
+      { id: 'newsletters', label: 'Newsletters', run: () => office.setWorkspace('newsletters') },
+      { id: 'automation', label: 'Automatic messages', run: () => office.setWorkspace('settings', 'automation') },
+      { id: 'templates', label: 'Wording of messages', run: () => office.setWorkspace('settings', 'templates') },
+      { id: 'health', label: 'System check', run: () => office.setWorkspace('settings', 'health') },
+      { id: 'results', label: 'Office results', run: () => office.setWorkspace('settings', 'results') },
       {
         id: 'partnerships',
-        label: 'Open Partnerships Desk',
-        hint: 'Growth & Deals',
+        label: 'Partnerships',
         run: () => { window.location.assign('/dashboard/partnerships'); },
       },
       {
         id: 'classes',
-        label: 'Open Classes & Rosters',
-        hint: 'Academic Office',
+        label: 'Classes',
         run: () => { window.location.assign('/dashboard/classes'); },
       },
       {
         id: 'finance',
-        label: 'Open Finance Center',
-        hint: 'Billing & Revenue',
+        label: 'Finance',
         run: () => { window.location.assign('/dashboard/finance'); },
       },
       {
         id: 'academic-exceptions',
-        label: 'Open Academic Exceptions',
-        hint: 'Academic Office',
+        label: 'Classes that need putting right',
         run: () => { window.location.assign('/dashboard/academic#academic-exceptions'); },
       },
       {
         id: 'accountability',
-        label: 'Open Accountability Census',
-        hint: 'Academic Office',
+        label: 'Accountability',
         run: () => { window.location.assign('/dashboard/accountability'); },
       },
     ],
@@ -74,10 +69,11 @@ export function OfficeCommandBar() {
       .slice(0, 8)
       .map((row) => ({
         id: row.id,
-        label: `${row.person} — ${row.item}`,
-        hint: row.caseId ? row.reason : `${row.reason} · Scheduled jobs`,
+        label: `${row.person}: ${row.item}`,
+        hint: row.caseId ? row.reason : row.reason,
         run: () => {
-          if (row.caseId) office.openCase(row.caseId);
+          if (row.openTarget === 'families') window.location.assign('/dashboard/parents');
+          else if (row.caseId) office.openCase(row.caseId);
           else office.setWorkspace('settings', 'health');
         },
       }));
@@ -120,7 +116,7 @@ export function OfficeCommandBar() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]">
-      <button type="button" className="absolute inset-0" aria-label="Close command palette" onClick={() => setOpen(false)} />
+      <button type="button" className="absolute inset-0" aria-label="Close" onClick={() => setOpen(false)} />
       <div className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
         <input
           autoFocus
@@ -150,9 +146,6 @@ export function OfficeCommandBar() {
             <li className="px-3 py-6 text-center text-sm text-muted-foreground">No matches.</li>
           ) : null}
         </ul>
-        <p className="border-t border-border px-4 py-2 hidden text-xs text-muted-foreground sm:block">
-          Tip: Ctrl/Cmd+K opens this palette. Press Esc to close.
-        </p>
       </div>
     </div>
   );

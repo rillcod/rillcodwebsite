@@ -51,74 +51,24 @@ export type OfficeSnapshotMeta = {
 export const OFFICE_WORKSPACES: Array<{ key: OfficeWorkspace; label: string; short: string }> = [
   { key: 'desk', label: 'Desk', short: 'Desk' },
   { key: 'cases', label: 'Help requests', short: 'Help' },
-  { key: 'duty', label: 'Duty roster', short: 'Duty' },
-  { key: 'inbox', label: 'WhatsApp inbox', short: 'Inbox' },
-  { key: 'feedback', label: 'Feedback', short: 'Feedback' },
+  { key: 'duty', label: 'Who is on duty', short: 'Duty' },
+  { key: 'inbox', label: 'WhatsApp', short: 'Inbox' },
+  { key: 'feedback', label: 'Feedback and questions', short: 'Feedback' },
   { key: 'crm', label: 'Contacts', short: 'Contacts' },
   { key: 'newsletters', label: 'Newsletters', short: 'Mail' },
   { key: 'settings', label: 'Settings', short: 'Setup' },
 ];
 
-export type OfficeZone = 'today' | 'conversations' | 'relationships' | 'operations';
-
-export const OFFICE_ZONES: Array<{
-  key: OfficeZone;
-  label: string;
-  hint: string;
-  intro: string;
-  workspaces: OfficeWorkspace[];
-}> = [
-  {
-    key: 'today',
-    label: 'Today',
-    hint: 'Start here — who needs you right now',
-    intro: 'Your morning home base: what needs a person, who is on duty, and what the office sent overnight.',
-    workspaces: ['desk', 'duty'],
-  },
-  {
-    key: 'conversations',
-    label: 'Conversations',
-    hint: 'Help requests, WhatsApp, and feedback',
-    intro: 'Every conversation in one place — assign an owner, reply, and close the loop without losing context.',
-    workspaces: ['cases', 'inbox', 'feedback'],
-  },
-  {
-    key: 'relationships',
-    label: 'Relationships',
-    hint: 'Keep families engaged and coming back',
-    intro: 'Follow up with families, nurture retention, and share official newsletters when you are ready.',
-    workspaces: ['crm', 'newsletters'],
-  },
-  {
-    key: 'operations',
-    label: 'Operations',
-    hint: 'Automations, templates, health, and results',
-    intro: 'Tune what runs automatically, fix failed jobs, and review how the office is performing.',
-    workspaces: ['settings'],
-  },
-];
-
-export function officeZoneForWorkspace(workspace: OfficeWorkspace): OfficeZone {
-  for (const zone of OFFICE_ZONES) {
-    if (zone.workspaces.includes(workspace)) return zone.key;
-  }
-  return 'today';
-}
-
-export function defaultWorkspaceForZone(zone: OfficeZone): OfficeWorkspace {
-  return OFFICE_ZONES.find((item) => item.key === zone)?.workspaces[0] ?? 'desk';
-}
-
 export const INBOX_SECTIONS: Array<{ key: InboxSection; label: string; hint: string }> = [
-  { key: 'chats', label: 'Chats', hint: 'One-to-one and support threads' },
+  { key: 'chats', label: 'Chats', hint: 'One person at a time' },
   { key: 'groups', label: 'Groups', hint: 'Class and school WhatsApp groups' },
 ];
 
 export const SETTINGS_SECTIONS: Array<{ key: SettingsSection; label: string; hint: string }> = [
-  { key: 'automation', label: 'Automations', hint: 'What runs automatically' },
-  { key: 'templates', label: 'Message templates', hint: 'Wording, versions, delivery and recovery' },
-  { key: 'health', label: 'Scheduled jobs', hint: 'Cron health and failed-message recovery' },
-  { key: 'results', label: 'Results', hint: 'How the office is performing' },
+  { key: 'automation', label: 'Automatic messages', hint: 'What goes out by itself, and when' },
+  { key: 'templates', label: 'Wording', hint: 'The words of the messages' },
+  { key: 'health', label: 'System check', hint: 'What stopped or failed' },
+  { key: 'results', label: 'Results', hint: 'The last 30 days' },
 ];
 
 export const OFFICE_WORKSPACE_KEYS = new Set<string>(OFFICE_WORKSPACES.map((w) => w.key));

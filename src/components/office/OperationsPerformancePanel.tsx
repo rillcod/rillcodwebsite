@@ -1,27 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { useOfficeReload } from './OfficeContext';
+import { PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { useOfficeOptional, useOfficeReload } from './OfficeContext';
 
 type Metrics = {
-  casesOpened: number;
-  casesResolved: number;
-  activeCases: number;
-  unassignedCases: number;
-  slaPercent: number;
-  averageResolutionHours: number;
-  deliverySuccessPercent: number;
-  deliveryFailures: number;
-  satisfactionAverage: number | null;
-  satisfactionResponses: number;
-  helpfulOutcomes: number;
-  restrictedOpen: number;
+  casesOpened: number; casesResolved: number; activeCases: number; unassignedCases: number;
+  slaPercent: number; averageResolutionHours: number; deliverySuccessPercent: number; deliveryFailures: number;
+  satisfactionAverage: number | null; satisfactionResponses: number; helpfulOutcomes: number; restrictedOpen: number;
   marketing: { sent: number; viewed: number; converted: number; suppressed: number };
 };
+const TONE = {
+  green: 'border-emerald-500/40 bg-emerald-500/10', amber: 'border-amber-500/40 bg-amber-500/10',
+  rose: 'border-rose-500/40 bg-rose-500/10', blue: 'border-sky-500/40 bg-sky-500/10',
+};
+const howLong = (hours: number) => (hours < 1 ? 'under an hour' : hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`);
 
-type Props = { embedded?: boolean };
-
-export function OperationsPerformancePanel({ embedded = false }: Props) {
+/** The last 30 days in four answers, with the smaller figures listed under them. */
+export function OperationsPerformancePanel({ embedded = false }: { embedded?: boolean }) {
+  const office = useOfficeOptional();
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [channels, setChannels] = useState<Array<[string, number]>>([]);
   const [error, setError] = useState('');
@@ -35,82 +32,46 @@ export function OperationsPerformancePanel({ embedded = false }: Props) {
         setMetrics(json.metrics);
         setChannels(json.channelBreakdown || []);
       })
-      .catch((err) => {
-        setError(err.message || 'The office results could not be loaded.');
-      });
+      .catch((err) => setError(err.message || 'The office results could not be loaded.'));
   };
   useOfficeReload(['cases', 'feedback', 'health', 'settings', 'desk', 'newsletters'], load);
 
-  const cards = metrics
-    ? [
-        ['Requests received', metrics.casesOpened],
-        ['Requests solved', metrics.casesResolved],
-        ['Still open', metrics.activeCases],
-        ['No staff owner', metrics.unassignedCases],
-        ['Answered on time', `${metrics.slaPercent}%`],
-        ['Average time to solve', `${metrics.averageResolutionHours} hours`],
-        ['Messages delivered', `${metrics.deliverySuccessPercent}%`],
-        ['Messages that failed', metrics.deliveryFailures],
-        ['Customer satisfaction', metrics.satisfactionAverage ? `${metrics.satisfactionAverage}/5` : 'No answers yet'],
-        ['Families who answered', metrics.satisfactionResponses],
-        ['Said it helped', metrics.helpfulOutcomes],
-        ['Private matters open', metrics.restrictedOpen],
-      ]
-    : [];
+  if (error) return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-foreground">{error}<button type="button" onClick={() => void load()} className={PLAIN_BUTTON}>Try again</button></div>;
+  if (!metrics) return <p className="text-sm text-muted-foreground">Loading…</p>;
+
+  const sent = channels.reduce((sum, [, count]) => sum + count, 0);
+  const cards: Array<{ big: string | number; label: string; tone: keyof typeof TONE; open?: () => void }> = [
+    { big: metrics.activeCases, label: metrics.unassignedCases ? `Requests still open. ${metrics.unassignedCases} with nobody` : 'Requests still open', tone: metrics.unassignedCases ? 'rose' : metrics.activeCases ? 'amber' : 'green', open: office ? () => office.setWorkspace('cases') : undefined },
+    { big: metrics.casesResolved, label: `Requests solved, of ${metrics.casesOpened}`, tone: 'green' },
+    { big: sent ? `${metrics.deliverySuccessPercent}%` : '–', label: sent ? `Messages went out. ${metrics.deliveryFailures} failed` : 'No messages yet', tone: metrics.deliveryFailures ? 'amber' : 'blue' },
+    { big: metrics.satisfactionAverage ? `${metrics.satisfactionAverage} of 5` : '–', label: metrics.satisfactionResponses ? `Families say, from ${metrics.satisfactionResponses} ${metrics.satisfactionResponses === 1 ? 'answer' : 'answers'}` : 'No family has scored us yet', tone: 'blue' },
+  ];
+  const rows: Array<[string, string | number]> = [
+    ...(metrics.casesOpened ? [['First answer on time', `${metrics.slaPercent}%`] as [string, string]] : []),
+    ...(metrics.casesResolved ? [['Usual time to solve', howLong(metrics.averageResolutionHours)] as [string, string]] : []),
+    ['Families who said it helped', metrics.helpfulOutcomes],
+    ['Private matters open', metrics.restrictedOpen],
+    ...channels.map(([channel, count]) => [({ email: 'Messages by email', whatsapp: 'Messages by WhatsApp', in_app: 'Messages in the app', push: 'Phone notifications' } as Record<string, string>)[channel] ?? channel, count] as [string, number]),
+    ['Programme messages sent', metrics.marketing.sent],
+    ['Programme messages opened', metrics.marketing.viewed],
+    ['Joined after a programme message', metrics.marketing.converted],
+    ['Not sent, no permission', metrics.marketing.suppressed],
+  ];
 
   return (
-    <div className="space-y-6">
-      {!embedded ? (
-        <header>
-          <p className="text-xs font-black uppercase tracking-widest text-primary">Administration</p>
-          <h1 className="text-2xl font-black">Office performance</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Thirty-day proof of speed, delivery, safety, marketing restraint, and customer value.
-          </p>
-        </header>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          The last 30 days. A message counts as delivered once the email or WhatsApp service accepts it.
-        </p>
-      )}
-      {error ? <p className="rounded-xl bg-rose-500/10 p-4 text-rose-600 dark:text-rose-400">{error}</p> : null}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-        {cards.map(([label, value]) => (
-          <div key={String(label)} className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <p className="text-xs font-bold uppercase text-muted-foreground">{label}</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{value}</p>
-          </div>
-        ))}
+    <div className="space-y-4">
+      {!embedded && <h1 className="text-xl font-bold text-foreground">Office results</h1>}
+      <p className="text-sm text-muted-foreground">The last 30 days</p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((card) => {
+          const inside = <><span className="block text-2xl font-bold tabular-nums text-foreground sm:text-3xl">{card.big}</span><span className="mt-1 block text-sm text-foreground">{card.label}</span></>;
+          const look = `rounded-2xl border p-4 text-left ${TONE[card.tone]}`;
+          return card.open ? <button key={card.label} type="button" onClick={card.open} className={look}>{inside}</button> : <div key={card.label} className={look}>{inside}</div>;
+        })}
       </div>
-      {metrics ? (
-        <>
-          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <h2 className="font-black">Marketing</h2>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-              {Object.entries(metrics.marketing).map(([key, value]) => (
-                <div key={key} className="rounded-xl bg-muted p-4">
-                  <p className="text-sm font-medium">{({ sent: 'Sent', viewed: 'Opened', converted: 'Joined', suppressed: 'Not sent (no permission)' } as Record<string, string>)[key] ?? key}</p>
-                  <p className="mt-1 text-2xl font-black">{value}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <h2 className="font-black">Messages by channel</h2>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {channels.map(([channel, count]) => (
-                <span key={channel} className="rounded-full bg-muted px-3 py-2 text-sm font-bold">
-                  {({ email: 'Email', whatsapp: 'WhatsApp', in_app: 'In the app', push: 'Phone notification' } as Record<string, string>)[channel] ?? channel}: {count}
-                </span>
-              ))}
-            </div>
-          </section>
-        </>
-      ) : error ? (
-        <button type="button" onClick={() => void load()} className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Try again</button>
-      ) : (
-        <p className="text-sm text-muted-foreground">Loading office results…</p>
-      )}
+      <dl className="divide-y divide-border rounded-2xl border border-border bg-card">
+        {rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-foreground"><dt>{label}</dt><dd className="shrink-0 font-bold tabular-nums">{value}</dd></div>)}
+      </dl>
     </div>
   );
 }

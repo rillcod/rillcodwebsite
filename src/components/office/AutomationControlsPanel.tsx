@@ -34,75 +34,75 @@ type SwitchKey = Exclude<keyof Controls, 'messages_per_person_per_day' | 'timing
 const GROUPS: Array<{ title: string; description: string; rows: Array<{ key?: SwitchKey; label: string; detail: string; timing?: TimedMessage }> }> = [
   {
     title: 'News and reminders',
-    description: 'Choose what they get, in which weeks of the term, and on which day.',
+    description: '',
     rows: [
-      { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, homework and attendance of the last 30 days, by email.' },
+      { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, home practice and attendance of the last 30 days, by email.' },
       { key: 'week_done_enabled', timing: 'week_done', label: 'Your child finished a week', detail: 'Goes when the teacher marks that week as taught.' },
       { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment reminders', detail: 'To learners, the day before an assignment is due.' },
-      { timing: 'family_fees', label: 'Fee reminders to families', detail: 'Turned on or off under Finance controls. Here you choose when.' },
-      { timing: 'school_fees', label: 'Fee reminders to schools', detail: 'Turned on or off under Finance controls. Choose up to three weeks.' },
+      { timing: 'family_fees', label: 'Fee reminders to families', detail: 'On or off is chosen in Finance.' },
+      { timing: 'school_fees', label: 'Fee reminders to schools', detail: 'On or off is chosen in Finance. Up to three weeks.' },
     ],
   },
   {
-    title: 'Help customers until the work is finished',
-    description: 'Remind staff about open customer work. This does not send marketing.',
+    title: 'Staff',
+    description: '',
     rows: [
       {
         key: 'customer_followup_enabled',
-        label: 'Remind staff about unfinished work',
-        detail: 'The staff owner is reminded. The admin sees it when it becomes late.',
+        label: 'Unfinished requests',
+        detail: 'Reminds the person handling it. The office is told when it is late.',
       },
     ],
   },
   {
     title: 'Parents who have not opened their account',
-    description: 'They filled a form or were added by staff, but have never come in.',
+    description: '',
     rows: [
       {
         key: 'parent_invites_enabled',
         timing: 'parent_invites',
         label: 'Invite them by email',
-        detail: 'At most 15 parents each morning and 3 emails to one parent, days apart. After that, the office is asked to call.',
+        detail: 'At most 15 parents a morning, and 3 emails to one parent. Then the office is asked to call.',
       },
     ],
   },
   {
-    title: 'Following up families',
-    description: 'Helpful reminders for existing learners who have allowed them.',
+    title: 'Learners',
+    description: '',
     rows: [
       {
         key: 'retention_streaks_enabled',
         timing: 'streaks',
-        label: 'Learning streak reminders',
-        detail: 'Prompt opted-in students who have not completed learning activity today.',
+        label: 'Practice reminders',
+        detail: 'To learners who have not practised today. They can turn it off.',
       },
     ],
   },
   {
-    title: 'Marketing and prospect follow-up',
-    description: 'Only people who agreed to marketing receive it. The main switch controls every item below.',
+    title: 'New programmes and offers',
+    description: 'Only for people who said yes to them.',
     rows: [
       {
         key: 'marketing_enabled',
-        label: 'Main marketing switch',
-        detail: 'Stop or allow all automated nurture and scheduled newsletter publishing.',
+        label: 'All of these',
+        detail: 'Off stops everything in this box.',
       },
       {
         key: 'lead_nurture_enabled',
         timing: 'lead_nurture',
         label: 'Emails to interested families',
-        detail: 'Friendly monthly-paced emails about programmes (Summer School, Young Innovators, Teen Developers).',
+        detail: 'About once a month, on our programmes.',
       },
       {
         key: 'form_followup_enabled',
         timing: 'form_followup',
-        label: 'Form follow-up (WhatsApp)',
-        detail: 'Consent-aware WhatsApp check-ins at week 1 and week 3 — not daily.',
+        label: 'After a form is filled',
+        detail: 'A WhatsApp message after one week, and again after three.',
       },
       {
         key: 'newsletter_auto_publish_enabled',
-        label: 'Scheduled newsletter publishing',
-        detail: 'Publish only newsletters already prepared, targeted, and scheduled by staff.',
+        label: 'Newsletters set for later',
+        detail: 'Sends the ones staff wrote and gave a date.',
       },
     ],
   },
@@ -171,47 +171,13 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
 
   return (
     <div className="space-y-6">
-      {!embedded ? (
-        <header>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-primary">Administration</p>
-          <h1 className="text-2xl font-black text-foreground">Automatic work settings</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Choose what the office may do automatically. The external schedule can start a check, but it cannot bypass a
-            switch that is off.
-          </p>
-        </header>
-      ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <p className="text-sm text-muted-foreground">
-            Choose what the office may do automatically. A schedule cannot bypass a switch that is off.
-          </p>
-          <Link
-            href="/dashboard/finance?workspace=settings"
-            className="inline-flex min-h-11 touch-manipulation items-center rounded-xl border border-border px-4 py-2 text-sm font-bold"
-          >
-            Finance controls
-          </Link>
-        </div>
-      )}
+      {!embedded && <h1 className="text-xl font-bold text-foreground">Automatic messages</h1>}
 
       {channels && !channels.whatsappApiApproved ? (
-        <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
-          <h2 className="font-black text-foreground">
-            {channels.whatsappApiMode === 'review' ? 'WhatsApp Meta review mode' : 'WhatsApp API safely paused'}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {channels.whatsappApiMode === 'review'
-              ? 'Only phone numbers listed for Meta review can receive API test messages. Customer cron and outbox delivery remain paused.'
-              : 'Facebook/Meta approval is still pending. Automatic WhatsApp API sends are held safely; in-app work and approved email continue normally.'}
-          </p>
-          <a
-            href={channels.manualWhatsAppUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-3 inline-flex min-h-11 touch-manipulation items-center rounded-xl bg-emerald-700 px-4 py-2 text-sm font-black text-white"
-          >
-            Open manual WhatsApp: 08116600091
-          </a>
+        <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
+          <p className="font-bold">{channels.whatsappApiMode === 'review' ? 'WhatsApp is on trial' : 'WhatsApp cannot send by itself yet'}</p>
+          <p className="mt-1">{channels.whatsappApiMode === 'review' ? 'Only the test numbers get automatic WhatsApp messages.' : 'It waits for approval from Meta. Emails and messages in the app go as usual.'}</p>
+          <a href={channels.manualWhatsAppUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-emerald-700 px-4 font-semibold text-white">Open our WhatsApp</a>
         </section>
       ) : null}
 
@@ -222,13 +188,13 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
       ) : null}
       {loading ? (
         <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Loading controls...
+          Loading…
         </div>
       ) : null}
 
       {!loading && controls ? (
         <section className={`rounded-2xl border p-4 sm:p-5 ${controls.automatic_messages_enabled ? 'border-border bg-card' : 'border-rose-500/40 bg-rose-500/10'}`}>
-          <h2 className="font-black text-foreground">
+          <h2 className="font-bold text-foreground">
             {controls.automatic_messages_enabled ? 'Automatic messages are on' : 'All automatic messages are stopped'}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -276,14 +242,14 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
         controls &&
         GROUPS.map((group) => (
           <section key={group.title} className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <h2 className="font-black text-foreground">{group.title}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{group.description}</p>
+            <h2 className="font-bold text-foreground">{group.title}</h2>
+            {group.description && <p className="mt-1 text-sm text-muted-foreground">{group.description}</p>}
             <div className="mt-4 divide-y divide-border">
               {group.rows.map((row) => {
                 const { key: switchKey, timing } = row;
                 const on = switchKey ? controls[switchKey] : true;
                 const blockedByMarketing =
-                  group.title === 'Marketing and prospect follow-up' &&
+                  group.title === 'New programmes and offers' &&
                   switchKey !== 'marketing_enabled' &&
                   !controls.marketing_enabled;
                 return (
@@ -292,8 +258,9 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-foreground">{row.label}</p>
                       <p className="text-sm text-muted-foreground">{row.detail}</p>
-                      {on && blockedByMarketing ? <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200">Not running. Turn on the main marketing switch first.</p> : null}
+                      {on && blockedByMarketing ? <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200">Not running. Turn on “All of these” first.</p> : null}
                     </div>
+                    {!switchKey && <Link href="/dashboard/finance?workspace=settings" className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-3 text-sm font-semibold">Finance</Link>}
                     {switchKey && <button
                       type="button"
                       onClick={() => void save(switchKey, !controls[switchKey])}
@@ -303,7 +270,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
                       aria-label={row.label}
                       className={`min-h-11 min-w-20 shrink-0 touch-manipulation rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50 ${
                         on && !blockedByMarketing
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
                           : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >

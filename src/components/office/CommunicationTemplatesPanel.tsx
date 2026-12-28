@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { useOfficeOptional } from './OfficeContext';
 
 type Version = {
@@ -107,7 +108,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
       });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || 'Template action failed.');
-      setMessage(payload.action === 'test' ? 'Template test passed.' : 'Template saved successfully.');
+      setMessage(payload.action === 'test' ? 'This is how it will look.' : payload.action === 'approve' ? 'Saved. Messages now use these words.' : 'Saved.');
       if (payload.action === 'test') setPreview(json.rendered ?? null);
       await load();
       notify?.('settings');
@@ -162,35 +163,11 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
 
   return (
     <div className="space-y-6">
-      {!embedded ? (
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-primary">Administration</p>
-            <h1 className="text-2xl font-black">Communication template registry</h1>
-            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              One controlled source for message identity, who changed it, versions, testing, approval, delivery outcomes, and failed-message recovery.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => { if (!writing) setForm(EMPTY); setWriting(true); }}
-            className="min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
-          >
-            New template
-          </button>
-        </header>
-      ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">Review wording, who changed it, delivery results, and recover failed sends from one place.</p>
-          <button
-            type="button"
-            onClick={() => { if (!writing) setForm(EMPTY); setWriting(true); }}
-            className="min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
-          >
-            New template
-          </button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {!embedded && <h1 className="text-xl font-bold text-foreground">Wording of messages</h1>}
+        <p className="text-sm text-muted-foreground">The words of the messages the system sends.</p>
+        <button type="button" onClick={() => { if (!writing) setForm(EMPTY); setWriting(true); }} className={MAIN_BUTTON}>New wording</button>
+      </div>
 
       {error ? (
         <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400">
@@ -204,60 +181,38 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
         <section className="rounded-2xl border border-primary/30 bg-primary/5 p-5" aria-live="polite">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="font-black">Rendered test preview</h2>
-              <p className="mt-1 text-xs text-muted-foreground">Sample values replaced every declared variable. Review the human-facing wording before approval.</p>
+              {/* Rendered test preview */}
+              <h2 className="font-bold">How it will look</h2>
+              <p className="mt-1 text-xs text-muted-foreground">With made-up names. If it reads well, press “Use these words”.</p>
             </div>
-            <button type="button" onClick={() => setPreview(null)} className="min-h-10 text-xs font-black text-muted-foreground">Close</button>
+            <button type="button" onClick={() => setPreview(null)} className="min-h-10 text-xs font-bold text-muted-foreground">Close</button>
           </div>
-          {preview.subject ? <p className="mt-4 rounded-xl bg-background p-3 text-sm font-black">{preview.subject}</p> : null}
+          {preview.subject ? <p className="mt-4 rounded-xl bg-background p-3 text-sm font-bold">{preview.subject}</p> : null}
           <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl border border-border bg-background p-4 font-sans text-sm leading-relaxed text-foreground">{preview.body}</pre>
         </section>
       ) : null}
 
-      <section className={`rounded-2xl border p-5 ${pendingRecovery ? 'border-rose-500/30 bg-rose-500/5' : 'border-border bg-card'}`}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-black">Failed-message recovery</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {pendingRecovery
-                ? `${pendingRecovery} message${pendingRecovery === 1 ? '' : 's'} still need a person to retry or close them.`
-                : 'No failed messages are waiting. Delivery evidence for each template appears below.'}
-            </p>
-          </div>
-          <Link
-            href={recoveryHref}
-            className="inline-flex min-h-11 shrink-0 touch-manipulation items-center rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
-          >
-            Open recovery
-          </Link>
+      {pendingRecovery > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-foreground">
+          <p>{pendingRecovery} {pendingRecovery === 1 ? 'message' : 'messages'} did not go out.</p>
+          <Link href={recoveryHref} className={PLAIN_BUTTON}>Put them right</Link>
         </div>
-      </section>
+      )}
 
       {writing && (
       <section ref={formBox} className="scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-black">{form.templateId ? 'Create a new version' : 'Create a template'}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Use variables such as {'{{customer_name}}'}. Every variable must render before approval.
+            <h2 className="font-bold">{form.templateId ? `Change: ${form.name}` : 'New wording'}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              The system fills in words like {'{{customer_name}}'}. Keep them as they are.
             </p>
           </div>
           <button type="button" onClick={closeForm} className="min-h-11 touch-manipulation text-xs font-bold text-muted-foreground">
-              Cancel editing
+              Close
             </button>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {!form.templateId ? (
-              <label className="space-y-1">
-                <span className="text-xs font-bold">Template key</span>
-                <input
-                  value={form.templateKey}
-                  onChange={(e) => setForm({ ...form, templateKey: e.target.value })}
-                  placeholder="customer_case_receipt"
-                  className="min-h-11 w-full rounded-xl border border-border bg-background p-3 text-sm"
-                />
-              </label>
-          ) : null}
           <label className="space-y-1">
             <span className="text-xs font-bold">Name</span>
             <input
@@ -267,15 +222,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-bold">Category</span>
-            <input
-              value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-border bg-background p-3 text-sm"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-bold">Channel</span>
+            <span className="text-xs font-bold">Sent by</span>
             <select
               value={form.channel}
               disabled={!!form.templateId}
@@ -284,12 +231,12 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
             >
               <option value="email">Email</option>
               <option value="whatsapp">WhatsApp</option>
-              <option value="in_app">In-app</option>
+              <option value="in_app">In the app</option>
               <option value="sms">SMS</option>
             </select>
           </label>
           <label className="space-y-1 md:col-span-2">
-              <span className="text-xs font-bold">Description</span>
+              <span className="text-xs font-bold">What it is for</span>
               <input
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -305,7 +252,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
             />
           </label>
           <label className="space-y-1 md:col-span-2">
-            <span className="text-xs font-bold">Message body</span>
+            <span className="text-xs font-bold">Message</span>
             <textarea
               rows={7}
               value={form.body}
@@ -314,11 +261,10 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
             />
           </label>
           <label className="space-y-1 md:col-span-2">
-            <span className="text-xs font-bold">Change note</span>
+            <span className="text-xs font-bold">Why did you change it? (if you like)</span>
             <input
               value={form.changeNote}
               onChange={(e) => setForm({ ...form, changeNote: e.target.value })}
-              placeholder="What changed and why"
               className="min-h-11 w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </label>
@@ -327,9 +273,9 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
           type="button"
           disabled={saving === 'editor' || !form.body.trim() || (!form.templateId && !form.name.trim())}
           onClick={() => void saveVersion()}
-          className="mt-4 min-h-11 touch-manipulation rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground disabled:opacity-50"
+          className="mt-4 min-h-11 touch-manipulation rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-50"
         >
-          {saving === 'editor' ? 'Saving...' : form.templateId ? 'Save new version' : 'Create draft'}
+          {saving === 'editor' ? 'Saving…' : 'Save'}
         </button>
       </section>
 
@@ -338,15 +284,14 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
       <section className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="font-black">Message templates</h2>
-            <p className="text-xs text-muted-foreground">Test the wording first, then choose it for use.</p>
+            <h2 className="font-bold">All wording</h2>
           </div>
           <div className="grid gap-2 sm:grid-cols-[minmax(14rem,1fr)_auto]">
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               aria-label="Search message templates"
-              placeholder="Search name, key or channel"
+              placeholder="Find one"
               className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm"
             />
             <select
@@ -362,7 +307,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
           </div>
         </div>
         {loading && !templates.length ? (
-          <p className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">Loading templates...</p>
+          <p className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">Loading…</p>
         ) : (
           visibleTemplates.map((template) => {
             const latest = template.versions[0];
@@ -371,9 +316,9 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-black">{template.name}</h3>
+                      <h3 className="font-bold">{template.name}</h3>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-black uppercase ${
+                        className={`rounded-full border px-2 py-0.5 text-xs font-bold ${
                           template.status === 'approved'
                             ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                             : template.status === 'retired'
@@ -383,24 +328,20 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                       >
                         {{ draft: 'Not in use yet', approved: 'In use', retired: 'Stopped' }[template.status]}
                       </span>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold uppercase">{template.channel}</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold">{({ email: 'Email', whatsapp: 'WhatsApp', in_app: 'In the app', sms: 'SMS' } as Record<string, string>)[template.channel] ?? template.channel}</span>
                     </div>
-                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">{template.template_key}</p>
-                    <p className="mt-2 text-sm text-muted-foreground">{template.description || 'No description.'}</p>
+                    <p className="mt-2 text-sm text-muted-foreground">{template.description}</p>
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Filled in automatically: {template.required_variables?.length ? template.required_variables.join(', ') : 'none'}
+                      {template.required_variables?.length ? `The system fills in: ${template.required_variables.join(', ').replace(/_/g, ' ')}` : ''}
                     </p>
                     <p className="mt-2 text-xs text-muted-foreground">
-                      {template.createdByName ? `Created by ${template.createdByName}` : 'Creator not recorded'}
-                      {template.approvedByName ? ` · Approved by ${template.approvedByName}` : ''}
+                      {template.createdByName ? `Written by ${template.createdByName}` : ''}
+                      {template.approvedByName ? `${template.createdByName ? '. ' : ''}Chosen by ${template.approvedByName}` : ''}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Last 30 days: {template.delivery?.sent ?? 0} delivered
-                      {(template.delivery?.failed ?? 0) > 0 ? ` · ${template.delivery?.failed} failed` : ''}
-                      {(template.delivery?.suppressed ?? 0) > 0 ? ` · ${template.delivery?.suppressed} stopped by preference` : ''}
-                      {template.delivery?.lastAt
-                        ? ` · latest ${template.delivery.lastStatus} ${new Date(template.delivery.lastAt).toLocaleString()}`
-                        : ' · no delivery yet'}
+                      Last 30 days: {template.delivery?.sent ?? 0} sent
+                      {(template.delivery?.failed ?? 0) > 0 ? `, ${template.delivery?.failed} failed` : ''}
+                      {(template.delivery?.suppressed ?? 0) > 0 ? `, ${template.delivery?.suppressed} held back` : ''}
                     </p>
                     {template.delivery?.lastError ? (
                       <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{template.delivery.lastError}</p>
@@ -410,18 +351,18 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                     <button
                       type="button"
                       onClick={() => edit(template)}
-                      className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-black"
+                      className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-bold"
                     >
-                      Change wording
+                      Change
                     </button>
                     {latest ? (
                       <button
                         type="button"
                         disabled={saving === latest.id}
                         onClick={() => void request({ action: 'test', versionId: latest.id }, latest.id)}
-                        className="min-h-11 touch-manipulation rounded-lg border border-primary px-3 py-2 text-xs font-black text-primary disabled:opacity-50"
+                        className="min-h-11 touch-manipulation rounded-lg border border-primary px-3 py-2 text-xs font-bold text-primary disabled:opacity-50"
                       >
-                        Test and preview
+                        See it
                       </button>
                     ) : null}
                     {latest?.test_status === 'passed' && template.current_version_id !== latest.id ? (
@@ -429,17 +370,17 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         type="button"
                         disabled={saving === latest.id}
                         onClick={() => void request({ action: 'approve', versionId: latest.id }, latest.id)}
-                        className="min-h-11 touch-manipulation rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white disabled:opacity-50"
+                        className="min-h-11 touch-manipulation rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                       >
-                        Use this version
+                        Use these words
                       </button>
                     ) : null}
                     {(template.delivery?.failed ?? 0) > 0 ? (
                       <Link
                         href={recoveryHref}
-                        className="inline-flex min-h-11 touch-manipulation items-center rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-black text-rose-600 dark:text-rose-400"
+                        className="inline-flex min-h-11 touch-manipulation items-center rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400"
                       >
-                        Recover failed sends
+                        Put failed ones right
                       </Link>
                     ) : null}
                     {template.status !== 'retired' ? (
@@ -447,7 +388,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         type="button"
                         disabled={saving === template.id}
                         onClick={() => { if (confirm(`Stop using “${template.name}”? You can bring it back later.`)) void request({ action: 'retire', templateId: template.id }, template.id); }}
-                        className="min-h-11 touch-manipulation rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-black text-rose-600 dark:text-rose-400 disabled:opacity-50"
+                        className="min-h-11 touch-manipulation rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 disabled:opacity-50"
                       >
                         Stop using
                       </button>
@@ -456,7 +397,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         type="button"
                         disabled={saving === template.id}
                         onClick={() => void request({ action: 'restore', templateId: template.id }, template.id)}
-                        className="min-h-11 touch-manipulation rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-black text-emerald-700 dark:text-emerald-400 disabled:opacity-50"
+                        className="min-h-11 touch-manipulation rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400 disabled:opacity-50"
                       >
                         Use again
                       </button>
@@ -464,13 +405,13 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                   </div>
                 </div>
                 <details className="mt-3 border-t border-border">
-                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Earlier versions ({template.versions.length})</summary>
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Older wording ({template.versions.length})</summary>
                   <ul className="divide-y divide-border">
                     {template.versions.map((version) => (
                       <li key={version.id} className="py-2 text-sm">
                         <span className="font-semibold">Version {version.version_number}</span>
                         {template.current_version_id === version.id ? ' · in use' : ''}
-                        {version.test_status === 'passed' ? ' · test passed' : version.test_status === 'failed' ? ' · test failed' : ' · not tested'}
+                        {version.test_status === 'failed' ? ' · has a mistake' : ''}
                         <span className="block break-words text-muted-foreground">
                           {new Date(version.created_at).toLocaleDateString('en-GB')} · {version.createdByName || 'Writer not recorded'}{version.change_note ? ` · ${version.change_note}` : ''}
                         </span>
@@ -483,7 +424,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
           })
         )}
         {!loading && visibleTemplates.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">No templates match these filters.</p>
+          <p className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Nothing matches.</p>
         ) : null}
       </section>
     </div>

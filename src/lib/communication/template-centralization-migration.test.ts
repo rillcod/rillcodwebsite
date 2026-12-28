@@ -50,6 +50,6 @@ describe('communication template centralization', () => {
     expect(settingsPanel).not.toContain('.from("notification_templates")');
     expect(settingsPanel).not.toContain(".from('notification_templates')");
     expect(officePanel).toContain('/api/admin/communication-templates');
-    expect(officePanel).toContain('Failed-message recovery');
+    expect(officePanel).toContain('Put failed ones right');
   });
 });
