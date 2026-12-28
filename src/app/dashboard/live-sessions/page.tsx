@@ -9,7 +9,7 @@ import LiveClassPanel, { useClassQuestions } from '@/components/live-session/Liv
 import { buildClassTeachingHref } from '@/lib/curriculum/href';
 import { endLiveClass } from '@/lib/live-sessions/end-class';
 import { JOIN_EARLY_MS } from '@/lib/live-sessions/join-window';
-import { joinLiveNotes, parseLiveTeachingLink, splitLiveNotes } from '@/lib/live-sessions/teaching-delivery';
+import { joinLiveNotes, parseLiveTeachingLink, splitLiveNotes } from '@/lib/live-sessions/teaching-link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { motion, AnimatePresence } from 'framer-motion';

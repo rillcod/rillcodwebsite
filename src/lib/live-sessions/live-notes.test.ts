@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildClassTeachingHref, buildFlashcardsHref, buildLiveSessionHref } from '@/lib/curriculum/href';
-import { joinLiveNotes, parseLiveTeachingLink, splitLiveNotes } from './teaching-delivery';
+import { joinLiveNotes, parseLiveTeachingLink, splitLiveNotes } from './teaching-link';
 
 const href = buildLiveSessionHref({ title: 'Week 3: Lists', classId: 'c', courseId: 'k', schoolId: 's', lessonPlanId: 'plan', week: 3, session: 1 });
 const query = new URL(href, 'https://x.test').searchParams;

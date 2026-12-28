@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
 import { sendPushNotification } from '@/lib/push';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
-import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-delivery';
+import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-link';
 
 type Recipient = { id: string; email: string | null; full_name: string };
 type Audience = { program_id?: string | null; school_id?: string | null; notes?: string | null };

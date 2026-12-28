@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  parseLiveTeachingLink,
-  recordCompletedLiveTeaching,
-} from "./teaching-delivery";
+import { recordCompletedLiveTeaching } from "./teaching-delivery";
+import { parseLiveTeachingLink } from "./teaching-link";
 
 describe("live teaching links", () => {
   it("reads the workspace link and preserves meeting identity", () => {

@@ -3,7 +3,7 @@ import { withApiProxy, type ApiContext } from '@/lib/api-wrapper';
 import { AppError } from '@/lib/errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { canManageLiveSession, requireLiveSessionAccess } from '@/lib/live-sessions/authz';
-import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-delivery';
+import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-link';
 import { questionsFromCards } from '@/lib/live-sessions/class-questions';
 
 /** The lesson a live class is about, and questions the teacher can ask without typing. */
