@@ -6,9 +6,9 @@ import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
 import { fetchActionJson } from '@/lib/async-timeout';
 import { compressStudentImage } from '@/lib/files/compress-student-image';
-import { WHO_WORDS, whoPaidHtml, type PaperChoice } from '@/lib/finance/print-who-paid';
+import { hasPayments, WHO_WORDS, whoPaidHtml, type PaperChoice } from '@/lib/finance/print-who-paid';
 import { receiptPhotoUrl } from '@/lib/finance/receipt-photo';
-import { allPayers, mayRemind, MOST_REMINDERS, owes, reminderWords, sayPhone, REMIND_GAP, sayTo, share, totals, type HowPaid, type NotInClass, type Payer, type Payment, type WhoPaidData } from '@/lib/finance/who-paid';
+import { allPayers, gradeChoices, gradeWords, mayRemind, narrow, MOST_REMINDERS, owes, reminderWords, sayPhone, REMIND_GAP, sayTo, share, totals, type HowPaid, type NotInClass, type Payer, type Payment, type WhoPaidData } from '@/lib/finance/who-paid';
 import { riverWords } from '@/lib/finance/school-river';
 import { ScaledIframePreview } from '@/components/finance/ops/ScaledIframePreview';
 import { printHtml } from '@/lib/print/print-document';
@@ -148,20 +148,27 @@ export function PriceSheet({ data, change, onClose }: { data: WhoPaidData; chang
   );
 }
 
-export function PrintSheet({ data, role, about, start, whole, onClose }: { /** Only what is chosen on the page. */ data: WhoPaidData; role: string; /** The class or grade chosen, in words. */ about: string; start: PaperChoice['who']; /** The whole school, so the money can be shared. */ whole: boolean; onClose: () => void }) {
-  const [choice, setChoice] = useState<PaperChoice>({ who: start, classes: null, amounts: true, sharing: whole && role !== 'teacher', sign: whole, about, note: '', phones: role !== 'school' && start === 'paid' });
+export function PrintSheet({ data: every, role, about, start, whole: wholeSchool, onClose }: { /** Only what is chosen on the page. */ data: WhoPaidData; role: string; /** The class or grade chosen, in words. */ about: string; start: PaperChoice['who']; /** The whole school, so the money can be shared. */ whole: boolean; onClose: () => void }) {
+  const [grade, setGrade] = useState('');
+  const data = useMemo(() => (grade ? narrow(every, { grade }) : every), [every, grade]), whole = wholeSchool && !grade, grades = useMemo(() => gradeChoices(every), [every]);
+  const [choice, setChoice] = useState<PaperChoice>({ who: start, classes: null, amounts: true, sharing: wholeSchool && role !== 'teacher', sign: wholeSchool, about, note: '', phones: role !== 'school' && start === 'paid' });
   const keys = data.classes.map((c) => c.id ?? c.name);
   const flip = (key: string) => setChoice((v) => { const now = v.classes ?? keys, next = now.includes(key) ? now.filter((k) => k !== key) : [...now, key]; return { ...v, classes: next.length === keys.length ? null : next }; });
   const Tick = ({ on, name, onChange }: { on: boolean; name: string; onChange: () => void }) => <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-foreground"><input type="checkbox" checked={on} onChange={onChange} className="h-5 w-5 accent-primary" />{name}</label>;
-  const paper = useMemo(() => whoPaidHtml(data, choice, { logo: `${window.location.origin}/logo.png`, date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) }), [data, choice]);
+  const some = hasPayments(data, choice.who), status = choice.status ?? some, receipts = choice.receipts ?? some;
+  const paper = useMemo(() => whoPaidHtml(data, { ...choice, sharing: choice.sharing && whole, about: [about, grade && gradeWords(grade)].filter(Boolean).join(', ') }, { logo: `${window.location.origin}/logo.png`, date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) }), [data, choice, whole, about, grade]);
   const print = () => printHtml(paper);
   return (
-    <Sheet title="Print list" note={[data.schoolName, data.term.label, about].filter(Boolean).join(', ')} onClose={onClose} foot={<button type="button" className={`${MAIN_BUTTON} flex-1`} disabled={choice.classes?.length === 0} onClick={print}>Print or save as PDF</button>}>
+    <Sheet title="Print list" note={[data.schoolName, data.term.label, about, grade && gradeWords(grade)].filter(Boolean).join(', ')} onClose={onClose} foot={<button type="button" className={`${MAIN_BUTTON} flex-1`} disabled={choice.classes?.length === 0} onClick={print}>Print or save as PDF</button>}>
       <div className="space-y-4">
         <Label name="Who to list"><select value={choice.who} onChange={(e) => setChoice((v) => ({ ...v, who: e.target.value as PaperChoice['who'] }))} className={FIELD}>{Object.entries(WHO_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}</select></Label>
-        {keys.length > 1 && <fieldset><legend className="text-sm font-semibold text-foreground">Classes</legend>{data.classes.map((c) => { const key = c.id ?? c.name; return <Tick key={key} on={!choice.classes || choice.classes.includes(key)} name={shortClass(c.name)} onChange={() => flip(key)} />; })}</fieldset>}
+        {grades.length > 1 && <Label name="Class in school"><select value={grade} onChange={(e) => { const to = e.target.value; setGrade(to); setChoice((v) => ({ ...v, classes: null, oneList: !!to })); }} className={FIELD}><option value="">Every class</option>{grades.map((g) => <option key={g.value} value={g.value}>{g.name}</option>)}</select></Label>}
+        {keys.length > 1 && <fieldset><legend className="text-sm font-semibold text-foreground">Rillcod classes</legend>{data.classes.map((c) => { const key = c.id ?? c.name; return <Tick key={key} on={!choice.classes || choice.classes.includes(key)} name={shortClass(c.name)} onChange={() => flip(key)} />; })}</fieldset>}
         <fieldset><legend className="text-sm font-semibold text-foreground">Show</legend>
-          <Tick on={choice.amounts} name="How much each one paid" onChange={() => setChoice((v) => ({ ...v, amounts: !v.amounts }))} />
+          <Tick on={!!choice.oneList} name="One list, in order of class" onChange={() => setChoice((v) => ({ ...v, oneList: !v.oneList }))} />
+          <Tick on={status} name="Status (paid, part, not yet)" onChange={() => setChoice((v) => ({ ...v, status: !status }))} />
+          <Tick on={receipts} name="Receipt and date" onChange={() => setChoice((v) => ({ ...v, receipts: !receipts }))} />
+          <Tick on={choice.amounts} name={choice.who === 'unpaid' ? 'How much each one has to pay' : 'How much each one paid'} onChange={() => setChoice((v) => ({ ...v, amounts: !v.amounts }))} />
           {data.classes.some((c) => c.people.some((p) => p.reach?.tel)) && <Tick on={!!choice.phones} name="Parents' phone numbers" onChange={() => setChoice((v) => ({ ...v, phones: !v.phones }))} />}
           {whole && !choice.classes && <Tick on={choice.sharing} name="How the money is shared" onChange={() => setChoice((v) => ({ ...v, sharing: !v.sharing }))} />}
           <Tick on={choice.sign} name="Places to sign" onChange={() => setChoice((v) => ({ ...v, sign: !v.sign }))} />

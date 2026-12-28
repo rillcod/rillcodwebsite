@@ -14,7 +14,7 @@ import { SINGLE_GRADES } from '@/lib/classes/naming';
 import { GradeSelect } from '@/components/classes/GradeSelect';
 import { extractParentGrade } from '@/lib/billing/class-grouping';
 import { PaidTable, saveExcel, UnpaidTable } from './PaidTable';
-import { asksUs, claimIsFull, gradesOf, lastReminded, mayRemind, narrow, owes, sayPhone, totals, type NotInClass, type Payer, type Payment, type WhoPaidData } from '@/lib/finance/who-paid';
+import { asksUs, claimIsFull, gradeChoices, gradeWords, lastReminded, mayRemind, narrow, owes, sayPhone, totals, type NotInClass, type Payer, type Payment, type WhoPaidData } from '@/lib/finance/who-paid';
 import { flushFinanceWorkspace, hydrateFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { classParentsHref } from '@/lib/parents/class-parents';
 import { shortClass } from '@/lib/timetable/class-times';
@@ -146,8 +146,8 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
   const people = view.classes.flatMap((c) => c.people), owing = people.filter((p) => p.state === 'none' || p.state === 'part');
   const reachable = owing.filter((p) => owes(p) && (mayRemind(p.reach, 'email', today) || mayRemind(p.reach, 'whatsapp', today))), claims = people.filter(asksUs), payers = sums.learners - sums.free;
   const questions = view.notInClass.filter((n) => n.maybe && (!onlyMine || people.some((p) => p.id === n.maybe!.id))), loose = (klass || grade ? view : data).notInClass.filter((n) => !n.maybe);
-  const narrowed = onlyMine || !!klass || !!grade, grades = gradesOf(klass ? narrow(scope, { klass }) : scope);
-  const chosen = [klass && shortClass(scope.classes.find((c) => (c.id ?? c.name) === klass)?.name ?? ''), grade === 'none' ? 'no class given' : grade].filter(Boolean).join(', ') || (onlyMine ? 'My classes' : '');
+  const narrowed = onlyMine || !!klass || !!grade, grades = gradeChoices(klass ? narrow(scope, { klass }) : scope);
+  const chosen = [klass && shortClass(scope.classes.find((c) => (c.id ?? c.name) === klass)?.name ?? ''), grade && gradeWords(grade)].filter(Boolean).join(', ') || (onlyMine ? 'My classes' : '');
   const clear = () => { setKlass(''); setGrade(''); setUndo(null); };
   const giveGrade = async (list: Payer[], to?: string) => {
     setMarking(list[0].id); setError(''); setUndo(null);
@@ -281,7 +281,7 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false }: { schoolI
         <div className="grid grid-cols-2 gap-3 lg:flex">
           <input type="search" aria-label="Find a learner, receipt or phone" placeholder="Find a learner, receipt or phone" value={find} onChange={(e) => setFind(e.target.value)} className={`${FIELD} col-span-2 lg:flex-1`} />
           {scope.classes.length > 1 && <select aria-label="Rillcod class" value={klass} onChange={(e) => { setKlass(e.target.value); setGrade(''); }} className={`${FIELD} lg:w-60`}><option value="">All Rillcod classes</option>{scope.classes.map((c) => <option key={c.id ?? c.name} value={c.id ?? c.name}>{shortClass(c.name)}</option>)}</select>}
-          {grades.length > 1 && <select aria-label="Class in school" value={grade} onChange={(e) => setGrade(e.target.value)} className={`${FIELD} lg:w-52`}><option value="">JSS 1, JSS 2, all</option>{grades.map((g) => <option key={g} value={g}>{g === 'none' ? 'No class given' : g}</option>)}</select>}
+          {grades.length > 1 && <select aria-label="Class in school" value={grade} onChange={(e) => setGrade(e.target.value)} className={`${FIELD} lg:w-52`}><option value="">JSS 1, JSS 2, all</option>{grades.map((g) => <option key={g.value} value={g.value}>{g.name}</option>)}</select>}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 text-foreground">
           <p className="text-muted-foreground"><b className="tabular-nums text-foreground">{classes.reduce((n, c) => n + c.shown.length, 0)}</b> {show === 'unpaid' ? 'not yet paid' : show === 'paid' ? 'paid' : 'learners'}{chosen && `, ${chosen}`}</p>

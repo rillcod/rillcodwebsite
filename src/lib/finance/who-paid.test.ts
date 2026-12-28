@@ -4,7 +4,7 @@ import { whoPaidHtml } from './print-who-paid';
 import { isReceiptPhoto, receiptPhotoKey, schoolOfPhoto } from './receipt-photo';
 import { markWithFees, putPayment } from './record-payment';
 import { feeLink, readFeeLink, phoneLink, readPhoneLink } from '@/lib/practice/link';
-import { allPayers, asksUs, claimIsFull, docReceipts, docsIntoList, feeFor, gradesOf, narrow, sayTo, lineUp, mayRemind, owes, proofOf, reminderWords, share, totals, watched, whoIsIt, type ListRow, type Member, type PriceTerms, type WhoPaidData } from './who-paid';
+import { allPayers, asksUs, claimIsFull, docReceipts, docsIntoList, feeFor, gradeChoices, gradesOf, narrow, sayTo, lineUp, mayRemind, owes, proofOf, reminderWords, share, totals, watched, whoIsIt, type ListRow, type Member, type PriceTerms, type WhoPaidData } from './who-paid';
 
 vi.mock('server-only', () => ({}));
 const terms: PriceTerms = { how: 'receipt', fee: 20000, classPrices: { 'JSS 2': '15000' }, people: {}, keep: 0, pct: 70, online: false };
@@ -103,6 +103,15 @@ describe('reminders and paper', () => {
     const some = whoPaidHtml(d, { who: 'unpaid', classes: null, amounts: false, sharing: false, sign: false, note: '' }, { logo: '', date: '' });
     expect(some).not.toContain('Ada Obi');
     expect(some).not.toContain('To send to Rillcod');
+    // Nobody on this list paid, so there is no status, receipt or date unless it is asked for.
+    for (const word of ['Status', 'Receipt and date', 'Not yet</td>']) expect(some).not.toContain(word);
+    const less = { classes: null, sharing: false, sign: false, note: '' };
+    expect(whoPaidHtml(d, { ...less, who: 'unpaid', amounts: false, status: true, receipts: true }, { logo: '', date: '' })).toContain('Status');
+    const due = whoPaidHtml(d, { ...less, who: 'unpaid', amounts: true }, { logo: '', date: '' });
+    for (const word of ['To pay', 'Total to pay', '₦20,000']) expect(due).toContain(word);
+    const one = whoPaidHtml(d, { ...less, who: 'unpaid', amounts: true, oneList: true, about: 'Secondary' }, { logo: '', date: '' });
+    expect(one.match(/<section class="class">/g)).toHaveLength(1);
+    expect(one).toContain('<span>Secondary');
   });
 
   it('waits for a person when a family says it paid, and never reminds that family meanwhile', () => {
@@ -162,6 +171,9 @@ describe('each term and each class by itself', () => {
     expect(totals(narrow(data, { mine: true }))).toMatchObject({ learners: 4, paid: 0, received: 0 });
     expect(totals(narrow(data, { klass: 'c2' }))).toMatchObject({ learners: 1, paid: 1, received: 20000 });
     expect(gradesOf(data)).toEqual(['Basic 4', 'JSS 1', 'JSS 2']);
+    expect(gradeChoices(data).map((g) => g.name)).toEqual(['Primary', 'Secondary', 'Basic 4', 'JSS 1', 'JSS 2']);
+    expect(gradesOf(narrow(data, { grade: 'secondary' }))).toEqual(['JSS 1', 'JSS 2']);
+    expect(gradesOf(narrow(data, { grade: 'primary' }))).toEqual(['Basic 4']);
     expect(narrow(data, { grade: 'JSS 2' }).classes.flatMap((c) => c.people.map((p) => p.name))).toEqual(['Bola Ade']);
   });
   it('tells a family its own child, class and what was seen', () => {

@@ -196,13 +196,31 @@ export function lineUp(input: {
 }
 
 /** The same page for fewer learners: my classes, one class, or one grade. Every number is then about them only. */
+/** A whole part of the school can be chosen as well as one class. */
+export const SECTIONS = { primary: 'Primary', secondary: 'Secondary', jss: 'JSS', sss: 'SSS' } as const;
+export const gradeWords = (grade: string) => (grade === 'none' ? 'No class given' : SECTIONS[grade as keyof typeof SECTIONS] ?? grade);
+function inGrade(label: string | null | undefined, want: string): boolean {
+  if (want === 'none') return !label;
+  if (!(want in SECTIONS)) return !!label && extractParentGrade(label) === want;
+  if (!label) return false;
+  const part = classifyBillingSection(label);
+  return want === 'primary' ? part === 'primary' : want === 'secondary' ? part !== 'primary' : part === (want === 'jss' ? 'junior_secondary' : 'senior_secondary');
+}
+
 export function narrow<T extends WhoPaid>(data: T, want: { mine?: boolean; klass?: string; grade?: string }): T {
-  const fits = (p: Payer) => !want.grade || (want.grade === 'none' ? !p.grade : extractParentGrade(p.grade) === want.grade);
+  const fits = (p: Payer) => !want.grade || inGrade(p.grade, want.grade);
   const classes = data.classes.filter((c) => (!want.mine || c.mine) && (!want.klass || (c.id ?? c.name) === want.klass)).map((c) => ({ ...c, people: c.people.filter(fits) })).filter((c) => c.people.length);
   const open = new Set(data.classes.filter((c) => c.mine).map((c) => c.id)), here = new Set(classes.flatMap((c) => c.people.map((p) => p.id)));
-  return { ...data, classes, waiting: data.waiting.filter((p) => fits(p) && (!want.mine || open.has(p.classId)) && (!want.klass || (p.classId ?? p.className) === want.klass)), notInClass: want.mine || want.klass || want.grade ? data.notInClass.filter((n) => n.maybe && here.has(n.maybe.id)) : data.notInClass };
+  return { ...data, classes, waiting: data.waiting.filter((p) => fits(p) && (!want.mine || open.has(p.classId)) && (!want.klass || (p.classId ?? p.className) === want.klass)), notInClass: want.mine || want.klass || want.grade ? data.notInClass.filter((n) => (n.maybe ? here.has(n.maybe.id) : !want.mine && !want.klass && inGrade(n.classLabel, want.grade ?? ''))) : data.notInClass };
 }
 export const gradesOf = (data: Pick<WhoPaid, 'classes'>) => [...new Set(data.classes.flatMap((c) => c.people.map((p) => (p.grade ? extractParentGrade(p.grade) : 'none'))))].sort((a, b) => (a === 'none' ? 999 : collectionGradeRank(a)) - (b === 'none' ? 999 : collectionGradeRank(b)));
+
+/** What the class filter offers: the parts of the school first when there is more than one, then each class. */
+export function gradeChoices(data: Pick<WhoPaid, 'classes'>): Array<{ value: string; name: string }> {
+  const grades = gradesOf(data), has = (part: string) => grades.some((g) => g !== 'none' && inGrade(g, part));
+  const parts = [...(has('primary') && has('secondary') ? ['primary', 'secondary'] : []), ...(has('jss') && has('sss') ? ['jss', 'sss'] : [])];
+  return [...parts, ...grades].map((value) => ({ value, name: gradeWords(value) }));
+}
 
 /** Money received, shared the way the settlement papers share it: facilities first, then the percentage. */
 export function share(payments: ReadonlyArray<number>, terms: PriceTerms): { payers: number; received: number; facilities: number; rillcod: number; school: number } {
