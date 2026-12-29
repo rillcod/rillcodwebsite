@@ -4,6 +4,7 @@ import { stillInside } from '@/lib/classes/still-inside';
 import { loadContacts } from '@/lib/finance/reach';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { groupLinkFrom } from '@/lib/whatsapp/group-link';
+import type { SchoolLine } from './school-lines';
 import { buildContacts, classCodes, cleanSchoolCode, contactState, schoolCodes, sharedGrades, type ContactState, type PhoneContact, type SavedContact } from './phone-contacts';
 
 export type PhoneBook = {
@@ -17,15 +18,17 @@ export type PhoneBook = {
   asked: Array<{ id: string; child: string; parent: string; phone: string; learnerId: string | null; learner: string | null; has: string | null }>;
   learners: Array<{ id: string; name: string }>;
   schools: Array<{ id: string; name: string; code: string }>;
-  missing: Array<{ learner: string; classId: string }>;
+  missing: Array<{ id: string; learner: string; classId: string }>;
   gone: Array<{ phone: string; name: string }>;
+  /** Asked for on the page of groups only: every school this person may work on as a whole. */
+  lines?: SchoolLine[];
 };
 export type Place = { id: string; kind: 'class' | 'school'; name: string; code: string; group: string | null; groupId: string | null; inGroup: string[]; join: string | null };
 type Me = { id: string; role: string; school_id: string | null };
 const must = <T,>(result: { data: T; error: any }): T => { if (result.error) throw new Error(result.error.message); return result.data; };
 
 /** The parents of the classes this person works with: one class, one school, or all of them. */
-export async function loadPhoneContacts(db: any, me: Me, want: { classId?: string | null; schoolId?: string | null }): Promise<PhoneBook> {
+export async function loadPhoneContacts(db: any, me: Me, want: { classId?: string | null; schoolId?: string | null; lines?: boolean }): Promise<PhoneBook> {
   const [everyClass, everySchool, allowed] = await Promise.all([
     allRows<any>(db.from('classes').select('id, name, school_id, teacher_id').eq('status', 'active').order('id')).then(must) as Promise<any[]>,
     allRows<any>(db.from('schools').select('id, name, short_code, is_deleted').order('id')).then(must) as Promise<any[]>,
@@ -67,7 +70,7 @@ export async function loadPhoneContacts(db: any, me: Me, want: { classId?: strin
   const missing: PhoneBook['missing'] = [];
   const rows = mine.flatMap((c) => [...members.get(c.id)!].map((learnerId) => {
     const own = parents.get(learnerId) ?? [], learner = names.get(learnerId) || 'Learner';
-    if (!own.some((p) => p.phone)) missing.push({ learner, classId: c.id });
+    if (!own.some((p) => p.phone)) missing.push({ id: learnerId, learner, classId: c.id });
     return { learnerId, learner, grade: grades.get(learnerId), schoolId: c.school_id as string | null, classId: c.id as string, parents: own };
   }));
   const contacts = buildContacts(rows, codes, rooms, sharedGrades(everyClass, rooms));
@@ -80,6 +83,36 @@ export async function loadPhoneContacts(db: any, me: Me, want: { classId?: strin
   const saved = new Map(saves.map((s) => [s.phone, s]));
   const notThere = new Set(away.map((r) => r.phone)), asked = new Set(quiet.map((r) => String(r.phone_number).replace(/\D/g, '')));
   const now = new Set(contacts.map((c) => c.phone));
+
+  async function schoolLines(): Promise<SchoolLine[]> {
+    const open = inUse.filter((s) => mine.some((c) => c.school_id === s.id) && (me.role === 'admin' || me.role === 'school' || allowed.has(s.id)));
+    // A teacher's list holds only their own classes, but the group is for the whole school. So each school is read whole.
+    if (me.role === 'teacher') {
+      return Promise.all(open.map(async (s) => {
+        const book = await loadPhoneContacts(db, me, { schoolId: s.id }), without = new Set(book.missing.map((m) => m.id)), there = new Set(book.contacts.map((c) => c.phone));
+        return { id: s.id, name: s.name, code: codes.get(s.id)!, learners: book.learners.length, reached: book.learners.length - without.size, parents: there.size, inNow: book.place?.inGroup.filter((p) => there.has(p)).length ?? 0, group: !!book.place?.group, join: book.place?.join ?? null, asked: book.asked.length };
+      }));
+    }
+    const schoolIds = open.map((s) => s.id as string), schoolOf = new Map(everyClass.map((c) => [c.id as string, c.school_id as string | null]));
+    const [groupsOf, inside, links] = await Promise.all([
+      fetchRowsByIds<any>(schoolIds, (some) => db.from('whatsapp_groups').select('school_id, link').eq('status', 'active').is('class_id', null).eq('group_type', 'parents').in('school_id', some)).then(must),
+      fetchRowsByIds<any>(schoolIds, (some) => allRows<any>(db.from('whatsapp_group_people').select('place_id, phone').in('place_id', some).order('place_id'), 1000, 'phone') as any).then(must),
+      allRows<any>(db.from('join_links').select('code, school_id, class_id').order('code'), 1000, 'code').then(must) as Promise<any[]>,
+    ]);
+    const waiting = must(await allRows<any>(db.from('join_answers').select('id, code').eq('status', 'waiting').order('id'))) as any[];
+    // An answer on a class's own link is waited for by its school too.
+    const linkSchool = new Map(links.map((l) => [l.code as string, (l.school_id ?? schoolOf.get(l.class_id) ?? null) as string | null]));
+    return open.map((s) => {
+      const there = new Set(contacts.filter((c) => c.classIds.some((id) => schoolOf.get(id) === s.id)).map((c) => c.phone));
+      const own = rows.filter((r) => r.schoolId === s.id);
+      return {
+        id: s.id, name: s.name, code: codes.get(s.id)!, learners: new Set(own.map((r) => r.learnerId)).size,
+        reached: new Set(own.filter((r) => r.parents.some((p) => p.phone)).map((r) => r.learnerId)).size,
+        parents: there.size, inNow: inside.filter((p) => p.place_id === s.id && there.has(p.phone)).length, group: groupsOf.some((g) => g.school_id === s.id && !!groupLinkFrom(g.link)),
+        join: links.find((l) => l.school_id === s.id)?.code ?? null, asked: waiting.filter((a) => linkSchool.get(a.code) === s.id).length,
+      };
+    });
+  }
 
   const oneClass = want.classId ? mine[0] : null, schoolId = (oneClass?.school_id ?? want.schoolId ?? null) as string | null;
   // A whole school's group is only for somebody who sees the whole school. Otherwise other teachers' parents would look like strangers.
@@ -94,7 +127,9 @@ export async function loadPhoneContacts(db: any, me: Me, want: { classId?: strin
   const people = (id: string | null) => inside.filter((p) => p.place_id === id).map((p) => p.phone as string);
   const schoolLink = groupLinkFrom(schoolGroup[0]?.link);
   const answers = link ? must(await allRows<any>(db.from('join_answers').select('id, child_name, parent_name, phone, learner_id').eq('code', link.code).eq('status', 'waiting').order('created_at').order('id'))) as any[] : [];
+  const lines = want.lines && !placeId ? await schoolLines() : undefined;
   return {
+    ...(lines && { lines }),
     place: placeId ? {
       id: placeId, kind: oneClass ? 'class' : 'school', name: oneClass?.name ?? schoolName.get(placeId) ?? '', join: link?.code ?? null,
       code: oneClass ? [codes.get(schoolId ?? '') ?? 'RIL', rooms.get(placeId)].join(' ') : codes.get(placeId) ?? 'RIL',

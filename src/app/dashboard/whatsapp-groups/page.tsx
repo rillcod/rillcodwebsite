@@ -4,11 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { WriteToGroups } from '@/components/messages/WriteToGroups';
-import { WholeSchool } from '@/components/parents/ClassGroup';
+import { WriteToday } from '@/components/parents/FamilyProfile';
+import { joinUrl, plain, WholeSchool } from '@/components/parents/ClassGroup';
 import { NumbersToJoin } from '@/components/parents/NumbersToJoin';
-import { PhoneContacts } from '@/components/parents/PhoneContacts';
+import { call as ask, PhoneContacts, useBook } from '@/components/parents/PhoneContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
+import { groupName } from '@/lib/parents/class-group';
+import { nextForSchool, orderSchools, wallNotices, type SchoolLine } from '@/lib/parents/school-lines';
+import { printHtml } from '@/lib/print/print-document';
 import { groupLinkFrom } from '@/lib/whatsapp/group-link';
 
 type Group = {
@@ -40,6 +44,7 @@ async function call(url: string, init?: RequestInit) {
 export default function WhatsAppGroupsPage() {
   const office = useOfficeOptional();
   const redirecting = useOfficeAdminRedirect({ workspace: 'inbox', section: 'groups' });
+  const parents = useBook({ lines: true });
   const [groups, setGroups] = useState<Group[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [me, setMe] = useState<{ role: string; id: string }>({ role: '', id: '' });
@@ -66,6 +71,7 @@ export default function WhatsAppGroupsPage() {
 
   const changed = (text: string) => { setNote(text); setEditing(null); office?.notifyOfficeChange('inbox'); void load(); };
   const canAdd = me.role === 'admin' || me.role === 'teacher';
+  const lines = orderSchools((parents.book?.lines ?? []).filter((s) => s.learners > 0));
 
   const { bySchool, others, away, missing, schoolList } = useMemo(() => {
     const words = search.trim().toLowerCase();
@@ -124,13 +130,15 @@ export default function WhatsAppGroupsPage() {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-3xl space-y-4 p-4">
           <div>
-            <h1 className="text-xl font-bold">Parents&apos; WhatsApp groups</h1>
-            <p className="mt-1 text-sm text-muted-foreground">One group for each school is enough. Choose the school and make it here.</p>
+            <h1 className="text-xl font-bold">Parents and groups</h1>
+            <p className="mt-1 text-sm text-muted-foreground">One group for each school is enough. Open a school to see its next step.</p>
           </div>
           {note && <p role="status" className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">{note}</p>}
           {problem && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm"><span>{problem}</span><button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button></div>}
+          {canAdd && <WriteToday />}
           <NumbersToJoin />
-          <PhoneContacts />
+          {canAdd && lines.length > 0 && <Reach lines={lines} onMade={parents.load} />}
+          <PhoneContacts data={parents} />
           {(schoolList.length > 1 || classes.length + groups.length > 8) && (
             <div className="grid gap-2 sm:grid-cols-2">
               {schoolList.length > 1 && <select aria-label="School" className={FIELD} value={school} onChange={(event) => { setSchool(event.target.value); setPicked([]); }}><option value="">All schools</option>{schoolList.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
@@ -139,7 +147,9 @@ export default function WhatsAppGroupsPage() {
           )}
           {loading && !groups.length && !classes.length ? <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : !problem && (
             <>
-              {canAdd && schoolList.filter(([id, name]) => (!school || id === school) && (!search.trim() || name.toLowerCase().includes(search.trim().toLowerCase()))).map(([id, name]) => <SchoolGroup key={id} id={id} name={name} open={schoolList.length === 1 || id === school} />)}
+              {canAdd && lines.length > 0 && <h2 className="pt-2 text-sm font-bold">Schools</h2>}
+              {canAdd && !parents.book && !parents.problem && <p className="text-sm text-muted-foreground">Counting the parents of each school…</p>}
+              {canAdd && lines.filter((s) => (!school || s.id === school) && (!search.trim() || s.name.toLowerCase().includes(search.trim().toLowerCase()))).map((s) => <SchoolGroup key={s.id} s={s} open={lines.length === 1 || s.id === school} onClosed={parents.load} />)}
               {missing > 0 && canAdd && bySchool.length > 0 && <h2 className="pt-2 text-sm font-bold">Classes with a group of their own</h2>}
               {bySchool.map(([name, rows]) => (
                 <section key={name} className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -185,14 +195,61 @@ export default function WhatsAppGroupsPage() {
   );
 }
 
-/** The list of a school is read only when somebody opens it. */
-function SchoolGroup({ id, name, open }: { id: string; name: string; open: boolean }) {
+/** Children with a parent's number and without, drawn to size and written beside it. */
+function ReachBar({ of, reached }: { of: number; reached: number }) {
+  return (
+    <span className="block">
+      <span aria-hidden className="flex h-2.5 gap-0.5 overflow-hidden rounded bg-muted">{reached > 0 && <span className="bg-emerald-600" style={{ flexGrow: reached }} />}{of > reached && <span className="bg-amber-500" style={{ flexGrow: of - reached }} />}</span>
+      <span className="mt-1 block text-sm font-normal text-foreground">{reached.toLocaleString()} of {of.toLocaleString()} children have a parent’s number</span>
+    </span>
+  );
+}
+
+/** All schools together, and one print of a notice for each. */
+function Reach({ lines, onMade }: { lines: SchoolLine[]; onMade: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const sum = (key: 'learners' | 'reached') => lines.reduce((total, s) => total + s[key], 0);
+  const waiting = lines.filter((s) => s.asked > 0).length, made = lines.filter((s) => s.group).length;
+  const print = async () => {
+    // Opened on the tap itself, so the phone allows it while the codes are drawn.
+    const win = window.open('', '_blank');
+    setBusy(true); setProblem('');
+    try {
+      const { codes } = await ask('/api/parents/phone-contacts', { do: 'links' }) as { codes: Record<string, string> };
+      const draw = (await import('qrcode')).default;
+      const list = await Promise.all([...lines].sort((a, b) => a.name.localeCompare(b.name)).filter((s) => codes[s.id]).map(async (s) => ({ name: groupName(s.name), square: await draw.toDataURL(joinUrl(codes[s.id]), { margin: 2, width: 720 }), address: plain(joinUrl(codes[s.id])), kind: 'school' as const })));
+      printHtml(wallNotices(list, `${window.location.origin}/logo.png`), { win });
+      await onMade();
+    } catch (cause) { win?.close(); setProblem(cause instanceof Error ? cause.message : 'The notices were not made. Please try again.'); } finally { setBusy(false); }
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-border bg-card p-3">
+      <h2 className="text-sm font-bold">Parents we can reach</h2>
+      <ReachBar of={sum('learners')} reached={sum('reached')} />
+      <p className="text-sm text-muted-foreground">{made} of {lines.length} {lines.length === 1 ? 'school has' : 'schools have'} a parents’ group.{waiting ? ` Parents are waiting for your yes in ${waiting} ${waiting === 1 ? 'school' : 'schools'}.` : ''}</p>
+      <div><button type="button" disabled={busy} className={MAIN_BUTTON} onClick={() => void print()}>{busy ? 'Making them…' : lines.length === 1 ? 'Print a notice for the school' : `Print a notice for each of the ${lines.length} schools`}</button>
+        <p className="mt-1 text-sm text-muted-foreground">One page for each school, with its own code to scan. Parents type their number themselves, and you say yes.</p></div>
+      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+    </section>
+  );
+}
+
+/** One school: how it stands and what is next. Its list is read only when somebody opens it. */
+function SchoolGroup({ s, open, onClosed }: { s: SchoolLine; open: boolean; onClosed: () => Promise<void> }) {
   const [on, setOn] = useState(false);
-  const showing = on || open;
+  const showing = on || open, step = nextForSchool(s);
   return (
     <section className="rounded-2xl border border-border bg-card">
-      <h2><button type="button" aria-expanded={showing} disabled={open} onClick={() => setOn(!on)} className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm font-bold"><span className="min-w-0 break-words">{name}</span>{!open && <span className="shrink-0 font-semibold text-primary">{on ? 'Close' : 'Open'}</span>}</button></h2>
-      {showing && <div className="px-3 pb-1"><WholeSchool schoolId={id} name={name} /></div>}
+      <h3><button type="button" aria-expanded={showing} disabled={open} onClick={() => { if (on) void onClosed(); setOn(!on); }} className="flex min-h-12 w-full items-start justify-between gap-3 p-3 text-left text-sm">
+        <span className="min-w-0 flex-1 space-y-1.5">
+          <span className="block break-words font-bold">{s.name}</span>
+          <ReachBar of={s.learners} reached={s.reached} />
+          <span className={`block font-semibold ${step.key === 'yes' ? 'text-amber-800 dark:text-amber-300' : step.key === 'done' ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground'}`}>{step.key === 'done' ? '' : 'Next: '}{step.says}</span>
+        </span>
+        {!open && <span className="shrink-0 font-semibold text-primary">{on ? 'Close' : 'Open'}</span>}
+      </button></h3>
+      {showing && <div className="px-3 pb-1"><WholeSchool schoolId={s.id} name={s.name} /></div>}
     </section>
   );
 }

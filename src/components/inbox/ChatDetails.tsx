@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FamilyProfile } from '@/components/parents/FamilyProfile';
 import { PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
 import type { InboxChat } from '@/lib/inbox/types';
+import { chatPhone } from '@/lib/inbox/types';
 import { ask, chatUrl, FIELD, whatsAppLink, words } from './parts';
 
 /** `datetime-local` works in the reader's own clock, not in world time. */
@@ -18,6 +20,7 @@ export function ChatDetails({ chat, role, meId, onEmail, onClose, onChange, onDe
   const [people, setPeople] = useState<Array<{ id: string; name: string }>>([]);
   const [due, setDue] = useState('');
   const [urgent, setUrgent] = useState(false);
+  const [about, setAbout] = useState(false);
   const [name, setName] = useState(chat.name);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,6 +53,8 @@ export function ChatDetails({ chat, role, meId, onEmail, onClose, onChange, onDe
           {chat.email && <button type="button" onClick={onEmail} className={PLAIN_BUTTON}>Email</button>}
         </div>
       )}
+      {(role === 'admin' || role === 'teacher') && ['parent', 'external'].includes(chat.role) && chatPhone(chat.phone) && <button type="button" onClick={() => setAbout(true)} className={PLAIN_BUTTON}>About this family</button>}
+      {about && <FamilyProfile phone={chatPhone(chat.phone)!} onClose={() => setAbout(false)} />}
       {officeWork && !chat.person_id && (
         <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void run(() => ask('/api/inbox/contact', 'PATCH', { conversation_id: chat.id, full_name: name }), 'Name saved.'); }}>
           <label htmlFor="chat-name" className="font-semibold">Name for this number</label>

@@ -9,13 +9,14 @@ import { groupName, groupState } from '@/lib/parents/class-group';
 import type { Place } from '@/lib/parents/load-phone-contacts';
 import { isApplePhone } from '@/lib/parents/send-to-phone';
 import { printHtml } from '@/lib/print/print-document';
+import { bagNotes, wallNotices } from '@/lib/parents/school-lines';
 import { groupLinkFrom } from '@/lib/whatsapp/group-link';
 import { call, CheckPhone, NamesPreview, PhoneSquare, useOnPhone, ContactList, FIELD, many, said, useBook, type Contact } from './PhoneContacts';
 
 const API = '/api/parents/phone-contacts';
 const shown = (phone: string) => (phone.startsWith('234') ? `0${phone.slice(3)}` : `+${phone}`);
-const joinUrl = (code: string) => `${brandContact.siteUrl}/join/${code}`;
-const plain = (url: string) => url.replace(/^https:\/\/(www\.)?/, '');
+export const joinUrl = (code: string) => `${brandContact.siteUrl}/join/${code}`;
+export const plain = (url: string) => url.replace(/^https:\/\/(www\.)?/, '');
 type Side = 'class' | 'school';
 
 /** The parents' WhatsApp group, worked from inside the class. A school has one group for all its parents. A class that already had its own keeps it. */
@@ -103,14 +104,13 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
   const draw = async (code: string) => (await import('qrcode')).default.toDataURL(joinUrl(code), { margin: 2, width: 480 });
   const openLink = () => { setCopied(''); setOpen('link'); void run(async () => setSquare(await draw(await theCode()))); };
   const message = (code: string) => `Dear parent, this is the Rillcod WhatsApp group for parents of ${school ? place.name : `${book.classes[0]?.school ?? ''} ${place.name.split('·').pop()?.trim() ?? ''}`.trim()}. Please tap to join: ${joinUrl(code)}`;
-  const printNotes = () => {
+  const printNotes = (wall: boolean) => {
     // Opened on the tap itself, so the phone allows it while the code is drawn.
     const win = window.open('', '_blank');
     void run(async () => {
       const code = await theCode(), image = await draw(code);
-      const safe = (text: string) => text.replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[x]!);
-      const one = `<div class="n"><img src="${image}" alt=""><div><b>${safe(name)}</b><p>Dear parent, please join the WhatsApp group of your child’s ${school ? 'school' : 'class'}. Scan this with your phone camera, or open</p><p class="a">${safe(plain(joinUrl(code)))}</p><p>No phone camera? Write your WhatsApp number and email here and send it back.</p><p class="l">Child: ______________ Number: ______________ Email: ______________</p></div></div>`;
-      printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>${safe(name)}</title><style>@page{size:A4;margin:10mm}body{margin:0;font:10.5pt/1.35 Arial,sans-serif;color:#000}.n{display:flex;gap:6mm;align-items:center;height:54mm;border-bottom:1px dashed #777;break-inside:avoid;box-sizing:border-box}.n img{width:42mm;height:42mm}.n b{font-size:13pt}.n p{margin:1.5mm 0 0}.a{font-weight:bold;font-size:13pt}.l{margin-top:4mm!important}</style></head><body>${one.repeat(5)}</body></html>`, { win });
+      const one = { name, square: image, address: plain(joinUrl(code)), kind: place.kind };
+      printHtml(wall ? wallNotices([one], `${window.location.origin}/logo.png`) : bagNotes(one), { win });
     });
   };
 
@@ -222,10 +222,11 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
                 <p className="mt-2 break-all text-base font-bold">{plain(joinUrl(place.join))}</p>
                 <p className="text-muted-foreground">Code: {place.join}</p>
               </div>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2">
                 <a href={`https://wa.me/?text=${encodeURIComponent(message(place.join))}`} target="_blank" rel="noopener noreferrer" className={`${MAIN_BUTTON} inline-flex items-center justify-center`}>Send on WhatsApp</a>
                 <button type="button" className={PLAIN_BUTTON} onClick={() => copy(message(place.join!), 'link')}>{copied === 'link' ? '✓ Copied' : 'Copy the message'}</button>
-                <button type="button" disabled={busy} className={PLAIN_BUTTON} onClick={printNotes}>Print notes for bags</button>
+                <button type="button" disabled={busy} className={PLAIN_BUTTON} onClick={() => printNotes(false)}>Print notes for bags</button>
+                {school && <button type="button" disabled={busy} className={PLAIN_BUTTON} onClick={() => printNotes(true)}>Print a notice for the wall</button>}
               </div>
               <p className="text-muted-foreground">The parent types the child’s name and their number{place.group ? ', then joins the group' : '. Paste the group link too, so they can join at once'}. You say yes before the number goes on the child’s record.</p>
             </>

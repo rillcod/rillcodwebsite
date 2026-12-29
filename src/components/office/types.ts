@@ -61,7 +61,7 @@ export const OFFICE_WORKSPACES: Array<{ key: OfficeWorkspace; label: string; sho
 
 export const INBOX_SECTIONS: Array<{ key: InboxSection; label: string; hint: string }> = [
   { key: 'chats', label: 'Chats', hint: 'One person at a time' },
-  { key: 'groups', label: 'Groups', hint: 'Class and school WhatsApp groups' },
+  { key: 'groups', label: 'Parents and groups', hint: 'Who to write to, and class and school WhatsApp groups' },
 ];
 
 export const SETTINGS_SECTIONS: Array<{ key: SettingsSection; label: string; hint: string }> = [

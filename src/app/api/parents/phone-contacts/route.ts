@@ -16,20 +16,20 @@ async function caller() {
   return data && data.is_active !== false && ['admin', 'teacher', 'school'].includes(data.role) ? data as { id: string; role: string; school_id: string | null } : null;
 }
 
-/** GET ?class_id= or ?school_id= or neither: the parents of those classes, named for a phone. */
+/** GET ?class_id= or ?school_id= or neither: the parents of those classes, named for a phone. ?lines=1 adds how each school stands. */
 export async function GET(req: NextRequest) {
   const me = await caller();
   if (!me) return reply({ error: 'Only staff can open this list.' }, 403);
   const { searchParams } = req.nextUrl;
   try {
-    return reply({ data: await loadPhoneContacts(createAdminClient(), me, { classId: searchParams.get('class_id'), schoolId: searchParams.get('school_id') }), can_change: me.role !== 'school' });
+    return reply({ data: await loadPhoneContacts(createAdminClient(), me, { classId: searchParams.get('class_id'), schoolId: searchParams.get('school_id'), lines: searchParams.get('lines') === '1' }), can_change: me.role !== 'school' });
   } catch (error) {
     console.error('[phone-contacts] read', error);
     return reply({ error: 'The list could not be opened. Please try again.' }, 500);
   }
 }
 
-/** POST { do: 'saved', phones } | { do: 'whatsapp', phone, on } | { do: 'forget', phones } | { do: 'group', phones, in } | { do: 'have', people: [{ phone, name }] } | { do: 'link' } | { do: 'phone' } | { do: 'answers', yes: [{ id, learner_id }], no: [id] } | { do: 'code', school_id, code } */
+/** POST { do: 'saved', phones } | { do: 'whatsapp', phone, on } | { do: 'forget', phones } | { do: 'group', phones, in } | { do: 'have', people: [{ phone, name }] } | { do: 'link' } | { do: 'links' } | { do: 'phone' } | { do: 'answers', yes: [{ id, learner_id }], no: [id] } | { do: 'code', school_id, code } */
 export async function POST(req: NextRequest) {
   const me = await caller();
   if (!me) return reply({ error: 'Only staff can do this.' }, 403);
@@ -43,6 +43,13 @@ export async function POST(req: NextRequest) {
     if (body?.do === 'phone') {
       const link = phoneLink(me.id, { classId: UUID.test(body.class_id ?? '') ? body.class_id : null, schoolId: UUID.test(body.school_id ?? '') ? body.school_id : null }, Date.now() + 30 * 60_000);
       return reply({ url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://www.rillcod.com').replace(/\/$/, '')}/phone/${link}` });
+    }
+    if (body?.do === 'links') {
+      if (me.role === 'school') return reply({ error: 'Only the office or a teacher can make the links.' }, 403);
+      const { lines = [] } = await loadPhoneContacts(db, me, { lines: true });
+      const codes: Record<string, string> = {};
+      for (const s of lines) if (s.learners) codes[s.id] = await joinLinkFor(db, me.id, { id: s.id, kind: 'school', name: s.name, code: s.code, join: s.join, group: null, groupId: null, inGroup: [] });
+      return reply({ codes });
     }
     if (body?.do === 'link' || body?.do === 'answers') {
       const { place, learners } = await loadPhoneContacts(db, me, { classId: body.class_id, schoolId: body.school_id });

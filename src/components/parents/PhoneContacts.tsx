@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { FamilyProfile } from '@/components/parents/FamilyProfile';
 import { GoogleContacts } from '@/components/parents/GoogleContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { Sheet } from '@/components/people/Sheet';
@@ -26,19 +27,19 @@ export async function call(url: string, body?: unknown) {
 }
 export const said = (error: unknown) => (error instanceof Error ? error.message : 'That did not work. Please try again.');
 
-export function useBook(scope: Scope) {
-  const { classId, schoolId } = scope;
+export function useBook(scope: Scope & { /** Also how each school stands. */ lines?: boolean }) {
+  const { classId, schoolId, lines } = scope;
   const [book, setBook] = useState<PhoneBook | null>(null);
   const [canChange, setCanChange] = useState(false);
   const [problem, setProblem] = useState('');
   const load = useCallback(async () => {
     setProblem('');
     try {
-      const query = new URLSearchParams({ ...(classId ? { class_id: classId } : {}), ...(schoolId ? { school_id: schoolId } : {}) });
+      const query = new URLSearchParams({ ...(classId ? { class_id: classId } : {}), ...(schoolId ? { school_id: schoolId } : {}), ...(lines ? { lines: '1' } : {}) });
       const json = await call(`/api/parents/phone-contacts?${query}`);
       setBook(json.data); setCanChange(!!json.can_change);
     } catch (error) { setProblem(said(error)); }
-  }, [classId, schoolId]);
+  }, [classId, schoolId, lines]);
   useEffect(() => { void load(); }, [load]);
 
   /** The file goes to the phone on the tap itself. What was saved is then remembered. */
@@ -112,8 +113,8 @@ export function CheckPhone({ book, scope, onDone }: { book: PhoneBook; scope: Sc
 }
 
 /** Every parent of every class this person works with. One tap saves the new ones to the phone. */
-export function PhoneContacts() {
-  const { book, setBook, canChange, problem, load, save } = useBook({});
+export function PhoneContacts({ data }: { data: ReturnType<typeof useBook> }) {
+  const { book, setBook, canChange, problem, load, save } = data;
   const [open, setOpen] = useState(false);
   const [after, setAfter] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -158,6 +159,7 @@ export function ContactList({ book, oneClass, canChange, after, title, scope, on
   const [room, setRoom] = useState(oneClass && book.place?.kind !== 'school' ? book.classes[0]?.id ?? '' : '');
   const [words, setWords] = useState('');
   const [picks, setPicks] = useState<Map<string, boolean>>(new Map());
+  const [about, setAbout] = useState<string | null>(null);
   const [naming, setNaming] = useState<{ id: string; code: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -247,6 +249,7 @@ export function ContactList({ book, oneClass, canChange, after, title, scope, on
                     </span>
                   </label>
                   <div className="ml-8 flex flex-wrap gap-x-4">
+                    {canChange && <button type="button" className="min-h-11 font-semibold text-primary" onClick={() => setAbout(c.phone)}>About this family</button>}
                     {onGroup && c.onWhatsApp && <button type="button" disabled={busy} aria-pressed={inGroup.includes(c.phone)} className={`min-h-11 font-semibold ${inGroup.includes(c.phone) ? 'text-emerald-800 dark:text-emerald-300' : 'text-primary'}`} onClick={() => void run(() => onGroup(c.phone, !inGroup.includes(c.phone)))}>{inGroup.includes(c.phone) ? '✓ In the group' : 'Mark in the group'}</button>}
                     <button type="button" disabled={busy} aria-pressed={!c.onWhatsApp} className={`min-h-11 font-semibold ${c.onWhatsApp ? 'text-muted-foreground' : 'text-amber-800 dark:text-amber-300'}`} onClick={() => mark(c)}>{c.onWhatsApp ? 'Mark not on WhatsApp' : '✓ Not on WhatsApp'}</button>
                     {c.state === 'changed' && <button type="button" disabled={busy} className="min-h-11 font-semibold text-primary" onClick={() => void run(async () => { await call('/api/parents/phone-contacts', { do: 'saved', phones: [c.phone], class_id: scope.classId, school_id: scope.schoolId }); await onReload(); })}>I changed the name on my phone</button>}
@@ -273,6 +276,7 @@ export function ContactList({ book, oneClass, canChange, after, title, scope, on
           <ul className="space-y-1 pb-3">{missing.map((m) => <li key={`${m.classId}${m.learner}`} className="flex justify-between gap-3"><span className="min-w-0 break-words">{m.learner}</span><a className="shrink-0 font-semibold text-primary" href={`/dashboard/classes/${m.classId}?operation=roster&parents=1`}>Add number</a></li>)}</ul>
         </details>
       )}
+      {about && <FamilyProfile phone={about} place={scope} onClose={() => setAbout(null)} />}
     </Sheet>
   );
 }
