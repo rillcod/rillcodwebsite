@@ -59,7 +59,7 @@ describe('one count for the whole page', () => {
     const line = (over: object) => ({ id: 'c', name: 'C', open: true, school_id: null, school: null, teacher_id: 't1', teacher: 'Amaka', ...countFigures([]), ...over });
     const now = Date.parse('2026-12-28T12:00:00Z');
     const list = countTeachers([line({ check: 3, here: 2, none: 2 }), line({ here: 1, waiting: 1 }), line({ open: false, check: 9 }), line({ teacher_id: 't2', teacher: 'Zoe' }), line({ teacher_id: null, teacher: null, check: 5 })], new Map([['t1', '2026-12-18T12:00:00Z']]), now, new Map([['t1', '0803']]), new Map([['t1', '2026-12-26T11:00:00Z']]));
-    expect(list).toEqual([{ id: 't1', name: 'Amaka', here: 3, check: 3, waiting: 1, none: 2, days: 10, phone: '0803', reminded: 2 }, { id: 't2', name: 'Zoe', here: 0, check: 0, waiting: 0, none: 0, days: null, phone: null, reminded: null }]);
+    expect(list).toEqual([{ id: 't1', name: 'Amaka', here: 3, check: 3, published: 0, waiting: 1, none: 2, days: 10, phone: '0803', reminded: 2 }, { id: 't2', name: 'Zoe', here: 0, check: 0, published: 0, waiting: 0, none: 0, days: null, phone: null, reminded: null }]);
   });
 
   it('accounts for every result saved, and says why some are not counted', () => {

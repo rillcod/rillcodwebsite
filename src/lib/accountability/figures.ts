@@ -88,8 +88,8 @@ export function countTeachers(classes: readonly ClassFigures[], lastLogin: Reado
   const sum = new Map<string, TeacherFigures>();
   for (const c of classes) {
     if (!c.open || !c.teacher_id || !c.teacher) continue;
-    const t = sum.get(c.teacher_id) ?? { id: c.teacher_id, name: c.teacher, here: 0, check: 0, waiting: 0, none: 0, days: daysSince(lastLogin.get(c.teacher_id)), phone: phone.get(c.teacher_id) ?? null, reminded: daysSince(remindedAt.get(c.teacher_id)) };
-    for (const key of ['here', 'check', 'waiting', 'none'] as const) t[key] += c[key];
+    const t = sum.get(c.teacher_id) ?? { id: c.teacher_id, name: c.teacher, here: 0, check: 0, published: 0, waiting: 0, none: 0, days: daysSince(lastLogin.get(c.teacher_id)), phone: phone.get(c.teacher_id) ?? null, reminded: daysSince(remindedAt.get(c.teacher_id)) };
+    for (const key of ['here', 'check', 'published', 'waiting', 'none'] as const) t[key] += c[key];
     sum.set(c.teacher_id, t);
   }
   return [...sum.values()].sort((a, b) => a.name.localeCompare(b.name));

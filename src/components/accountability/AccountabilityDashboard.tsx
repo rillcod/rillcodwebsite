@@ -10,10 +10,10 @@ import { OperationsPerformancePanel } from '@/components/office/OperationsPerfor
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { countFigures } from '@/lib/accountability/figures';
+import { asShow, type Scope, type Show } from '@/lib/accountability/school-tree';
 import type { SystemState, Week } from '@/lib/accountability/week';
 import { generateAccountabilityPdf } from '@/lib/accountability/report';
 import { fmtDate, type AccountabilityTab, type ClassFigures, type Coverage, type DraftPile, type LearnerRecords, type Person, type SchoolFigures, type TeacherFigures } from '@/lib/accountability/types';
-import ClassesPanel, { type ClassWant } from './ClassesPanel';
 import DraftsPanel from './DraftsPanel';
 import MoveUpDialog, { type MoveUpPlan } from './MoveUpDialog';
 import OverviewTab, { type Todo } from './OverviewTab';
@@ -21,13 +21,14 @@ import ParentReachOutModal from './ParentReachOutModal';
 import SchoolExplorer from './SchoolExplorer';
 import SchoolsTab from './SchoolsTab';
 import TeacherAccountabilityPanel from './TeacherAccountabilityPanel';
+import TermExplorer, { type TermAddress } from './TermExplorer';
 import { BTN, FIELD, MAIN_BTN, learners } from './look';
 
 const TABS: Array<{ id: AccountabilityTab; label: string }> = [
-  { id: 'overview', label: 'Overview' }, { id: 'schools', label: 'Schools' }, { id: 'teachers', label: 'Teachers and classes' },
+  { id: 'overview', label: 'Overview' }, { id: 'schools', label: 'Schools and learners' }, { id: 'terms', label: 'Classes by year and term' }, { id: 'teachers', label: 'Teachers' },
   { id: 'messages', label: 'Messages we sent' }, { id: 'system', label: 'System check' },
 ];
-type Teaching = 'teachers' | 'classes' | 'drafts' | 'help';
+type Teaching = 'teachers' | 'drafts' | 'help';
 type Said = { good: boolean; text: string } | null;
 
 const post = async (url: string, body: unknown) => {
@@ -52,9 +53,15 @@ export default function AccountabilityDashboard({
   const tab: AccountabilityTab = TABS.find((t) => t.id === asked)?.id ?? 'overview';
   const setTab = (next: AccountabilityTab) => router.push(next === 'overview' ? '/dashboard/accountability' : `/dashboard/accountability?tab=${next}`, { scroll: false });
   const openSchool = (id: string) => router.push(`/dashboard/accountability?tab=schools${id ? `&school=${id}` : ''}`);
-  const opened = tab === 'schools' && address.get('school') ? schools.find((s) => (s.id || 'none') === address.get('school')) : undefined;
+  /** Opens the names behind a number. Where you are lives in the address, so Back works and a link can be shared. */
+  const traceLink = (to: { school?: string; teacher?: string; show?: Show }) => `/dashboard/accountability?${new URLSearchParams({ tab: 'schools', ...(to.school !== undefined && { school: to.school || 'none' }), ...(to.teacher && { teacher: to.teacher }), show: to.show ?? 'here' })}`;
+  const termsLink = (to: TermAddress) => `/dashboard/accountability?${new URLSearchParams({ tab: 'terms', ...(to.term && { term: to.term }), ...(to.school && { school: to.school }), ...(to.teacher && { teacher: to.teacher }) })}`;
+  const inSchool = address.get('school'), ofTeacher = address.get('teacher'), show = asShow(address.get('show'));
+  const opened = inSchool ? schools.find((s) => (s.id || 'none') === inSchool) : undefined;
+  const teacherName = ofTeacher ? teachers.find((t) => t.id === ofTeacher)?.name : undefined;
+  const tracing = tab === 'schools' && Boolean(opened || teacherName || (!inSchool && !ofTeacher && address.get('show')));
+  const scope = useMemo<Scope>(() => ({ ...(opened && { school: opened.id }), ...(teacherName && ofTeacher && { teacher: ofTeacher }) }), [opened, teacherName, ofTeacher]);
   const [teaching, setTeaching] = useState<Teaching>('teachers');
-  const [classWant, setClassWant] = useState<ClassWant>('all');
   const [schoolSearch, setSchoolSearch] = useState('');
   const [writing, setWriting] = useState(false);
   const [plan, setPlan] = useState<MoveUpPlan | null>(null);
@@ -68,15 +75,13 @@ export default function AccountabilityDashboard({
   // Names live on one page only: People. This page counts them, and opens that list already narrowed.
   const peopleLink = (family: 'current_term' | 'old_term' | 'gone', missing = '', school = '') =>
     `/dashboard/records?${new URLSearchParams({ type: 'Student', family, ...(missing && { term: missing }), ...(school && { school }) })}`;
-  const openTeaching = (part: Teaching, which: ClassWant = 'all') => { setTeaching(part); setClassWant(which); setTab('teachers'); };
+  const openTeaching = (part: Teaching) => { setTeaching(part); setTab('teachers'); };
 
+  // What is written, not written, or from last session has its own box at the top of the page.
   const mismatched = people.filter((p) => (p.flags ?? []).includes('class_mismatch')).length;
   const todo: Todo[] = [
-    { key: 'check', count: totals.check, title: 'Learners not checked yet', about: `From last session, in ${classes.filter((c) => c.check > 0).length} classes. The teacher says who is still here and who left. Until then they are not counted.`, button: 'See the classes', onClick: () => openTeaching('classes', 'check') },
     { key: 'class', count: totals.here - totals.placed, title: 'Learners with no class', about: 'They cannot see lessons, exams or results until they have one.', button: 'Put them in a class', href: peopleLink('current_term', 'no_class'), urgent: true },
     { key: 'mismatch', count: mismatched, title: 'Learners with the wrong class on their account', about: 'This puts the class from the register on their account.', button: syncingClasses ? 'Correcting…' : 'Correct them', onClick: onSyncClasses },
-    { key: 'waiting', count: totals.waiting, title: 'Results written but not published', about: 'Families cannot see them yet.', button: 'See whose', onClick: () => openTeaching('drafts'), urgent: true },
-    { key: 'none', count: totals.none, title: 'Learners with no result this term', about: 'Nothing has been written for them.', button: 'See the classes', onClick: () => openTeaching('classes', 'missing') },
     { key: 'contact', count: totals.here - totals.reach, title: 'Learners whose parent we cannot reach', about: 'No phone number and no email.', button: 'See their names', href: peopleLink('current_term', 'no_contact') },
     { key: 'jobs', count: system?.late.length ?? 0, title: 'Automatic jobs that did not run on time', about: `${system?.late.join(', ')}.`, button: 'Open System check', onClick: () => setTab('system'), urgent: true },
     { key: 'unsent', count: system?.unsent ?? 0, title: 'Messages that never left us', about: 'Nobody got them.', button: 'Look at them', href: '/dashboard/accountability?tab=messages&view=fix' },
@@ -174,19 +179,21 @@ export default function AccountabilityDashboard({
         loading ? <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><ArrowPathIcon className="h-5 w-5 animate-spin text-primary" /> Counting…</p> : null
       ) : (
         <div className={`space-y-8 ${refreshing ? 'pointer-events-none opacity-60' : ''}`}>
-          {tab === 'overview' && <OverviewTab totals={totals} schools={schools} classes={classes} teachers={teachers} records={records} week={week} todo={todo} peopleLink={peopleLink} openTeachers={() => openTeaching('teachers')} openSchool={openSchool} />}
-          {tab === 'schools' && (opened
-            ? <SchoolExplorer key={opened.id} school={opened} people={people} classes={classes} learnersLink={peopleLink(opened.here ? 'current_term' : opened.check ? 'old_term' : 'gone', '', opened.id ? opened.name : 'none')} back={() => openSchool('')} moveUp={() => void lookMoveUp(opened.id, opened.name)} busy={busy === opened.id} />
+          {tab === 'overview' && <OverviewTab totals={totals} schools={schools} classes={classes} teachers={teachers} records={records} week={week} todo={todo} peopleLink={peopleLink} traceLink={traceLink} openTeachers={() => openTeaching('teachers')} openSchool={openSchool} />}
+          {tab === 'schools' && (tracing
+            ? <SchoolExplorer termsLink={termsLink({ school: opened?.id, teacher: scope.teacher })} key={`${opened?.id ?? 'all'}-${ofTeacher ?? ''}`} school={opened} teacher={teacherName} scope={scope} people={people} classes={classes}
+                show={show === 'here' && opened && !opened.here && opened.check && !address.get('show') ? 'check' : show} setShow={(next) => router.replace(traceLink({ school: opened?.id, teacher: scope.teacher, show: next }), { scroll: false })}
+                back={() => openSchool('')} moveUp={() => opened && void lookMoveUp(opened.id, opened.name)} busy={busy === opened?.id} />
             : <SchoolsTab schools={schools} search={schoolSearch} setSearch={setSchoolSearch} openSchool={openSchool} />)}
+          {tab === 'terms' && <TermExplorer at={{ term: address.get('term') ?? undefined, school: inSchool ?? undefined, teacher: ofTeacher ?? undefined }} go={(to) => router.replace(termsLink(to), { scroll: false })} people={people} />}
           {tab === 'teachers' && (
             <div className="space-y-4">
               <div role="group" aria-label="What to look at" className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
-                {([['teachers', 'Teachers'], ['classes', 'Classes'], ['drafts', 'Results to publish'], ['help', 'Need help']] as const).map(([id, label]) => (
+                {([['teachers', 'How each one is doing'], ['drafts', 'Results to publish'], ['help', 'Need help']] as const).map(([id, label]) => (
                   <button key={id} type="button" aria-pressed={teaching === id} onClick={() => setTeaching(id)} className={`min-h-11 rounded-xl px-4 text-sm font-semibold ${teaching === id ? 'bg-primary/15 text-primary ring-1 ring-primary/40' : 'bg-muted/50 text-foreground hover:bg-muted'}`}>{label}</button>
                 ))}
               </div>
-              {teaching === 'teachers' && <TeacherAccountabilityPanel holiday={week?.holiday} />}
-              {teaching === 'classes' && <ClassesPanel classes={classes} want={classWant} setWant={setClassWant} />}
+              {teaching === 'teachers' && <TeacherAccountabilityPanel traceLink={traceLink} termsLink={termsLink} holiday={week?.holiday} />}
               {teaching === 'drafts' && <DraftsPanel drafts={drafts} />}
               {teaching === 'help' && <AtRiskList />}
             </div>

@@ -22,7 +22,7 @@ describe('how a teacher is doing', () => {
     expect(waitingFor({ ...t, attendance_days_14d: 0 }, true)).toEqual([]);
   });
   it('puts whoever went quiet first, then the most work, and leaves out who has finished', () => {
-    const one = { id: '', here: 1, check: 0, waiting: 0, none: 0, days: 0 as number | null, phone: null, reminded: null };
+    const one = { id: '', here: 1, check: 0, published: 0, waiting: 0, none: 0, days: 0 as number | null, phone: null, reminded: null };
     const list = [{ ...one, name: 'Busy', none: 90 }, { ...one, name: 'Small', check: 2 }, { ...one, name: 'Quiet', check: 5, days: 30 }, { ...one, name: 'Done' }];
     expect(whoToAsk(list).map((x) => x.name)).toEqual(['Quiet', 'Busy', 'Small']);
   });

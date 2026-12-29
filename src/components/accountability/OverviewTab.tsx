@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import type { ClassFigures, Figures, LearnerRecords, SchoolFigures, TeacherFigures } from '@/lib/accountability/types';
+import type { Show } from '@/lib/accountability/school-tree';
 import type { Week } from '@/lib/accountability/week';
 import TermBreakdown from './TermBreakdown';
 import TeachersWaiting from './TeachersWaiting';
 import { BTN, CARD, ResultBar, Section, TONE, Tile, learners, toneOf } from './look';
 
+export type TraceLink = (to: { school?: string; teacher?: string; show?: Show }) => string;
 export type Todo = { key: string; count: number; title: string; about: string; button: string; href?: string; onClick?: () => void; urgent?: boolean };
 
 const FEW_SCHOOLS = 6;
@@ -18,7 +20,7 @@ function LastDays({ week, teachers }: { week: Week; teachers: TeacherFigures[] }
   const cards = [
     { key: 'came', label: 'Teachers who signed in', value: `${came.length} of ${teachers.length}`, before: away.length ? `Not yet: ${away.map((t) => t.name).join(', ')}` : '', who: came.map((t) => t.name).join(', '), bad: came.length < teachers.length },
     ...week.facts.map((f) => ({
-      key: f.key, label: f.label, value: f.now.toLocaleString(), before: `The 7 days before: ${f.before.toLocaleString()}.${f.older ? ` Not counted here: ${f.older} for earlier terms.` : ''}`,
+      key: f.key, label: f.label, value: f.now.toLocaleString(), before: `The 7 days before: ${f.before.toLocaleString()}.`,
       who: f.who.map((w) => `${w.name} ${w.n}`).join(', '), bad: f.key === 'missed' ? f.now > 0 : !f.calm && f.now === 0 && !(week.holiday && f.key === 'registers'),
     })),
   ];
@@ -38,27 +40,37 @@ function LastDays({ week, teachers }: { week: Week; teachers: TeacherFigures[] }
   );
 }
 
-export default function OverviewTab({ totals: f, schools, classes, teachers, records, week, todo, peopleLink, openSchool, openTeachers }: {
+export default function OverviewTab({ totals: f, schools, classes, teachers, records, week, todo, peopleLink, traceLink, openSchool, openTeachers }: {
   totals: Figures; schools: SchoolFigures[]; classes: ClassFigures[]; teachers: TeacherFigures[]; records: LearnerRecords | null; week: Week | null; todo: Todo[];
   /** The People page, already set to show these learners. */
   peopleLink: (family: 'current_term' | 'old_term' | 'gone', term?: string, school?: string) => string;
+  /** The names behind a number, on this page. */
+  traceLink: TraceLink;
   openSchool: (id: string) => void; openTeachers: () => void;
 }) {
   const working = schools.filter((s) => s.kind === 'here').sort((a, b) => (a.score ?? 0) - (b.score ?? 0) || b.here - a.here);
-  const total = f.here + f.check + f.left;
   return (
     <>
-      <Section title={`${total.toLocaleString()} learners`} about="Each one is in one box only. Press a box to see their names.">
+      <Section title="Results this term" about={f.here ? `${f.published.toLocaleString()} of the ${f.here.toLocaleString()} children here this term have a published result. Press a box to see their names.` : 'Nobody has been marked as here this term.'}>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <Tile value={f.here.toLocaleString()} label="Here this session" sub="Checked" tone="good" href={peopleLink('current_term')} />
-          <Tile value={f.check.toLocaleString()} label="Not checked yet" sub="Here, or left?" tone={f.check ? 'warn' : 'plain'} href={peopleLink('old_term')} />
-          <Tile value={f.left.toLocaleString()} label="Left" sub="Results kept" href={peopleLink('gone')} />
+          <Tile value={f.published.toLocaleString()} label="Published" sub="Families can see it" tone="good" href={traceLink({ show: 'published' })} />
+          <Tile value={f.waiting.toLocaleString()} label="Written" sub="Not published yet" tone={f.waiting ? 'warn' : 'plain'} href={traceLink({ show: 'waiting' })} />
+          <Tile value={f.none.toLocaleString()} label="Not written" sub="No result yet" tone={f.none ? 'bad' : 'plain'} href={traceLink({ show: 'none' })} />
         </div>
       </Section>
 
+      {(f.check > 0 || f.left > 0) && (
+        <Section title="Children from last session" about="They are kept apart. None of them is in any number above or below.">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <Tile value={f.check.toLocaleString()} label="Still here, or left?" sub="Their teacher must say" href={traceLink({ show: 'check' })} />
+            <Tile value={f.left.toLocaleString()} label="Left" sub="Old results kept" href={peopleLink('gone')} />
+          </div>
+        </Section>
+      )}
+
       {week && <LastDays week={week} teachers={teachers} />}
 
-      <TeachersWaiting teachers={teachers} classes={classes} week={week} openTeachers={openTeachers} />
+      <TeachersWaiting traceLink={traceLink} teachers={teachers} classes={classes} week={week} openTeachers={openTeachers} />
 
       <TermBreakdown f={f} schools={schools} records={records} peopleLink={peopleLink} />
 

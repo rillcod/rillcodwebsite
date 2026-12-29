@@ -63,14 +63,14 @@ export default function TermBreakdown({ f, schools, records, peopleLink }: {
   const both = f.phone + f.email - f.reach;
   const gain = (n: number, part: Have) => points((n / f.here) * WORTH[part]);
   return (
-    <section className="space-y-3">
-      <div className="flex items-end justify-between gap-4">
+    <details className="group/score space-y-3">
+      <summary className="flex min-h-11 cursor-pointer list-none items-end justify-between gap-4 [&::-webkit-details-marker]:hidden">
         <div className="min-w-0">
-          <h2 className="text-lg font-bold text-foreground">This term</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">The score, and how it is made<ChevronDownIcon aria-hidden className="h-5 w-5 shrink-0 transition-transform group-open/score:rotate-180" /></h2>
           <p className="text-sm text-muted-foreground">Only the {learners(f.here)} here this session. The three parts add up to the score.</p>
         </div>
         <p className={`shrink-0 text-right text-3xl font-bold tabular-nums ${TONE[toneOf(f.score ?? 0)]}`}>{f.score}<span className="block text-xs font-semibold text-muted-foreground">out of 100</span></p>
-      </div>
+      </summary>
       <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         <Part label="Can see their result" have="published" f={f} note={resultsApart(f)} schools={here} schoolLink={(s) => peopleLink('current_term', s.waiting ? 'draft' : 'no_result', at(s))}
           bar={<SplitBar of={f.here} parts={[{ says: 'published', n: f.published, fill: GOOD }, { says: 'written, not published', n: f.waiting, fill: WAIT }, { says: 'no result yet', n: f.none, fill: BAD }]} />}
@@ -95,6 +95,6 @@ export default function TermBreakdown({ f, schools, records, peopleLink }: {
           </li>
         )}
       </ul>
-    </section>
+    </details>
   );
 }

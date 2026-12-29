@@ -49,7 +49,7 @@ export type SchoolFigures = Figures & {
 export type ClassFigures = Figures & { id: string; name: string; open: boolean; school_id: string | null; school: string | null; teacher_id: string | null; teacher: string | null };
 
 /** What waits in one teacher's open classes. `days` is how long since they signed in; null means never. */
-export type TeacherFigures = { id: string; name: string; here: number; check: number; waiting: number; none: number; days: number | null; phone: string | null; /** Days since the office last reminded them; null when never. */ reminded: number | null };
+export type TeacherFigures = { id: string; name: string; here: number; check: number; published: number; waiting: number; none: number; days: number | null; phone: string | null; /** Days since the office last reminded them; null when never. */ reminded: number | null };
 
 export type DraftPile = { teacher: string; term: string; current: boolean; courses: string[]; results: number; /** Of these, for learners not here now. */ not_here: number; oldest_days: number | null };
 
@@ -65,6 +65,7 @@ export type Coverage = {
 export type AccountabilityTab =
   | 'overview'
   | 'schools'
+  | 'terms'
   | 'teachers'
   | 'messages'
   | 'system';

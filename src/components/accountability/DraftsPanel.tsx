@@ -12,7 +12,8 @@ export default function DraftsPanel({ drafts }: { drafts: DraftPile[] | null }) 
   ];
   return (
     <div className="space-y-6">
-      {parts.filter((part) => part.list.length).map((part) => (
+      {parts.filter((part) => part.list.length).map((part) => {
+        const list = (
         <Section key={part.key} title={`${part.title} (${part.list.reduce((sum, d) => sum + d.results, 0)})`} about={part.about}
           action={part.key === 'now' ? <Link href="/dashboard/results" className={BTN}>Open results</Link> : undefined}>
           <ul className={`${CARD} divide-y divide-border overflow-hidden`}>
@@ -32,7 +33,10 @@ export default function DraftsPanel({ drafts }: { drafts: DraftPile[] | null }) 
             ))}
           </ul>
         </Section>
-      ))}
+        );
+        // Old terms stay shut, so nobody takes them for this term’s work.
+        return part.key === 'now' ? list : <details key={part.key} className="rounded-2xl border border-border p-4"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-foreground">Old results never published ({part.list.reduce((sum, d) => sum + d.results, 0)}). Not this term.</summary><div className="mt-3">{list}</div></details>;
+      })}
     </div>
   );
 }

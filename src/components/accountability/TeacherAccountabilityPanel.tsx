@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import type { TeacherClassDetail, TeacherWorkloadCard } from '@/app/api/admin/accountability/teachers/route';
 import { createClient } from '@/lib/supabase/client';
 import { ArrowPathIcon, ChevronDownIcon } from '@/lib/icons';
+import type { TraceLink } from './OverviewTab';
+import type { TermAddress } from './TermExplorer';
 import { BTN, CARD, FIELD, ResultBar, TONE, learners } from './look';
 
 type Payload = { term_context?: { academic_year: string; term_label: string } | null; teachers: TeacherWorkloadCard[] };
@@ -92,9 +94,11 @@ function ClassBlock({ one }: { one: TeacherClassDetail }) {
   );
 }
 
-function TeacherCard({ teacher: t, holiday, remind, sending }: { teacher: TeacherWorkloadCard; holiday: boolean; remind: () => void; sending: boolean }) {
+function TeacherCard({ teacher: t, holiday, remind, sending, traceLink, termsLink }: { traceLink: TraceLink; termsLink: (to: TermAddress) => string; teacher: TeacherWorkloadCard; holiday: boolean; remind: () => void; sending: boolean }) {
   const [open, setOpen] = useState(false);
   const waiting = waitingFor(t, holiday);
+  // The bar already says how many are written and not written. The list says only what the bar cannot.
+  const besides = waitingFor({ ...t, to_check: 0, missing: 0, drafts: 0 }, holiday);
   return (
     <article className={`${CARD} p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -114,18 +118,16 @@ function TeacherCard({ teacher: t, holiday, remind, sending }: { teacher: Teache
         ))}
       </dl>
       <ResultBar f={bar(t)} />
-      {waiting.length > 0 && (
-        <div className="mt-3 rounded-xl bg-muted/40 p-3 text-sm">
-          <p className="font-semibold text-foreground">Still to do</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground">{waiting.map((one) => <li key={one}>{one}</li>)}</ul>
-        </div>
-      )}
+      {t.to_check > 0 && <p className="mt-3 rounded-xl bg-sky-500/10 p-3 text-sm text-foreground">{t.to_check} {t.to_check === 1 ? 'child' : 'children'} from last session: still here, or left? Not in the numbers above.</p>}
+      {besides.length > 0 && <p className="mt-3 text-sm text-foreground">Also waiting: {besides.join(', ')}.</p>}
       {t.class_count > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={BTN}>
             {open ? 'Hide classes' : `See ${t.class_count === 1 ? 'the class' : `all ${t.class_count} classes`}`}
             <ChevronDownIcon aria-hidden className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
+          <Link href={traceLink({ teacher: t.teacher_id })} className={BTN}>See the names</Link>
+          <Link href={termsLink({ teacher: t.teacher_id })} className={BTN}>Other years and terms</Link>
           {waiting.length > 0 && <button type="button" disabled={sending} onClick={remind} className={BTN}>{sending ? 'Sending…' : 'Remind in the app'}</button>}
         </div>
       )}
@@ -140,7 +142,7 @@ const cell = (value: unknown) => {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-export default function TeacherAccountabilityPanel({ holiday = false }: { holiday?: boolean }) {
+export default function TeacherAccountabilityPanel({ holiday = false, traceLink, termsLink }: { holiday?: boolean; traceLink: TraceLink; termsLink: (to: TermAddress) => string }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState<Show>('all');
@@ -203,7 +205,7 @@ export default function TeacherAccountabilityPanel({ holiday = false }: { holida
       </div>
       {list.length === 0 && <p className={`${CARD} p-6 text-sm text-muted-foreground`}>No teacher matches.</p>}
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
-        {list.map((t) => <TeacherCard key={t.teacher_id} teacher={t} holiday={holiday} remind={() => void remind(t)} sending={sending === t.teacher_id} />)}
+        {list.map((t) => <TeacherCard key={t.teacher_id} traceLink={traceLink} termsLink={termsLink} teacher={t} holiday={holiday} remind={() => void remind(t)} sending={sending === t.teacher_id} />)}
       </div>
     </div>
   );

@@ -50,6 +50,7 @@ const ACTION_PHRASES: Record<string, string> = {
   academic_year_updated: 'Updated active academic year or term',
   delete_user: 'Deleted an account',
   create_class: 'Created a class',
+  'class.teacher_changed': 'Gave a class to another teacher',
   delete_class: 'Deleted a class',
   class_students_enrolled: 'Enrolled students into a class',
   class_student_removed: 'Removed a student from a class',

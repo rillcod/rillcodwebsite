@@ -333,6 +333,11 @@ export async function PATCH(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // The database notes the change by itself. This adds who made it.
+  if ('teacher_id' in allowed && allowed.teacher_id !== cls.teacher_id) {
+    await logAudit(admin, { actorId: caller.id, action: 'class.teacher_changed', resourceType: 'class', resourceId: id, tableName: 'classes', oldValues: { name: cls.name, teacher_id: cls.teacher_id }, newValues: { name: newName ?? cls.name, teacher_id: allowed.teacher_id } });
+  }
+
   // The learners follow their class to its new teacher, or a later move of one of them would be refused.
   if (typeof allowed.teacher_id === 'string' && allowed.teacher_id !== cls.teacher_id) {
     const { error: notMoved } = await admin.from('portal_users').update({ primary_teacher_id: allowed.teacher_id }).eq('class_id', id).eq('role', 'student');

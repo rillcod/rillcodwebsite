@@ -85,6 +85,12 @@ function Fold({ head, bar, open, onToggle, children }: { head: ReactNode; bar: R
   );
 }
 
+/** Who it went to, by name, so nobody has to open the line to find out. */
+export function toWhom(rows: ReadonlyArray<Pick<SentRow, 'name' | 'recipient'>>): string {
+  const names = [...new Set(rows.map((row) => row.name || row.recipient || 'nobody named'))];
+  return names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
+}
+
 const STEP = 30;
 type SendOrder = 'new' | 'old' | 'trouble' | 'many';
 type PersonOrder = 'trouble' | 'new' | 'quiet' | 'many' | 'name';
@@ -119,6 +125,7 @@ export function SentMessages({ rows, view }: { rows: SentRow[]; view: 'sent' | '
           <Fold key={one.key} open={open === one.key} onToggle={() => setOpen(open === one.key ? '' : one.key)} bar={<OutcomeBar count={one.count} />}
             head={<><span className="block break-words font-semibold text-foreground">{one.kind === 'Other message' ? one.title || `${channelName(one.channel)} message` : one.kind}</span>
               {one.title && one.kind !== 'Other message' && <span className="block break-words text-sm text-muted-foreground">{one.title}</span>}
+              <span className="block break-words text-sm text-foreground">To {toWhom(one.rows)}</span>
               <span className="block text-xs text-muted-foreground">{channelName(one.channel)}, {dayOf(one.at)}, {one.rows.length} message{one.rows.length === 1 ? '' : 's'}</span></>}>
             <ul className="divide-y divide-border border-t border-border bg-muted/20">{one.rows.map((row) => <MessageLine key={row.id} row={row} about="person" />)}</ul>
           </Fold>

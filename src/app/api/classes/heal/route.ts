@@ -6,6 +6,7 @@ import { fixedBand, parseBandLabel, canonicalTier, inferProgramme, buildClassNam
 import { cleanStudentName, nameNeedsCleaning, duplicateNameKey, namesAreNearDuplicate, nameLooksIncomplete } from '@/lib/students/clean-name';
 import { wipePortalUserCascade } from '@/lib/students/permanent-wipe';
 import { deleteRebuildableClass } from '@/lib/operations/delete-rebuildable-class';
+import { logAudit } from '@/lib/audit/log';
 import { mergeDuplicateClasses } from '@/lib/operations/merge-duplicate-classes';
 
 function adminClient() {
@@ -2006,12 +2007,13 @@ export async function POST(req: NextRequest) {
     const { classId: claimClassId, teacherId: claimTeacherId } = body;
     if (!claimClassId || !claimTeacherId) return NextResponse.json({ error: 'classId and teacherId required' }, { status: 400 });
 
-    const { data: cls } = await db.from('classes').select('id, name, school_id').eq('id', claimClassId).single();
+    const { data: cls } = await db.from('classes').select('id, name, school_id, teacher_id').eq('id', claimClassId).single();
     if (!cls) return NextResponse.json({ error: 'Class not found' }, { status: 404 });
 
     // 1. Reassign the class itself
     const { error: clsErr } = await db.from('classes').update({ teacher_id: claimTeacherId }).eq('id', claimClassId);
     if (clsErr) return NextResponse.json({ error: clsErr.message }, { status: 500 });
+    if (cls.teacher_id !== claimTeacherId) await logAudit(db, { actorId: caller.id, action: 'class.teacher_changed', resourceType: 'class', resourceId: cls.id, tableName: 'classes', oldValues: { name: cls.name, teacher_id: cls.teacher_id }, newValues: { name: cls.name, teacher_id: claimTeacherId } });
 
     // 2. Stamp every student in this class with the new teacher
     const { data: claimStudents } = await db.from('portal_users')

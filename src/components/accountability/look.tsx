@@ -67,7 +67,7 @@ export function SplitBar({ of, parts }: { of: number; parts: Array<{ says: strin
 export function ResultBar({ f }: { f: Pick<Figures, 'here' | 'published' | 'waiting' | 'none'> }) {
   const parts = [
     { key: 'published', n: f.published, says: 'published', fill: 'bg-emerald-600' },
-    { key: 'waiting', n: f.waiting, says: 'not published', fill: 'bg-amber-500' },
+    { key: 'waiting', n: f.waiting, says: 'written, not published', fill: 'bg-amber-500' },
     { key: 'none', n: f.none, says: 'no result yet', fill: 'bg-rose-500' },
   ].filter((part) => part.n > 0);
   if (!f.here) return null;
