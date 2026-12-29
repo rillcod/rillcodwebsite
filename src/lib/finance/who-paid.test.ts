@@ -50,7 +50,7 @@ describe('who has paid', () => {
   it('works out what the school is still holding', () => {
     const d = { ...page({ rows: [row('1', 'Ada Obi')] }), sent: { list: [{ uid: 'h', term: '2026-1', date: '2026-11-01', amount: 4000, note: '', by }], invoices: 1000 } };
     expect(totals(d)).toMatchObject({ rillcod: 14000, sent: 5000, withSchool: 9000 });
-    expect(watched(d)).toMatchObject({ paid: 1, payers: 4, withSchool: 9000, noPhoto: 1, last: by });
+    expect(watched(d)).toMatchObject({ paid: 1, payers: 4, withSchool: 9000, noPhoto: 1, last: by, unchecked: d.waiting.length });
   });
 });
 

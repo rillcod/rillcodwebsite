@@ -239,6 +239,7 @@ export default function ClassesPage() {
 
   // A class with only last session's names has not started this year. It waits in its own short list.
   const notStarted = filterStatus === 'all' && !pastTerm ? filtered.filter(c => !(c.confirmed_students ?? c.current_students ?? 0) && Number(c.unconfirmed_students ?? 0) > 0) : [];
+  const waitingSchools = [...new Set(notStarted.map(c => c.schools?.name).filter(Boolean))].sort() as string[];
   const inClass = notStarted.length ? filtered.filter(c => !notStarted.includes(c)) : filtered;
 
   // Compute confirmed student count from the active filtered view so unconfirmed
@@ -535,6 +536,13 @@ export default function ClassesPage() {
           <button type="button" onClick={() => { void bringBack(unused); setUnused(null); }} className="min-h-11 shrink-0 rounded-xl border border-border px-4 font-bold hover:bg-muted">Undo</button>
         </p>
       )}
+      {/* Said at the top as well, or a school whose classes all wait at the bottom would seem to be gone. */}
+      {notStarted.length > 0 && inClass.length > 0 && (
+        <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-foreground">
+          {notStarted.length} {notStarted.length === 1 ? 'class has' : 'classes have'} not started this year{waitingSchools.length ? `: ${waitingSchools.join(', ')}` : ''}.{' '}
+          <a href="#not-started" className="inline-flex min-h-11 items-center font-bold text-primary">See {notStarted.length === 1 ? 'it' : 'them'} below</a>
+        </p>
+      )}
       {/* Classes list */}
       {inClass.length === 0 && notStarted.length > 0 ? null : filtered.length === 0 ? (
         <div className="bg-card/50 backdrop-blur-md shadow-sm border border-border rounded-2xl p-16 flex flex-col items-center justify-center text-center">
@@ -656,7 +664,7 @@ export default function ClassesPage() {
       )}
 
       {notStarted.length > 0 && (
-        <section aria-label="Not started this year" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 sm:p-4">
+        <section id="not-started" aria-label="Not started this year" className="scroll-mt-24 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 sm:p-4">
           <h2 className="text-base font-bold text-foreground">Not started this year ({notStarted.length})</h2>
           <p className="mt-0.5 text-sm text-foreground">{profile?.role === 'school' ? 'The teacher has not said who came back yet.' : 'These still hold last session\'s names. Say who left and who came, or put the class away.'}</p>
           <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
@@ -664,7 +672,7 @@ export default function ClassesPage() {
               <li key={c.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <Link href={`/dashboard/classes/${c.id}`} className="break-words font-bold text-foreground hover:text-primary">{c.name}</Link>
-                  <p className="text-sm text-muted-foreground">{[`${c.unconfirmed_students} from last session`, whose !== 'mine' && profile?.role !== 'school' ? c.portal_users?.full_name : null].filter(Boolean).join(', ')}</p>
+                  <p className="text-sm text-muted-foreground">{[c.schools?.name, `${c.unconfirmed_students} from last session`, whose !== 'mine' && profile?.role !== 'school' ? c.portal_users?.full_name : null].filter(Boolean).join(', ')}</p>
                 </div>
                 {profile?.role !== 'school' && (
                   <div className="flex flex-wrap gap-2">

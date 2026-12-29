@@ -261,6 +261,7 @@ export function totals(data: Pick<WhoPaidData, 'classes' | 'notInClass' | 'terms
 export type Watched = {
   id: string; name: string; paid: number; part: number; payers: number; received: number; withSchool: number; priced: boolean; checked: boolean;
   /** Names on receipts that match nobody in a class for certain. */ names: number; /** Paper receipts with no photo. */ noPhoto: number; twice: number; /** Families who say they paid, waiting for a yes or no. */ asks: number; /** Weekly emails are on, and who turned them on. */ weekly: Writer | true | null; last: Writer | null;
+  /** Names from last session that nobody has checked, so they are not counted. */ unchecked: number;
 };
 export function watched(data: WhoPaidData): Watched {
   const t = totals(data);
@@ -270,7 +271,7 @@ export function watched(data: WhoPaidData): Watched {
     id: data.schoolId, name: data.schoolName, paid: t.paid, part: t.part, payers: t.learners - t.free, received: t.received + t.direct, withSchool: t.withSchool,
     priced: data.terms.fee > 0 || Object.keys(data.terms.classPrices).length > 0, checked: data.termsFrom === 'saved',
     names: data.notInClass.length, noPhoto: all.filter((p) => !p.withFees && !p.online && !p.photo).length, twice: all.filter((p) => p.again).length, last,
-    asks: data.classes.flatMap((c) => c.people).filter(asksUs).length, weekly: data.auto ? data.auto.by ?? true : null,
+    asks: data.classes.flatMap((c) => c.people).filter(asksUs).length, weekly: data.auto ? data.auto.by ?? true : null, unchecked: data.waiting.length,
   };
 }
 

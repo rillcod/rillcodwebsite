@@ -59,6 +59,8 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
     const words = find.trim().toLowerCase();
     return active.filter((r) => r.name.toLowerCase().includes(words)).sort((a, b) => (order === 'money' ? b.withSchool - a.withSchool || (b.payers - b.paid) - (a.payers - a.paid) : order === 'unpaid' ? (b.payers - b.paid) - (a.payers - a.paid) : order === 'old' ? (a.last?.on ?? '').localeCompare(b.last?.on ?? '') : 0) || a.name.localeCompare(b.name));
   }, [active, find, order]);
+  // A school with nobody to count is still named, with the reason, so it never seems to be gone.
+  const uncounted = rows.filter((r) => !active.includes(r) && r.name.toLowerCase().includes(find.trim().toLowerCase())).sort((a, b) => b.unchecked - a.unchecked || a.name.localeCompare(b.name));
   const sum = (of: (r: Watched) => number) => active.reduce((n, r) => n + of(r), 0);
   const weekly = rows.filter((r) => r.weekly);
   const stop = async (id: string) => {
@@ -94,7 +96,7 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
           <input type="search" aria-label="Find a school" placeholder="Find a school" value={find} onChange={(e) => setFind(e.target.value)} className={`${FIELD} sm:flex-1`} />
           <select aria-label="Order" value={order} onChange={(e) => setOrder(e.target.value as Order)} className={`${FIELD} sm:w-64`}><option value="money">Most money still with the school</option><option value="unpaid">Most learners not yet paid</option><option value="old">Longest without a record</option><option value="name">By name</option></select>
         </div>
-        {!shown.length && <p className="py-10 text-center text-foreground">{left ? 'Opening…' : 'No school matches.'}</p>}
+        {!shown.length && (left > 0 || !uncounted.length) && <p className="py-10 text-center text-foreground">{left ? 'Opening…' : 'No school matches.'}</p>}
         <ul className="mt-2 divide-y divide-border">
           {shown.map((r) => (
             <li key={r.id}>
@@ -108,6 +110,18 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
           ))}
         </ul>
       </section>
+      {uncounted.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <h3 className="font-bold text-foreground">Not counted yet ({uncounted.length})</h3>
+          <p className="text-sm text-muted-foreground">These schools have nobody marked as here in this term, so they are not in the numbers above.</p>
+          <ul className="mt-2 divide-y divide-border">{uncounted.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+              <span className="min-w-0"><span className="block break-words font-semibold text-foreground">{r.name}</span><span className="block text-sm text-muted-foreground">{r.unchecked ? `${plural(r.unchecked, 'name', 'names')} from last session. Nobody has said who is still here.` : 'No learners on a class list'}</span></span>
+              <span className="flex flex-wrap gap-2">{r.unchecked > 0 && <Link href={`/dashboard/classes?school=${encodeURIComponent(r.name)}`} className={PLAIN_BUTTON}>Say who is here</Link>}<button type="button" className={PLAIN_BUTTON} aria-label={`Open ${r.name}`} onClick={() => onOpen(r.id, term)}>Open</button></span>
+            </li>
+          ))}</ul>
+        </section>
+      )}
       {weekly.length > 0 && (
         <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
           <h3 className="font-bold text-foreground">Weekly emails are going to {weekly.length === 1 ? 'one school' : `${weekly.length} schools`}</h3>
