@@ -38,13 +38,24 @@ type EngagePostInsert = Database['public']['Tables']['engage_posts']['Insert'];
 const TOPICS = ['Python', 'JavaScript', 'Web Dev', 'AI & ML', 'Robotics', 'Arduino', 'Scratch', 'Game Dev', 'Cyber Safety', 'General'];
 
 const TOPIC_COLOR: Record<string, string> = {
-  Python: '#3572A5', JavaScript: '#f7df1e', 'Web Dev': '#06b6d4',
-  'AI & ML': '#8b5cf6', Robotics: '#10b981', Arduino: '#ef4444',
-  Scratch: '#f59e0b', 'Game Dev': '#f97316', 'Cyber Safety': '#ec4899', General: '#6b7280',
+  Python: '#3572A5', JavaScript: '#b45309', 'Web Dev': '#0e7490',
+  'AI & ML': '#7c3aed', Robotics: '#047857', Arduino: '#dc2626',
+  Scratch: '#d97706', 'Game Dev': '#ea580c', 'Cyber Safety': '#db2777', General: '#4b5563',
 };
 
-function timeAgo(dateStr: string): string {
-  const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+function extractPostTopic(content: string): { topic: string | null; body: string } {
+  const match = content.match(/^\[([A-Za-z0-9 &/+-]{2,24})\]\s*\n?/);
+  if (match && TOPICS.includes(match[1])) {
+    return { topic: match[1], body: content.slice(match[0].length) };
+  }
+  return { topic: null, body: content };
+}
+
+function timeAgo(dateStr: string | null): string {
+  if (!dateStr) return 'just now';
+  const ts = new Date(dateStr).getTime();
+  if (Number.isNaN(ts)) return 'just now';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diff < 60)    return `${diff}s ago`;
   if (diff < 3600)  return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
@@ -53,9 +64,9 @@ function timeAgo(dateStr: string): string {
 
 function AuthorAvatar({ name }: { name: string }) {
   const initial = (name || 'A')[0].toUpperCase();
-  const colors = ['bg-primary','bg-indigo-600','bg-emerald-600','bg-amber-600','bg-rose-600','bg-cyan-600'];
+  const colors = ['bg-primary','bg-indigo-700','bg-emerald-700','bg-amber-700','bg-rose-700','bg-cyan-700'];
   return (
-    <div className={`w-9 h-9 flex items-center justify-center text-foreground text-sm font-bold flex-shrink-0 rounded-full ${colors[initial.charCodeAt(0) % colors.length]}`}>
+    <div className={`w-9 h-9 flex items-center justify-center text-white text-sm font-bold flex-shrink-0 rounded-full ${colors[initial.charCodeAt(0) % colors.length]}`}>
       {initial}
     </div>
   );
@@ -135,10 +146,12 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
   // Composer
   const [message, setMessage]         = useState('');
   const [postTag, setPostTag]         = useState('General');
+  const [topicFilter, setTopicFilter] = useState<string>('');
   const [showCode, setShowCode]       = useState(false);
   const [codeSnippet, setCodeSnippet] = useState('');
   const [language, setLanguage]       = useState<Language>('python');
   const [posting, setPosting]         = useState(false);
+  const [showChallenge, setShowChallenge] = useState(false);
 
   // Sidebar prompt tab
   const [promptGroup, setPromptGroup] = useState(0);
@@ -160,10 +173,12 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
     if (!profile || !message.trim()) return;
     setPosting(true); setError(null);
     try {
+      const trimmed = message.trim();
+      const taggedContent = postTag && postTag !== 'General' ? `[${postTag}]\n${trimmed}` : trimmed;
       const payload: EngagePostInsert = {
         user_id: profile.id,
         author_name: profile.full_name || profile.email || 'Anonymous',
-        content: message.trim(),
+        content: taggedContent,
         code_snippet: showCode && codeSnippet.trim() ? codeSnippet.trim() : null,
         language: showCode && codeSnippet.trim() ? language : null,
         likes: 0,
@@ -173,7 +188,7 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
       }).select().single();
       if (err) throw err;
       setPosts(p => [data as EngagePost, ...p]);
-      setMessage(''); setCodeSnippet(''); setShowCode(false);
+      setMessage(''); setCodeSnippet(''); setShowCode(false); setPostTag('General');
     } catch (e: any) {
       setError(e.message || 'Failed to post. Please try again.');
     } finally { setPosting(false); }
@@ -218,6 +233,10 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
     if (filter === 'code')       return !!p.code_snippet;
     if (filter === 'discussion') return !p.code_snippet;
     return true;
+  }).filter(p => {
+    if (!topicFilter) return true;
+    const { topic } = extractPostTopic(p.content);
+    return topic === topicFilter || p.content.toLowerCase().includes(topicFilter.toLowerCase());
   }).filter(p =>
     !search.trim() ||
     p.content.toLowerCase().includes(search.toLowerCase()) ||
@@ -277,73 +296,81 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
           {/* ── Main column ─────────────────────────────────────────────────── */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 space-y-5">
 
-            {/* Weekly Challenge */}
-            <div className="bg-gradient-to-r from-primary/15 to-indigo-600/15 border border-primary/30 p-5 sm:p-6 rounded-2xl">
-              <div className="flex items-start gap-4">
-                <div className="w-10 h-10 bg-primary/20 border border-primary/30 rounded-xl flex items-center justify-center flex-shrink-0">
-                  <BoltIcon className="w-5 h-5 text-primary" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="text-[10px] font-black text-primary uppercase tracking-widest">This Week</span>
-                    <span className="text-[9px] bg-primary/10 border border-primary/20 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">All Students</span>
+            {/* Compact Collapsible Weekly Challenge */}
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                    <BoltIcon className="h-4 w-4" />
                   </div>
-                  <h3 className="text-base font-black text-foreground mb-1">{WEEKLY_CHALLENGE.title}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed mb-3">{WEEKLY_CHALLENGE.description}</p>
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    {WEEKLY_CHALLENGE.tags.map(t => (
-                      <span key={t} className="text-[10px] font-bold px-2.5 py-1 bg-primary/10 border border-primary/20 rounded-lg text-violet-700 dark:text-violet-300">{t}</span>
-                    ))}
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold uppercase tracking-wider text-primary">This Week’s Challenge</span>
+                    <p className="truncate text-sm font-semibold text-foreground">{WEEKLY_CHALLENGE.title}: Build a Weather Checker</p>
                   </div>
-                  <button
-                    onClick={() => { setMessage('My solution to the Weekly Challenge:\n\n'); setShowCode(true); composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); composerRef.current?.focus(); }}
-                    className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary text-white rounded-lg text-xs font-black uppercase tracking-widest transition-all"
-                  >
-                    <RocketLaunchIcon className="w-3.5 h-3.5" /> Submit My Solution
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowChallenge((v) => !v)}
+                  className="min-h-9 rounded-lg border border-primary/30 bg-background px-3 text-xs font-bold text-primary hover:bg-primary/10"
+                >
+                  {showChallenge ? 'Hide details' : 'View challenge'}
+                </button>
               </div>
+              {showChallenge && (
+                <div className="mt-3 space-y-3 border-t border-primary/15 pt-3">
+                  <p className="text-sm leading-relaxed text-foreground">{WEEKLY_CHALLENGE.description}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKLY_CHALLENGE.tags.map(t => (
+                        <span key={t} className="rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{t}</span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setMessage('My solution to the Weekly Challenge:\n\n'); setPostTag('Python'); setShowCode(true); setShowChallenge(false); composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); composerRef.current?.focus(); }}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
+                    >
+                      <RocketLaunchIcon className="h-3.5 w-3.5" /> Submit My Solution
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Error */}
             {error && (
               <div className="px-4 py-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-600 dark:text-rose-400 text-sm flex items-center justify-between">
                 <span>{error}</span>
-                <button onClick={() => setError(null)}><XMarkIcon className="w-4 h-4" /></button>
+                <button type="button" onClick={() => setError(null)} aria-label="Dismiss error"><XMarkIcon className="w-4 h-4" /></button>
               </div>
             )}
 
             {/* Post Composer */}
-            <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl space-y-4">
-              <div className="flex items-center gap-2">
-                <ChatBubbleLeftRightIcon className="w-4 h-4 text-primary" />
-                <span className="text-xs font-black text-muted-foreground uppercase tracking-widest">Share with the community</span>
-              </div>
-
+            <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3.5">
               <div className="flex items-start gap-3">
                 <AuthorAvatar name={profile.full_name || 'You'} />
-                <div className="flex-1 space-y-2">
+                <div className="flex-1 min-w-0 space-y-2">
                   <textarea
                     ref={composerRef}
-                    className="w-full bg-muted border border-border rounded-xl px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/60 resize-none transition-all"
-                    placeholder="Ask a question, share your project, or celebrate a win..."
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-none transition-colors"
+                    placeholder="Ask a question, share what you built, or help a classmate..."
                     rows={3}
                     value={message}
                     maxLength={MAX_CHARS}
                     onChange={e => setMessage(e.target.value)}
                   />
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1">
-                    <span>Topic:</span>
-                    <span className={charsLeft < 100 ? 'text-rose-600 dark:text-rose-400 font-bold' : ''}>{charsLeft} chars left</span>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Topic: <strong className="text-foreground">{postTag}</strong></span>
+                    <span className={charsLeft < 100 ? 'text-rose-600 dark:text-rose-400 font-bold' : ''}>{charsLeft} left</span>
                   </div>
                   {/* Topic tag row */}
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
                     {TOPICS.map(t => (
-                      <button key={t} onClick={() => setPostTag(t)}
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-all ${postTag === t ? 'text-white border-transparent' : 'bg-muted border-border text-muted-foreground hover:text-foreground'}`}
-                        style={postTag === t ? { background: TOPIC_COLOR[t] ?? '#6b7280', borderColor: 'transparent' } : {}}>
+                      <button key={t} type="button" onClick={() => setPostTag(t)}
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${postTag === t ? 'text-white border-transparent' : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'}`}
+                        style={postTag === t ? { background: TOPIC_COLOR[t] ?? '#4b5563', borderColor: 'transparent' } : {}}>
                         {t}
                       </button>
                     ))}
@@ -354,9 +381,9 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
               <AnimatePresence>
                 {showCode && (
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                    <div className="flex items-center gap-2 mb-2 pl-12">
+                    <div className="flex items-center gap-2 mb-2 sm:pl-12">
                       <select
-                        className="px-3 py-1.5 bg-muted border border-border rounded-lg text-[11px] font-bold text-foreground focus:outline-none focus:border-primary transition-colors"
+                        className="px-3 py-1.5 bg-muted border border-border rounded-lg text-xs font-bold text-foreground focus:outline-none focus:border-primary transition-colors"
                         value={language}
                         onChange={e => setLanguage(e.target.value as Language)}
                       >
@@ -365,36 +392,37 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
                         <option value="html">HTML / CSS</option>
                         <option value="robotics">Robotics / Arduino</option>
                       </select>
-                      <button className="ml-auto p-1.5 bg-muted hover:bg-muted/80 border border-border rounded-lg text-muted-foreground hover:text-foreground transition-all" onClick={() => { setShowCode(false); setCodeSnippet(''); }}>
+                      <button type="button" className="ml-auto p-1.5 bg-muted hover:bg-muted/80 border border-border rounded-lg text-muted-foreground hover:text-foreground transition-all" onClick={() => { setShowCode(false); setCodeSnippet(''); }}>
                         <XMarkIcon className="w-4 h-4" />
                       </button>
                     </div>
-                    <div className="border border-border rounded-xl overflow-hidden pl-12">
+                    <div className="border border-border rounded-xl overflow-hidden sm:ml-12">
                       <CodeEditor value={codeSnippet} onChange={v => setCodeSnippet(v || '')} language={language} height={180} title="Code Snippet" showHeader={false} />
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              <div className="flex items-center gap-2 flex-wrap pl-12">
-                <button onClick={() => setShowCode(v => !v)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${showCode ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-600 dark:text-indigo-400' : 'bg-muted border-border text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-500/30'}`}>
-                  <CodeBracketIcon className="w-3.5 h-3.5" />
+              <div className="flex flex-wrap items-center gap-2 pt-1 sm:pl-12">
+                <button type="button" onClick={() => setShowCode(v => !v)}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${showCode ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300' : 'bg-muted/60 border-border text-foreground hover:bg-muted'}`}>
+                  <CodeBracketIcon className="w-4 h-4" />
                   {showCode ? 'Remove Code' : 'Add Code'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const bank = PROMPT_GROUPS[Math.floor(Math.random() * PROMPT_GROUPS.length)];
                     const p = bank.prompts[Math.floor(Math.random() * bank.prompts.length)];
                     setMessage(p.text);
                   }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest bg-muted border border-border text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-500/30 transition-all">
-                  <LightBulbIcon className="w-3.5 h-3.5" /> Get Inspired
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                  <LightBulbIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" /> Idea
                 </button>
-                <button onClick={handlePost} disabled={posting || !message.trim() || message.length > MAX_CHARS}
-                  className="ml-auto flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-[11px] font-black uppercase tracking-widest transition-all">
+                <button type="button" onClick={handlePost} disabled={posting || !message.trim() || message.length > MAX_CHARS}
+                  className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed transition-all">
                   {posting ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <PlusIcon className="w-4 h-4" />}
-                  {posting ? 'Posting...' : 'Post'}
+                  {posting ? 'Posting…' : 'Post'}
                 </button>
               </div>
             </div>
@@ -468,43 +496,52 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
                 {filteredPosts.map((post, idx) => {
                   const isOwn = post.user_id === profile.id;
                   const canDelete = isOwn || isStaff;
+                  const { topic, body } = extractPostTopic(post.content);
                   return (
                     <motion.div
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: idx * 0.04 }}
+                      transition={{ delay: Math.min(idx * 0.03, 0.2) }}
                       key={post.id}
-                      className={`bg-card rounded-2xl border transition-all p-5 ${isOwn ? 'border-primary/20' : 'border-border hover:border-border/80'}`}
+                      className={`bg-card rounded-2xl border transition-all p-4 sm:p-5 ${isOwn ? 'border-primary/25' : 'border-border hover:border-border/80'}`}
                     >
                       <div className="flex items-start gap-3 mb-3">
                         <AuthorAvatar name={post.author_name} />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-black text-sm text-foreground">{post.author_name}</span>
-                            {isOwn && <span className="text-[9px] font-black px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">You</span>}
-                            {(post.user_id === profile.id ? false : isStaff) && <span className="text-[9px] font-black px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">Staff</span>}
+                            <span className="font-bold text-sm text-foreground">{post.author_name}</span>
+                            {isOwn && <span className="text-[11px] font-semibold px-2 py-0.5 bg-primary/10 text-primary rounded-full">You</span>}
+                            {topic && (
+                              <span
+                                className="text-[11px] font-semibold px-2 py-0.5 rounded-full text-white"
+                                style={{ background: TOPIC_COLOR[topic] ?? '#4b5563' }}
+                              >
+                                {topic}
+                              </span>
+                            )}
                             {post.code_snippet && (
-                              <span className="text-[9px] font-black px-1.5 py-0.5 bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 rounded">Code</span>
+                              <span className="text-[11px] font-semibold px-2 py-0.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 rounded-full">Code</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 text-[10px] text-muted-foreground mt-0.5">
-                            <ClockIcon className="w-3 h-3" />
-                            <span>{timeAgo(post.created_at || '')}</span>
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
+                            <ClockIcon className="w-3.5 h-3.5" />
+                            <span>{timeAgo(post.created_at)}</span>
                           </div>
                         </div>
                         {canDelete && (
                           <button
+                            type="button"
                             onClick={() => handleDelete(post.id)}
                             disabled={deletingId === post.id}
-                            className="p-1.5 text-muted-foreground/40 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all disabled:opacity-40 flex-shrink-0"
+                            className="p-2 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all disabled:opacity-40 flex-shrink-0"
                             title="Delete post"
                           >
-                            <TrashIcon className="w-3.5 h-3.5" />
+                            <TrashIcon className="w-4 h-4" />
                           </button>
                         )}
                       </div>
 
-                      <p className="text-sm text-foreground/80 leading-relaxed mb-3 whitespace-pre-wrap">{post.content}</p>
+                      <p className="text-sm text-foreground leading-relaxed mb-3 whitespace-pre-wrap break-words">{body}</p>
 
                       {post.code_snippet && (
                         <div className="mb-3">
@@ -584,16 +621,24 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
             </div>
 
             {/* Topics */}
-            <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-              <p className="text-xs font-black text-muted-foreground uppercase tracking-widest mb-3">Browse by Topic</p>
+            <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Browse by Topic</p>
+                {topicFilter && (
+                  <button type="button" onClick={() => setTopicFilter('')} className="text-xs font-semibold text-primary hover:underline">
+                    Clear
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {TOPICS.map(t => (
                   <button key={t}
-                    onClick={() => setSearch(t)}
-                    className={`text-[10px] font-bold px-2.5 py-1.5 rounded-lg border transition-all ${
-                      search === t ? 'text-white border-transparent' : 'bg-muted border-border text-muted-foreground hover:text-foreground'
+                    type="button"
+                    onClick={() => setTopicFilter(prev => prev === t ? '' : t)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                      topicFilter === t ? 'text-white border-transparent' : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'
                     }`}
-                    style={search === t ? { background: TOPIC_COLOR[t] ?? '#6b7280' } : {}}>
+                    style={topicFilter === t ? { background: TOPIC_COLOR[t] ?? '#4b5563' } : {}}>
                     {t}
                   </button>
                 ))}

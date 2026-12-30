@@ -61,6 +61,13 @@ const inStage = (row: CaseRow, stage: string) =>
   stage === 'all' || (stage === 'active' ? !FINISHED.includes(row.status) : stage === 'finished' ? FINISHED.includes(row.status) : stage === 'nobody' ? !FINISHED.includes(row.status) && !row.assigned_to : row.status === stage);
 const isLate = (row: CaseRow) =>
   !FINISHED.includes(row.status) && !!row.next_action_due_at && new Date(row.next_action_due_at).getTime() < Date.now();
+const statusBadgeClass = (status: string) => {
+  if (status === 'resolved' || status === 'closed') return 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200';
+  if (status === 'pending_customer') return 'bg-sky-500/15 text-sky-900 dark:text-sky-200';
+  if (status === 'reopened') return 'bg-rose-500/15 text-rose-900 dark:text-rose-200';
+  if (status === 'in_progress') return 'bg-primary/15 text-primary';
+  return 'bg-amber-500/15 text-amber-900 dark:text-amber-200';
+};
 
 type Props = { embedded?: boolean; initialCaseId?: string | null };
 
@@ -272,8 +279,12 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
       <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search requests" placeholder="Search a name or request"
         className={`min-h-11 w-full rounded-xl border border-border bg-background px-4 text-base sm:text-sm ${selected ? 'hidden lg:block' : ''}`} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-        <div className={`min-w-0 space-y-3 ${selected ? 'hidden lg:block' : ''}`}>
-          {visible.map((row) => (
+        <div className={`min-w-0 space-y-2.5 ${selected ? 'hidden lg:block' : ''}`}>
+          {visible.map((row) => {
+            const isSelected = selected?.id === row.id;
+            const late = isLate(row);
+            const unassigned = !FINISHED.includes(row.status) && !row.assigned_to;
+            return (
             <div key={row.id} className="flex gap-2">
               {role === 'admin' ? (
                 <input
@@ -287,31 +298,71 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               <button
                 type="button"
                 onClick={() => void openCase(row.id)}
-                className="block min-h-11 min-w-0 flex-1 touch-manipulation rounded-2xl border border-border bg-card p-4 text-left active:border-primary/50"
+                className={`block min-h-11 min-w-0 flex-1 touch-manipulation rounded-2xl border p-4 text-left transition-colors ${
+                  isSelected
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                    : late
+                      ? 'border-rose-500/40 bg-card hover:bg-muted/30'
+                      : 'border-border bg-card hover:bg-muted/30'
+                }`}
               >
-              <div className="flex justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-muted-foreground">
-                    {(row.channels || []).map(channelName).join(' + ') || 'Office message'}
-                  </p>
-                  <h2 className="mt-1 break-words font-bold">
-                    {row.requester_name || 'Somebody'}: {row.subject}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      {(row.channels || []).map(channelName).join(' + ') || 'Office message'}
+                    </span>
+                    {unassigned && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                        Unassigned
+                      </span>
+                    )}
+                    {['high', 'urgent'].includes(row.priority) && (
+                      <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-bold text-rose-900 dark:text-rose-200">
+                        Urgent
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="mt-1 break-words text-sm font-bold text-foreground sm:text-base">
+                    {row.subject}
                   </h2>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {row.assigned_name ? `With ${row.assigned_name}` : 'Nobody is on it'}, {new Date(row.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">{row.requester_name || 'Somebody'}</span>
+                    {' · '}
+                    {row.assigned_name ? `With ${row.assigned_name}` : 'Nobody on it'}
+                    {' · '}
+                    {new Date(row.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </p>
-                  {isLate(row) ? <p className="mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300">Late: due {new Date(row.next_action_due_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p> : null}
-                  <p className="mt-3 text-xs font-bold text-primary">To do: {row.next_action || 'Read it and answer'}</p>
+                  {late ? (
+                    <p className="mt-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+                      Overdue · due {new Date(row.next_action_due_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                    </p>
+                  ) : null}
+                  <p className="mt-2 text-xs font-semibold text-primary">Next: {row.next_action || 'Read and reply'}</p>
                 </div>
-                <span className="h-fit shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-bold">{stageName(row.status)}</span>
+                <span className={`h-fit shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusBadgeClass(row.status)}`}>
+                  {stageName(row.status)}
+                </span>
               </div>
               </button>
             </div>
-          ))}
+            );
+          })}
           {visible.length === 0 ? (
-            <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-              {loading ? 'Loading requests…' : search ? 'No request matches that search.' : 'Nothing here.'}
-            </p>
+            <div className="rounded-2xl border border-dashed border-border p-8 text-center">
+              <p className="text-sm font-semibold text-foreground">
+                {loading ? 'Loading requests…' : search ? 'No request matches that search.' : 'No requests in this view.'}
+              </p>
+              {(search || filter !== 'all') && !loading && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); setFilter('all'); }}
+                  className="mt-3 min-h-10 rounded-xl border border-border px-4 text-xs font-bold text-foreground hover:bg-muted"
+                >
+                  Show all requests
+                </button>
+              )}
+            </div>
           ) : null}
         </div>
         <div ref={detail} className={`min-w-0 scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5 ${selected ? '' : 'hidden lg:block'}`}>
@@ -376,34 +427,41 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                       ))}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-                    <p className="font-bold">What is to be done next?</p>
-                    <input
-                      value={nextAction}
-                      onChange={(event) => setNextAction(event.target.value)}
-                      aria-label="What is to be done next"
-                      className="mt-3 min-h-11 w-full rounded-lg border border-border bg-background p-3 text-base sm:text-sm"
-                    />
-                    <input
-                      aria-label="By when"
-                      type="datetime-local"
-                      value={nextActionDue}
-                      onChange={(event) => setNextActionDue(event.target.value)}
-                      className="mt-2 min-h-11 w-full rounded-lg border border-border bg-background p-3 text-sm sm:w-auto"
-                    />
-                    <button
-                      type="button"
-                      disabled={saving || !nextAction.trim()}
-                      onClick={() =>
-                        void save({
-                          nextAction: nextAction.trim(),
-                          nextActionDueAt: nextActionDue ? new Date(nextActionDue).toISOString() : null,
-                        })
-                      }
-                      className="mt-2 min-h-11 touch-manipulation rounded-lg bg-primary px-4 py-3 text-sm font-bold text-primary-foreground"
-                    >
-                      {saving ? 'Saving…' : 'Save'}
-                    </button>
+                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
+                    <p className="text-sm font-bold text-foreground">Next step</p>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-muted-foreground">What needs to be done?</span>
+                      <input
+                        value={nextAction}
+                        onChange={(event) => setNextAction(event.target.value)}
+                        placeholder="e.g. Call parent back with updated fee balance"
+                        className="min-h-11 w-full rounded-lg border border-border bg-background px-3 text-base sm:text-sm"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="min-w-[200px] flex-1 space-y-1">
+                        <span className="text-xs font-semibold text-muted-foreground">Due date &amp; time (optional)</span>
+                        <input
+                          type="datetime-local"
+                          value={nextActionDue}
+                          onChange={(event) => setNextActionDue(event.target.value)}
+                          className="min-h-11 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={saving || !nextAction.trim()}
+                        onClick={() =>
+                          void save({
+                            nextAction: nextAction.trim(),
+                            nextActionDueAt: nextActionDue ? new Date(nextActionDue).toISOString() : null,
+                          })
+                        }
+                        className="min-h-11 touch-manipulation rounded-lg bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-50"
+                      >
+                        {saving ? 'Saving…' : 'Save next step'}
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : null}

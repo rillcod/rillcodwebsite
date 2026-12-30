@@ -190,6 +190,7 @@ export default function CRMPage() {
   }, []);
   const [roleFilter, setRoleFilter]       = useState('all');
   const [stageFilter, setStageFilter]     = useState<PipelineStage | 'all'>('all');
+  const [showSourceFilter, setShowSourceFilter] = useState(false);
   const [selected, setSelected]           = useState<CRMContact | null>(null);
   const [showList, setShowList]           = useState(true); // mobile toggle
 
@@ -1050,13 +1051,41 @@ export default function CRMPage() {
             onPrint={printContactDirectory}
           />
 
-          <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground">
-            Came from
-            <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-sm text-foreground">
-              <option value="all">Anywhere</option>
-              {['consent_form', 'form_capture', 'dropped_payment', 'portal_registration', 'school_partnership', 'whatsapp', 'manual'].map(s => <option key={s} value={s}>{CRM_SOURCE_CFG[s].label}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setShowSourceFilter(v => !v)}
+              className="font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {sourceFilter !== 'all'
+                ? `Source: ${CRM_SOURCE_CFG[sourceFilter]?.label ?? sourceFilter} ▾`
+                : showSourceFilter ? 'Hide source filter ▴' : 'Filter by source ▾'}
+            </button>
+            {(search || roleFilter !== 'all' || stageFilter !== 'all' || sourceFilter !== 'all' || !crmSessionOnly) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setRoleFilter('all');
+                  setStageFilter('all');
+                  setSourceFilter('all');
+                  setCrmSessionOnly(true);
+                }}
+                className="font-bold text-primary hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          {(showSourceFilter || sourceFilter !== 'all') && (
+            <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+              Came from
+              <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} className="min-h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground">
+                <option value="all">Anywhere</option>
+                {['consent_form', 'form_capture', 'dropped_payment', 'portal_registration', 'school_partnership', 'whatsapp', 'manual'].map(s => <option key={s} value={s}>{CRM_SOURCE_CFG[s].label}</option>)}
+              </select>
+            </label>
+          )}
 
           {/* Contact list — grouped by school, then role, then class */}
           <div className="flex-1 overflow-y-auto">
@@ -1064,8 +1093,23 @@ export default function CRMPage() {
               <div className="flex items-center justify-center h-32">
                 <Loader2 className="animate-spin text-primary" size={20} />
               </div>
-            ) : contacts.length === 0 ? (
-              <div className="p-6 text-center text-muted-foreground text-sm">No contacts found</div>
+            ) : scopedContacts.length === 0 ? (
+              <div className="p-6 text-center space-y-2">
+                <p className="text-muted-foreground text-sm font-semibold">No contacts match your current filters.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setRoleFilter('all');
+                    setStageFilter('all');
+                    setSourceFilter('all');
+                    setCrmSessionOnly(false);
+                  }}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-primary/40 bg-primary/10 px-3.5 text-xs font-bold text-primary hover:bg-primary/15"
+                >
+                  Show all contacts
+                </button>
+              </div>
             ) : (
               groupedContacts.map(([school, schoolContacts]) => {
                 const collapsed = collapsedSchools.has(school);
@@ -1106,40 +1150,64 @@ export default function CRMPage() {
                               <span className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground/60">Class {cls}</span>
                             </div>
                           )}
-                          <button onClick={() => selectContact(c)}
-                            className={`w-full touch-manipulation text-left px-3 py-3 border-b border-border hover:bg-muted/30 transition-colors ${isSelected ? 'bg-muted border-l-2 border-l-primary' : ''}`}>
-                            <div className="flex items-center gap-2.5">
-                              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                                {initials(c.full_name)}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-sm font-semibold truncate">{c.full_name}</span>
-                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cSm.dot}`} />
-                                  {c.role === 'parent' && (c as any).children_count > 0 && (
-                                    <span className="text-[11px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary shrink-0">
-                                      {(c as any).children_count}👤
-                                    </span>
-                                  )}
+                          <div className={`flex items-center border-b border-border hover:bg-muted/30 transition-colors ${isSelected ? 'bg-muted border-l-2 border-l-primary' : ''}`}>
+                            <button onClick={() => selectContact(c)}
+                              className="flex-1 min-w-0 touch-manipulation text-left px-3 py-3">
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                                  {initials(c.full_name)}
                                 </div>
-                                <div className="space-y-0.5">
-                                  {c.family?.length ? <p className="break-words text-xs text-foreground">{c.family.map((child) => child.name).join(', ')}{c.metadata?.quiet === true ? ' · asked us to stop writing' : ''}</p> : null}
-                                  {(c.phone || c.phone_number) && (
-                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
-                                      <Phone size={8} className="shrink-0 text-emerald-600/70 dark:text-emerald-400/70" />
-                                      <span className="truncate">{c.phone || c.phone_number}</span>
-                                    </div>
-                                  )}
-                                  {c.email && (
-                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
-                                      <Mail size={8} className="shrink-0 text-sky-600/70 dark:text-sky-400/70" />
-                                      <span className="truncate">{c.email}</span>
-                                    </div>
-                                  )}
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-sm font-semibold truncate">{c.full_name}</span>
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cSm.dot}`} />
+                                    {c.role === 'parent' && (c as any).children_count > 0 && (
+                                      <span className="text-[11px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary shrink-0">
+                                        {(c as any).children_count}👤
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    {c.family?.length ? <p className="break-words text-xs text-foreground">{c.family.map((child) => child.name).join(', ')}{c.metadata?.quiet === true ? ' · asked us to stop writing' : ''}</p> : null}
+                                    {(c.phone || c.phone_number) && (
+                                      <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
+                                        <Phone size={9} className="shrink-0 text-emerald-600/70 dark:text-emerald-400/70" />
+                                        <span className="truncate">{c.phone || c.phone_number}</span>
+                                      </div>
+                                    )}
+                                    {c.email && (
+                                      <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
+                                        <Mail size={9} className="shrink-0 text-sky-600/70 dark:text-sky-400/70" />
+                                        <span className="truncate">{c.email}</span>
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          </button>
+                            </button>
+                            {(c.phone || c.phone_number) && (
+                              <div className="flex items-center gap-1 pr-2 shrink-0">
+                                <a
+                                  href={`tel:${c.phone || c.phone_number}`}
+                                  aria-label={`Call ${c.full_name}`}
+                                  title={`Call ${c.full_name}`}
+                                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
+                                >
+                                  <Phone size={13} />
+                                </a>
+                                <a
+                                  href={`https://wa.me/${normalizeWaPhone(c.phone || c.phone_number)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`WhatsApp ${c.full_name}`}
+                                  title={`WhatsApp ${c.full_name}`}
+                                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
+                                >
+                                  <MessageSquare size={13} />
+                                </a>
+                              </div>
+                            )}
+                          </div>
                         </Fragment>
                       );
                     })}

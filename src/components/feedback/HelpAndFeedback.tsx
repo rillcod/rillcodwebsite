@@ -1,12 +1,32 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Phone, MessageSquare, HelpCircle, CheckCircle2, Clock } from 'lucide-react';
 import { MAIN_BUTTON } from '@/components/people/PeopleList';
 import { brandContact } from '@/config/brand';
 import { useAuth } from '@/contexts/auth-context';
 import { KINDS, STATE_FOR_WRITER, subjectFrom } from '@/lib/feedback/words';
 import type { FeedbackType } from '@/lib/feedback/validation';
 import { FeedbackThread, type FeedbackRow } from './FeedbackThread';
+
+const QUICK_ANSWERS: Array<{ q: string; a: string }> = [
+  {
+    q: 'How do I view or download a term report card?',
+    a: 'Open Report Cards / Results from your dashboard, select the student and term, and tap Print or Save PDF. Every published card also carries a QR code for instant verification.',
+  },
+  {
+    q: 'How do I pay fees or send a bank transfer receipt?',
+    a: 'You can pay online via card/transfer on your Fees or Invoices page, or transfer directly to Rillcod Ltd (Providus Bank · 7901178957) and upload your receipt photo for confirmation.',
+  },
+  {
+    q: 'A child is missing from a class or parent account — what do I do?',
+    a: 'Send us a short message below with the child’s full name, school, and class. Our academic office will link the record and reply right here.',
+  },
+  {
+    q: 'How fast does the Rillcod team respond?',
+    a: 'Most requests are answered within the same school day. For urgent issues during class hours, use the Call or WhatsApp buttons above.',
+  },
+];
 
 /** The one place a family, a learner or a school tells us something, and reads our answer. */
 export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
@@ -39,45 +59,130 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
   const now = KINDS.find((k) => k.key === kind)!;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4 text-foreground">
-      <h1 className="text-xl font-bold">Help and feedback</h1>
+    <div className="mx-auto max-w-2xl space-y-5 p-3 sm:p-5 text-foreground">
+      {/* Header + Direct Contact Cards */}
+      <div className="space-y-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">Help &amp; Support</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">Get quick answers, message the Rillcod office, or track replies in one place.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <a
+            href={`tel:${brandContact.phoneShort}`}
+            className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-border bg-card px-3.5 py-2.5 hover:border-primary/50 hover:bg-muted/40 transition-colors"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Phone className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-black text-foreground">Call Office</span>
+              <span className="block truncate text-xs text-muted-foreground">{brandContact.phoneShort}</span>
+            </span>
+          </a>
+          <a
+            href="https://wa.me/2348116600091"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 hover:bg-emerald-500/15 transition-colors"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-700 text-white">
+              <MessageSquare className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-black text-emerald-950 dark:text-emerald-200">WhatsApp Us</span>
+              <span className="block truncate text-xs text-emerald-800 dark:text-emerald-300">Fast reply</span>
+            </span>
+          </a>
+        </div>
+      </div>
+
+      {/* Send a Message Form */}
       {sent ? (
-        <div role="status" className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-          <p className="font-semibold">We have your message.</p>
-          <p className="mt-1 text-sm">Our answer will show on this page, and we will tell you when it is here.</p>
-          <button type="button" className="mt-1 min-h-11 pr-4 text-sm font-semibold text-primary" onClick={() => setSent(false)}>Write another</button>
+        <div role="status" className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-1.5">
+          <div className="flex items-center gap-2 font-black text-emerald-900 dark:text-emerald-200">
+            <CheckCircle2 className="h-5 w-5 shrink-0" />
+            <span>Message received</span>
+          </div>
+          <p className="text-sm text-foreground">Our reply will appear under <strong>Your requests</strong> below, and we will notify you as soon as we answer.</p>
+          <button type="button" className="mt-1 min-h-11 pr-4 text-sm font-bold text-primary hover:underline" onClick={() => setSent(false)}>Send another message</button>
         </div>
       ) : (
-        <form className="space-y-3 rounded-2xl border border-border bg-card p-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <div role="group" aria-label="What is it about?" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {KINDS.map((k) => (
-              <button key={k.key} type="button" aria-pressed={kind === k.key} onClick={() => setKind(k.key)}
-                className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${kind === k.key ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}>{k.label}</button>
-            ))}
+        <form className="space-y-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <div>
+            <p className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-2">1. Choose a topic</p>
+            <div role="group" aria-label="What is it about?" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {KINDS.map((k) => (
+                <button key={k.key} type="button" aria-pressed={kind === k.key} onClick={() => setKind(k.key)}
+                  className={`min-h-11 rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${kind === k.key ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-foreground hover:bg-muted'}`}>{k.label}</button>
+              ))}
+            </div>
           </div>
-          <label className="block text-sm font-semibold">{now.ask}
-            <textarea rows={5} maxLength={5000} value={message} onChange={(event) => setMessage(event.target.value)} className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-base font-normal outline-none focus:border-primary" />
+          <label className="block text-sm font-bold">
+            <span>2. {now.ask}</span>
+            <textarea
+              rows={4}
+              maxLength={5000}
+              value={message}
+              placeholder="Include the student or school name if relevant so we can help faster…"
+              onChange={(event) => setMessage(event.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base font-normal text-foreground outline-none focus:border-primary"
+            />
           </label>
-          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-          <button type="submit" disabled={busy || !message.trim()} className={`${MAIN_BUTTON} w-full sm:w-auto`}>{busy ? 'Sending…' : 'Send'}</button>
+          {problem && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{problem}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">{message.length}/5000</span>
+            <button type="submit" disabled={busy || !message.trim()} className={`${MAIN_BUTTON} w-full sm:w-auto`}>{busy ? 'Sending…' : 'Send message'}</button>
+          </div>
         </form>
       )}
+
+      {/* Your Previous Requests */}
       {mine.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-border bg-card">
-          <h2 className="border-b border-border px-4 py-3 text-sm font-bold">What you told us</h2>
+        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <h2 className="text-sm font-black">Your requests ({mine.length})</h2>
+          </div>
           <ul className="divide-y divide-border">
-            {mine.map((row) => (
-              <li key={row.id}>
-                <button type="button" onClick={() => setOpen(row.id)} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm hover:bg-muted">
-                  <span className="min-w-0"><span className="block truncate font-semibold">{row.subject}</span><span className="block text-muted-foreground">{new Date(row.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}</span></span>
-                  <span className={`shrink-0 font-semibold ${row.admin_response ? 'text-emerald-800 dark:text-emerald-300' : 'text-muted-foreground'}`}>{row.admin_response && !row.satisfaction_score ? 'Read the answer' : STATE_FOR_WRITER[row.status] ?? row.status}</span>
-                </button>
-              </li>
-            ))}
+            {mine.map((row) => {
+              const answered = Boolean(row.admin_response);
+              return (
+                <li key={row.id}>
+                  <button type="button" onClick={() => setOpen(row.id)} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted/60 transition-colors">
+                    <span className="min-w-0">
+                      <span className="block truncate font-bold text-foreground">{row.subject}</span>
+                      <span className="block text-xs text-muted-foreground">{new Date(row.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                    </span>
+                    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${answered ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' : 'border-border bg-muted text-muted-foreground'}`}>
+                      {answered ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+                      {answered && !row.satisfaction_score ? 'Read reply' : STATE_FOR_WRITER[row.status] ?? row.status}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
-      <p className="text-sm text-muted-foreground">Is it urgent? <a className="inline-flex min-h-11 items-center font-semibold text-primary" href={`tel:${brandContact.phoneShort}`}>Call {brandContact.phoneShort}</a> or <a className="inline-flex min-h-11 items-center font-semibold text-primary" href="https://wa.me/2348116600091" target="_blank" rel="noopener noreferrer">message us on WhatsApp</a>.</p>
+
+      {/* Quick Self-Help Answers */}
+      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <HelpCircle className="h-4 w-4 text-primary" />
+          <h2 className="text-sm font-black">Quick answers</h2>
+        </div>
+        <div className="divide-y divide-border">
+          {QUICK_ANSWERS.map((item) => (
+            <details key={item.q} className="group">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-foreground hover:bg-muted/40">
+                <span>{item.q}</span>
+                <span className="shrink-0 text-xs font-bold text-primary group-open:hidden">View</span>
+                <span className="hidden shrink-0 text-xs font-bold text-muted-foreground group-open:inline">Hide</span>
+              </summary>
+              <p className="border-t border-border/60 bg-muted/20 px-4 py-3 text-sm leading-relaxed text-muted-foreground">{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
