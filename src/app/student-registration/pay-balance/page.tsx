@@ -11,12 +11,9 @@ import { BankTransferAmountField } from "@/components/summer-school/BankTransfer
 import { NativeBillingNotice } from "@/components/billing/NativeBillingNotice";
 import { STUDENT_REGISTRATION_PATH, TERM_BALANCE_PATH } from "@/lib/registration/enrollment-types";
 import { fetchActionJson } from "@/lib/async-timeout";
+import { brandContact } from "@/config/brand";
 
-const BANK_DETAILS = {
-  bankName: "Zenith Bank",
-  accountName: "RILLCOD TECHNOLOGIES",
-  accountNumber: "1228492019",
-};
+const BANK_DETAILS = brandContact.bankAccount;
 
 export default function TermPayBalancePage() {
   const isNativeApp = useIsNativeApp();

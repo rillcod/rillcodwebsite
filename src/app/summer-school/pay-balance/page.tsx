@@ -14,12 +14,9 @@ import { isAllowedReceiptFile, receiptAcceptAttribute } from "@/lib/summer-schoo
 import { resolveBalanceTransferSettlement } from "@/lib/summer-school/bank-transfer-amount";
 import { BankTransferAmountField } from "@/components/summer-school/BankTransferAmountField";
 import { fetchActionJson } from "@/lib/async-timeout";
+import { brandContact } from "@/config/brand";
 
-const BANK_DETAILS = {
-  bankName: "Zenith Bank",
-  accountName: "RILLCOD TECHNOLOGIES",
-  accountNumber: "1228492019",
-};
+const BANK_DETAILS = brandContact.bankAccount;
 
 export default function PayBalancePage() {
   const isNativeApp = useIsNativeApp();
