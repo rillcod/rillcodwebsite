@@ -24,15 +24,15 @@ export function PaidTable({ classes, staff, onOpen }: { classes: Room[]; staff: 
         <thead className="bg-muted text-sm max-lg:sr-only"><tr><th className={CELL}>No.</th><th className={CELL}>Learner</th><th className={CELL}>Class</th>{staff && <th className={CELL}>Parent</th>}<th className={CELL}>Receipt</th><th className={CELL}>Date</th><th className={`${CELL} text-right`}>Amount</th><th className={CELL}>Checked with</th></tr></thead>
         <tbody className="divide-y divide-border max-lg:block">
           {rows.map(({ p, room }, i) => { const list = p.payments; return (
-            <tr key={p.id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:px-3 max-lg:py-3 max-lg:[&>td]:p-0">
+            <tr key={p.id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:gap-y-1.5 max-lg:p-3.5 max-lg:[&>td]:p-0">
               <td className={`${CELL} tabular-nums text-muted-foreground max-lg:hidden`}>{i + 1}</td>
-              <td className={`${CELL} font-semibold`}><span className="break-words">{p.name}</span><span className="block text-sm font-normal text-muted-foreground">{shortClass(room.name)}</span></td>
-              <td className={`${CELL} whitespace-nowrap font-semibold max-lg:text-right`}>{gradeOf(p) || 'Not given'}</td>
+              <td className={`${CELL} min-w-0 font-semibold`}><span className="break-words">{p.name}</span><span className="block text-xs sm:text-sm font-normal text-muted-foreground">{shortClass(room.name)}</span></td>
+              <td className={`${CELL} whitespace-nowrap font-semibold max-lg:text-right max-lg:text-xs`}>{gradeOf(p) || 'Not given'}</td>
               {staff && <td className={`${CELL} max-lg:col-span-2`}><ParentCell p={p} room={room} /></td>}
-              <td className={`${CELL} max-lg:text-sm`}>{list.map((x, n) => (staff && x.uid && !x.withFees && !x.online ? <button key={x.uid ?? n} type="button" onClick={() => onOpen(p, x)} className="block min-h-11 text-left font-semibold text-primary lg:min-h-0">{x.receipt || 'Add number'}</button> : <span key={x.uid ?? n} className="block">{x.receipt || (x.withFees ? 'With school fees' : x.online ? 'Online' : '')}</span>))}{!list.length && (p.bySchool ? 'By the school' : '')}</td>
+              <td className={`${CELL} max-lg:text-sm`}>{list.map((x, n) => (staff && x.uid && !x.withFees && !x.online ? <button key={x.uid ?? n} type="button" onClick={() => onOpen(p, x)} className="block min-h-11 text-left font-semibold text-primary lg:min-h-0">{x.receipt || 'Add number'}{x.date ? <span className="ml-2 text-xs font-normal text-muted-foreground lg:hidden">{day(x.date)}</span> : null}</button> : <span key={x.uid ?? n} className="block">{x.receipt || (x.withFees ? 'With school fees' : x.online ? 'Online' : '')}{x.date ? <span className="ml-2 text-xs text-muted-foreground lg:hidden">{day(x.date)}</span> : null}</span>))}{!list.length && (p.bySchool ? 'By the school' : '')}</td>
               <td className={`${CELL} whitespace-nowrap max-lg:hidden`}>{list.map((x, n) => <span key={x.uid ?? n} className="block">{day(x.date)}</span>)}</td>
               <td className={`${CELL} whitespace-nowrap text-right font-semibold tabular-nums`}>{list.some((x) => x.amount != null) ? naira(list.reduce((n, x) => n + (x.amount ?? 0), 0)) : ''}</td>
-              <td className={`${CELL} max-lg:col-span-2 max-lg:text-sm max-lg:text-muted-foreground`}>{p.bySchool ? 'School invoice' : list.map((x, n) => <span key={x.uid ?? n} className={`block ${x.docSays || x.again ? 'font-semibold text-amber-900 dark:text-amber-300' : ''}`}>{proofOf(x)}{x.again ? `. This number is ${x.again}` : ''}{x.written ? `. Receipt says ${x.written}` : ''}</span>)}</td>
+              <td className={`${CELL} max-lg:col-span-2 max-lg:text-xs max-lg:text-muted-foreground`}>{p.bySchool ? 'School invoice' : list.map((x, n) => <span key={x.uid ?? n} className={`block ${x.docSays || x.again ? 'font-semibold text-amber-900 dark:text-amber-300' : ''}`}>{proofOf(x)}{x.again ? `. This number is ${x.again}` : ''}{x.written ? `. Receipt says ${x.written}` : ''}</span>)}</td>
             </tr>
           ); })}
         </tbody>
@@ -57,13 +57,13 @@ export function UnpaidTable({ classes, grade, act }: { classes: Room[]; /** The 
         <thead className="bg-muted text-sm max-lg:sr-only"><tr><th className={CELL}>No.</th><th className={CELL}>Learner</th><th className={CELL}>Class</th><th className={CELL}>Parent</th><th className={`${CELL} text-right`}>Left to pay</th><th className={CELL}>Last message</th><th className={CELL}>Do</th></tr></thead>
         <tbody className="divide-y divide-border max-lg:block">
           {rows.map(({ p, room }, i) => { const paid = p.payments.reduce((n, x) => n + (x.amount ?? 0), 0), last = lastReminded(p.reach); return (
-            <tr key={p.id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:px-3 max-lg:py-3 max-lg:[&>td]:p-0">
+            <tr key={p.id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:gap-y-1.5 max-lg:p-3.5 max-lg:[&>td]:p-0">
               <td className={`${CELL} tabular-nums text-muted-foreground max-lg:hidden`}>{i + 1}</td>
-              <td className={`${CELL} font-semibold`}><span className="break-words">{p.name}</span><span className="block text-sm font-normal text-muted-foreground">{shortClass(room.name)}</span></td>
-              <td className={`${CELL} font-semibold max-lg:text-right`}>{grade(p)}</td>
-              <td className={CELL}><ParentCell p={p} room={room} /></td>
-              <td className={`${CELL} whitespace-nowrap text-right font-semibold tabular-nums`}>{p.fee > 0 ? naira(Math.max(0, p.fee - paid)) : ''}{paid > 0 && <span className="block text-sm font-normal text-muted-foreground">{naira(paid)} paid</span>}</td>
-              <td className={`${CELL} max-lg:col-span-2 max-lg:text-sm max-lg:text-muted-foreground`}>{p.quiet ? 'Reminders stopped' : last ? day(last) : 'None yet'}</td>
+              <td className={`${CELL} min-w-0 font-semibold`}><span className="break-words">{p.name}</span><span className="block text-xs sm:text-sm font-normal text-muted-foreground">{shortClass(room.name)}</span></td>
+              <td className={`${CELL} min-w-0 max-w-full font-semibold max-lg:text-right`}>{grade(p)}</td>
+              <td className={`${CELL} min-w-0`}><ParentCell p={p} room={room} /></td>
+              <td className={`${CELL} whitespace-nowrap text-right font-semibold tabular-nums`}>{p.fee > 0 ? naira(Math.max(0, p.fee - paid)) : ''}{paid > 0 && <span className="block text-xs font-normal text-muted-foreground">{naira(paid)} paid</span>}</td>
+              <td className={`${CELL} max-lg:col-span-2 max-lg:text-xs max-lg:text-muted-foreground`}>{p.quiet ? 'Reminders stopped' : last ? `Reminded ${day(last)}` : 'No reminder yet'}</td>
               <td className={`${CELL} max-lg:col-span-2`}><span className="flex flex-wrap items-center gap-x-4 gap-y-1">{act(p)}</span></td>
             </tr>
           ); })}

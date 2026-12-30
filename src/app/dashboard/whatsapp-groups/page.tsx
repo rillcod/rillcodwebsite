@@ -54,6 +54,7 @@ export default function WhatsAppGroupsPage() {
   const [note, setNote] = useState('');
   const [school, setSchool] = useState('');
   const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState<'all' | 'quiet'>('all');
   const [picked, setPicked] = useState<string[]>([]);
   const [writing, setWriting] = useState<Group[] | null>(null);
   const [editing, setEditing] = useState<{ group?: Group; forClass?: SchoolClass } | null>(null);
@@ -73,29 +74,42 @@ export default function WhatsAppGroupsPage() {
   const canAdd = me.role === 'admin' || me.role === 'teacher';
   const lines = orderSchools((parents.book?.lines ?? []).filter((s) => s.learners > 0));
 
-  const { bySchool, others, away, missing, schoolList } = useMemo(() => {
+  const isQuietGroup = (g: Group) => {
+    if (!g.last_broadcast_at) return true;
+    return Date.now() - new Date(g.last_broadcast_at).getTime() >= 14 * 86_400_000;
+  };
+
+  const { bySchool, others, away, missing, schoolList, activeVisibleGroups, quietGroups } = useMemo(() => {
     const words = search.trim().toLowerCase();
     const fits = (...values: Array<string | null | undefined>) => !words || values.some((value) => value?.toLowerCase().includes(words));
-    const inUse = groups.filter((group) => group.status === 'active' && (!school || group.school_id === school));
+    const allInUse = groups.filter((group) => group.status === 'active' && (!school || group.school_id === school));
+    const inUse = groupFilter === 'quiet' ? allInUse.filter(isQuietGroup) : allInUse;
     const rooms = classes.filter((room) => (!school || room.school_id === school) && (me.role !== 'teacher' || room.teacher_id === me.id || inUse.some((group) => group.class_id === room.id)));
     const map = new Map<string, Array<{ room: SchoolClass; group?: Group }>>();
     let without = 0;
     for (const room of rooms) {
       const group = inUse.find((row) => row.class_id === room.id);
-      if (!group) { without += 1; if (!words) continue; }
+      if (!group) { without += 1; if (!words || groupFilter === 'quiet') continue; }
       if (!fits(room.name, room.schools?.name, group?.name)) continue;
       const name = room.schools?.name ?? 'No school';
       map.set(name, [...(map.get(name) ?? []), { room, group }]);
     }
     const shown = new Set(rooms.map((room) => room.id));
+    const otherList = inUse.filter((group) => !(group.class_id && shown.has(group.class_id)) && fits(group.name, group.school_name, group.class_name));
+    const visibleActive = [
+      ...[...map.values()].flat().map((x) => x.group).filter((g): g is Group => Boolean(g)),
+      ...otherList,
+    ];
     return {
       bySchool: [...map.entries()].sort(([a], [b]) => a.localeCompare(b)),
-      others: inUse.filter((group) => !(group.class_id && shown.has(group.class_id)) && fits(group.name, group.school_name, group.class_name)),
+      others: otherList,
       away: groups.filter((group) => group.status !== 'active' && (!school || group.school_id === school) && fits(group.name, group.school_name, group.class_name)),
       missing: without,
       schoolList: [...new Map(classes.filter((room) => room.school_id && room.schools?.name).map((room) => [room.school_id!, room.schools!.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])),
+      activeVisibleGroups: visibleActive,
+      quietGroups: allInUse.filter(isQuietGroup),
     };
-  }, [classes, groups, me, school, search]);
+  }, [classes, groups, me, school, search, groupFilter]);
 
   if (redirecting) return <p className="p-6 text-sm text-muted-foreground">Opening…</p>;
 
@@ -115,7 +129,23 @@ export default function WhatsAppGroupsPage() {
             {group ? [group.member_count ? `${group.member_count} people` : null, when(group.last_broadcast_at), !room && group.school_name].filter(Boolean).join(' · ') : 'No group yet'}
           </p>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
+          {group && groupLinkFrom(group.link) && (
+            <button
+              type="button"
+              aria-label={`Copy invite link for ${title}`}
+              className={PLAIN_BUTTON}
+              onClick={() => {
+                const clean = groupLinkFrom(group.link);
+                if (!clean) return;
+                void navigator.clipboard?.writeText(clean)
+                  .then(() => setNote(`Copied invite link for ${title}.`))
+                  .catch(() => setProblem('Could not copy the link on this device.'));
+              }}
+            >
+              Copy link
+            </button>
+          )}
           {group && group.can_change && <button type="button" aria-label={`Change ${title}`} className={PLAIN_BUTTON} onClick={() => setEditing({ group, forClass: room })}>Change</button>}
           {group ? <button type="button" aria-label={`Write to ${title}`} className={MAIN_BUTTON} onClick={() => setWriting([group])}>Write</button>
             : canAdd && <button type="button" aria-label={`Add the link for ${title}`} className={PLAIN_BUTTON} onClick={() => setEditing({ forClass: room })}>Add link</button>}
@@ -143,6 +173,46 @@ export default function WhatsAppGroupsPage() {
             <div className="grid gap-2 sm:grid-cols-2">
               {schoolList.length > 1 && <select aria-label="School" className={FIELD} value={school} onChange={(event) => { setSchool(event.target.value); setPicked([]); }}><option value="">All schools</option>{schoolList.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
               <input aria-label="Find a class or group" className={FIELD} type="search" placeholder="Find a class or group" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </div>
+          )}
+          {!loading && activeVisibleGroups.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Group activity filter" className="inline-flex rounded-xl border border-border bg-card p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setGroupFilter('all')}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${groupFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
+                >
+                  All active ({groups.filter((g) => g.status === 'active' && (!school || g.school_id === school)).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupFilter('quiet')}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${groupFilter === 'quiet' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
+                >
+                  Quiet 14+ days ({quietGroups.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                className="min-h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                onClick={() => {
+                  const ids = activeVisibleGroups.map((g) => g.id);
+                  const allSelected = ids.length > 0 && ids.every((id) => picked.includes(id));
+                  setPicked(allSelected ? [] : ids);
+                }}
+              >
+                {activeVisibleGroups.every((g) => picked.includes(g.id)) ? 'Unselect all' : `Select all shown (${activeVisibleGroups.length})`}
+              </button>
+              {quietGroups.length > 0 && (
+                <button
+                  type="button"
+                  className="min-h-10 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15"
+                  onClick={() => setWriting(quietGroups)}
+                >
+                  Message {quietGroups.length} quiet group{quietGroups.length === 1 ? '' : 's'}
+                </button>
+              )}
             </div>
           )}
           {loading && !groups.length && !classes.length ? <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : !problem && (

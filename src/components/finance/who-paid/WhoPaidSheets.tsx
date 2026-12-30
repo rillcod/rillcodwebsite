@@ -89,7 +89,7 @@ export function PaymentSheet({ data, learner, loose, payment, change, onClose, o
         {!learner && <Label name="Learner"><select value={who} onChange={(e) => setWho(e.target.value)} className={FIELD}><option value="">Choose the learner</option>{data.classes.map((c) => <optgroup key={c.id ?? c.name} label={shortClass(c.name)}>{c.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)}</select></Label>}
         {claim && <p className="text-muted-foreground">The parent sent this. Check the details with the photo, then save. The learner then shows as paid.</p>}
         <ReceiptPick picture={seen || (photo ? receiptPhotoUrl(photo) : '')} status={doing} disabled={!!doing} onPick={(file) => void snap(file)} />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Label name="Receipt number"><input value={receipt} onChange={(e) => setReceipt(e.target.value)} className={FIELD} /></Label>
           <Label name="Amount (₦)"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={FIELD} /></Label>
         </div>
@@ -127,7 +127,7 @@ export function PriceSheet({ data, change, onClose }: { data: WhoPaidData; chang
       <div className="space-y-4">
         {FROM[data.termsFrom] && <p className="rounded-xl bg-muted p-3 text-sm font-semibold text-foreground">{FROM[data.termsFrom]}</p>}
         <Label name="How families pay"><select value={how} onChange={(e) => setHow(e.target.value as HowPaid)} className={FIELD}><option value="receipt">They pay and get a receipt</option><option value="school">Our fee is inside the school fees</option></select></Label>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Label name="Price a term (₦)"><input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} className={FIELD} /></Label>
           <Label name="Rillcod's share (%)"><input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} className={FIELD} /></Label>
         </div>
@@ -174,7 +174,7 @@ export function PrintSheet({ data: every, role, about, start, whole: wholeSchool
           <Tick on={choice.sign} name="Places to sign" onChange={() => setChoice((v) => ({ ...v, sign: !v.sign }))} />
         </fieldset>
         <Label name="A note at the end (if you want)"><textarea rows={2} value={choice.note} onChange={(e) => setChoice((v) => ({ ...v, note: e.target.value }))} className={`${FIELD} py-2`} /></Label>
-        <div><h3 className="mb-2 text-sm font-semibold text-foreground">How it will print</h3><ScaledIframePreview html={paper} label="Payment list" minHeight={700} /></div>
+        <div><h3 className="mb-2 text-sm font-semibold text-foreground">How it will print</h3><ScaledIframePreview html={paper} label="Payment list" minHeight={420} /></div>
       </div>
     </Sheet>
   );
@@ -195,7 +195,7 @@ export function HandedSheet({ data, role, change, onClose }: { data: WhoPaidData
         {data.river && <p className="text-muted-foreground">{riverWords(data.river.balance, naira)} If this payment is more than the term needs, the rest pays the next invoice by itself.</p>}
         {(data.bend?.invoices.length ?? 0) > 0 && <p className="text-muted-foreground">Write it here or on the invoice, not in both places.</p>}
         <p className="text-lg font-bold text-foreground">{sums.withSchool ? `${naira(sums.withSchool)} is still with the school` : sums.extra ? `Rillcod has ${naira(sums.extra)} of the school's money` : 'Nothing is waiting with the school'}</p>
-        <div className="grid grid-cols-2 gap-3"><Label name="Amount (₦)"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={FIELD} /></Label><Label name="Date"><input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className={FIELD} /></Label></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Label name="Amount (₦)"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={FIELD} /></Label><Label name="Date"><input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className={FIELD} /></Label></div>
         <Label name="Bank or reference (if you want)"><input value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} /></Label>
         <Problem text={problem} />
         {(data.sent.list.length > 0 || data.sent.invoices > 0 || sums.online > 0) && <ul className="divide-y divide-border">

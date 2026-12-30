@@ -70,8 +70,16 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
   const mine = useRef(false);
   // An alert opens the school and the term it is about.
   const asked = useSearchParams();
-  const [school, setSchool] = useState(schoolId || asked.get('school') || asked.get('schoolId') || '');
-  const [term, setTerm] = useState(asked.get('term') ?? '');
+  const urlSchool = schoolId || asked.get('school') || asked.get('schoolId') || '';
+  const urlTerm = asked.get('term') ?? '';
+  const [school, setSchool] = useState(urlSchool);
+  const [term, setTerm] = useState(urlTerm);
+  useEffect(() => {
+    if (urlSchool && urlSchool !== school) setSchool(urlSchool);
+  }, [urlSchool, school]);
+  useEffect(() => {
+    if (urlTerm && urlTerm !== term) setTerm(urlTerm);
+  }, [urlTerm, term]);
   const [schools, setSchools] = useState<Array<{ id: string; name: string }>>([]);
   const [data, setData] = useState<WhoPaidData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -195,21 +203,42 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
             {!data.term.current && <p className="mt-1 font-semibold text-amber-900 dark:text-amber-300">This is an earlier term. <button type="button" className={LINK} onClick={() => { setTerm(''); clear(); }}>Go to this term</button></p>}
             <h2 className="mt-1 text-balance text-3xl font-bold leading-tight sm:text-5xl">{sums.paid} of {payers} have paid</h2>
           </div>
-          <div role="group" aria-label="Learners to show" className="flex flex-wrap gap-2">
-            {([['unpaid', 'Not yet', owing.length, null], ['paid', 'Paid', sums.paid, STATE.paid], ['all', 'Everyone', sums.learners, 'currentColor']] as const).map(([key, name, n, colour]) => <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key)} className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${show === key ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted'}`}><Figure small colour={colour} /><span className="text-base font-bold tabular-nums">{n}</span>{name}</button>)}
-            {sums.part > 0 && <span className="inline-flex min-h-11 items-center gap-2 px-2 text-sm font-semibold text-muted-foreground"><Figure small colour={STATE.part} />{sums.part} paid in part</span>}
+          <div role="group" aria-label="Learners to show" className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
+            {([['unpaid', 'Not yet', owing.length, null], ['paid', 'Paid', sums.paid, STATE.paid], ['all', 'Everyone', sums.learners, 'currentColor']] as const).map(([key, name, n, colour]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={show === key}
+                onClick={() => setShow(key)}
+                className={`inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-semibold sm:flex-row sm:gap-2 sm:px-3 sm:text-sm ${show === key ? 'border-primary bg-primary/10 text-foreground' : 'border-border hover:bg-muted'}`}
+              >
+                <span className="inline-flex items-center gap-1.5"><Figure small colour={colour} /><span className="text-sm sm:text-base font-bold tabular-nums">{n}</span></span>
+                <span>{name}</span>
+              </button>
+            ))}
+            {sums.part > 0 && <span className="col-span-3 inline-flex min-h-9 items-center gap-2 px-1 text-xs sm:text-sm font-semibold text-muted-foreground sm:col-span-1 sm:min-h-11 sm:px-2"><Figure small colour={STATE.part} />{sums.part} paid in part</span>}
           </div>
         </div>
         <ul className="divide-y divide-border border-t border-border">
-          {scope.classes.map((c) => { const key = c.id ?? c.name; return (
-            <li key={key}>
-              <button type="button" aria-pressed={klass === key} onClick={() => setKlass(klass === key ? '' : key)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 px-5 py-3.5 text-left sm:grid-cols-[13rem_minmax(0,1fr)_6rem] sm:px-8 ${klass === key ? 'bg-muted' : 'hover:bg-muted'}`}>
-                <span className="min-w-0 break-words font-semibold">{shortClass(c.name)}{!onlyMine && c.teacher && <span className="block text-sm font-normal text-muted-foreground">{c.mine ? 'My class' : c.teacher}</span>}</span>
-                <span className="text-right text-lg font-bold tabular-nums sm:order-3">{c.people.filter((p) => p.state === 'paid').length} of {c.people.filter((p) => p.state !== 'free').length}</span>
-                <span className="col-span-2 flex flex-wrap items-end gap-x-1 gap-y-1.5 sm:order-2 sm:col-span-1">{[...c.people].sort((a, b) => order[a.state] - order[b.state]).map((p) => <Figure key={p.id} colour={STATE[p.state]} turn={turn++} />)}</span>
-              </button>
-            </li>
-          ); })}
+          {scope.classes.map((c) => {
+            const key = c.id ?? c.name;
+            const cPaid = c.people.filter((p) => p.state === 'paid').length;
+            const cPart = c.people.filter((p) => p.state === 'part').length;
+            const cPayers = c.people.filter((p) => p.state !== 'free').length;
+            return (
+              <li key={key}>
+                <button type="button" aria-pressed={klass === key} onClick={() => setKlass(klass === key ? '' : key)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 text-left sm:grid-cols-[13rem_minmax(0,1fr)_6rem] sm:gap-x-5 sm:px-8 ${klass === key ? 'bg-muted' : 'hover:bg-muted'}`}>
+                  <span className="min-w-0 break-words font-semibold">{shortClass(c.name)}{!onlyMine && c.teacher && <span className="block text-xs sm:text-sm font-normal text-muted-foreground">{c.mine ? 'My class' : c.teacher}</span>}</span>
+                  <span className="text-right text-base sm:text-lg font-bold tabular-nums sm:order-3">{cPaid} of {cPayers}</span>
+                  <span aria-hidden className="col-span-2 flex h-2.5 overflow-hidden rounded-full bg-muted sm:hidden">
+                    <span style={{ width: `${cPayers ? (cPaid / cPayers) * 100 : 0}%` }} className="bg-[#3987E5]" />
+                    <span style={{ width: `${cPayers ? (cPart / cPayers) * 100 : 0}%` }} className="bg-[#C98500]" />
+                  </span>
+                  <span className="hidden sm:order-2 sm:flex sm:flex-wrap sm:items-end sm:gap-x-1 sm:gap-y-1.5">{[...c.people].sort((a, b) => order[a.state] - order[b.state]).map((p) => <Figure key={p.id} colour={STATE[p.state]} turn={turn++} />)}</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
         <div className="border-t border-border p-5 sm:p-8">
           {!bend && data.terms.fee <= 0 && !Object.keys(data.terms.classPrices).length ? (
@@ -289,14 +318,14 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
       )}
 
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-3 lg:flex">
-          <input type="search" aria-label="Find a learner, receipt or phone" placeholder="Find a learner, receipt or phone" value={find} onChange={(e) => setFind(e.target.value)} className={`${FIELD} col-span-2 lg:flex-1`} />
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:gap-3">
+          <input type="search" aria-label="Find a learner, receipt or phone" placeholder="Find a learner, receipt or phone" value={find} onChange={(e) => setFind(e.target.value)} className={`${FIELD} sm:col-span-2 lg:flex-1`} />
           {scope.classes.length > 1 && <select aria-label="Rillcod class" value={klass} onChange={(e) => { setKlass(e.target.value); setGrade(''); }} className={`${FIELD} lg:w-60`}><option value="">All Rillcod classes</option>{scope.classes.map((c) => <option key={c.id ?? c.name} value={c.id ?? c.name}>{shortClass(c.name)}</option>)}</select>}
           {grades.length > 1 && <select aria-label="Class in school" value={grade} onChange={(e) => setGrade(e.target.value)} className={`${FIELD} lg:w-52`}><option value="">JSS 1, JSS 2, all</option>{grades.map((g) => <option key={g.value} value={g.value}>{g.name}</option>)}</select>}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 text-foreground">
-          <p className="text-muted-foreground"><b className="tabular-nums text-foreground">{classes.reduce((n, c) => n + c.shown.length, 0)}</b> {show === 'unpaid' ? 'not yet paid' : show === 'paid' ? 'paid' : 'learners'}{chosen && `, ${chosen}`}</p>
-          {staff && <select aria-label="Parents we can reach" value={reach} onChange={(e) => setReach(e.target.value as typeof reach)} className="min-h-11 rounded-xl border border-border bg-background px-3 text-base text-foreground sm:text-sm"><option value="">All parents</option><option value="yes">Has a number or email</option><option value="no">No number or email yet</option></select>}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-foreground">
+          <p className="text-sm text-muted-foreground"><b className="tabular-nums text-foreground">{classes.reduce((n, c) => n + c.shown.length, 0)}</b> {show === 'unpaid' ? 'not yet paid' : show === 'paid' ? 'paid' : 'learners'}{chosen && `, ${chosen}`}</p>
+          {staff && <select aria-label="Parents we can reach" value={reach} onChange={(e) => setReach(e.target.value as typeof reach)} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground sm:w-auto sm:text-sm"><option value="">All parents</option><option value="yes">Has a number or email</option><option value="no">No number or email yet</option></select>}
           {(klass || grade || find || reach) && <button type="button" className={LINK} onClick={() => { clear(); setFind(''); setReach(''); }}>Clear</button>}
           <button type="button" className={LINK} onClick={() => setOpen({ sheet: 'print' })}>Print this list</button>
           {classes.some((c) => c.shown.length) && <button type="button" className={LINK} onClick={() => saveExcel(data, classes.map((c) => ({ ...c, people: c.shown })), [chosen, show === 'paid' ? 'paid' : show === 'unpaid' ? 'not yet paid' : ''].filter(Boolean).join(' '), staff)}>Save as Excel</button>}
@@ -315,20 +344,24 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
               </div>
               <ul className="divide-y divide-border">
                 {c.shown.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 py-3">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-muted"><Figure small colour={STATE[p.state]} /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-foreground"><span className="min-w-0 break-words">{p.name}</span>{gradeCell(p)}</p>
-                      {p.payments.map((x, i) => <PaymentLine key={x.uid ?? i} payment={x} onOpen={staff ? () => setOpen({ sheet: 'pay', learner: p, payment: x }) : undefined} />)}
-                      {!p.payments.length && <p className="text-sm text-muted-foreground">{p.bySchool ? 'Paid by the school' : p.state === 'free' ? 'Does not pay' : lastReminded(p.reach) ? `No payment yet, reminded ${niceDay(lastReminded(p.reach)!)}` : 'No payment yet'}{p.reach && !p.reach.email && !p.reach.phone && c.id && p.state !== 'free' && !p.bySchool && <Link href={classParentsHref(c.id)} className={`${LINK} ml-3`}>Add parent&apos;s number</Link>}</p>}
-                      {p.reach?.tel && <p className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground"><a href={`tel:+${p.reach.tel}`} className={`${LINK} tabular-nums`} aria-label={`Call ${p.reach.parent ?? 'the parent'} of ${p.name}`}>{sayPhone(p.reach.tel)}</a>{p.reach.parent && <span>{p.reach.parent}</span>}</p>}
-                      {sendTo(p)}
-                      {quieten(p)}
-                      {p.state === 'part' && <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">{naira(p.fee - p.payments.reduce((n, x) => n + (x.amount ?? 0), 0))} left</p>}
+                  <li key={p.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:gap-3">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-muted"><Figure small colour={STATE[p.state]} /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-semibold text-foreground"><span className="min-w-0 break-words">{p.name}</span>{gradeCell(p)}</p>
+                        {p.payments.map((x, i) => <PaymentLine key={x.uid ?? i} payment={x} onOpen={staff ? () => setOpen({ sheet: 'pay', learner: p, payment: x }) : undefined} />)}
+                        {!p.payments.length && <p className="text-sm text-muted-foreground">{p.bySchool ? 'Paid by the school' : p.state === 'free' ? 'Does not pay' : lastReminded(p.reach) ? `No payment yet, reminded ${niceDay(lastReminded(p.reach)!)}` : 'No payment yet'}{p.reach && !p.reach.email && !p.reach.phone && c.id && p.state !== 'free' && !p.bySchool && <Link href={classParentsHref(c.id)} className={`${LINK} ml-3`}>Add parent&apos;s number</Link>}</p>}
+                        {p.reach?.tel && <p className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground"><a href={`tel:+${p.reach.tel}`} className={`${LINK} tabular-nums`} aria-label={`Call ${p.reach.parent ?? 'the parent'} of ${p.name}`}>{sayPhone(p.reach.tel)}</a>{p.reach.parent && <span>{p.reach.parent}</span>}</p>}
+                        <div className="flex flex-wrap items-center gap-x-2">
+                          {sendTo(p)}
+                          {quieten(p)}
+                        </div>
+                        {p.state === 'part' && <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">{naira(p.fee - p.payments.reduce((n, x) => n + (x.amount ?? 0), 0))} left</p>}
+                      </div>
                     </div>
                     {data.mayRecord && p.state !== 'free' && !p.bySchool && (fees && (p.state === 'none' || p.payments.some((x) => x.withFees))
-                      ? <button type="button" aria-pressed={p.state !== 'none'} aria-label={`${p.name} has paid`} disabled={!!marking} onClick={() => void mark([p], p.state === 'none')} className={`${p.state === 'none' ? PLAIN_BUTTON : MAIN_BUTTON} shrink-0`}>{marking === p.id ? 'Saving…' : p.state === 'none' ? 'Mark paid' : 'Paid ✓'}</button>
-                      : staff && p.state !== 'paid' && <button type="button" className={`${PLAIN_BUTTON} shrink-0`} onClick={() => setOpen({ sheet: 'pay', learner: p })}>Add receipt</button>)}
+                      ? <button type="button" aria-pressed={p.state !== 'none'} aria-label={`${p.name} has paid`} disabled={!!marking} onClick={() => void mark([p], p.state === 'none')} className={`${p.state === 'none' ? PLAIN_BUTTON : MAIN_BUTTON} w-full sm:w-auto shrink-0`}>{marking === p.id ? 'Saving…' : p.state === 'none' ? 'Mark paid' : 'Paid ✓'}</button>
+                      : staff && p.state !== 'paid' && <button type="button" className={`${PLAIN_BUTTON} w-full sm:w-auto shrink-0`} onClick={() => setOpen({ sheet: 'pay', learner: p })}>Add receipt</button>)}
                   </li>
                 ))}
               </ul>
@@ -357,9 +390,9 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
           <h3 className="font-bold text-foreground">{loose.length} {loose.length === 1 ? 'payer is' : 'payers are'} not on a class list</h3>
           <ul className="mt-2 divide-y divide-border">
             {loose.map((n) => (
-              <li key={n.uid} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={n.uid} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                 <div className="min-w-0"><p className="break-words font-semibold text-foreground">{n.name} <span className="font-normal text-muted-foreground">{n.classLabel}</span></p><PaymentLine payment={n.payment} /></div>
-                {staff && <button type="button" className={`${PLAIN_BUTTON} shrink-0`} onClick={() => setOpen({ sheet: 'pay', learner: null, loose: n })}>Choose learner</button>}
+                {staff && <button type="button" className={`${PLAIN_BUTTON} w-full sm:w-auto shrink-0`} onClick={() => setOpen({ sheet: 'pay', learner: null, loose: n })}>Choose learner</button>}
               </li>
             ))}
           </ul>

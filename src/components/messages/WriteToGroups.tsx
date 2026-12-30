@@ -81,6 +81,7 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
     record(group);
   };
   const ready = !!text.trim() && left.length === 0;
+  const nextPendingGroup = !one ? groups.find((g) => !opened.includes(g.id) && Boolean(groupLinkFrom(g.link))) ?? null : null;
   const keep = () => void call('/api/ready-messages', 'POST', { body: source, for_all: forAll }).then((json) => { setMine((now) => [json.data, ...now]); setNote(forAll ? 'Saved for all teachers.' : 'Saved. It is under Your messages.'); }).catch((error) => setProblem(error.message));
 
   const Open = ({ group, label }: { group: WriteGroup; label: string }) => {
@@ -147,7 +148,32 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
       )}
       {note && <p role="status" className="font-semibold">{note}</p>}
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      {!one && source !== null && <ul className="divide-y divide-border rounded-xl border border-border">{groups.map((group) => <li key={group.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><span className="min-w-0 flex-1 break-words font-medium">{group.class_name || group.name}</span><Open group={group} label="Copy and open" /></li>)}</ul>}
+      {!one && source !== null && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-semibold">
+            <span>Progress: <strong>{opened.length} of {groups.length}</strong> groups opened</span>
+            {ready && nextPendingGroup && (
+              <a
+                href={groupLinkFrom(nextPendingGroup.link)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => copyFor(nextPendingGroup)}
+                className="inline-flex min-h-9 items-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground hover:bg-primary/90"
+              >
+                Copy &amp; Open Next ({nextPendingGroup.class_name || nextPendingGroup.name}) →
+              </a>
+            )}
+          </div>
+          <ul className="divide-y divide-border rounded-xl border border-border">
+            {groups.map((group) => (
+              <li key={group.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                <span className="min-w-0 flex-1 break-words font-medium">{group.class_name || group.name}</span>
+                <Open group={group} label="Copy and open" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {one && (
         <details onToggle={(event) => { if ((event.target as HTMLDetailsElement).open) void openSent(); }}>
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">Sent before</summary>
