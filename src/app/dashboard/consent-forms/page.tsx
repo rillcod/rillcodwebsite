@@ -92,21 +92,64 @@ interface RegistrationData {
 
 const LIVE_SESSION_LABEL = formatAcademicSession(liveAcademicSession());
 
+type FormTermKey = '1' | '2' | '3';
+const FORM_TERM_LABELS: Record<FormTermKey, string> = {
+  '1': 'First Term',
+  '2': 'Second Term',
+  '3': 'Third Term',
+};
+
+function inferFormTermAndYear(form: Pick<ConsentForm, 'title' | 'body' | 'created_at'>): { session: string; term: FormTermKey } {
+  const hay = `${form.title || ''} ${form.body || ''}`;
+  const sessMatch = hay.match(/\b(20\d{2})\s*\/\s*(20\d{2})\b/);
+  let session = sessMatch ? `${sessMatch[1]}/${sessMatch[2]}` : '';
+  let term: FormTermKey | null = null;
+  if (/\b(1st|first)\s*term\b/i.test(hay)) term = '1';
+  else if (/\b(2nd|second)\s*term\b/i.test(hay)) term = '2';
+  else if (/\b(3rd|third)\s*term\b/i.test(hay)) term = '3';
+
+  const d = form.created_at ? new Date(form.created_at) : new Date();
+  const yr = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+  const mo = Number.isNaN(d.getTime()) ? new Date().getMonth() + 1 : d.getMonth() + 1;
+  if (!term) term = mo >= 9 ? '1' : mo <= 4 ? '2' : '3';
+  if (!session) {
+    const startYr = mo <= 8 ? yr - 1 : yr;
+    session = `${startYr}/${startYr + 1}`;
+  }
+  return { session, term };
+}
+
+function buildTemplate(id: 'registration' | 'assessment', sessionLabel: string, termKey: FormTermKey) {
+  const termName = FORM_TERM_LABELS[termKey];
+  if (id === 'registration') {
+    return {
+      form_type: 'registration' as const,
+      title: `Student Registration & Consent — ${termName} (${sessionLabel})`,
+      body: `I, _________________ (parent/guardian name), give permission for my child to participate in the Rillcod Technologies coding program for ${termName}, ${sessionLabel} academic session. I understand that my child will be learning computer programming in a supervised environment. I acknowledge that the program fee ought to be paid before the mid-term break.`,
+    };
+  }
+  return {
+    form_type: 'assessment' as const,
+    title: `Child Assessment & Follow-up — ${termName} (${sessionLabel})`,
+    body: `We'd love to learn more about your child so we can provide the perfect coding experience at Rillcod Technologies for ${termName}, ${sessionLabel} academic session.\n\nPlease complete this assessment form and our team will be in touch within 24 hours to discuss the best programme fit for your child.\n\nFor enquiries: ${brandContact.email} | ${brandContact.phone}`,
+  };
+}
+
 const TEMPLATES = [
   {
-    id: 'registration',
+    id: 'registration' as const,
     form_type: 'registration' as const,
     label: 'Student Registration & Consent',
     icon: '📋',
-    title: 'Student Registration & Consent',
-    body: `I, _________________ (parent/guardian name), give permission for my child to participate in the Rillcod Technologies coding program for the ${LIVE_SESSION_LABEL} academic session. I understand that my child will be learning computer programming in a supervised environment. I acknowledge that the program fee of ₦30,000 ought to be paid before the mid-term break.`,
+    title: `Student Registration & Consent — ${LIVE_SESSION_LABEL}`,
+    body: `I, _________________ (parent/guardian name), give permission for my child to participate in the Rillcod Technologies coding program for the ${LIVE_SESSION_LABEL} academic session. I understand that my child will be learning computer programming in a supervised environment. I acknowledge that the program fee ought to be paid before the mid-term break.`,
   },
   {
-    id: 'assessment',
+    id: 'assessment' as const,
     form_type: 'assessment' as const,
     label: 'Child Assessment & Follow-up',
     icon: '🔍',
-    title: 'Child Assessment & Follow-up — Rillcod Technologies',
+    title: `Child Assessment & Follow-up — ${LIVE_SESSION_LABEL}`,
     body: `We'd love to learn more about your child so we can provide the perfect coding experience at Rillcod Technologies for the ${LIVE_SESSION_LABEL} academic session.\n\nPlease complete this assessment form and our team will be in touch within 24 hours to discuss the best programme fit for your child.\n\nFor enquiries: ${brandContact.email} | ${brandContact.phone}`,
   },
 ];
@@ -177,6 +220,7 @@ function printForm(form: ConsentForm, appBase: string) {
                box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 1000; font-family: Arial, sans-serif; }
   @media print { .print-btn { display: none !important; } }`;
 
+  const inferredPeriod = inferFormTermAndYear(form);
   const header = `
   <button class="print-btn" onclick="window.print()">🖨️ Print Now</button>
   <table class="hdr-table" cellpadding="0" cellspacing="0">
@@ -186,7 +230,7 @@ function printForm(form: ConsentForm, appBase: string) {
     </tr>
   </table>
   <div class="form-title">${esc(form.title)}</div>
-  <div class="deadline" style="text-align:center;margin-top:-8px;margin-bottom:6px;">Academic session: ${esc(LIVE_SESSION_LABEL)}</div>
+  <div class="deadline" style="text-align:center;margin-top:-8px;margin-bottom:6px;">${esc(FORM_TERM_LABELS[inferredPeriod.term])} · ${esc(inferredPeriod.session)} Academic Session</div>
   <div style="text-align:center;font-size:9.5pt;font-weight:bold;color:#000;margin-bottom:12px;">Online Form: https://rillcod.com/consent &nbsp;·&nbsp; Access Code: ${esc(form.access_code)}</div>`;
 
   const childInfo = `
@@ -977,13 +1021,21 @@ export default function ConsentFormsPage() {
       ? requestedView
       : 'all',
   );
-  const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
   const sessionBoundary = getSessionBoundary();
+  const [selectedSession, setSelectedSession] = useState<string>(sessionBoundary.periodLabel);
+  const [selectedTerm, setSelectedTerm] = useState<'all' | FormTermKey>('all');
+  const [selectedSchoolFilter, setSelectedSchoolFilter] = useState<string>('all');
 
   // Create modal
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [createSession, setCreateSession] = useState<string>(LIVE_SESSION_LABEL);
+  const [createTerm, setCreateTerm] = useState<FormTermKey>(() => {
+    const m = new Date().getMonth() + 1;
+    return m >= 9 ? '1' : m <= 4 ? '2' : '3';
+  });
+  const [createTemplateId, setCreateTemplateId] = useState<'registration' | 'assessment' | null>(null);
   const [newForm, setNewForm] = useState({ title: '', body: '', due_date: '', form_type: 'general', school_id: '', class_id: '', enrollment_type: 'school', academic_offering_id: '' });
   const [schools, setSchools] = useState<{ id: string; name: string }[]>([]);
   const [classes, setClasses] = useState<{ id: string; name: string; academic_offering_id?: string | null }[]>([]);
@@ -1397,22 +1449,30 @@ export default function ConsentFormsPage() {
 
   const readModal = forms.find(f => f.id === readModalId);
   const qrForm = forms.find(f => f.id === qrFormId);
-  const totalResponses = forms.reduce((s, f) => s + (f.consent_responses?.[0]?.count ?? 0) + (f.form_leads?.[0]?.count ?? 0), 0);
-  const signedCount = forms.filter(f => f.has_signed).length;
-  const needsReviewCount = forms.filter(f => (f.pending_review_count ?? 0) > 0).length;
+  const formPeriods = new Map(forms.map(f => [f.id, inferFormTermAndYear(f)]));
+  const availableSessions = Array.from(
+    new Set([sessionBoundary.periodLabel, LIVE_SESSION_LABEL, ...Array.from(formPeriods.values()).map(p => p.session)]),
+  ).sort((a, b) => b.localeCompare(a));
+  const availableSchoolNames = Array.from(
+    new Set(forms.map(f => f.schools?.name).filter((n): n is string => Boolean(n))),
+  ).sort((a, b) => a.localeCompare(b));
+
   const normalizedSearch = search.trim().toLowerCase();
-  const visibleForms = forms
+  const scopedForms = forms.filter(form => {
+    const period = formPeriods.get(form.id) ?? inferFormTermAndYear(form);
+    if (!normalizedSearch && selectedSession !== 'all' && period.session !== selectedSession && (form.pending_review_count ?? 0) === 0) {
+      return false;
+    }
+    if (selectedTerm !== 'all' && period.term !== selectedTerm) return false;
+    if (selectedSchoolFilter !== 'all' && (form.schools?.name || '') !== selectedSchoolFilter) return false;
+    return true;
+  });
+
+  const totalResponses = scopedForms.reduce((s, f) => s + (f.consent_responses?.[0]?.count ?? 0) + (f.form_leads?.[0]?.count ?? 0), 0);
+  const signedCount = scopedForms.filter(f => f.has_signed).length;
+  const needsReviewCount = scopedForms.filter(f => (f.pending_review_count ?? 0) > 0).length;
+  const visibleForms = scopedForms
     .filter(form => {
-      if (currentSessionOnly && !normalizedSearch) {
-        const createdMs = form.created_at ? Date.parse(form.created_at) : NaN;
-        const mentionsCurrentSession =
-          `${form.title || ''} ${form.body || ''}`.includes(sessionBoundary.periodLabel);
-        const isCurrentSession =
-          (Number.isFinite(createdMs) && createdMs >= sessionBoundary.sessionStartMs) ||
-          mentionsCurrentSession ||
-          (form.pending_review_count ?? 0) > 0;
-        if (!isCurrentSession) return false;
-      }
       const isOverdue = !!form.due_date && new Date(form.due_date).getTime() < Date.now();
       const matchesFilter =
         viewFilter === 'all' ||
@@ -1506,6 +1566,50 @@ export default function ConsentFormsPage() {
                   </button>
                 </div>
 
+                {/* Session & Term Selector for New Form */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
+                  <div>
+                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1">Academic Session</label>
+                    <select
+                      aria-label="Form academic session"
+                      value={createSession}
+                      onChange={e => {
+                        const nextSess = e.target.value;
+                        setCreateSession(nextSess);
+                        if (createTemplateId) {
+                          const built = buildTemplate(createTemplateId, nextSess, createTerm);
+                          setNewForm(f => ({ ...f, ...built }));
+                        }
+                      }}
+                      className="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground focus:outline-none focus:border-primary"
+                    >
+                      {Array.from(new Set([LIVE_SESSION_LABEL, '2024/2025', '2025/2026', '2026/2027', '2027/2028'])).sort((a, b) => b.localeCompare(a)).map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block mb-1">Term</label>
+                    <select
+                      aria-label="Form term"
+                      value={createTerm}
+                      onChange={e => {
+                        const nextTerm = e.target.value as FormTermKey;
+                        setCreateTerm(nextTerm);
+                        if (createTemplateId) {
+                          const built = buildTemplate(createTemplateId, createSession, nextTerm);
+                          setNewForm(f => ({ ...f, ...built }));
+                        }
+                      }}
+                      className="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground focus:outline-none focus:border-primary"
+                    >
+                      <option value="1">1st Term</option>
+                      <option value="2">2nd Term</option>
+                      <option value="3">3rd Term</option>
+                    </select>
+                  </div>
+                </div>
+
                 {/* Template picker */}
                 <div className="space-y-2">
                   <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Quick Templates</p>
@@ -1513,8 +1617,12 @@ export default function ConsentFormsPage() {
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setNewForm(f => ({ ...f, title: t.title, body: t.body, form_type: t.form_type }))}
-                      className={`w-full flex items-center gap-3 px-4 py-3 border rounded-xl text-sm font-bold transition-colors text-left ${newForm.form_type === t.form_type && newForm.title === t.title
+                      onClick={() => {
+                        setCreateTemplateId(t.id);
+                        const built = buildTemplate(t.id, createSession, createTerm);
+                        setNewForm(f => ({ ...f, ...built }));
+                      }}
+                      className={`w-full flex items-center gap-3 px-4 py-3 border rounded-xl text-sm font-bold transition-colors text-left ${createTemplateId === t.id
                           ? 'border-primary bg-primary/10 text-foreground'
                           : 'border-dashed border-border/60 hover:bg-muted/50 text-muted-foreground'
                         }`}
@@ -2064,44 +2172,83 @@ export default function ConsentFormsPage() {
         {/* ── Forms list ────────────────────────────────────────────────── */}
         {!loading && !loadError && isStaff && forms.length > 0 && (
           <section aria-label="Consent form work queue" className="space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
-            <div className="relative">
-              <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="search"
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-                placeholder="Search forms or schools"
-                aria-label="Search consent forms or schools"
-                className="min-h-11 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <div className="relative sm:col-span-5">
+                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={event => setSearch(event.target.value)}
+                  placeholder="Search forms or schools"
+                  aria-label="Search consent forms or schools"
+                  className="min-h-11 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+              <select
+                aria-label="Filter by academic session"
+                value={selectedSession}
+                onChange={e => setSelectedSession(e.target.value)}
+                className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground sm:col-span-3"
+              >
+                <option value="all">All Sessions</option>
+                {availableSessions.map(s => (
+                  <option key={s} value={s}>{s} Session</option>
+                ))}
+              </select>
+              {availableSchoolNames.length > 1 && (
+                <select
+                  aria-label="Filter by school"
+                  value={selectedSchoolFilter}
+                  onChange={e => setSelectedSchoolFilter(e.target.value)}
+                  className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground sm:col-span-4"
+                >
+                  <option value="all">All Schools ({availableSchoolNames.length})</option>
+                  {availableSchoolNames.map(name => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              )}
             </div>
-            <div className="-mx-1 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter consent forms">
-              <div className="flex min-w-max gap-2">
+
+            {/* Term quick pills */}
+            <div className="grid grid-cols-4 gap-1.5 sm:inline-flex" role="group" aria-label="Filter by term">
+              {([
+                ['all', 'All Terms'],
+                ['1', '1st Term'],
+                ['2', '2nd Term'],
+                ['3', '3rd Term'],
+              ] as const).map(([val, label]) => (
                 <button
+                  key={val}
                   type="button"
-                  onClick={() => setCurrentSessionOnly(v => !v)}
-                  aria-pressed={currentSessionOnly}
-                  className={`min-h-11 rounded-xl border px-3 text-xs font-black transition-colors ${
-                    currentSessionOnly
-                      ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                  onClick={() => setSelectedTerm(val)}
+                  aria-pressed={selectedTerm === val}
+                  className={`min-h-10 rounded-xl border px-2.5 text-xs font-black transition-colors ${
+                    selectedTerm === val
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                       : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
                   }`}
                 >
-                  {currentSessionOnly ? `Session ${sessionBoundary.periodLabel}` : 'All Sessions'}
+                  {label}
                 </button>
+              ))}
+            </div>
+
+            <div className="-mx-1 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter consent forms by status">
+              <div className="flex min-w-max gap-2">
                 {([
-                  ['all', 'All', forms.length],
+                  ['all', 'All', scopedForms.length],
                   ['needs_review', 'Needs review', needsReviewCount],
-                  ['public', 'Public', forms.filter(form => form.is_public).length],
-                  ['private', 'Private', forms.filter(form => !form.is_public).length],
-                  ['overdue', 'Overdue', forms.filter(form => !!form.due_date && new Date(form.due_date).getTime() < Date.now()).length],
+                  ['public', 'Public', scopedForms.filter(form => form.is_public).length],
+                  ['private', 'Private', scopedForms.filter(form => !form.is_public).length],
+                  ['overdue', 'Overdue', scopedForms.filter(form => !!form.due_date && new Date(form.due_date).getTime() < Date.now()).length],
                 ] as const).map(([value, label, count]) => (
                   <button
                     key={value}
                     type="button"
                     onClick={() => setViewFilter(value)}
                     aria-pressed={viewFilter === value}
-                    className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                    className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
                       viewFilter === value
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -2112,9 +2259,28 @@ export default function ConsentFormsPage() {
                 ))}
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Showing {visibleForms.length} of {forms.length}. Forms needing review are kept at the top.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                Showing <strong className="text-foreground">{visibleForms.length}</strong> of {forms.length} forms
+                {selectedSession !== 'all' ? ` · ${selectedSession}` : ''}
+                {selectedTerm !== 'all' ? ` · ${FORM_TERM_LABELS[selectedTerm]}` : ''}. Forms needing review are kept at the top.
+              </span>
+              {(selectedSession !== 'all' || selectedTerm !== 'all' || selectedSchoolFilter !== 'all' || viewFilter !== 'all' || search) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSession('all');
+                    setSelectedTerm('all');
+                    setSelectedSchoolFilter('all');
+                    setViewFilter('all');
+                    setSearch('');
+                  }}
+                  className="font-bold text-primary hover:underline"
+                >
+                  Show all forms
+                </button>
+              )}
+            </div>
           </section>
         )}
 

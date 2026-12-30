@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     .from('consent_forms')
     .select('*, consent_responses(count), schools(name)')
     .order('created_at', { ascending: false })
-    .limit(20);
+    .limit(200);
 
   // Admin sees all forms. School role and teachers are scoped to their school(s).
   if (profile?.role !== 'admin') {
