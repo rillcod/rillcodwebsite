@@ -211,6 +211,7 @@ export default function DashboardPage() {
           profile={profile}
           stats={transformStatsForAdmin(data.stats)}
           partnerSchoolStats={data.stats?.partnerSchoolStats || []}
+          attention={data.stats?.attention || null}
           activities={transformActivities(data.activities)}
           schoolPayments={data.stats?.schoolPayments || []}
           quickActions={quickActions}

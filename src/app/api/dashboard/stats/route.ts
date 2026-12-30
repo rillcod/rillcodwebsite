@@ -75,6 +75,7 @@ export async function GET(req: NextRequest) {
     let stats: any = {};
 
     if (role === 'admin') {
+      const adminDb = createAdminClient() as any;
       const [
         approvedSchools,
         schoolAccounts,
@@ -84,6 +85,12 @@ export async function GET(req: NextRequest) {
         gradedCounts,
         paymentsRes,
         schoolsListRes,
+        pendingPaymentsRes,
+        pendingStudentsRes,
+        pendingSchoolsRes,
+        pendingTeachersRes,
+        openCasesRes,
+        newFeedbackRes,
       ] = await Promise.all([
         supabase
           .from('schools')
@@ -120,6 +127,34 @@ export async function GET(req: NextRequest) {
           .eq('status', 'approved')
           .neq('is_deleted', true)
           .order('name'),
+        adminDb
+          .from('payment_transactions')
+          .select('id', { count: 'exact', head: true })
+          .in('payment_status', ['pending', 'processing', 'submitted']),
+        adminDb
+          .from('students')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending')
+          .neq('is_deleted', true),
+        adminDb
+          .from('schools')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending')
+          .neq('is_deleted', true),
+        adminDb
+          .from('portal_users')
+          .select('id', { count: 'exact', head: true })
+          .eq('role', 'teacher')
+          .eq('is_active', false)
+          .neq('is_deleted', true),
+        adminDb
+          .from('communication_cases')
+          .select('id', { count: 'exact', head: true })
+          .not('status', 'in', '(resolved,closed)'),
+        adminDb
+          .from('feedback')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'new'),
       ]);
 
       const schoolsList = schoolsListRes.data || [];
@@ -219,6 +254,14 @@ export async function GET(req: NextRequest) {
         gradedCbt: graded.graded_cbt || 0,
         schoolPayments: paymentsRes.data || [],
         partnerSchoolStats,
+        attention: {
+          pendingPayments: pendingPaymentsRes.count || 0,
+          pendingStudents: pendingStudentsRes.count || 0,
+          pendingSchools: pendingSchoolsRes.count || 0,
+          pendingTeachers: pendingTeachersRes.count || 0,
+          openHelpCases: openCasesRes.count || 0,
+          newFeedback: newFeedbackRes.count || 0,
+        },
       };
     } else if (role === 'teacher') {
       const [{ data, error }, waiting, learners] = await Promise.all([
