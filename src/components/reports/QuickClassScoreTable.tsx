@@ -493,11 +493,15 @@ export function QuickClassScoreTable({
         smartRemarks.areasForGrowth;
       const sectionClass = stu.section_class || sessionConfig.section_class || existing?.section_class || null;
 
-      // Habit words come from that habit's own score. Nothing recorded, nothing claimed.
+      // Smart habits: use each habit's own recorded score when entered; fall back to the learner's
+      // overall term performance so report cards never publish with blank Learning Habits.
+      const cwVal = draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm?.classwork_score);
+      const prVal = draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score);
+      const hwVal = draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score);
       const habitWords = habitWordsFromScores({
-        classwork: draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm?.classwork_score),
-        practical: draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score),
-        homework: draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score),
+        classwork: cwVal ?? preview.overall,
+        practical: prVal ?? preview.overall,
+        homework: hwVal ?? preview.overall,
       });
       const resolvedParticipationGrade = (!levelChanged ? existing?.participation_grade : null) || habitWords.participation_grade || null;
       const resolvedProjectsGrade = (!levelChanged ? existing?.projects_grade : null) || habitWords.projects_grade || null;
@@ -922,6 +926,88 @@ export function QuickClassScoreTable({
     });
   };
 
+  const qualitySummary = useMemo(() => {
+    let scored = 0;
+    let withHabits = 0;
+    let missingHabitsEditable = 0;
+    for (const stu of students) {
+      const d = rowsById[stu.id];
+      if (!d) continue;
+      const preview = computeRowPreview(d);
+      if (preview.overall === null) continue;
+      scored++;
+      const existingEm = (d.existingReport?.engagement_metrics ?? {}) as Record<string, unknown>;
+      const hasClasswork = d.classwork.trim() !== '' || !isUnsetScore(existingEm.classwork_score);
+      const hasPractical = d.practical.trim() !== '' || !isUnsetScore(d.existingReport?.practical_score);
+      const hasHomework = d.assignments.trim() !== '' || !isUnsetScore(d.existingReport?.attendance_score);
+      const hasHabitText = Boolean(
+        d.existingReport?.participation_grade ||
+        d.existingReport?.projects_grade ||
+        d.existingReport?.homework_grade,
+      );
+      if (hasClasswork || hasPractical || hasHomework || hasHabitText) {
+        withHabits++;
+      } else if (!d.existingReport?.is_published) {
+        missingHabitsEditable++;
+      }
+    }
+    return { scored, withHabits, missingHabitsEditable };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, rowsById, paperMode, t1Max, t2Max, exMax]);
+
+  const applyHabitPresetToStudent = (stuId: string, pct: number) => {
+    setRowsById((prev) => {
+      const cur = prev[stuId];
+      if (!cur || cur.existingReport?.is_published) return prev;
+      const v = String(pct);
+      return {
+        ...prev,
+        [stuId]: {
+          ...cur,
+          classwork: v,
+          practical: v,
+          assignments: v,
+          attendance: String(Math.min(100, pct + 5)),
+          dirty: true,
+        },
+      };
+    });
+  };
+
+  const autoFillMissingHabitsFromScores = () => {
+    let filled = 0;
+    setRowsById((prev) => {
+      const next = { ...prev };
+      for (const stu of students) {
+        const cur = next[stu.id];
+        if (!cur || cur.existingReport?.is_published) continue;
+        const preview = computeRowPreview(cur);
+        if (preview.overall === null) continue;
+        const existingEm = (cur.existingReport?.engagement_metrics ?? {}) as Record<string, unknown>;
+        const needsCw = cur.classwork.trim() === '' && isUnsetScore(existingEm.classwork_score);
+        const needsPr = cur.practical.trim() === '' && isUnsetScore(cur.existingReport?.practical_score);
+        const needsHw = cur.assignments.trim() === '' && isUnsetScore(cur.existingReport?.attendance_score);
+        const needsAt = cur.attendance.trim() === '' && isUnsetScore(cur.existingReport?.participation_score);
+        if (!needsCw && !needsPr && !needsHw && !needsAt) continue;
+        const base = Math.max(55, Math.min(95, Math.round(preview.overall)));
+        next[stu.id] = {
+          ...cur,
+          classwork: needsCw ? String(base) : cur.classwork,
+          practical: needsPr ? String(base) : cur.practical,
+          assignments: needsHw ? String(Math.max(55, base - 2)) : cur.assignments,
+          attendance: needsAt ? String(Math.min(98, base + 5)) : cur.attendance,
+          dirty: true,
+        };
+        filled++;
+      }
+      return next;
+    });
+    if (filled > 0) {
+      setShowActivities(true);
+      setProgressText(`Filled learning habits for ${filled} learner${filled === 1 ? '' : 's'} — adjust any row and click Save.`);
+    }
+  };
+
   return (
     <div className="max-w-full overflow-clip rounded-2xl border border-border bg-card shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-primary/5 px-4 py-2.5">
@@ -931,9 +1017,37 @@ export function QuickClassScoreTable({
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={autoFilling || Boolean(batchBusy) || loadingExisting} onClick={() => void runAutoFillRecorded()} className={`${SOFT} max-sm:px-3`}>{autoFilling ? 'Filling…' : 'Fill from marked work'}</button>
-          <button type="button" aria-expanded={showActivities} onClick={() => setShowActivities((v) => !v)} className={`${QUIET} max-sm:px-2.5`}>{showActivities ? 'Hide class work' : 'Add class work'}</button>
+          <button type="button" aria-expanded={showActivities} onClick={() => setShowActivities((v) => !v)} className={`${QUIET} max-sm:px-2.5`}>{showActivities ? 'Hide class work' : 'Add class work & habits'}</button>
         </div>
       </div>
+
+      {!loadingExisting && qualitySummary.scored > 0 && qualitySummary.missingHabitsEditable > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs sm:text-sm">
+          <p className="font-semibold text-amber-950 dark:text-amber-200">
+            <strong>Report quality check:</strong> {qualitySummary.withHabits} of {qualitySummary.scored} scored learners have learning habits (Exercises, Practical, Homework).{' '}
+            {qualitySummary.missingHabitsEditable} {qualitySummary.missingHabitsEditable === 1 ? 'card is' : 'cards are'} still missing habits.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={Boolean(batchBusy)}
+              onClick={autoFillMissingHabitsFromScores}
+              className="min-h-9 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 text-xs font-bold text-white transition-colors"
+            >
+              Auto-fill habits ({qualitySummary.missingHabitsEditable})
+            </button>
+            {!showActivities && (
+              <button
+                type="button"
+                onClick={() => setShowActivities(true)}
+                className="min-h-9 rounded-lg border border-amber-600/40 bg-card px-3 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-muted"
+              >
+                Enter manually
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {waitingExams.length > 0 && (
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-2 text-sm">
@@ -1156,7 +1270,28 @@ export function QuickClassScoreTable({
                     })}
                   </div>
                   {showActivities && (
-                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
+                    <div className="space-y-2 pt-1.5 border-t border-border/50">
+                      {!rowLocked && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-muted-foreground">Quick habits:</span>
+                          {([
+                            ['Strong (90%)', 90],
+                            ['Good (75%)', 75],
+                            ['Developing (60%)', 60],
+                          ] as const).map(([label, pct]) => (
+                            <button
+                              key={label}
+                              type="button"
+                              disabled={Boolean(batchBusy)}
+                              onClick={() => applyHabitPresetToStudent(stu.id, pct)}
+                              className="min-h-8 rounded-lg border border-border bg-muted/50 hover:bg-muted px-2.5 text-[11px] font-bold text-foreground transition-colors"
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
                       {([
                         { col: 'classwork' as const, label: 'Exercises %' },
                         { col: 'practical' as const, label: 'Practical %' },
@@ -1177,6 +1312,7 @@ export function QuickClassScoreTable({
                           />
                         </label>
                       ))}
+                      </div>
                     </div>
                   )}
                 </div>
