@@ -81,7 +81,20 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
             <p className="text-sm font-semibold text-muted-foreground">All schools</p>
             <h2 className="mt-1 text-2xl font-bold leading-tight sm:text-5xl">{sum((r) => r.paid)} of {sum((r) => r.payers)} have paid</h2>
           </div>
-          {start && <select aria-label="Term" value={term || start.now} onChange={(e) => setTerm(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold text-foreground sm:w-auto sm:text-sm">{start.terms.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>}
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            {start && start.schools.length > 0 && (
+              <select
+                aria-label="Open a school"
+                value=""
+                onChange={(e) => { if (e.target.value) onOpen(e.target.value, term); }}
+                className="min-h-11 w-full rounded-xl border border-primary/50 bg-background px-3 text-base font-semibold text-foreground sm:w-56 sm:text-sm"
+              >
+                <option value="">Choose a school…</option>
+                {start.schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            )}
+            {start && <select aria-label="Term" value={term || start.now} onChange={(e) => setTerm(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold text-foreground sm:w-auto sm:text-sm">{start.terms.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>}
+          </div>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 sm:mt-5 sm:grid-cols-3 sm:gap-4">
           <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><dt className="text-xs sm:text-sm text-muted-foreground">Received</dt><dd className="mt-0.5 break-words text-lg font-bold tabular-nums sm:text-2xl">{naira(sum((r) => r.received))}</dd></div>
@@ -91,7 +104,6 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
         {left > 0 && !error && <p role="status" className="mt-4 text-sm text-muted-foreground">Reading {left} more school{left === 1 ? '' : 's'}…</p>}
       </section>
       <div className={children ? 'grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start' : ''}>
-      {children && <div className="min-w-0 lg:order-2">{children}</div>}
       <div className="min-w-0 space-y-4">
       {error && <p role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 font-semibold text-foreground">{error}<button type="button" className={PLAIN_BUTTON} onClick={() => void load()}>Try again</button></p>}
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
@@ -158,6 +170,7 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
         </section>
       )}
       </div>
+      {children && <div className="min-w-0">{children}</div>}
       </div>
     </div>
   );
