@@ -20,7 +20,7 @@ export const plain = (url: string) => url.replace(/^https:\/\/(www\.)?/, '');
 type Side = 'class' | 'school';
 
 /** The parents' WhatsApp group, worked from inside the class. A school has one group for all its parents. A class that already had its own keeps it. */
-export function ClassGroup({ classId, className }: { classId: string; className: string }) {
+export function ClassGroup({ classId, className, compact = false }: { classId: string; className: string; /** Quiet 1-line collapsible bar inside busy class roster screens. */ compact?: boolean }) {
   const [side, setSide] = useState<Side | null>(null);
   const own = useBook({ classId });
   const whole = own.book?.wholeSchool ?? null;
@@ -34,16 +34,16 @@ export function ClassGroup({ classId, className }: { classId: string; className:
     </div>
   );
   return now === 'school' && whole
-    ? <WholeSchool key={whole.id} schoolId={whole.id} name={whole.name} pick={pick} />
-    : <GroupCard data={own} scope={{ classId }} name={className} pick={pick} />;
+    ? <WholeSchool key={whole.id} schoolId={whole.id} name={whole.name} pick={pick} compact={compact} />
+    : <GroupCard data={own} scope={{ classId }} name={className} pick={pick} compact={compact} />;
 }
 
 /** The same card on the page of groups, so nobody has to open a class first. */
-export function WholeSchool({ schoolId, name, pick }: { schoolId: string; name: string; pick?: ReactNode }) {
-  return <GroupCard data={useBook({ schoolId })} scope={{ schoolId }} name={name} pick={pick} />;
+export function WholeSchool({ schoolId, name, pick, compact = false }: { schoolId: string; name: string; pick?: ReactNode; compact?: boolean }) {
+  return <GroupCard data={useBook({ schoolId })} scope={{ schoolId }} name={name} pick={pick} compact={compact} />;
 }
 
-function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typeof useBook>; scope: { classId?: string; schoolId?: string }; name: string; pick?: ReactNode }) {
+function GroupCard({ data, scope, name: fallback, pick, compact = false }: { data: ReturnType<typeof useBook>; scope: { classId?: string; schoolId?: string }; name: string; pick?: ReactNode; compact?: boolean }) {
   const onPhone = useOnPhone();
   const { book, setBook, canChange, problem, load, save } = data;
   const [open, setOpen] = useState<'' | 'steps' | 'list' | 'link' | 'asked' | 'write'>('');
@@ -56,7 +56,22 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
 
-  const card = (line: ReactNode, buttons?: ReactNode) => (
+  const card = (line: ReactNode, buttons?: ReactNode, compactHint?: ReactNode) => compact ? (
+    <details className="rounded-xl border border-border bg-card text-foreground">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-bold select-none">
+        <span className="flex min-w-0 items-center gap-2 truncate">
+          <span className="font-black">Parents’ WhatsApp group</span>
+          {compactHint && <span className="truncate font-semibold text-muted-foreground">· {compactHint}</span>}
+        </span>
+        <span className="shrink-0 text-[11px] font-bold text-primary">Manage ▾</span>
+      </summary>
+      <div className="border-t border-border/70 px-3 py-2.5 space-y-2">
+        {pick}
+        <p className="text-sm text-muted-foreground">{line}</p>
+        {buttons && <div className="flex flex-wrap gap-2">{buttons}</div>}
+      </div>
+    </details>
+  ) : (
     <div className="mb-2 rounded-2xl border border-border bg-card p-3 text-foreground">
       <p className="text-sm font-bold">Parents’ WhatsApp group</p>
       {pick}
@@ -155,7 +170,7 @@ function GroupCard({ data, scope, name: fallback, pick }: { data: ReturnType<typ
           {(book.contacts.length > 0 || book.missing.length > 0) && <button type="button" className={PLAIN_BUTTON} onClick={() => setOpen('list')}>See the list</button>}
           {error && !open && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
         </>
-      ))}
+      ), asked > 0 ? <span className="text-amber-800 dark:text-amber-300">{asked} waiting</span> : now.inNow > 0 ? `${now.inNow} in group` : place.group ? 'Link saved' : 'Not set up')}
       {open === 'steps' && (
         <Sheet title={started ? 'Parents’ WhatsApp group' : 'Make the group'} note={place.name} onClose={() => setOpen('')}
           foot={<button type="button" className={now.step === 'done' ? MAIN_BUTTON : PLAIN_BUTTON} onClick={() => setOpen('')}>{now.step === 'done' ? 'Done' : 'Close'}</button>}>
