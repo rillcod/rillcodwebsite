@@ -1,18 +1,16 @@
 "use client";
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Twitter, Instagram, Linkedin, Mail, Phone, Heart, ShieldCheck } from "lucide-react";
-import { contactInfo, socialLinks } from '@/config/brand';
+import { AtSign, Facebook, Instagram, Linkedin, Youtube, Mail, Phone, Heart, ShieldCheck } from "lucide-react";
+import { contactInfo } from '@/config/brand';
+import { useSocialLinks } from '@/hooks/useSocialLinks';
+import { TikTokMark, XMark } from './TikTokMark';
 
-const year = new Date().getFullYear();
 
-const footerSocialLinks = [
-  { name: "Twitter", href: socialLinks.twitter, icon: Twitter },
-  { name: "Instagram", href: socialLinks.instagram, icon: Instagram },
-  { name: "LinkedIn", href: socialLinks.linkedin, icon: Linkedin },
-];
+const SOCIAL_ICONS = { tiktok: TikTokMark, x: XMark, instagram: Instagram, threads: AtSign, facebook: Facebook, youtube: Youtube, linkedin: Linkedin };
 
 const quickLinks = [
   { name: "About Story", href: "/#about" },
@@ -28,6 +26,7 @@ const legalLinks = [
 ];
 
 export default function Footer() {
+  const social = useSocialLinks();
   return (
     <footer className="public-page-root relative mt-auto overflow-hidden border-t border-border bg-card font-sans text-foreground no-print">
       {/* Sharp Accent Line */}
@@ -56,13 +55,21 @@ export default function Footer() {
               Delivering elite STEM programs and curriculum across partner schools in Nigeria. From first lines of code to advanced robotics engineering.
             </p>
 
-            <div className="flex items-center gap-3">
-               {footerSocialLinks.map((s) => (
-                 <Link key={s.name} href={s.href} aria-label={s.name} target="_blank" rel="noreferrer" className="w-11 h-11 border border-border flex items-center justify-center rounded-xl hover:bg-muted hover:border-primary transition-all text-muted-foreground hover:text-primary shadow-sm">
-                    <s.icon className="w-4 h-4" />
-                 </Link>
-               ))}
-            </div>
+            {social.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-base font-bold text-foreground">Follow us</p>
+                <div className="grid max-w-sm grid-cols-2 gap-2">
+                  {social.map((link) => {
+                    const Icon = SOCIAL_ICONS[link.place];
+                    return (
+                      <a key={link.place} href={link.href} target="_blank" rel="noopener noreferrer" className="flex min-h-14 min-w-0 items-center gap-3 first:nth-last-[odd]:col-span-2 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
+                        <Icon className="h-5 w-5 shrink-0" /> <span className="min-w-0"><span className="block">{link.name}</span> <span className="block truncate font-normal text-muted-foreground">{link.handle}</span></span>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Links Grid */}
@@ -120,11 +127,11 @@ export default function Footer() {
         <div className="pt-12 border-t border-border flex flex-col md:flex-row items-center justify-between gap-8">
            <div className="flex flex-col md:flex-row items-center gap-6">
               <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                 © {year} RILLCOD TECHNOLOGIES. ALL RIGHTS RESERVED.
+                 © <ThisYear /> RILLCOD TECHNOLOGIES. ALL RIGHTS RESERVED.
               </p>
               <span className="hidden md:block w-1.5 h-1.5 bg-primary/20 rounded-xl shadow-sm" />
               <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                 Built with <Heart className="w-3 h-3 text-rose-600 dark:text-rose-400" /> in Benin City @ 2026
+                 Built with <Heart className="w-3 h-3 text-rose-600 dark:text-rose-400" /> in Benin City
               </p>
            </div>
            

@@ -1,5 +1,6 @@
 'use client';
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -113,7 +114,7 @@ export default function SchoolReportVerifyLandingPage() {
 
       {/* Footer */}
       <footer className="border-t border-border py-8 text-center text-xs text-muted-foreground">
-        <p>© {new Date().getFullYear()} Rillcod Technologies. Institutional Document Verification Portal.</p>
+        <p>© <ThisYear /> Rillcod Technologies. Institutional Document Verification Portal.</p>
       </footer>
     </div>
   );

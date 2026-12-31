@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { apiFetch } from '@/lib/api-fetch';
 
 import { useEffect, useState } from 'react';
@@ -213,7 +214,7 @@ export default function VerifyCodePage() {
 
       <footer className="mt-auto border-t border-border px-6 py-10 text-center bg-[#0a0a0f]">
         <p className="text-[10px] text-white/20 font-bold uppercase tracking-widest">
-          © {new Date().getFullYear()} Rillcod Technologies · Secure Verification Framework v3.0 (Master-Sync)
+          © <ThisYear /> Rillcod Technologies · Secure Verification Framework v3.0 (Master-Sync)
         </p>
       </footer>
     </div>

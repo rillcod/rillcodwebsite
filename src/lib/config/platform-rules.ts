@@ -53,6 +53,19 @@ export const PLATFORM_RULES = {
       part_payment_percent: { kind: 'number', usual: 50, min: 10, max: 90, label: 'Paid first when a family pays in parts (%)', help: 'Only for programmes that allow paying in parts.' },
     },
   },
+  'lms.ops.social': {
+    title: 'Our social media',
+    about: 'Shown on the website. Type your name on each one, such as @rillcod, or paste the whole address. Leave one empty to hide it.',
+    rules: {
+      social_tiktok: { kind: 'text', usual: '@rillcod', label: 'TikTok' },
+      social_x: { kind: 'text', usual: '@rillcod_', label: 'X (Twitter)' },
+      social_instagram: { kind: 'text', usual: '@rillcod', label: 'Instagram' },
+      social_threads: { kind: 'text', usual: '@rillcod', label: 'Threads' },
+      social_facebook: { kind: 'text', usual: '@rillcodd', label: 'Facebook' },
+      social_youtube: { kind: 'text', usual: '@rillcodtech', label: 'YouTube' },
+      social_linkedin: { kind: 'text', usual: '@rillcod', label: 'LinkedIn' },
+    },
+  },
   'lms.ops.approvals': {
     title: 'Who can publish',
     about: 'When a switch is on, teachers prepare the work and an admin publishes it.',

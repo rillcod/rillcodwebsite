@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -154,7 +155,7 @@ export default function VerifyLandingPage() {
             <footer className="relative z-10 border-t border-border px-6 py-10">
                 <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
                     <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">
-                        © {new Date().getFullYear()} Rillcod Technologies · All Rights Reserved
+                        © <ThisYear /> Rillcod Technologies · All Rights Reserved
                     </p>
                     <div className="flex gap-8">
                         <a href={`mailto:${brandContact.email}`} className="text-[10px] font-bold text-white/20 hover:text-white uppercase tracking-widest transition-colors">Contact Support</a>

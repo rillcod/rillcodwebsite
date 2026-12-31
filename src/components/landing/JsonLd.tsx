@@ -1,4 +1,5 @@
-import { contactInfo, socialLinks, companyInfo, brandAssets, seoConfig } from '@/config/brand';
+import { socialLinks } from '@/lib/social/links';
+import { contactInfo, companyInfo, brandAssets, seoConfig } from '@/config/brand';
 
 /**
  * JSON-LD Structured Data for SEO
@@ -43,13 +44,7 @@ export function OrganizationJsonLd() {
         },
       },
     })),
-    sameAs: [
-      socialLinks.facebook,
-      socialLinks.twitter,
-      socialLinks.instagram,
-      socialLinks.linkedin,
-      socialLinks.youtube,
-    ],
+    sameAs: socialLinks().map((link) => link.href),
     contactPoint: [
       {
         '@type': 'ContactPoint',

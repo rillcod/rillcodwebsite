@@ -1,5 +1,6 @@
 "use client";
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -150,7 +151,7 @@ export default function DocumentAccessPortalPage() {
 
       {/* Footer */}
       <footer className="px-6 py-4 border-t border-border text-center text-xs text-muted-foreground">
-        &copy; {new Date().getFullYear()} {brandContact.legalName} &middot; All Rights Reserved.
+        &copy; <ThisYear /> {brandContact.legalName} &middot; All Rights Reserved.
       </footer>
     </div>
   );

@@ -153,15 +153,6 @@ export const contactInfo = {
   whatsapp: brandContact.whatsapp,
 };
 
-// Social media links
-export const socialLinks = {
-  facebook: 'https://facebook.com/rillcodacademy',
-  twitter: 'https://twitter.com/rillcodacademy',
-  instagram: 'https://instagram.com/rillcodacademy',
-  linkedin: 'https://linkedin.com/company/rillcodacademy',
-  youtube: 'https://youtube.com/@rillcodacademy'
-};
-
 // Company information
 export const companyInfo = {
   name: brandContact.displayName,

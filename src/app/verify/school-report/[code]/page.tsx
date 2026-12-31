@@ -1,5 +1,6 @@
 'use client';
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { apiFetch } from '@/lib/api-fetch';
 
 import { useEffect, useState } from 'react';
@@ -272,7 +273,7 @@ export default function VerifySchoolReportPage() {
 
       {/* Footer */}
       <footer className="border-t border-border py-8 text-center text-xs text-muted-foreground">
-        <p>© {new Date().getFullYear()} Rillcod Technologies. All rights reserved. Built for institutional integrity.</p>
+        <p>© <ThisYear /> Rillcod Technologies. All rights reserved. Built for institutional integrity.</p>
       </footer>
     </div>
   );

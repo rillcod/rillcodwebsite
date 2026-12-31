@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { Hero, About, NigerianSTEMShowcase, Contact, ProgramExplorer } from '@/components/landing';
+import { Hero, FollowUs, About, NigerianSTEMShowcase, Contact, ProgramExplorer } from '@/components/landing';
 import SummerSchoolPopup from '@/components/SummerSchoolPopup';
 import { SPECIAL_LEGACY_PUBLIC_PATH } from '@/lib/registration/enrollment-types';
 
@@ -88,6 +88,7 @@ export default function Home() {
   return (
     <div className="bg-background min-h-screen relative public-page-root overflow-x-clip">
       <Hero />
+      <FollowUs />
       <About />
       <ProgramExplorer />
       <NigerianSTEMShowcase />

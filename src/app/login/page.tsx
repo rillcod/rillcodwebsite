@@ -1,5 +1,6 @@
 "use client";
 
+import { ThisYear } from '@/components/ui/ThisYear';
 import { useState, useEffect, useMemo, Suspense } from "react";
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -723,7 +724,7 @@ function LoginContent() {
 
       {/* ── Compact Bottom Footer ── */}
       <footer className="w-full max-w-5xl mx-auto py-1 flex flex-row items-center justify-between text-muted-foreground/60 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest shrink-0">
-        <span>© {new Date().getFullYear()} Rillcod Technologies</span>
+        <span>© <ThisYear /> Rillcod Technologies</span>
         <div className="flex items-center gap-3">
           <Link href="/privacy-policy" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-foreground transition-colors">Privacy</Link>
           <span>·</span>
