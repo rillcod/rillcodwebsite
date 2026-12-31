@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { whenDone } from '@/lib/certificates/certificate';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 import { RateLimitError } from '@/lib/errors';
@@ -28,24 +29,25 @@ export async function GET(request: Request) {
   const admin = createAdminClient() as any;
   const { data: certificate, error } = await admin
     .from('certificates')
-    .select('id, certificate_number, verification_code, issued_date, pdf_url, portal_users!certificates_portal_user_id_fkey(full_name), courses(title)')
+    .select('id, certificate_number, verification_code, issued_date, completion_status, metadata, eligibility_snapshot, portal_users!certificates_portal_user_id_fkey(full_name), courses(title, programs(name))')
     .eq('verification_code', code)
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (!certificate) return NextResponse.json({ found: false, reason: 'notfound' }, { status: 404 });
+  if (error) {
+    console.error('[verify certificate]', error);
+    return NextResponse.json({ error: 'The check did not work. Please try again.' }, { status: 500 });
+  }
+  if (!certificate || (certificate.completion_status !== 'revoked' && certificate.metadata?.is_published !== true)) return NextResponse.json({ found: false, reason: 'notfound' }, { status: 404 });
 
+  const said = certificate.eligibility_snapshot ?? {};
   return NextResponse.json({
     found: true,
     certificate: {
-      certificate_number: certificate.certificate_number,
-      verification_code: certificate.verification_code,
-      issued_date: certificate.issued_date,
-      pdf_url: certificate.pdf_url ?? null,
-      portal_users: certificate.portal_users
-        ? { full_name: certificate.portal_users.full_name ?? null }
-        : null,
-      courses: certificate.courses ? { title: certificate.courses.title ?? null } : null,
+      // A paper copy outlives our record, so a scan must say when it was taken back.
+      withdrawn: certificate.completion_status === 'revoked',
+      name: certificate.portal_users?.full_name ?? null, course: certificate.courses?.title ?? null, programme: certificate.courses?.programs?.name ?? null, part: Number(said.course_part) || null,
+      term: whenDone(said), school: /^online school$/i.test(said.school ?? '') ? null : said.school ?? null,
+      number: certificate.certificate_number, code: certificate.verification_code, date: certificate.issued_date,
     },
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

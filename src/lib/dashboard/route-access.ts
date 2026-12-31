@@ -84,7 +84,6 @@ const STAFF_ONLY_PREFIXES: string[] = [
   "/dashboard/billing-automation",
   "/dashboard/transactions",
   "/dashboard/subscriptions",
-  "/dashboard/certificates/management",
   "/dashboard/cases",
   "/dashboard/customer-book",
   "/dashboard/whatsapp-groups",
@@ -112,6 +111,7 @@ const SCHOOL_ALLOWED_PREFIXES: string[] = [
   "/dashboard/academic/guide",
   "/dashboard/learner-progress",
   "/dashboard/results",
+  "/dashboard/certificates",
   "/dashboard/school-reports",
   "/dashboard/grades",
   "/dashboard/showcase",
@@ -224,7 +224,6 @@ function isStudentAllowedPath(path: string): boolean {
     /\/sessions\/[^/]+\/grade$/.test(path)
   )
     return false;
-  if (path.startsWith("/dashboard/certificates/management")) return false;
   for (const p of STUDENT_ALLOWED_PREFIXES) {
     if (path === p || path.startsWith(`${p}/`)) return true;
   }
@@ -269,7 +268,6 @@ export function isDashboardPathBlockedForSchool(pathname: string): boolean {
 
   if (isCrossTenantContentEditorPath(path)) return true;
   if (isStudentManagementPath(path)) return true;
-  if (path.startsWith("/dashboard/certificates/management")) return true;
   if (isSchoolAllowedPath(path)) return false;
   return true;
 }
@@ -279,6 +277,8 @@ const PARENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/parent-results",
   "/dashboard/parent-grades",
   "/dashboard/parent-attendance",
+  "/dashboard/certificates",
+  // Kept for links already sent; it opens the page above.
   "/dashboard/parent-certificates",
   "/dashboard/scheme-of-work",
   // Reached from the report card ("What do these grades mean?"), not the sidebar —
@@ -410,7 +410,6 @@ export function isDashboardPathBlockedForTeacher(pathname: string): boolean {
   if (!path.startsWith("/dashboard")) return false;
   if (matchesPathPrefix(path, TEACHER_DENIED_PREFIXES)) return true;
   if (path === "/dashboard/academic") return true;
-  if (path.startsWith("/dashboard/certificates/management")) return true;
   if (isTeacherAllowedPath(path)) return false;
   return true;
 }

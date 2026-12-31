@@ -207,23 +207,6 @@ export default function GradeSessionPage() {
                 throw new Error(savedPayload.error || 'Grade could not be saved.');
             }
 
-            // AUTO-ASSIGN CERTIFICATE IF PASSED
-            const savedSession = Array.isArray(savedPayload.data) ? savedPayload.data[0] : savedPayload.data;
-            if (savedSession?.status === 'passed' && session.user_id && exam.course_id) {
-              try {
-                const { data: existing } = await db.from('certificates').select('id').eq('portal_user_id', session.user_id).eq('course_id', exam.course_id).maybeSingle();
-                if (!existing) {
-                  await fetch('/api/certificates', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ studentId: session.user_id, courseId: exam.course_id })
-                  });
-                }
-              } catch (certErr) {
-                console.error('Auto-certificate issuance failed:', certErr);
-              }
-            }
-
             if (goToNextPending && nextPendingId) {
                 router.push(`/dashboard/cbt/${params.id}/sessions/${nextPendingId}/grade`);
             } else {

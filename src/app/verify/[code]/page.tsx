@@ -1,222 +1,54 @@
-// @refresh reset
 'use client';
 
-import { ThisYear } from '@/components/ui/ThisYear';
-import { apiFetch } from '@/lib/api-fetch';
-
-import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { brandContact } from '@/config/brand';
-import {
-  ShieldCheckIcon, XCircleIcon,
-  ArrowLeftIcon, CheckBadgeIcon,
-  AcademicCapIcon, CalendarIcon, DocumentTextIcon,
-} from '@/lib/icons';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { brandAssets, brandContact } from '@/config/brand';
+import { partLabel } from '@/lib/academic/course-part';
+import { longDate, properName } from '@/lib/certificates/certificate';
 
+type Checked = { withdrawn: boolean; name: string | null; course: string | null; programme: string | null; part: number | null; term: string | null; school: string | null; number: string; code: string; date: string };
+
+/** What someone sees after scanning a certificate: is it real, and whose is it? */
 export default function VerifyCodePage() {
   const { code } = useParams<{ code: string }>();
-
-  const [certificate, setCertificate] = useState<any | null>(null);
-  const [mode, setMode] = useState<'certificate' | null>(null);
-  const [status, setStatus] = useState<'loading' | 'found' | 'notfound'>('loading');
-
-  useEffect(() => {
-    if (!code) { setStatus('notfound'); return; }
-
-    async function fetchData() {
-      try {
-        // /verify is the CERTIFICATE surface only — use the gated public API (not anon RLS).
-        const res = await apiFetch(`/api/public/verify-certificate?code=${encodeURIComponent(String(code).toUpperCase())}`, {
-          cache: 'no-store',
-        });
-        const json = await res.json().catch(() => ({}));
-        if (res.ok && json?.found && json.certificate) {
-          setCertificate(json.certificate);
-          setMode('certificate');
-          setStatus('found');
-          return;
-        }
-
-        // Not a certificate → result or ID-card scan. Bounce to /result-check.
-        window.location.replace(`/result-check/${encodeURIComponent(String(code))}?via=qr`);
-      } catch (err) {
-        console.error('Verification error:', err);
-        setStatus('notfound');
-      }
-    }
-
-    fetchData();
+  const [paper, setPaper] = useState<Checked | null>(null);
+  const [problem, setProblem] = useState('');
+  const check = useCallback(async () => {
+    setProblem('');
+    try {
+      const res = await fetch(`/api/public/verify-certificate?code=${encodeURIComponent(code.toUpperCase())}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.found) { setPaper(json.certificate); return; }
+      // Not a certificate, so it may be the code of a result or an ID card.
+      if (res.status === 404) { window.location.replace(`/result-check/${encodeURIComponent(code)}?via=qr`); return; }
+      setProblem(json.error || 'The check did not work. Please try again.');
+    } catch { setProblem('Check your internet and try again.'); }
   }, [code]);
+  useEffect(() => { void check(); }, [check]);
 
+  const facts = paper && ([
+    ['Course', [paper.course, paper.part && partLabel(paper.part)].filter(Boolean).join(', ')], ['Programme', paper.programme], ['When', paper.term], ['School', paper.school],
+    ['Date given', longDate(paper.date)], ['Code', paper.code], ['Certificate number', paper.number],
+  ] as const).filter(([, value]) => value);
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary/20 public-page-root overflow-x-clip">
-
-      {/* Background Decor */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-[-10%] right-[-10%] w-[40%] h-[40%] bg-violet-600/5 rounded-full blur-[120px]" />
-        <div className="absolute bottom-[-10%] left-[-10%] w-[40%] h-[40%] bg-indigo-600/5 rounded-full blur-[120px]" />
-      </div>
-
-      {/* Top bar */}
-      <header className="sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link href="/verify" className="flex items-center gap-2 group text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeftIcon className="w-4 h-4" />
-            <span className="text-[10px] font-black uppercase tracking-widest">Verification Center</span>
-          </Link>
-
-          <Link href="/" className="flex items-center gap-2">
-            <img src="/images/logo.png" alt="Rillcod" className="w-6 h-6 object-contain"
-              onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-            <span className="font-black text-sm tracking-tight text-foreground">Rillcod Technologies</span>
-          </Link>
-
-          <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-emerald-400">
-            <ShieldCheckIcon className="w-3.5 h-3.5" />
-            Secure Node Verified
-          </div>
-        </div>
-      </header>
-
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-start px-4 py-12">
-        <div className="w-full max-w-4xl">
-
-          {/* Loading */}
-          {status === 'loading' && (
-            <div className="text-center py-32 space-y-5">
-              <div className="relative w-16 h-16 mx-auto">
-                <div className="absolute inset-0 rounded-full border-[3px] border-violet-500/10" />
-                <div className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-violet-500 animate-spin" />
-                <div className="absolute inset-[10px] rounded-full border-[2px] border-transparent border-t-indigo-400 animate-spin" style={{ animationDirection: 'reverse', animationDuration: '0.6s' }} />
-              </div>
-              <p className="text-muted-foreground text-[11px] font-black uppercase tracking-[0.2em]">Verifying Authorization Token…</p>
-            </div>
-          )}
-
-          {/* Not found */}
-          {status === 'notfound' && (
-            <div className="text-center py-24 space-y-8 max-w-md mx-auto">
-              <div className="w-24 h-24 bg-rose-500/10 border border-rose-500/20 rounded-[2.5rem] flex items-center justify-center mx-auto shadow-2xl shadow-rose-900/20">
-                <XCircleIcon className="w-12 h-12 text-rose-400" />
-              </div>
-              <div className="space-y-3">
-                <h1 className="text-3xl font-black text-foreground tracking-tight">Record Not Found</h1>
-                <p className="text-muted-foreground text-sm leading-relaxed">
-                  No certificate matches the verification code <span className="bg-muted px-2.5 py-1 rounded-md text-foreground font-mono font-bold tracking-tight">{code?.toUpperCase()}</span>.
-                </p>
-                <p className="text-muted-foreground text-xs pt-2">Please verify the code on the printed certificate or QR code URL and try again.</p>
-              </div>
-              <Link href="/verify" className="inline-flex items-center gap-3 px-8 py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-2xl hover:bg-primary/90 transition-all active:scale-95">
-                New Search
-              </Link>
-            </div>
-          )}
-
-          {/* Found */}
-          {status === 'found' && (
-            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-700">
-
-              {/* Success Banner */}
-              <div className="relative group">
-                <div className="absolute -inset-0.5 bg-gradient-to-r from-emerald-500 to-teal-500 rounded-[2rem] blur opacity-15" />
-                <div className="relative flex flex-col md:flex-row items-center gap-6 px-8 py-6 bg-card border border-emerald-500/20 rounded-[1.8rem] shadow-2xl">
-                  <div className="w-16 h-16 bg-emerald-500/10 rounded-2xl flex items-center justify-center flex-shrink-0">
-                    <ShieldCheckIcon className="w-10 h-10 text-emerald-400" />
-                  </div>
-                  <div className="flex-1 text-center md:text-left space-y-1">
-                    <div className="flex items-center justify-center md:justify-start gap-2">
-                      <p className="font-black text-emerald-400 text-sm uppercase tracking-[0.2em]">Verified — Authentic Certificate</p>
-                      <CheckBadgeIcon className="w-4 h-4 text-emerald-500" />
-                    </div>
-                    <p className="text-emerald-400/50 text-[11px] font-medium leading-relaxed max-w-lg">
-                      Institutional record confirmed against Rillcod Technologies master ledger.
-                      Authorization token <span className="font-mono text-emerald-400/80 font-bold">{code?.toUpperCase()}</span> is valid.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* MODE: Certificate Display */}
-              {mode === 'certificate' && certificate && (
-                <div className="space-y-12">
-                  <div className="bg-[#12121e] border border-border rounded-[2.5rem] p-10 shadow-2xl space-y-10">
-
-                    {/* Certificate Visual */}
-                    <div className="flex items-center justify-center py-6">
-                      <div className="relative">
-                        <div className="absolute inset-0 bg-violet-500 blur-[80px] opacity-20" />
-                        <div className="relative w-48 h-48 bg-white/[0.03] border border-border rounded-full flex flex-col items-center justify-center gap-4 backdrop-blur-3xl shadow-2xl">
-                          <AcademicCapIcon className="w-20 h-20 text-violet-400" />
-                          <div className="flex gap-1.5 translate-y-2">
-                            {[1, 2, 3, 4, 5].map(i => <div key={i} className="w-1 h-1 rounded-full bg-violet-500" />)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-center space-y-4">
-                      <h2 className="text-4xl font-black tracking-tight text-white leading-tight">
-                        {certificate.portal_users?.full_name}<br />
-                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-indigo-400">
-                          Certificated Expert
-                        </span>
-                      </h2>
-                      <p className="text-white/30 text-xs font-black uppercase tracking-[0.3em]">Institutional Completion Certificate</p>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-white/5 rounded-[2rem] overflow-hidden border border-border">
-                      {[
-                        { label: 'Programme', value: certificate.courses?.title, icon: <DocumentTextIcon className="w-5 h-5" /> },
-                        { label: 'Issue Date', value: new Date(certificate.issued_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }), icon: <CalendarIcon className="w-5 h-5" /> },
-                        { label: 'Certificate No.', value: certificate.certificate_number, icon: <CheckBadgeIcon className="w-5 h-5" /> },
-                        { label: 'Verify Code', value: certificate.verification_code, icon: <ShieldCheckIcon className="w-5 h-5" /> },
-                      ].map((item, i) => (
-                        <div key={i} className="bg-[#161625] p-6 flex items-start gap-4">
-                          <div className="w-10 h-10 bg-white/[0.03] rounded-xl flex items-center justify-center text-white/40">
-                            {item.icon}
-                          </div>
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-black text-white/20 uppercase tracking-widest">{item.label}</p>
-                            <p className="text-sm font-bold text-white/80">{item.value}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                  </div>
-
-                  <div className="flex flex-col md:flex-row items-center justify-center gap-4">
-                    <Link
-                      href="/verify"
-                      className="px-8 py-3.5 bg-violet-600 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-violet-700 transition-all shadow-lg shadow-violet-900/20 active:scale-95 text-center"
-                    >
-                      Verify Another Code
-                    </Link>
-                  </div>
-                </div>
-              )}
-
-              {/* Disclaimer */}
-              <div className="max-w-2xl mx-auto text-center space-y-4 px-6 opacity-30 mt-20">
-                <p className="text-[10px] font-bold text-white uppercase tracking-[0.2em] leading-relaxed">
-                  Institutional Disclosure
-                </p>
-                <p className="text-[11px] leading-relaxed font-medium">
-                  This verification portal validates Rillcod Technologies credentials. Any attempt to forge, alter, or misrepresent these records is a violation of international academic standards. For legal inquiries or discrepancies, contact <a href={`mailto:${brandContact.email}`} className="underline hover:text-white transition-colors">{brandContact.email}</a>.
-                </p>
-              </div>
-
-            </div>
-          )}
-        </div>
+    <div className="public-page-root min-h-dvh bg-background text-foreground">
+      <header className="border-b border-border bg-card"><div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3"><Link href="/" className="flex min-h-11 items-center gap-3 font-bold"><img src={brandAssets.logo} alt="" className="h-9 w-auto" />{brandContact.displayName}</Link></div></header>
+      <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
+        {!paper && !problem && <p role="status" className="py-16 text-center text-lg text-muted-foreground">Checking the certificate…</p>}
+        {problem && <div className="space-y-4 py-12 text-center"><p role="alert" className="text-lg">{problem}</p><button type="button" onClick={() => void check()} className="min-h-12 rounded-xl bg-primary px-6 font-semibold text-primary-foreground">Try again</button></div>}
+        {paper && facts && (
+          <>
+            <section className={`rounded-2xl border-2 p-5 sm:p-7 ${paper.withdrawn ? 'border-rose-600 bg-rose-500/10' : 'border-emerald-600 bg-emerald-500/10'}`}>
+              <p className="text-lg font-bold">{paper.withdrawn ? 'This certificate was withdrawn' : 'This certificate is real'}</p>
+              <h1 className="mt-2 break-words text-3xl font-bold sm:text-4xl">{properName(paper.name ?? 'Learner')}</h1>
+              <p className="mt-2 text-[15px]">{paper.withdrawn ? 'Rillcod Technologies took it back, so it no longer counts.' : 'Rillcod Technologies gave it. Check that the name is the same on the paper.'}</p>
+            </section>
+            <dl className="divide-y divide-border rounded-2xl border border-border bg-card px-5">{facts.map(([label, value]) => <div key={label} className="flex flex-col gap-0.5 py-3 sm:flex-row sm:justify-between sm:gap-6"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="break-words font-semibold sm:text-right">{value}</dd></div>)}</dl>
+            <p className="text-[15px]">Is something wrong? <a href={`mailto:${brandContact.email}`} className="font-semibold text-primary underline">Write to us</a>, or <Link href="/verify" className="font-semibold text-primary underline">check another code</Link>.</p>
+          </>
+        )}
       </main>
-
-      <footer className="mt-auto border-t border-border px-6 py-10 text-center bg-[#0a0a0f]">
-        <p className="text-[10px] text-white/20 font-bold uppercase tracking-widest">
-          © <ThisYear /> Rillcod Technologies · Secure Verification Framework v3.0 (Master-Sync)
-        </p>
-      </footer>
     </div>
   );
 }

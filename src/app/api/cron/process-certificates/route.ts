@@ -1,30 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { certificateService } from '@/services/certificate.service';
-import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
+import { tellFamilies } from '@/lib/certificates/server';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
+import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
-// GET or POST /api/cron/process-certificates
+/** GET or POST /api/cron/process-certificates: tells families about certificates the office has just given. */
 export async function GET(req: NextRequest) {
-    return runMonitoredCron('process-certificates', cronInterval('process-certificates'), () => handleProcess(req));
+  return runMonitoredCron('process-certificates', cronInterval('process-certificates'), () => tell(req));
 }
+export const POST = GET;
 
-export async function POST(req: NextRequest) {
-    return runMonitoredCron('process-certificates', cronInterval('process-certificates'), () => handleProcess(req));
-}
-
-async function handleProcess(req: NextRequest) {
-    if (!isValidCronSecret(extractCronSecret(req))) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    try {
-        const result = await certificateService.processPendingCertificates();
-        return NextResponse.json({ success: true, ...result });
-    } catch (error: any) {
-        console.error('[cron/process-certificates] Failed:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+async function tell(req: NextRequest) {
+  if (!isValidCronSecret(extractCronSecret(req))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  try {
+    return NextResponse.json({ success: true, ...(await tellFamilies(createAdminClient())) });
+  } catch (error) {
+    console.error('[cron/process-certificates]', error);
+    return NextResponse.json({ error: 'Families could not be told about their certificates.' }, { status: 500 });
+  }
 }

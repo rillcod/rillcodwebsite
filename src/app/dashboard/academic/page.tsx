@@ -129,8 +129,8 @@ const SUPPORTING_TOOLS: OfficeTool[] = [
   },
   {
     title: "Certificates",
-    description: "Issue when a learner is eligible.",
-    href: "/dashboard/certificates/management",
+    description: "Give a class the certificates it earned.",
+    href: "/dashboard/certificates",
     group: "evidence",
   },
   {

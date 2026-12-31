@@ -297,8 +297,6 @@ export default function TakeExamPage() {
       });
       setSubmitted(true);
 
-      // Certificate is auto-issued by the database trigger on cbt_sessions INSERT.
-      // No client-side call needed — and students are blocked from POST /api/certificates anyway.
     } catch (e: any) {
       setExamError(e?.message || 'Failed to submit exam. Your answers are saved locally — please retry.');
     } finally {

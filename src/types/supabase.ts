@@ -22381,6 +22381,14 @@ export type Database = {
         }
         Returns: Json
       }
+      approve_certificates: {
+        Args: { p_actor: string; p_reports: string[] }
+        Returns: {
+          certificate_id: string
+          problem: string
+          report_id: string
+        }[]
+      }
       assignment_matches_term: {
         Args: { p_assignment_term_id: string; p_term_id: string }
         Returns: boolean
@@ -22889,15 +22897,6 @@ export type Database = {
       }
       is_parent: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
-      issue_verified_academic_certificate: {
-        Args: {
-          p_actor_id?: string
-          p_class_id?: string
-          p_course_id: string
-          p_student_id: string
-        }
-        Returns: Json
-      }
       keep_parent_in_contacts: {
         Args: {
           p_child: string

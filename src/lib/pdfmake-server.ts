@@ -9,9 +9,12 @@
  * fonts). Standard fonts need AFM files beside pdfkit; when Next bundles pdfkit
  * those paths become `.next/server/chunks/data/*.afm` and break in the deployed bundle.
  */
+import path from 'node:path';
 import { AppError } from '@/lib/errors';
 
 let ready = false;
+/** The certificate's own letters. The website shows the same ones. */
+const LETTERS = (kind: string) => path.join(process.cwd(), 'public', 'fonts', `garamond-${kind}.ttf`);
 
 function ensurePdfMake() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -48,6 +51,7 @@ function ensurePdfMake() {
     pdfmake.addFonts({
       Roboto: robotoMod.Roboto,
       Helvetica: robotoMod.Roboto,
+      Certificate: { normal: LETTERS('italic'), bold: LETTERS('semibold'), italics: LETTERS('italic'), bolditalics: LETTERS('semibold') },
     });
     ready = true;
   }

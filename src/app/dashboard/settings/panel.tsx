@@ -2792,11 +2792,6 @@ function SettingsPageContent({
                             desc: "Learners see their points and the leaderboard.",
                           },
                           {
-                            key: "lms_auto_certificates",
-                            label: "Make certificates by itself",
-                            desc: "When a learner finishes a course.",
-                          },
-                          {
                             key: "lms_course_locking",
                             label: "Lessons open in order",
                             desc: "Learners finish one before the next.",
@@ -2887,7 +2882,6 @@ function SettingsPageContent({
                               lms_teacher_isolation: "false",
                               lms_auto_portals: "true",
                               lms_gamification_enabled: "true",
-                              lms_auto_certificates: "false",
                               lms_course_locking: "true",
                               brand_primary_color: "#1A3A8F",
                               show_report_indicator: "true",

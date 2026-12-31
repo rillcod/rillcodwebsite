@@ -76,19 +76,3 @@ export function printHtml(html: string, options: { win?: Window | null; features
   win.document.close();
   void printWhenReady(win);
 }
-
-/** Prints only the certificate on screen, on landscape A4. */
-export function printCertificate(): void {
-  document.getElementById('__cert-landscape-print')?.remove();
-  const style = document.createElement('style');
-  style.id = '__cert-landscape-print';
-  style.textContent = '@page { size: A4 landscape; margin: 0; }';
-  document.head.appendChild(style);
-  document.body.setAttribute('data-printing', 'certificate');
-  // Undone when printing ends, not after a fixed time: phones may still be reading the page.
-  window.addEventListener('afterprint', () => {
-    style.remove();
-    document.body.removeAttribute('data-printing');
-  }, { once: true });
-  window.print();
-}

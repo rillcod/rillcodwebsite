@@ -162,7 +162,7 @@ export async function GET(req: Request) {
       const [attRes, invRes, certRes, gradeRes, prePortalGradeRes] = await withTimeoutOrThrow(Promise.all([
         attQuery ?? Promise.resolve({ data: [], error: null }),
         userIds.length > 0 ? admin.from('invoices').select('portal_user_id, status').in('portal_user_id', userIds).in('status', ['pending', 'sent', 'overdue', 'partially_paid']) : Promise.resolve({ data: [], error: null }),
-        userIds.length > 0 ? admin.from('certificates').select('portal_user_id').in('portal_user_id', userIds) : Promise.resolve({ data: [], error: null }),
+        userIds.length > 0 ? admin.from('certificates').select('portal_user_id').neq('completion_status', 'revoked').in('portal_user_id', userIds) : Promise.resolve({ data: [], error: null }),
         gradeQuery ?? Promise.resolve({ data: [], error: null }),
         prePortalGradeQuery ?? Promise.resolve({ data: [], error: null }),
       ]), 'The parent summary is taking too long. Please try again.');
@@ -528,33 +528,6 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: true, records });
     }
 
-    // ── Certificates ────────────────────────────────────────────────────────
-    if (section === 'certificates') {
-      if (!child.user_id) {
-        return NextResponse.json({ success: true, certs: [] });
-      }
-      if (!linkedUserIds.includes(child.user_id)) {
-        return NextResponse.json({ error: 'Child not found or not linked to your account' }, { status: 404 });
-      }
-      const { data, error } = await withTimeoutOrThrow<{ data: any[] | null; error: any }>(admin
-        .from('certificates')
-        .select('id, certificate_number, verification_code, issued_date, pdf_url, courses(title)')
-        .eq('portal_user_id', child.user_id)
-        .order('issued_date', { ascending: false }), 'Certificates are taking too long to load. Please try again.');
-      if (error) throw error;
-
-      const certs = (data ?? []).map((c: any) => ({
-        id: c.id,
-        certificate_number: c.certificate_number,
-        verification_code: c.verification_code,
-        issued_date: c.issued_date,
-        pdf_url: c.pdf_url,
-        course_title: c.courses?.title ?? null,
-      }));
-
-      return NextResponse.json({ success: true, certs });
-    }
-
     // ── Activity Feed — combines attendance, submissions, certificates, exams ──
     if (section === 'activity') {
       if (!child.user_id) {
@@ -576,7 +549,7 @@ export async function GET(req: Request) {
           return q;
         })(),
         admin.from('assignment_submissions').select('id, status, grade, submitted_at, assignments(title, max_points, term_id)').eq('portal_user_id', child.user_id).gte('submitted_at', since).order('submitted_at', { ascending: false }).limit(40),
-        admin.from('certificates').select('id, issued_date, courses(title)').eq('portal_user_id', child.user_id).gte('issued_date', since).order('issued_date', { ascending: false }).limit(10),
+        admin.from('certificates').select('id, issued_date, courses(title)').neq('completion_status', 'revoked').eq('portal_user_id', child.user_id).gte('issued_date', since).order('issued_date', { ascending: false }).limit(10),
         admin.from('cbt_sessions').select('id, status, score, end_time, needs_grading, cbt_exams(title, metadata)').eq('user_id', child.user_id).gte('end_time', since).not('score', 'is', null).order('end_time', { ascending: false }).limit(20),
       ]), 'Recent activity is taking too long to load. Please try again.');
       assertQueryResults([attRes, subRes, certRes, cbtRes], 'Could not load complete recent activity');

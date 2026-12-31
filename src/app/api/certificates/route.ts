@@ -1,122 +1,55 @@
-import { NextResponse } from 'next/server';
-import { withApiProxy, type ApiContext } from '@/lib/api-wrapper';
-import { certificateService } from '@/services/certificate.service';
-import { AppError } from '@/lib/errors';
-import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { NextRequest, NextResponse } from 'next/server';
+import { isId } from '@/lib/academic/own-plan';
+import type { Shows } from '@/lib/certificates/certificate';
+import { approve, familyPapers, saveShows, termPapers } from '@/lib/certificates/server';
+import { signedIn } from '@/lib/server/showcase-access';
+import { createAdminClient } from '@/lib/supabase/admin';
 
-async function listHandler(req: Request, ctx: ApiContext) {
-    const { createClient } = await import('@/lib/supabase/server');
-    const supabase = await createClient();
+export const dynamic = 'force-dynamic';
+const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
-    const { role, id } = ctx.user!;
-
-    let query = supabase.from('certificates').select(`
-        id,
-        certificate_number,
-        verification_code,
-        issued_date,
-        template_id,
-        metadata,
-        created_at,
-        courses!course_id(title, program:programs!program_id(name)), 
-        portal_users!certificates_portal_user_id_fkey(full_name, school_name, section_class)
-    `);
-
-    if (role === 'student') {
-        // Students only see their own PUBLISHED certificates
-        query = query.eq('portal_user_id', id).eq('metadata->>is_published', 'true');
-    } else if (role === 'school') {
-        // School Owners see all certificates for their school
-        if (ctx.user?.tenantId) {
-            query = query.eq('metadata->>school_id', ctx.user.tenantId);
-        } else {
-            return NextResponse.json({ success: true, data: [] });
-        }
-    } else if (role === 'teacher') {
-        // Teachers see certificates for students in their assigned schools.
-        // Build school ID set from tenantId + teacher_schools in parallel.
-        const [{ data: teacherSchools }] = await Promise.all([
-            supabase.from('teacher_schools').select('school_id').eq('teacher_id', id),
-        ]);
-
-        const sIds = (teacherSchools ?? []).map((s: any) => s.school_id).filter(Boolean);
-        if (ctx.user?.tenantId && !sIds.includes(ctx.user.tenantId)) {
-            sIds.push(ctx.user.tenantId);
-        }
-        const uniqueIds = Array.from(new Set(sIds));
-
-        if (uniqueIds.length > 0) {
-            query = query.in('metadata->>school_id', uniqueIds);
-        } else {
-            return NextResponse.json({ success: true, data: [] });
-        }
-    } else if (role === 'admin') {
-        // Admin sees everything
-    } else {
-        return NextResponse.json({ success: true, data: [] });
-    }
-
-    const { data, error } = await query.order('created_at', { ascending: false }).limit(500);
-
-    if (error) throw new AppError(error.message, 500);
-    return NextResponse.json({ success: true, data });
+/** GET: a family's certificates, or for staff one ended term (?term=) with each class. */
+export async function GET(req: NextRequest) {
+  try {
+    const me = await signedIn();
+    if (!me) return reply({ error: 'Please sign in.' }, 401);
+    const db = createAdminClient() as any;
+    if (me.role === 'student' || me.role === 'parent') return reply({ data: { papers: await familyPapers(db, me) } });
+    if (!['admin', 'teacher', 'school'].includes(me.role)) return reply({ error: 'Certificates are not open for this account.' }, 403);
+    return reply({ data: await termPapers(db, me, req.nextUrl.searchParams.get('term')) });
+  } catch (error) {
+    console.error('[certificates]', error);
+    return reply({ error: 'Certificates did not open. Please try again.' }, 500);
+  }
 }
 
-async function verifyHandler(req: Request, ctx: ApiContext) {
-    const code = ctx.params?.code;
-    if (!code) throw new AppError('Verification code missing', 400);
-    const cert = await certificateService.verifyCertificate(code);
-    return NextResponse.json({ success: true, data: cert });
+/** POST { reports }: the office gives certificates for these results. */
+export async function POST(req: NextRequest) {
+  try {
+    const me = await signedIn();
+    if (!me) return reply({ error: 'Please sign in.' }, 401);
+    if (me.role !== 'admin') return reply({ error: 'Only the office approves certificates.' }, 403);
+    const { reports } = await req.json().catch(() => ({}));
+    if (!Array.isArray(reports) || !reports.length || reports.length > 300 || !reports.every(isId)) return reply({ error: 'Choose a class first.' }, 400);
+    return reply({ data: await approve(createAdminClient(), me.id, reports, req) });
+  } catch (error) {
+    console.error('[certificates] approve', error);
+    return reply({ error: 'The certificates were not given. Please try again.' }, 500);
+  }
 }
 
-async function issueHandler(req: Request, ctx: ApiContext) {
-    try {
-        const { role } = ctx.user!;
-        if (role !== 'admin' && role !== 'teacher') throw new AppError('Unauthorized', 403);
-
-        const body = await req.json();
-        const { studentId, courseId, schoolId, isBulk, classId } = body;
-        const { createClient } = await import('@/lib/supabase/server');
-        const supabase = await createClient();
-        const teacherSchoolIds = role === 'teacher' ? await getTeacherSchoolIds(ctx.user!.id, ctx.user?.tenantId ?? null) : [];
-
-        const requestedSchoolId = schoolId || ctx.user?.tenantId || null;
-        if (role === 'teacher' && requestedSchoolId && !teacherSchoolIds.includes(requestedSchoolId)) {
-            throw new AppError('Forbidden for this school scope', 403);
-        }
-        
-        if (isBulk) {
-            if (!classId || !courseId) throw new AppError('Missing classId or courseId', 400);
-            if (role === 'teacher') {
-                const { data: klass } = await supabase.from('classes').select('school_id').eq('id', classId).maybeSingle();
-                const classSchoolId = (klass as any)?.school_id as string | null;
-                if (!classSchoolId || !teacherSchoolIds.includes(classSchoolId)) {
-                    throw new AppError('Forbidden class scope', 403);
-                }
-            }
-            const result = await certificateService.bulkIssue(classId, courseId, ctx.user!.id, schoolId);
-            return NextResponse.json({ success: true, data: result });
-        } else {
-            if (!studentId || !courseId) throw new AppError('Missing studentId or courseId', 400);
-            if (role === 'teacher') {
-                const { data: student } = await supabase.from('portal_users').select('school_id').eq('id', studentId).maybeSingle();
-                const studentSchoolId = (student as any)?.school_id as string | null;
-                if (!studentSchoolId || !teacherSchoolIds.includes(studentSchoolId)) {
-                    throw new AppError('Forbidden student scope', 403);
-                }
-            }
-            const cert = await certificateService.issueCertificate(studentId, courseId, ctx.user!.id, schoolId, classId);
-            return NextResponse.json({ success: true, data: cert });
-        }
-    } catch (err: any) {
-        console.error('Certificate Issue Error:', err);
-        throw err;
-    }
+/** PUT { school, special }: what every certificate shows beside the programme and the course. */
+export async function PUT(req: NextRequest) {
+  try {
+    const me = await signedIn();
+    if (!me) return reply({ error: 'Please sign in.' }, 401);
+    if (me.role !== 'admin') return reply({ error: 'Only the office changes the certificate.' }, 403);
+    const asked = await req.json().catch(() => ({}));
+    const right = (['school', 'special'] as const).every((kind) => typeof asked?.[kind]?.grade === 'boolean' && typeof asked[kind].section === 'boolean');
+    if (!right) return reply({ error: 'Choose what to show first.' }, 400);
+    return reply({ data: await saveShows(createAdminClient(), me.id, asked as Shows) });
+  } catch (error) {
+    console.error('[certificates] shows', error);
+    return reply({ error: 'That was not saved. Please try again.' }, 500);
+  }
 }
-
-export const GET = (req: any, ctx: any) => {
-    if (ctx.params?.code) return withApiProxy(verifyHandler)(req, ctx);
-    return withApiProxy(listHandler)(req, ctx);
-};
-
-export const POST = withApiProxy(issueHandler);

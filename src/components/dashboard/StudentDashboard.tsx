@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { AllDone, CARD, DayPartly, DayProblem, DayWaiting, DoNow, ThenDo } from '@/components/learning/DayParts';
 import { ClassSwitch, useLearnerClass } from '@/components/learning/ClassSwitch';
 import { useMyDay } from '@/components/learning/useMyDay';
+import { MyCertificatesLink } from '@/components/certificates/MyCertificatesLink';
 import { useAuth } from '@/contexts/auth-context';
 import { kidLook } from '@/lib/learning/today';
 
@@ -27,6 +28,7 @@ export default function StudentDashboard() {
       {partly && <DayPartly retry={retry} />}
       {first ? <DoNow task={first} kid={kid} /> : classId ? <AllDone kid={kid} /> : <section className={`${CARD} space-y-2`}><h2 className="text-xl font-bold">You are not in a class yet</h2><p>Ask your teacher to add you to your class. Your lessons show here after that.</p></section>}
       <ThenDo tasks={rest} kid={kid} />
+      <MyCertificatesLink kid={kid} />
 
       {day.materials.length > 0 && (
         <section className="space-y-3">

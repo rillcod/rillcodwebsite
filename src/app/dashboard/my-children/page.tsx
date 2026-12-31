@@ -72,7 +72,7 @@ const QUICK_LINKS = (id: string) => [
   { label: 'Attendance', href: `/dashboard/parent-attendance?student=${id}`, icon: ClipboardDocumentCheckIcon, color: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400', hover: 'group-hover/link:bg-emerald-500/30' },
   { label: 'Grades', href: `/dashboard/parent-grades?student=${id}`, icon: ClipboardDocumentListIcon, color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
   { label: 'Invoices', href: `/dashboard/parent-invoices?student=${id}`, icon: BanknotesIcon, color: 'bg-rose-500/20 text-rose-600 dark:text-rose-400', hover: 'group-hover/link:bg-rose-500/30' },
-  { label: 'Certificates', href: `/dashboard/parent-certificates?student=${id}`, icon: TrophyIcon, color: 'bg-amber-500/20 text-amber-600 dark:text-amber-400', hover: 'group-hover/link:bg-amber-500/30' },
+  { label: 'Certificates', href: '/dashboard/certificates', icon: TrophyIcon, color: 'bg-amber-500/20 text-amber-600 dark:text-amber-400', hover: 'group-hover/link:bg-amber-500/30' },
 ];
 
 interface ActivityEvent {
@@ -971,7 +971,7 @@ export default function MyChildrenPage() {
             <div className="px-5 py-3 border-t border-border flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-4">
               <Link href="/dashboard/parent-attendance" className="text-[10px] font-black uppercase tracking-widest text-primary hover:underline">View Attendance →</Link>
               <Link href="/dashboard/parent-grades" className="text-[10px] font-black uppercase tracking-widest text-primary hover:underline">View Grades →</Link>
-              <Link href="/dashboard/parent-certificates" className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 hover:underline">View Certificates →</Link>
+              <Link href="/dashboard/certificates" className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 hover:underline">View Certificates →</Link>
             </div>
           )}
         </div>

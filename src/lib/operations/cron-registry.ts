@@ -95,11 +95,11 @@ export const CRON_REGISTRY = [
   },
   {
     name: 'process-certificates',
-    label: 'Prepare certificates',
+    label: 'Tell families about certificates',
     intervalMinutes: 30,
     trigger: 'external',
     schedule: 'Every 30 minutes',
-    purpose: 'Certificate queue',
+    purpose: 'Tells a family once, after the office gives a certificate',
   },
   {
     name: 'communication-followup',

@@ -468,7 +468,7 @@ export default function DashboardNavigation() {
           // Report Builder, which is where results are actually prepared.
           {
             name: "Certificates",
-            href: "/dashboard/certificates/management",
+            href: "/dashboard/certificates",
             icon: TrophyIcon,
           },
 
@@ -854,7 +854,7 @@ export default function DashboardNavigation() {
           },
           {
             name: "Certificates",
-            href: "/dashboard/parent-certificates",
+            href: "/dashboard/certificates",
             icon: TrophyIcon,
           },
 
