@@ -152,7 +152,7 @@ export const LEARNING_QA_SYSTEM_ORDER: QaSystemLayer[] = [
     order: 5,
     title: "Official direction & term teaching plan",
     purpose:
-      "Comes **after the QA/regular syllabus** and **before** day-to-day teaching operations: on a term lesson plan linked to that syllabus, `generate-progression` turns the course contract into per-year/term week grids in `plan_data.progression` (then draft → approved → locked; `term_schedules` for release rhythm). This is the structural bridge — not “last” after assignments; it **sets the rails** before lessons, projects, and homework.",
+      "Comes **after the QA/regular syllabus** and **before** day-to-day teaching operations: on a term lesson plan linked to that syllabus, the plan carries the released weeks (then draft → approved → locked; `term_schedules` for release rhythm). This is the structural bridge — not “last” after assignments; it **sets the rails** before lessons, projects, and homework.",
     db: [
       {
         name: "lesson_plans.plan_data.progression",
@@ -172,14 +172,13 @@ export const LEARNING_QA_SYSTEM_ORDER: QaSystemLayer[] = [
       "20260622000002_progression_engine.sql",
     ],
     apiRoutes: [
-      "POST /api/lesson-plans/[id]/generate-progression",
       "PATCH /api/lesson-plans/[id] (progression_term_status_update)",
       "GET /api/cron/term-scheduler (release weeks)",
       "GET /api/progression/audit",
     ],
     appPaths: [
       {
-        label: "Lesson plans (link syllabus, then generate progression)",
+        label: "Lesson plans (link the course)",
         path: "/dashboard/lesson-plans",
       },
       {
@@ -193,7 +192,6 @@ export const LEARNING_QA_SYSTEM_ORDER: QaSystemLayer[] = [
     ],
     codeRefs: [
       "src/lib/progression/termStatus.ts",
-      "src/app/api/lesson-plans/[id]/generate-progression/route.ts",
     ],
   },
   {
@@ -247,7 +245,7 @@ export const LEARNING_QA_SYSTEM_ORDER: QaSystemLayer[] = [
       "20260422000012_seed_grade_specific_progression.sql",
       "(plus 20260501000058_expand_lesson_types.sql and related)",
     ],
-    apiRoutes: ["/api/assignments (and related)", "/api/curriculum-projects"],
+    apiRoutes: ["/api/assignments (and related)"],
     appPaths: [
       {
         label: "Curriculum builder",

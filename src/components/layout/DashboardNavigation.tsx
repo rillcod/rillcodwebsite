@@ -429,16 +429,8 @@ export default function DashboardNavigation() {
             icon: SparklesIcon,
           },
           {
-            // Seven pages existed here with no link to any of them. The only
-            // mention of /dashboard/progression outside its own folder was the
-            // permission list, so the whole subsystem was reachable only by
-            // typing the URL — which is why its 21,354-project catalogue has
-            // never been used once. It is not part of the curriculum spine: the
-            // spine carries a course week by week, this carries the practical
-            // build that goes with it, keyed by track and year/term/week. They
-            // meet in `assignments`, where both eventually write.
-            name: "Practical Projects",
-            href: "/dashboard/learner-progress?view=projects",
+            name: "Projects",
+            href: "/dashboard/projects",
             icon: BeakerIcon,
           },
           { divider: true, label: "Assessment" },
@@ -642,6 +634,7 @@ export default function DashboardNavigation() {
             href: "/dashboard/scheme-of-work",
             icon: CalendarDaysIcon,
           },
+          { name: "Projects", href: "/dashboard/projects", icon: RocketLaunchIcon },
           {
             name: "Attendance",
             href: "/dashboard/attendance",
@@ -798,6 +791,7 @@ export default function DashboardNavigation() {
           { name: "Classes", href: "/dashboard/classes", icon: UserGroupIcon },
           { name: "Timetable", href: "/dashboard/timetable", icon: CalendarDaysIcon },
           { name: "Scheme of Work", href: "/dashboard/scheme-of-work", icon: CalendarDaysIcon },
+          { name: "Projects", href: "/dashboard/projects", icon: RocketLaunchIcon },
           { name: "Attendance", href: "/dashboard/attendance", icon: ClipboardDocumentCheckIcon },
           { name: "Live Classes", href: "/dashboard/live-sessions", icon: VideoCameraIcon },
 

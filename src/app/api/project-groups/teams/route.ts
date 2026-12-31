@@ -1,4 +1,5 @@
 import { onlyHere } from '@/lib/academic/standing';
+import { projectsOfClass, type SetProject } from '@/lib/projects/class-projects';
 import { NextRequest, NextResponse } from 'next/server';
 import { isId } from '@/lib/academic/own-plan';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
@@ -6,7 +7,7 @@ import { teamLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { isClosedClass } from '@/lib/classes/naming';
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { nextStep, readProgress, TEAM_KINDS } from '@/lib/teams/teams';
 import { isReady } from '@/lib/teams/team-work';
 import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, classNow, type TeamRoom } from '@/lib/teams/term-teams';
@@ -40,8 +41,11 @@ async function overview() {
   if (!user) return reply({ error: 'Please sign in.' }, 401);
   const db = createAdminClient() as any;
   const { data: me } = await db.from('portal_users').select('id, role, school_id, is_active, is_deleted').eq('id', user.id).maybeSingle();
-  if (!me?.is_active || me.is_deleted || !['admin', 'teacher'].includes(me.role)) return reply({ error: 'Only teachers can open class teams.' }, 403);
+  if (!me?.is_active || me.is_deleted || !['admin', 'teacher', 'school'].includes(me.role)) return reply({ error: 'Only teachers can open class teams.' }, 403);
+  // A school owner looks at the classes of that school and changes nothing.
+  if (me.role === 'school' && !me.school_id) return reply({ data: [] });
   let query = db.from('classes').select('id, name, status, end_date, teacher_id, schools(name), academic_terms(id, is_current, start_date)');
+  if (me.role === 'school') query = query.eq('school_id', me.school_id);
   if (me.role === 'teacher') {
     const schools = await getTeacherSchoolIds(me.id, me.school_id);
     query = schools.length ? query.or(`teacher_id.eq.${me.id},school_id.in.(${schools.join(',')})`) : query.eq('teacher_id', me.id);
@@ -51,12 +55,18 @@ async function overview() {
   const rooms = (found ?? []).filter((room) => !isClosedClass(room));
   const ids = rooms.map((room) => room.id);
   if (!ids.length) return reply({ data: [] });
-  const [learners, groups] = await Promise.all([
+  const [learners, groups, set] = await Promise.all([
     allRows<{ data: any[] | null; error: any }>(db.from('portal_users').select('id, class_id').in('class_id', ids).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false')),
     allRows<{ data: any[] | null; error: any }>(db.from('project_groups').select('id, class_id, term_id, progress').in('class_id', ids)),
+    allRows<{ data: any[] | null; error: any }>(db.from('assignments').select('id, class_id, term_id, title, is_active, curriculum_week_number').in('class_id', ids).eq('assignment_type', 'project')),
   ]);
   if (learners.error) throw learners.error;
   if (groups.error) throw groups.error;
+  if (set.error) throw set.error;
+  const projects = (set.data ?? []) as SetProject[];
+  // Only a project learners can see can have work handed in.
+  const work = await fetchRowsByIds<{ assignment_id: string; grade: number | null; status: string | null }>(projects.filter((one) => one.is_active).map((one) => one.id), (batch) => db.from('assignment_submissions').select('id, assignment_id, grade, status').in('assignment_id', batch));
+  if (work.error) throw work.error;
   const here = await onlyHere(db, learners.data ?? []);
   return reply({ data: rooms.map((room) => {
     const teams = (groups.data ?? []).filter((team) => team.class_id === room.id && team.term_id === (room.academic_terms?.id ?? null)).map((team) => readProgress(team.progress));
@@ -65,6 +75,7 @@ async function overview() {
     return {
       id: room.id, name: room.name, school: room.schools?.name ?? '', mine: room.teacher_id === me.id, learners: here.filter((one: any) => one.class_id === room.id).length,
       teams: teams.length, percent: steps ? Math.round((teams.reduce((sum, team) => sum + team.done.length, 0) / steps) * 100) : 0, next: last ? nextStep(last) : null, ready: teams.filter(isReady).length,
+      projects: projectsOfClass(projects.filter((one) => one.class_id === room.id && one.term_id === (room.academic_terms?.id ?? null)), work.data),
     };
   }).filter((room) => room.learners > 0).sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.teams > 0) - Number(a.teams > 0) || a.name.localeCompare(b.name, 'en', { numeric: true })) });
 }

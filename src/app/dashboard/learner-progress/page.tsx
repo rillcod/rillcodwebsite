@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Suspense, type ComponentType } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import MobilePageHero from "@/components/mobile/MobilePageHero";
 import MobileScrollStrip from "@/components/mobile/MobileScrollStrip";
@@ -37,10 +37,6 @@ const LearningInsights = dynamic<{ embedded?: boolean }>(
   () => import("../progression/analytics/panel"),
   { ssr: false }
 );
-const ProjectsAndActivities = dynamic<{ embedded?: boolean }>(
-  () => import("../progression/project-registry/panel"),
-  { ssr: false }
-);
 const AcademicChangeHistory = dynamic<{ embedded?: boolean }>(
   () => import("../progression/audit/panel"),
   { ssr: false }
@@ -56,7 +52,6 @@ type ViewId =
   | "curriculum"
   | "decisions"
   | "insights"
-  | "projects"
   | "history"
   | "rules"
   | "templates";
@@ -98,13 +93,6 @@ const VIEWS = [
     roles: ["admin", "teacher"],
   },
   {
-    id: "projects" as const,
-    label: "Practical projects",
-    purpose: "Hands-on project catalogue and learning evidence",
-    icon: BookOpenIcon,
-    roles: ["admin", "teacher", "school"],
-  },
-  {
     id: "history" as const,
     label: "Change history",
     purpose: "Human-readable curriculum decisions and rule changes",
@@ -139,7 +127,6 @@ const PANELS: Record<ViewId, ComponentType<{ embedded?: boolean }>> = {
   curriculum: OfficialCurriculum,
   decisions: PromotionDecisions,
   insights: LearningInsights,
-  projects: ProjectsAndActivities,
   history: AcademicChangeHistory,
   rules: AcademicSettings,
   templates: AcademicSettings,
@@ -168,6 +155,8 @@ function LearnerProgressOfficePageContent() {
       </div>
     );
   if (!profile || available.length === 0) return null;
+  // Projects have one page. An old link or bookmark still arrives there.
+  if (searchParams.get("view") === "projects") redirect("/dashboard/projects");
 
   function choose(view: ViewId) {
     const params = new URLSearchParams(searchParams.toString());

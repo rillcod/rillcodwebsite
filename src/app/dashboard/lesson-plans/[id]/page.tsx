@@ -301,55 +301,6 @@ function buildPlanWeekFlashcardUrl(opts: {
   return `/dashboard/flashcards?${q.toString()}`;
 }
 
-type ProgressionPreview = {
-  projected_terms?: Array<{
-    key: string;
-    total_weeks: number;
-    repeated_weeks: number;
-  }>;
-  projected_assignments?: number;
-  projected_projects?: number;
-  projected_flashcard_decks?: number;
-  repetition_risk?: "low" | "medium" | "high";
-  warnings?: string[];
-  preflight?: {
-    status: "ready" | "warning" | "blocked";
-    blocking: boolean;
-    summary: {
-      pass: number;
-      warn: number;
-      fail: number;
-    };
-    checks: Array<{
-      key: string;
-      label: string;
-      status: "pass" | "warn" | "fail";
-      detail: string;
-      blocking?: boolean;
-    }>;
-  };
-  policy_runtime?: {
-    strict_route?: boolean;
-    project_based?: boolean;
-    essential_routes_only?: boolean;
-    track_candidates?: string[];
-    standard_weeks_per_term?: number;
-  };
-};
-type ProgressionScope = "week" | "term" | "session" | "full_program";
-
-type ProgressionGuideWeek = {
-  sequence: number;
-  project_key: string;
-  title: string;
-  track: string;
-  year_number: number | null;
-  term_number: number | null;
-  week_number: number | null;
-  week_index: number | null;
-  classwork_prompt: string | null;
-  estimated_minutes: number | null;
-};
 
 type SyllabusQaReport = {
   overall_score: number;
@@ -463,17 +414,6 @@ type LessonPlanOperations = {
   };
 };
 
-type ProgressionWeekGuidePayload = {
-  class_name: string | null;
-  grade_key: string | null;
-  track: string;
-  syllabus_phase: string;
-  program_name: string | null;
-  source: string;
-  weeks_count: number;
-  weeks: ProgressionGuideWeek[];
-};
-
 const STATUS_TRANSITIONS: Record<string, string[]> = {
   draft: ["published"],
   published: ["archived"],
@@ -510,38 +450,6 @@ function matchesPlanWeek(
   );
 }
 
-const PROGRESSION_SCOPE_OPTIONS: Array<{
-  id: ProgressionScope;
-  title: string;
-  eyebrow: string;
-  description: string;
-}> = [
-  {
-    id: "week",
-    title: "Single Week",
-    eyebrow: "Precise repair",
-    description: "Generate or replace one week in a specific year and term.",
-  },
-  {
-    id: "term",
-    title: "Single Term",
-    eyebrow: "Focused build",
-    description: "Build one term route with curriculum-aligned week structure.",
-  },
-  {
-    id: "session",
-    title: "Full Session",
-    eyebrow: "Three-term build",
-    description: "Generate all three terms for one academic session/year.",
-  },
-  {
-    id: "full_program",
-    title: "Three Years",
-    eyebrow: "Whole pathway",
-    description: "Auto-build the full 3-year teaching map end to end.",
-  },
-];
-
 export default function LessonPlanDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -571,7 +479,7 @@ export default function LessonPlanDetailPage() {
       : "plan",
   );
   const [generating, setGenerating] = useState<
-    "lessons" | "assignments" | "projects" | "progression" | "package" | null
+    "lessons" | "assignments" | "projects" | "package" | null
   >(null);
   const [genProgress, setGenProgress] = useState<{
     generated: number;
@@ -607,25 +515,13 @@ export default function LessonPlanDetailPage() {
       metadata?: Record<string, unknown> | null;
     }[]
   >([]);
-  const [progressionScope, setProgressionScope] =
-    useState<ProgressionScope>("term");
-  const [progressionYear, setProgressionYear] = useState(1);
-  const [progressionTerm, setProgressionTerm] = useState(1);
   const [progressionWeek, setProgressionWeek] = useState(1);
   const [progressionSession, setProgressionSession] = useState(1);
-  const [progressionOverwrite, setProgressionOverwrite] = useState(false);
-  const [progressionPreview, setProgressionPreview] =
-    useState<ProgressionPreview | null>(null);
   const [statusYear, setStatusYear] = useState(1);
   const [statusTerm, setStatusTerm] = useState(1);
   const [statusSaving, setStatusSaving] = useState(false);
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const [releaseSaving, setReleaseSaving] = useState(false);
-  const [guidePanelOpen, setGuidePanelOpen] = useState(false);
-  const [guideLoading, setGuideLoading] = useState(false);
-  const [guideError, setGuideError] = useState<string | null>(null);
-  const [guideData, setGuideData] =
-    useState<ProgressionWeekGuidePayload | null>(null);
   const [qaLoading, setQaLoading] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
   const [qaReport, setQaReport] = useState<SyllabusQaReport | null>(null);
@@ -658,10 +554,6 @@ export default function LessonPlanDetailPage() {
   const [adoptionOpen, setAdoptionOpen] = useState(false);
   const [adopting, setAdopting] = useState(false);
   const [adoptionError, setAdoptionError] = useState<string | null>(null);
-  const [progressionRunConfirm, setProgressionRunConfirm] = useState<{
-    scopeLabel: string;
-    preview: ProgressionPreview;
-  } | null>(null);
   // Shape and defaults come from the same module the cron and the readiness
   // automation read, so this panel cannot drift from what actually runs.
   const [lmsSettings, setLmsSettings] = useState<AutoGenerateSettings>({
@@ -923,52 +815,6 @@ export default function LessonPlanDetailPage() {
       setPreviewProject(null);
     }
   }, [viewWeek, linkedLessons, linkedAssignments, linkedProjects]);
-
-  useEffect(() => {
-    if (!guidePanelOpen || !canGenerateProgression || !id) return;
-    let cancelled = false;
-    setGuideLoading(true);
-    setGuideError(null);
-    fetch(`/api/lesson-plans/${id}/progression-week-guide`)
-      .then(async (res) => {
-        const j = await res.json().catch(() => ({}));
-        if (!res.ok)
-          throw new Error(
-            typeof j.error === "string"
-              ? j.error
-              : "Failed to load teaching guide"
-          );
-        if (!cancelled)
-          setGuideData((j.data ?? null) as ProgressionWeekGuidePayload | null);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setGuideData(null);
-          setGuideError(
-            err instanceof Error ? err.message : "Failed to load teaching guide"
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setGuideLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guidePanelOpen, canGenerateProgression, id]);
-
-  useEffect(() => {
-    setProgressionPreview(null);
-  }, [
-    progressionScope,
-    progressionYear,
-    progressionTerm,
-    progressionWeek,
-    progressionSession,
-    progressionOverwrite,
-    weeks.length,
-  ]);
 
   useEffect(() => {
     if (activeTab !== "advanced" || !canGenerateProgression || !id) return;
@@ -1517,122 +1363,6 @@ export default function LessonPlanDetailPage() {
     }
   }
 
-  function getProgressionWeeksCount() {
-    return weeks.length > 0 ? weeks.length : 8;
-  }
-
-  function getProgressionScopeLabel(
-    scope: ProgressionScope = progressionScope
-  ) {
-    if (scope === "week")
-      return `Week ${progressionWeek}, Term ${progressionTerm}, Year ${progressionYear}`;
-    if (scope === "term")
-      return `Term ${progressionTerm}, Year ${progressionYear}`;
-    if (scope === "session") return `Session ${progressionSession}`;
-    return "Full 3-Year Program";
-  }
-
-  function buildProgressionPayload(
-    overrides?: Partial<Record<string, unknown>>
-  ) {
-    return {
-      strict_route: true,
-      scope: progressionScope,
-      year_number: progressionYear,
-      term_number: progressionTerm,
-      week_number: progressionWeek,
-      session_number: progressionSession,
-      overwrite_existing: progressionOverwrite,
-      weeks_count: getProgressionWeeksCount(),
-      ...overrides,
-    };
-  }
-
-  async function previewProgressionBuilder(
-    overrides?: Partial<Record<string, unknown>>
-  ) {
-    if (!plan) return null;
-    setGenerating("progression");
-    try {
-      const payload = buildProgressionPayload(overrides);
-      const res = await fetch(`/api/lesson-plans/${id}/generate-progression`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...payload,
-          dry_run: true,
-        }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || "Preview failed");
-      const preview = (j.data ?? {}) as ProgressionPreview;
-      setProgressionPreview(preview);
-      toast.success(
-        `Preview ready for ${getProgressionScopeLabel(
-          (overrides?.scope as ProgressionScope | undefined) ?? progressionScope
-        )}.`
-      );
-      return preview;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Preview failed";
-      toast.error(message);
-      return null;
-    } finally {
-      setGenerating(null);
-    }
-  }
-
-  async function runProgressionBuilder() {
-    if (!plan) return;
-    setGenerating("progression");
-    try {
-      const payload = buildProgressionPayload();
-      const preview = progressionPreview ?? (await previewProgressionBuilder());
-      if (!preview) return;
-      if (preview.preflight?.blocking) {
-        toast.error("Resolve the blocking readiness issues before generation.");
-        return;
-      }
-      setProgressionRunConfirm({
-        scopeLabel: getProgressionScopeLabel(),
-        preview,
-      });
-      return; // execution resumes in executeProgressionGeneration()
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Plan generation failed";
-      toast.error(message);
-    } finally {
-      setGenerating(null);
-    }
-  }
-
-  async function executeProgressionGeneration() {
-    if (!progressionRunConfirm || !plan) return;
-    setProgressionRunConfirm(null);
-    setGenerating("progression");
-    try {
-      const payload = buildProgressionPayload();
-      const res = await fetch(`/api/lesson-plans/${id}/generate-progression`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || "Progression generation failed");
-      toast.success(
-        `Generated progression route for ${getProgressionScopeLabel()}.`
-      );
-      load();
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Plan generation failed";
-      toast.error(message);
-    } finally {
-      setGenerating(null);
-    }
-  }
-
   async function activateTermSchedule() {
     if (!plan) return;
     setScheduleSaving(true);
@@ -1666,8 +1396,6 @@ export default function LessonPlanDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           week_number: progressionWeek,
-          year_number: progressionYear,
-          term_number: progressionTerm,
           ...(Number(progressionSession) > 0
             ? { session: Number(progressionSession) }
             : {}),
@@ -1810,17 +1538,11 @@ export default function LessonPlanDetailPage() {
     assignments: linkedAssignments.length,
     projects: linkedProjects.length,
   };
-  const selectedScopeConfig =
-    PROGRESSION_SCOPE_OPTIONS.find(
-      (option) => option.id === progressionScope
-    ) ?? PROGRESSION_SCOPE_OPTIONS[1];
-  const builderWeeksCount = getProgressionWeeksCount();
-  const builderScopeLabel = getProgressionScopeLabel();
   const programPolicy = plan.courses?.programs?.progression_policy ?? null;
   const builderQuickLinks = [
     {
       label: "Analytics",
-      href: `/dashboard/learner-progress?view=insights&year_number=${progressionYear}&term_number=${progressionTerm}&course_id=${
+      href: `/dashboard/learner-progress?view=insights&year_number=${statusYear}&term_number=${statusTerm}&course_id=${
         plan.course_id ?? ""
       }&class_id=${plan.class_id ?? ""}`,
     },
@@ -1837,60 +1559,6 @@ export default function LessonPlanDetailPage() {
       href: `/dashboard/lessons?lesson_plan_id=${id}`,
     },
   ];
-  const builderReadiness = [
-    {
-      key: "program",
-      label: "Teaching Path",
-      status:
-        plan.courses?.programs?.school_progression_enabled === true
-          ? "pass"
-          : "fail",
-      detail:
-        plan.courses?.programs?.school_progression_enabled === true
-          ? "Enabled on linked program."
-          : "Enable teaching path automation on the linked program.",
-    },
-    {
-      key: "curriculum",
-      label: "Curriculum linked",
-      status: syllabusTermContent ? "pass" : "warn",
-      detail: syllabusTermContent
-        ? "Curriculum term content is linked to this plan."
-        : "No curriculum term content is linked yet.",
-    },
-    {
-      key: "policy",
-      label: "Policy configured",
-      status:
-        programPolicy && Object.keys(programPolicy).length > 0
-          ? "pass"
-          : "warn",
-      detail:
-        programPolicy && Object.keys(programPolicy).length > 0
-          ? "Teaching path rules are available."
-          : "Program rules are thin, so more runtime defaults will be used.",
-    },
-    {
-      key: "guide",
-      label: "Registry guide",
-      status: guideError
-        ? "fail"
-        : guideData?.weeks_count
-        ? "pass"
-        : guideLoading
-        ? "warn"
-        : "warn",
-      detail: guideError
-        ? guideError
-        : guideData?.weeks_count
-        ? `${guideData.weeks_count} seeded guide rows loaded.`
-        : guideLoading
-        ? "Loading seeded guide rows."
-        : "Seeded guide has not loaded yet.",
-    },
-  ] as const;
-  const preflightChecks = progressionPreview?.preflight?.checks ?? [];
-  const hasBlockingPreflight = progressionPreview?.preflight?.blocking === true;
   const linearOpsFlow = [
     {
       step: "01",
@@ -1926,31 +1594,19 @@ export default function LessonPlanDetailPage() {
     },
     {
       step: "04",
-      title: "Builder",
-      detail: progressionPreview?.preflight
-        ? "Preview and hard preflight are active."
-        : "Choose scope and generate a preview.",
-      state: hasBlockingPreflight
-        ? "risk"
-        : progressionPreview?.preflight
-        ? "live"
-        : "watch",
-    },
-    {
-      step: "05",
       title: "Plan Ops",
       detail: "Put the route into the class plan.",
       state: "live",
     },
     {
-      step: "06",
+      step: "05",
       title: "Content",
       detail:
         "Generate lessons, assignments, and projects from the same route.",
       state: "live",
     },
     {
-      step: "07",
+      step: "06",
       title: "Release",
       detail: operations?.schedule
         ? "Schedule and release controls are connected."
@@ -1958,7 +1614,7 @@ export default function LessonPlanDetailPage() {
       state: operations?.schedule ? "live" : "watch",
     },
     {
-      step: "08",
+      step: "07",
       title: "Analytics",
       detail: operations?.analytics
         ? "Analytics and audit are attached to this plan."
@@ -2223,128 +1879,6 @@ export default function LessonPlanDetailPage() {
           </div>
         )}
       </div>
-
-      {canGenerateProgression && (
-        <details
-          className="print:hidden bg-card border border-white/[0.08] rounded-2xl overflow-hidden"
-          onToggle={(e) =>
-            setGuidePanelOpen((e.currentTarget as HTMLDetailsElement).open)
-          }
-        >
-          <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.03] [&::-webkit-details-marker]:hidden">
-            <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-widest text-amber-700/90 dark:text-amber-300/90">
-                Teaching Reference
-              </p>
-              <p className="text-sm font-bold text-card-foreground mt-0.5">
-                Week-by-week topic guide for this grade
-              </p>
-              <p className="text-[11px] text-card-foreground/55 mt-1 leading-snug">
-                Suggested weekly topics in the order they should be taught. Use
-                this to check your plan matches the expected teaching sequence.
-              </p>
-            </div>
-            <BookOpenIcon className="w-5 h-5 text-amber-600/80 dark:text-amber-400/80 shrink-0" />
-          </summary>
-          <div className="px-4 pb-4 border-t border-white/[0.06] pt-3 space-y-3">
-            {guideLoading && (
-              <div className="flex items-center gap-2 text-xs text-card-foreground/50">
-                <ArrowPathIcon className="w-4 h-4 animate-spin" /> Loading
-                seeded weeks…
-              </div>
-            )}
-            {guideError && !guideLoading && (
-              <p className="text-xs text-rose-600 dark:text-rose-400 leading-relaxed">
-                {guideError}
-              </p>
-            )}
-            {guideData && !guideLoading && (
-              <>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-card-foreground/60">
-                  <span>
-                    <span className="font-bold text-card-foreground/75">
-                      Track:
-                    </span>{" "}
-                    {guideData.track}
-                  </span>
-                  <span>
-                    <span className="font-bold text-card-foreground/75">
-                      Grade key:
-                    </span>{" "}
-                    {guideData.grade_key ?? "—"}
-                  </span>
-                  <span>
-                    <span className="font-bold text-card-foreground/75">
-                      Phase:
-                    </span>{" "}
-                    {guideData.syllabus_phase}
-                  </span>
-                  <span>
-                    <span className="font-bold text-card-foreground/75">
-                      Weeks:
-                    </span>{" "}
-                    {guideData.weeks_count}
-                  </span>
-                  <span className="text-card-foreground/45">
-                    ({guideData.source.replace(/_/g, " ")})
-                  </span>
-                </div>
-                <div className="max-h-[min(28rem,55vh)] overflow-auto rounded-xl border border-white/[0.08]">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="sticky top-0 bg-zinc-900/95 backdrop-blur border-b border-white/[0.08]">
-                      <tr className="text-card-foreground/50 uppercase tracking-wide">
-                        <th className="px-2 py-2 font-bold">Yr</th>
-                        <th className="px-2 py-2 font-bold">Term</th>
-                        <th className="px-2 py-2 font-bold">Wk</th>
-                        <th className="px-2 py-2 font-bold">#</th>
-                        <th className="px-2 py-2 font-bold min-w-[8rem]">
-                          Topic
-                        </th>
-                        <th className="px-2 py-2 font-bold hidden sm:table-cell">
-                          Classwork
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {guideData.weeks.map((row) => (
-                        <tr
-                          key={`${row.project_key}-${row.sequence}`}
-                          className="border-b border-white/[0.04] hover:bg-white/[0.02] align-top"
-                        >
-                          <td className="px-2 py-1.5 text-card-foreground/70 whitespace-nowrap">
-                            {row.year_number ?? "—"}
-                          </td>
-                          <td className="px-2 py-1.5 text-card-foreground/70 whitespace-nowrap">
-                            {row.term_number ?? "—"}
-                          </td>
-                          <td className="px-2 py-1.5 text-card-foreground/70 whitespace-nowrap">
-                            {row.week_number ?? "—"}
-                          </td>
-                          <td className="px-2 py-1.5 text-card-foreground/70 whitespace-nowrap">
-                            {row.week_index ?? "—"}
-                          </td>
-                          <td className="px-2 py-1.5 text-card-foreground font-medium">
-                            {row.title}
-                          </td>
-                          <td className="px-2 py-1.5 text-card-foreground/55 hidden sm:table-cell max-w-md">
-                            {row.classwork_prompt ? (
-                              <span className="line-clamp-2">
-                                {row.classwork_prompt}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
-        </details>
-      )}
 
       <style jsx global>{`
         @media print {
@@ -2952,7 +2486,7 @@ export default function LessonPlanDetailPage() {
                 </p>
                 <details className="rounded-xl border border-border bg-muted/30">
                   <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold text-foreground flex items-center justify-between gap-2">
-                    <span>Specialist status (8 checks)</span>
+                    <span>Specialist status ({linearOpsFlow.length} checks)</span>
                     <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Optional</span>
                   </summary>
                   <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3569,55 +3103,8 @@ export default function LessonPlanDetailPage() {
                 <div className="relative p-5 sm:p-6 border-b border-white/[0.06] bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.18),transparent_32%),radial-gradient(circle_at_top_right,rgba(167,139,250,0.16),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.01))]">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="max-w-2xl">
-                      <p className="text-[11px] font-black uppercase tracking-[0.25em] text-cyan-700/90 dark:text-cyan-300/90">
-                        Auto-Plan Builder
-                      </p>
-                      <h3 className="text-xl sm:text-2xl font-black text-card-foreground mt-2">
-                        Design the route, preview the output, then generate with
-                        confidence.
-                      </h3>
-                      <p className="text-sm text-card-foreground/65 mt-2 leading-relaxed">
-                        This builder keeps curriculum, teaching paths, and daily
-                        lesson generation aligned. Choose how much to build,
-                        tune the route, preview the impact, then publish the
-                        structure your content tools will use.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 min-w-0 sm:min-w-[18rem]">
-                      <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-card-foreground/45 font-black">
-                          Current Scope
-                        </p>
-                        <p className="text-sm font-black text-card-foreground mt-1">
-                          {builderScopeLabel}
-                        </p>
-                      </div>
-                      <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-card-foreground/45 font-black">
-                          Weeks / Term
-                        </p>
-                        <p className="text-sm font-black text-card-foreground mt-1">
-                          {builderWeeksCount}
-                        </p>
-                      </div>
-                      <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-card-foreground/45 font-black">
-                          Teaching Guide
-                        </p>
-                        <p className="text-sm font-black text-card-foreground mt-1">
-                          {guideData?.track ?? "Ready on open"}
-                        </p>
-                      </div>
-                      <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-card-foreground/45 font-black">
-                          Mode
-                        </p>
-                        <p className="text-sm font-black text-card-foreground mt-1">
-                          {progressionOverwrite
-                            ? "Replace existing"
-                            : "Preserve existing"}
-                        </p>
-                      </div>
+                      <h3 className="text-xl font-bold text-card-foreground">Run this plan</h3>
+                      <p className="mt-1 text-sm text-muted-foreground">Open a week for learners, lock a term, or prepare several weeks at once.</p>
                     </div>
                   </div>
                 </div>
@@ -3625,500 +3112,9 @@ export default function LessonPlanDetailPage() {
                 <div className="p-5 sm:p-6 space-y-5">
                   {canGenerateProgression ? (
                     <>
-                      <div className="grid grid-cols-1 xl:grid-cols-[1.4fr_1fr] gap-5">
-                        <section className="rounded-[24px] border border-white/[0.08] bg-white/[0.03] p-4 sm:p-5">
-                          <div className="flex items-center justify-between gap-3 mb-4">
-                            <div>
-                              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                                Step 1
-                              </p>
-                              <h4 className="text-base font-black text-card-foreground mt-1">
-                                Choose the build scope
-                              </h4>
-                            </div>
-                            <Link
-                              href="/dashboard/learner-progress?view=rules&tab=academic-rules"
-                              className="inline-flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-card-foreground text-xs font-black rounded-xl transition-all"
-                            >
-                              Academic Rules
-                            </Link>
-                          </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {PROGRESSION_SCOPE_OPTIONS.map((option) => {
-                              const active = progressionScope === option.id;
-                              return (
-                                <button
-                                  key={option.id}
-                                  type="button"
-                                  onClick={() => setProgressionScope(option.id)}
-                                  className={`text-left rounded-[20px] border p-4 transition-all ${
-                                    active
-                                      ? "border-cyan-400/70 bg-cyan-500/[0.12] shadow-[0_0_0_1px_rgba(34,211,238,0.15)]"
-                                      : "border-white/[0.08] bg-black/20 hover:bg-white/[0.04]"
-                                  }`}
-                                >
-                                  <p
-                                    className={`text-[10px] font-black uppercase tracking-[0.22em] ${
-                                      active
-                                        ? "text-cyan-800 dark:text-cyan-200"
-                                        : "text-card-foreground/45"
-                                    }`}
-                                  >
-                                    {option.eyebrow}
-                                  </p>
-                                  <p className="text-sm font-black text-card-foreground mt-2">
-                                    {option.title}
-                                  </p>
-                                  <p className="text-xs text-card-foreground/60 mt-2 leading-relaxed">
-                                    {option.description}
-                                  </p>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </section>
-
-                        <section className="rounded-[24px] border border-white/[0.08] bg-zinc-950/60 p-4 sm:p-5">
-                          <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                            Step 2
-                          </p>
-                          <h4 className="text-base font-black text-card-foreground mt-1">
-                            Configure the route
-                          </h4>
-                          <p className="text-xs text-card-foreground/60 mt-2 leading-relaxed">
-                            {selectedScopeConfig.description} The builder
-                            follows linked curriculum weeks first, then your
-                            school progression policy.
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-                            {(progressionScope === "week" ||
-                              progressionScope === "term") && (
-                              <label className="block">
-                                <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45 mb-2">
-                                  Year
-                                </span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={10}
-                                  value={progressionYear}
-                                  onChange={(e) =>
-                                    setProgressionYear(
-                                      Math.min(
-                                        Math.max(
-                                          Number(e.target.value || 1),
-                                          1
-                                        ),
-                                        10
-                                      )
-                                    )
-                                  }
-                                  className="w-full px-3 py-2.5 bg-background border border-border rounded-2xl text-sm font-bold"
-                                />
-                              </label>
-                            )}
-                            {(progressionScope === "week" ||
-                              progressionScope === "term") && (
-                              <label className="block">
-                                <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45 mb-2">
-                                  Term
-                                </span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={3}
-                                  value={progressionTerm}
-                                  onChange={(e) =>
-                                    setProgressionTerm(
-                                      Math.min(
-                                        Math.max(
-                                          Number(e.target.value || 1),
-                                          1
-                                        ),
-                                        3
-                                      )
-                                    )
-                                  }
-                                  className="w-full px-3 py-2.5 bg-background border border-border rounded-2xl text-sm font-bold"
-                                />
-                              </label>
-                            )}
-                            {progressionScope === "week" && (
-                              <label className="block">
-                                <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45 mb-2">
-                                  Week
-                                </span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={200}
-                                  value={progressionWeek}
-                                  onChange={(e) =>
-                                    setProgressionWeek(
-                                      Math.min(
-                                        Math.max(
-                                          Number(e.target.value || 1),
-                                          1
-                                        ),
-                                        200
-                                      )
-                                    )
-                                  }
-                                  className="w-full px-3 py-2.5 bg-background border border-border rounded-2xl text-sm font-bold"
-                                />
-                              </label>
-                            )}
-                            {progressionScope === "session" && (
-                              <label className="block">
-                                <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45 mb-2">
-                                  Session / Year
-                                </span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={10}
-                                  value={progressionSession}
-                                  onChange={(e) =>
-                                    setProgressionSession(
-                                      Math.min(
-                                        Math.max(
-                                          Number(e.target.value || 1),
-                                          1
-                                        ),
-                                        10
-                                      )
-                                    )
-                                  }
-                                  className="w-full px-3 py-2.5 bg-background border border-border rounded-2xl text-sm font-bold"
-                                />
-                              </label>
-                            )}
-                            <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-3 sm:col-span-2">
-                              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                Execution mode
-                              </p>
-                              <label className="mt-3 flex items-start gap-3 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={progressionOverwrite}
-                                  onChange={(e) =>
-                                    setProgressionOverwrite(e.target.checked)
-                                  }
-                                  className="mt-1"
-                                />
-                                <span className="text-sm text-card-foreground/75 leading-relaxed">
-                                  Replace existing generated terms for this
-                                  scope instead of preserving the current route.
-                                </span>
-                              </label>
-                            </div>
-                          </div>
-                        </section>
-                      </div>
-
-                      <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-5">
-                        <section className="rounded-[24px] border border-white/[0.08] bg-white/[0.03] p-4 sm:p-5">
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
-                              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                                Step 3
-                              </p>
-                              <h4 className="text-base font-black text-card-foreground mt-1">
-                                Preview and readiness
-                              </h4>
-                              <p className="text-xs text-card-foreground/60 mt-2">
-                                Validate seeds, policy, curriculum fit, and
-                                generation impact before this route is allowed
-                                to write into the plan.
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => previewProgressionBuilder()}
-                              disabled={generating !== null}
-                              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-black rounded-2xl transition-all"
-                            >
-                              <SparklesIcon className="w-4 h-4" /> Run Preview
-                            </button>
-                          </div>
-
-                          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {builderReadiness.map((item) => (
-                              <div
-                                key={item.key}
-                                className={`rounded-2xl border p-3 ${
-                                  item.status === "fail"
-                                    ? "border-rose-400/25 bg-rose-500/[0.08]"
-                                    : item.status === "warn"
-                                    ? "border-amber-400/25 bg-amber-500/[0.08]"
-                                    : "border-emerald-400/20 bg-emerald-500/[0.07]"
-                                }`}
-                              >
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                  {item.label}
-                                </p>
-                                <p
-                                  className={`text-sm font-black mt-2 ${
-                                    item.status === "fail"
-                                      ? "text-rose-800 dark:text-rose-200"
-                                      : item.status === "warn"
-                                      ? "text-amber-800 dark:text-amber-200"
-                                      : "text-emerald-800 dark:text-emerald-200"
-                                  }`}
-                                >
-                                  {item.status === "fail"
-                                    ? "Needs attention"
-                                    : item.status === "warn"
-                                    ? "Watch closely"
-                                    : "Ready"}
-                                </p>
-                                <p className="text-xs text-card-foreground/70 mt-2 leading-relaxed">
-                                  {item.detail}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-
-                          {progressionPreview ? (
-                            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                              <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-3">
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                  Terms
-                                </p>
-                                <p className="text-lg font-black text-card-foreground mt-2">
-                                  {progressionPreview.projected_terms?.length ??
-                                    0}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-3">
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                  Project Weeks
-                                </p>
-                                <p className="text-lg font-black text-card-foreground mt-2">
-                                  {progressionPreview.projected_projects ?? 0}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-3">
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                  Assignments
-                                </p>
-                                <p className="text-lg font-black text-card-foreground mt-2">
-                                  {progressionPreview.projected_assignments ??
-                                    0}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-3">
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                                  Repetition Risk
-                                </p>
-                                <p
-                                  className={`text-lg font-black mt-2 ${
-                                    progressionPreview.repetition_risk ===
-                                    "high"
-                                      ? "text-rose-700 dark:text-rose-300"
-                                      : progressionPreview.repetition_risk ===
-                                        "medium"
-                                      ? "text-amber-700 dark:text-amber-300"
-                                      : "text-emerald-700 dark:text-emerald-300"
-                                  }`}
-                                >
-                                  {progressionPreview.repetition_risk ?? "low"}
-                                </p>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="mt-4 rounded-2xl border border-dashed border-white/[0.12] bg-black/20 p-4 text-sm text-card-foreground/55">
-                              No preview yet. Run preview to inspect the
-                              generated scope before writing it into the plan.
-                            </div>
-                          )}
-
-                          {progressionPreview?.preflight && (
-                            <div
-                              className={`mt-4 rounded-2xl border p-4 ${
-                                progressionPreview.preflight.blocking
-                                  ? "border-rose-400/25 bg-rose-500/[0.08]"
-                                  : progressionPreview.preflight.status ===
-                                    "warning"
-                                  ? "border-amber-400/25 bg-amber-500/[0.08]"
-                                  : "border-emerald-400/20 bg-emerald-500/[0.07]"
-                              }`}
-                            >
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div>
-                                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                                    Hard preflight
-                                  </p>
-                                  <p className="text-sm font-black text-card-foreground mt-1">
-                                    {progressionPreview.preflight.blocking
-                                      ? "Generation is blocked until these issues are fixed."
-                                      : progressionPreview.preflight.status ===
-                                        "warning"
-                                      ? "Generation can continue, but the builder found setup gaps."
-                                      : "All critical readiness checks passed."}
-                                  </p>
-                                </div>
-                                <p className="text-xs text-card-foreground/65">
-                                  Pass{" "}
-                                  {progressionPreview.preflight.summary.pass} ·
-                                  Warn{" "}
-                                  {progressionPreview.preflight.summary.warn} ·
-                                  Fail{" "}
-                                  {progressionPreview.preflight.summary.fail}
-                                </p>
-                              </div>
-                              <div className="mt-3 space-y-2">
-                                {preflightChecks.map((check) => (
-                                  <div
-                                    key={check.key}
-                                    className="rounded-xl border border-white/[0.08] bg-black/20 p-3"
-                                  >
-                                    <div className="flex items-center justify-between gap-3">
-                                      <p className="text-xs font-black text-card-foreground">
-                                        {check.label}
-                                      </p>
-                                      <span
-                                        className={`text-[10px] font-black uppercase tracking-[0.18em] ${
-                                          check.status === "fail"
-                                            ? "text-rose-800 dark:text-rose-200"
-                                            : check.status === "warn"
-                                            ? "text-amber-800 dark:text-amber-200"
-                                            : "text-emerald-800 dark:text-emerald-200"
-                                        }`}
-                                      >
-                                        {check.status}
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-card-foreground/70 mt-2 leading-relaxed">
-                                      {check.detail}
-                                    </p>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {progressionPreview?.policy_runtime && (
-                            <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/20 p-4">
-                              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                                Policy runtime
-                              </p>
-                              <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-card-foreground/75">
-                                <span className="rounded-full border border-white/[0.08] px-2.5 py-1">
-                                  Strict path:{" "}
-                                  {progressionPreview.policy_runtime
-                                    .strict_route
-                                    ? "on"
-                                    : "off"}
-                                </span>
-                                <span className="rounded-full border border-white/[0.08] px-2.5 py-1">
-                                  Project based:{" "}
-                                  {progressionPreview.policy_runtime
-                                    .project_based
-                                    ? "on"
-                                    : "off"}
-                                </span>
-                                <span className="rounded-full border border-white/[0.08] px-2.5 py-1">
-                                  Standard only:{" "}
-                                  {progressionPreview.policy_runtime
-                                    .essential_routes_only
-                                    ? "on"
-                                    : "off"}
-                                </span>
-                                <span className="rounded-full border border-white/[0.08] px-2.5 py-1">
-                                  Weeks/term:{" "}
-                                  {progressionPreview.policy_runtime
-                                    .standard_weeks_per_term ??
-                                    builderWeeksCount}
-                                </span>
-                                {progressionPreview.policy_runtime
-                                  .track_candidates?.length ? (
-                                  <span className="rounded-full border border-white/[0.08] px-2.5 py-1">
-                                    Track order:{" "}
-                                    {progressionPreview.policy_runtime.track_candidates.join(
-                                      " → "
-                                    )}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-                          )}
-
-                          {progressionPreview?.warnings &&
-                            progressionPreview.warnings.length > 0 && (
-                              <div className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-500/[0.08] p-4">
-                                <p className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-800 dark:text-amber-200">
-                                  Warnings
-                                </p>
-                                <div className="mt-2 space-y-1">
-                                  {progressionPreview.warnings.map(
-                                    (warning, index) => (
-                                      <p
-                                        key={`${warning}-${index}`}
-                                        className="text-xs text-amber-800/85 dark:text-amber-100/85"
-                                      >
-                                        {warning}
-                                      </p>
-                                    )
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                        </section>
-
-                        <section className="rounded-[24px] border border-white/[0.08] bg-zinc-950/60 p-4 sm:p-5">
-                          <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                            Step 4
-                          </p>
-                          <h4 className="text-base font-black text-card-foreground mt-1">
-                            Execute and control
-                          </h4>
-                          <div className="mt-4 space-y-3">
-                            <button
-                              type="button"
-                              onClick={runProgressionBuilder}
-                              disabled={
-                                generating !== null || hasBlockingPreflight
-                              }
-                              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 text-white text-sm font-black rounded-2xl transition-all"
-                            >
-                              <SparklesIcon className="w-4 h-4" /> Generate{" "}
-                              {selectedScopeConfig.title}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProgressionScope("full_program");
-                                setProgressionPreview(null);
-                              }}
-                              disabled={generating !== null}
-                              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600/90 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-black rounded-2xl transition-all"
-                            >
-                              <BookOpenIcon className="w-4 h-4" /> Switch To
-                              3-Year Build
-                            </button>
-                          </div>
-
-                          <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/20 p-4">
-                            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-card-foreground/45">
-                              Current execution
-                            </p>
-                            <p className="text-sm font-black text-card-foreground mt-2">
-                              {builderScopeLabel}
-                            </p>
-                            <p className="text-xs text-card-foreground/60 mt-2 leading-relaxed">
-                              {progressionOverwrite
-                                ? "Existing generated terms in this scope will be replaced."
-                                : "Existing generated terms will be preserved unless the target slot is empty."}
-                            </p>
-                            {hasBlockingPreflight && (
-                              <p className="text-xs text-rose-700 dark:text-rose-300 mt-2">
-                                Preview has blocking issues, so generation is
-                                paused until those gaps are fixed.
-                              </p>
-                            )}
-                          </div>
-
+                      <div>
+                        <section className="rounded-[24px] border border-border bg-card p-4 sm:p-5">
+                          <h4 className="text-base font-bold text-card-foreground">Weeks and terms</h4>
                           <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/20 p-4">
                             <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
                               Connected operations
@@ -4140,6 +3136,14 @@ export default function LessonPlanDetailPage() {
                             <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
                               Schedule and release
                             </p>
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                              <label className="text-sm font-semibold">Week
+                                <input type="number" min={1} max={Math.max(weeks.length, 1)} value={progressionWeek} onChange={(e) => setProgressionWeek(Math.max(1, Number(e.target.value) || 1))} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base" />
+                              </label>
+                              <label className="text-sm font-semibold">Lesson in the week
+                                <input type="number" min={1} max={5} value={progressionSession} onChange={(e) => setProgressionSession(Math.max(1, Number(e.target.value) || 1))} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base" />
+                              </label>
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
                               <button
                                 type="button"
@@ -4240,9 +3244,6 @@ export default function LessonPlanDetailPage() {
                       <section className="rounded-[24px] border border-white/[0.08] bg-white/[0.03] p-4 sm:p-5 space-y-4">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <p className="text-[11px] font-black uppercase tracking-[0.22em] text-card-foreground/45">
-                              Step 5
-                            </p>
                             <h4 className="text-base font-black text-card-foreground mt-1">
                               Prepare several weeks at once
                             </h4>
@@ -4495,7 +3496,7 @@ export default function LessonPlanDetailPage() {
                     </>
                   ) : (
                     <div className="p-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] text-sm text-card-foreground/60">
-                      Only teachers and admins can open the progression builder
+                      Only teachers and admins can change how this plan runs
                       for this plan.
                     </div>
                   )}
@@ -4736,110 +3737,6 @@ export default function LessonPlanDetailPage() {
               >
                 Generate {genConfirm.preview.projected_generations}{" "}
                 {genConfirm.type}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Progression Run Confirmation Modal */}
-      {progressionRunConfirm && (
-        <div className="app-fixed-overlay fixed inset-0 z-[120] flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4">
-          <div role="dialog" aria-modal="true" className="bg-card border border-white/[0.12] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
-            <div className="p-6 space-y-5">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 flex items-center justify-center shrink-0">
-                  <SparklesIcon className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
-                </div>
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-cyan-600 dark:text-cyan-400">
-                    Auto-Plan Builder
-                  </p>
-                  <h3 className="text-base font-black text-card-foreground">
-                    Generate {progressionRunConfirm.scopeLabel}
-                  </h3>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="bg-white/5 border border-white/[0.08] rounded-xl p-3 text-center">
-                  <p className="text-xl font-black text-card-foreground">
-                    {progressionRunConfirm.preview.projected_terms?.length ?? 0}
-                  </p>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-card-foreground/40 mt-0.5">
-                    Terms
-                  </p>
-                </div>
-                <div className="bg-white/5 border border-white/[0.08] rounded-xl p-3 text-center">
-                  <p className="text-xl font-black text-card-foreground">
-                    {progressionRunConfirm.preview.projected_projects ?? 0}
-                  </p>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-card-foreground/40 mt-0.5">
-                    Project Weeks
-                  </p>
-                </div>
-                <div className="bg-white/5 border border-white/[0.08] rounded-xl p-3 text-center">
-                  <p className="text-xl font-black text-card-foreground">
-                    {progressionRunConfirm.preview.projected_assignments ?? 0}
-                  </p>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-card-foreground/40 mt-0.5">
-                    Assignments
-                  </p>
-                </div>
-                <div
-                  className={`border rounded-xl p-3 text-center ${
-                    progressionRunConfirm.preview.repetition_risk === "high"
-                      ? "bg-rose-500/10 border-rose-500/20"
-                      : progressionRunConfirm.preview.repetition_risk ===
-                        "medium"
-                      ? "bg-amber-500/10 border-amber-500/20"
-                      : "bg-emerald-500/10 border-emerald-500/20"
-                  }`}
-                >
-                  <p
-                    className={`text-xl font-black capitalize ${
-                      progressionRunConfirm.preview.repetition_risk === "high"
-                        ? "text-rose-700 dark:text-rose-300"
-                        : progressionRunConfirm.preview.repetition_risk ===
-                          "medium"
-                        ? "text-amber-700 dark:text-amber-300"
-                        : "text-emerald-700 dark:text-emerald-300"
-                    }`}
-                  >
-                    {progressionRunConfirm.preview.repetition_risk ?? "low"}
-                  </p>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-card-foreground/40 mt-0.5">
-                    Repetition Risk
-                  </p>
-                </div>
-              </div>
-
-              {progressionRunConfirm.preview.warnings &&
-                progressionRunConfirm.preview.warnings.length > 0 && (
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 text-xs text-amber-700 dark:text-amber-300 space-y-1">
-                    {progressionRunConfirm.preview.warnings.map((w, i) => (
-                      <p key={i}>{w}</p>
-                    ))}
-                  </div>
-                )}
-
-              <p className="text-xs text-card-foreground/50 leading-relaxed">
-                This will write the progression route into the plan. Existing
-                terms are {progressionOverwrite ? "replaced" : "preserved"}.
-              </p>
-            </div>
-            <div className="flex gap-3 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-              <button
-                onClick={() => setProgressionRunConfirm(null)}
-                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-card-foreground/60 font-bold rounded-xl min-h-[44px] transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={executeProgressionGeneration}
-                className="flex-1 py-3 bg-cyan-700 hover:bg-cyan-800 text-white font-black rounded-xl min-h-[44px] transition-all"
-              >
-                Confirm & Generate
               </button>
             </div>
           </div>

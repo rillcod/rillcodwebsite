@@ -11,8 +11,6 @@ const CLASS_PLAN_ROUTES = [
   'src/app/api/lesson-plans/[id]/schedule/route.ts',
   'src/app/api/lesson-plans/[id]/performance/route.ts',
   'src/app/api/lesson-plans/[id]/syllabus-qa/route.ts',
-  'src/app/api/lesson-plans/[id]/progression-week-guide/route.ts',
-  'src/app/api/lesson-plans/[id]/generate-progression/route.ts',
   'src/app/api/lesson-plans/[id]/generate-lessons/route.ts',
   'src/app/api/lesson-plans/[id]/generate-slides/route.ts',
   'src/app/api/lesson-plans/[id]/generate-flashcards/route.ts',

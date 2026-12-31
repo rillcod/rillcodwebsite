@@ -125,7 +125,6 @@ export default function NewProjectActivityPage() {
     const preCourseId = searchParamsRaw?.get('course_id');
     const preSchoolId = searchParamsRaw?.get('school_id');
     const preLessonId = searchParamsRaw?.get('lesson_id');
-    const preTemplateId = searchParamsRaw?.get('template_id');
 
     const [step, setStep] = useState(1);
     const [students, setStudents] = useState<any[]>([]);
@@ -200,30 +199,6 @@ export default function NewProjectActivityPage() {
             selected.school_name || selected.schools?.name || profile?.school_name || ''
         );
     }, [classes, preClassId, preSchoolId, profile?.school_name, targetClassId]);
-
-    // A Project Library item is a reusable starting point. The teacher still
-    // owns the class instance and may humanise it for this group.
-    useEffect(() => {
-        if (!preTemplateId) return;
-        let cancelled = false;
-        fetch(`/api/curriculum-projects/${preTemplateId}`, { cache: 'no-store' })
-          .then(async response => {
-              const json = await response.json();
-              if (!response.ok) throw new Error(json.error || 'Unable to open project template');
-              return json.data;
-          })
-          .then(template => {
-              if (cancelled || !template) return;
-              setTitle(template.title || '');
-              setDescription(template.classwork_prompt || '');
-              setInstructions(template.classwork_prompt || '');
-              setTagList(Array.isArray(template.concept_tags) ? template.concept_tags.slice(0, 8) : []);
-              const templateDifficulty = Number(template.difficulty_level || 1);
-              setDifficulty(templateDifficulty >= 7 ? 'advanced' : templateDifficulty >= 4 ? 'intermediate' : 'beginner');
-          })
-          .catch(err => { if (!cancelled) setError(err.message); });
-        return () => { cancelled = true; };
-    }, [preTemplateId]);
 
     // Re-load classes when a target school is selected
     async function handleSchoolSelect(schoolId: string, schoolName: string) {
@@ -312,7 +287,6 @@ export default function NewProjectActivityPage() {
                 lesson_plan_id:   preLessonPlanId || null,
                 curriculum_week_number: preWeek ? parseInt(preWeek) : null,
                 session_number: preSession ? parseInt(preSession) : 1,
-                project_template_id: preTemplateId || null,
                 grading_mode: 'manual',
                 // use selected school if set, otherwise fall back to teacher's primary school
                 school_id:   targetSchoolId   || profile?.school_id   || null,
@@ -344,7 +318,6 @@ export default function NewProjectActivityPage() {
                     ...(preLessonPlanId ? { lesson_plan_id: preLessonPlanId } : {}),
                     ...(preWeek ? { week: parseInt(preWeek), week_number: parseInt(preWeek) } : {}),
                     ...(preSession ? { session: parseInt(preSession), session_number: parseInt(preSession) } : {}),
-                    ...(preTemplateId ? { project_template_id: preTemplateId } : {}),
                 },
             };
 

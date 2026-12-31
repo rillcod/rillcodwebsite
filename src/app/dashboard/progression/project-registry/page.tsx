@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default function Page() {
-  redirect("/dashboard/learner-progress?view=projects");
+export default function OldProjectList() {
+  redirect("/dashboard/projects");
 }

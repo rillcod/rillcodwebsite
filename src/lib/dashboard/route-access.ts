@@ -127,6 +127,8 @@ const SCHOOL_ALLOWED_PREFIXES: string[] = [
 const SCHOOL_ALLOWED_EXACT = new Set([
   "/dashboard",
   "/dashboard/academic",
+  // Looking only: the list of classes, never one project or the page that makes one.
+  "/dashboard/projects",
   // Thin bounce: the page itself sends school users to Records, not CRM.
   "/dashboard/directory",
 ]);

@@ -16,7 +16,6 @@ import { recentRules } from "@/lib/lessons/lesson-review";
 import { lessonForWriter } from "@/lib/lessons/lesson-writing";
 import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
-import { decideProjectSource, frameFor } from "@/lib/academic/project-canon";
 import {
   capstoneForWeek,
   capstoneScope,
@@ -408,47 +407,6 @@ export async function POST(
             .map((w) => `Week ${w.week}: ${w.topic}`)
             .join(" · ");
 
-          // Before asking the AI, look for a brief the Academic Office already
-          // wrote for this week.
-          //
-          // curriculum_project_registry holds 21,354 authored slots and has
-          // never been read once, while this route has invented a project per
-          // class per week the whole time. Neither choice was right on its own:
-          // an authored brief is better where it exists, and it does not exist
-          // everywhere. So the canon wins when it is real and the AI covers the
-          // rest — the same rule content-reuse.ts applies to lessons.
-          //
-          // 20,520 of those rows still hold a 71-character placeholder, which
-          // is worse than what the AI writes, so decideProjectSource ignores
-          // anything under SUBSTANTIVE_BRIEF_CHARS. Rewrite a shape in the
-          // Project Library and every slot sharing it starts winning here
-          // automatically — no flag, no migration between the two states.
-          let canon: ReturnType<typeof decideProjectSource> = {
-            source: "ai",
-            reason: "no_match",
-          };
-          const planProgramId = (plan as any)?.classes?.program_id ?? null;
-          if (planProgramId) {
-            const { data: briefs } = await (supabase as any)
-              .from("curriculum_project_registry")
-              .select("id,title,classwork_prompt,estimated_minutes,concept_tags,difficulty_level")
-              .eq("program_id", planProgramId)
-              .ilike("title", `%Week ${week.week}:%`)
-              .limit(10);
-            canon = decideProjectSource(briefs ?? [], { week: week.week });
-          }
-
-          // The frame shapes the task; the model still writes it.
-          //
-          // This replaced the generated project outright at first, and reading
-          // the result showed why that was wrong: one brief serves 9,720 slots,
-          // so it cannot name the tool, cannot use the week's topic, and is
-          // pitched at no particular age — Basic 1 received the same sentence
-          // as SS 3. The model is the worse writer and the better informed one,
-          // because it reads the syllabus week. So the registry supplies the
-          // shape a Rillcod project takes and the model supplies this week,
-          // and neither does the other's job.
-          const frame = frameFor(canon);
           let aiData: { success: true; data: unknown };
           try {
             aiData = await fetchAIGenerate({
@@ -483,12 +441,10 @@ export async function POST(
                   : capstone
                     ? "It is the first build of the term, so it starts from nothing and must be finishable by every learner."
                     : "",
-                frame?.frame ?? "",
               ]
                 .filter(Boolean)
                 .join(" "),
               projectFrameMinutes: scope.minutes,
-              projectFrameDifficulty: frame?.difficulty ?? null,
               planWeekObjectives:
                 typeof week.objectives === "string" ? week.objectives : "",
               planWeekActivities:
@@ -523,12 +479,6 @@ export async function POST(
                   )
                 )?.id ?? null,
               class_id: plan.class_id,
-              // The join added by 20260929000005 and never once populated. It
-              // is what turns "the catalogue is used" from a claim into a
-              // countable fact.
-              ...(canon.source === "canon"
-                ? { project_template_id: canon.templateId }
-                : {}),
               created_by: isCron ? plan.created_by : staff.id,
               school_id: planSchoolId,
               term_id: assignmentTermId,
@@ -571,11 +521,6 @@ export async function POST(
                     ? effectiveTermNum
                     : null,
                 generated_from: "progression_project_route",
-                // Which of the two sources wrote this week, and why. Without it
-                // an authored brief and a generated one are indistinguishable
-                // afterwards, and there is no way to see whether rewriting the
-                // catalogue is actually reaching classes.
-                project_source: frame ? "frame" : "ai",
                 ...(capstone
                   ? {
                       capstone_index: capstone.index,
@@ -583,9 +528,6 @@ export async function POST(
                     }
                   : { weekly_package_project: true }),
                 capstone_band: scope.band,
-                ...(frame
-                  ? { project_frame_id: frame.templateId }
-                  : { canon_miss: canon.source === "ai" ? canon.reason : "unknown" }),
                 ...(assignmentTermId ? { term_id: assignmentTermId } : {}),
               } as import("@/types/supabase").Json,
               questions: (d.questions ||

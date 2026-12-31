@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import type { ClassProjects } from '@/lib/projects/class-projects';
 import { joinNames } from '@/lib/attendance/behind';
-import { buildSchemeHref } from '@/lib/curriculum/href';
+import { buildClassTeachingHref, buildSchemeHref } from '@/lib/curriculum/href';
 import { isChoosing, PickTeams } from '@/components/teams/PickTeams';
 import { answersFor, currentStep, hasBegun, helpedWith, isReady } from '@/lib/teams/team-work';
 import { teamRoles, TEAM_KINDS, type TeamProgress } from '@/lib/teams/teams';
@@ -50,29 +51,48 @@ function AddMember({ room, team, onPick }: { room: string; team: string; onPick:
 }
 const About = ({ person }: { person: Person }) => <span className="min-w-0 break-words">{person.name}<span className="block text-xs text-muted-foreground">{[person.grade, person.room, person.team && `now in ${person.team.name}`].filter(Boolean).join(' · ')}</span></span>;
 
-type Glance = { id: string; name: string; school: string; mine: boolean; learners: number; teams: number; percent: number; next: string | null; ready?: number; behind?: number };
+type Glance = { projects?: ClassProjects; id: string; name: string; school: string; mine: boolean; learners: number; teams: number; percent: number; next: string | null; ready?: number; behind?: number };
 const MAIN = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl bg-primary px-5 text-center text-[15px] font-semibold text-primary-foreground disabled:opacity-50';
 const SIDE = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl border border-border bg-background px-4 text-center text-[15px] font-semibold text-foreground disabled:opacity-50';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const Bar = ({ percent, label }: { percent: number; label: string }) => <div role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} /></div>;
 
-/** All the classes at a glance: which have teams, how far they are, and one tap to open them. */
-function Classes({ rooms, onOpen }: { rooms: Glance[]; onOpen: (id: string) => void }) {
+/** The weekly projects of one class in words: what learners can see, what came in, and what opens next. */
+function WeeklyProjects({ of, look, room }: { of: ClassProjects; look: boolean; room: string }) {
+  if (!of.set) return <p className="text-sm text-muted-foreground">No weekly project is written for this class yet.</p>;
+  return (
+    <div className="space-y-1 text-sm">
+      <p><b>{of.open} of {of.set}</b> weekly projects {of.open === 1 ? 'is' : 'are'} open to learners{of.open ? `. ${of.handedIn} handed in, ${of.marked} marked.` : '.'}</p>
+      {of.next && <p className="break-words text-muted-foreground">Next: {of.next.title}. It opens when {of.next.week ? `the Week ${of.next.week} lesson` : 'its lesson'} is marked as taught.</p>}
+      {!look && (of.toMark > 0 || of.next) && (
+        <p className="flex flex-wrap gap-x-4">
+          {of.toMark > 0 && <Link href={`/dashboard/grades?class_id=${room}`} className={LINK}>Mark {of.toMark} handed in</Link>}
+          {of.next && <Link href={buildClassTeachingHref({ classId: room, week: of.next.week })} className={LINK}>Mark a lesson as taught</Link>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** All the classes at a glance: the weekly projects, the teams, how far they are, and one tap to open them. */
+function Classes({ rooms, onOpen, look }: { rooms: Glance[]; onOpen: (id: string) => void; /** A school owner looks only. */ look: boolean }) {
   const [words, setWords] = useState('');
   const shown = rooms.filter((one) => `${one.name} ${one.school}`.toLowerCase().includes(words.trim().toLowerCase()));
   return (
     <div className="space-y-3">
-      <div><h2 className="text-xl font-bold">Project teams</h2><p className="mt-1 text-[15px] text-muted-foreground">Teams build one project together, a step after each lesson. The system makes the teams, checks each step and opens the next one.</p></div>
+      <div><h2 className="text-xl font-bold">Classes</h2><p className="mt-1 text-[15px] text-muted-foreground">Each class has a small project every week, and teams that build one bigger project together through the term.</p></div>
       {rooms.length > 8 && <input aria-label="Find a class" placeholder="Find a class or school" value={words} onChange={(event) => setWords(event.target.value)} className={`${FIELD} lg:max-w-md`} />}
       {!shown.length && <p className="text-[15px] text-muted-foreground">{rooms.length ? 'No class has that name.' : 'No open class has learners yet. Teams show here when a class has learners.'}</p>}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((one) => (
-          <li key={one.id}>
-            <button type="button" onClick={() => onOpen(one.id)} className="flex h-full w-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-left hover:border-primary">
-              <span><span className="block break-words text-[15px] font-bold">{one.name}</span><span className="block text-sm text-muted-foreground">{[one.school, plural(one.learners, 'learner')].filter(Boolean).join(' · ')}</span></span>
-              {one.teams ? <span className="block w-full space-y-2"><Bar percent={one.percent} label={`Work done by ${one.name}`} /><span className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{one.next ? `Next: ${one.next}` : 'Ready to show'}</span><span className="shrink-0 font-semibold text-primary">{plural(one.teams, 'team')}</span></span>{(one.ready ?? 0) > 0 && <span className="block text-sm font-semibold text-emerald-800 dark:text-emerald-300">{plural(one.ready ?? 0, 'team')} waiting for you to look</span>}</span>
-                : <span className="text-[15px] font-semibold text-primary">{one.learners > 1 ? 'Make the teams' : 'Open'}</span>}
-            </button>
+          <li key={one.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+              <div><span className="block break-words text-[15px] font-bold">{one.name}</span><span className="block text-sm text-muted-foreground">{[one.school, plural(one.learners, 'learner')].filter(Boolean).join(' · ')}</span></div>
+              {one.projects && <WeeklyProjects of={one.projects} look={look} room={one.id} />}
+              <div className="mt-auto space-y-3 border-t border-border pt-3">
+              {one.teams ? <span className="block w-full space-y-2"><Bar percent={one.percent} label={`Work done by ${one.name}`} /><span className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{one.next ? `Next: ${one.next}` : 'Ready to show'}</span><span className="shrink-0 font-semibold text-primary">{plural(one.teams, 'team')}</span></span>{(one.ready ?? 0) > 0 && <span className="block text-sm font-semibold text-emerald-800 dark:text-emerald-300">{plural(one.ready ?? 0, 'team')} waiting for {look ? 'the teacher' : 'you'} to look</span>}</span>
+                : <p className="text-sm text-muted-foreground">No teams yet.</p>}
+              {!look && <button type="button" onClick={() => onOpen(one.id)} className={`${SIDE} w-full`}>{one.teams ? 'Open the teams' : one.learners > 1 ? 'Make the teams' : 'Open'}</button>}
+              </div>
           </li>
         ))}
       </ul>
@@ -81,7 +101,7 @@ function Classes({ rooms, onOpen }: { rooms: Glance[]; onOpen: (id: string) => v
 }
 
 /** One class at a time: what comes next, one button for each team, and the link each team opens. */
-export function ClassTeams() {
+export function ClassTeams({ look = false }: { look?: boolean } = {}) {
   const [rooms, setRooms] = useState<Glance[] | null>(null);
   const [room, setRoom] = useState('');
   const [data, setData] = useState<ClassTeamsData | null>(null);
@@ -96,7 +116,7 @@ export function ClassTeams() {
     try { setData(await ask(`/api/project-groups/teams?class=${id}`)); } catch (error) { setNote(problemOf(error)); }
   }, []);
   // Opened from a scheme or a register: ?class=…
-  useEffect(() => { void glance(); const asked = new URLSearchParams(window.location.search).get('class'); if (asked) { setRoom(asked); void load(asked); } }, [load, glance]);
+  useEffect(() => { void glance(); const asked = new URLSearchParams(window.location.search).get('class'); if (asked && !look) { setRoom(asked); void load(asked); } }, [load, glance, look]);
   const choose = (id: string) => {
     setRoom(id); setData(null); setNote(''); setPicking(false); setUndo(null);
     // The address follows, so Back, refresh and a shared link open the same class.
@@ -133,7 +153,7 @@ export function ClassTeams() {
 
   if (!room) return (
     <section aria-label="Class teams" className="space-y-4 border-b border-border px-4 py-5 sm:px-6 md:px-10">
-      {rooms ? <Classes rooms={rooms} onOpen={choose} /> : !note && <p role="status" className="text-[15px] text-muted-foreground">Finding your classes…</p>}
+      {rooms ? <Classes rooms={rooms} onOpen={choose} look={look} /> : !note && <p role="status" className="text-[15px] text-muted-foreground">Finding your classes…</p>}
       {note && <p role="alert" className="text-[15px] font-medium">{note} <button type="button" onClick={() => { setNote(''); void glance(); }} className={LINK}>Try again</button></p>}
     </section>
   );

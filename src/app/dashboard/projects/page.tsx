@@ -15,6 +15,7 @@ export default function ProjectsPage() {
   const role = profile?.role;
   if (loading || profileLoading || !profile) return <p role="status" className="p-10 text-center text-muted-foreground">Opening projects…</p>;
   if (role === 'student') return <main className={`mx-auto max-w-3xl px-4 py-6 ${MOBILE_PAGE_BOTTOM}`}><MyProjects id={profile.id} /></main>;
+  if (role === 'school') return <main className={`mx-auto max-w-6xl ${MOBILE_PAGE_BOTTOM}`}><h1 className="px-4 pt-6 text-2xl font-bold sm:px-6 md:px-10">Projects</h1><ClassTeams look /></main>;
   if (role !== 'admin' && role !== 'teacher') return <p className="p-10 text-center text-muted-foreground">Projects open for learners and their teachers.</p>;
   return (
     <main className={`mx-auto max-w-6xl ${MOBILE_PAGE_BOTTOM}`}>
@@ -22,7 +23,7 @@ export default function ProjectsPage() {
         <h1 className="text-2xl font-bold">Projects</h1>
         <nav aria-label="More about projects" className="flex flex-wrap gap-2">
           <Link href="/dashboard/assignments?type=project" className={SIDE}>Weekly projects</Link>
-          <Link href="/dashboard/grading" className={SIDE}>Mark work</Link>
+          <Link href="/dashboard/grades" className={SIDE}>Mark work</Link>
           <Link href="/dashboard/projects/new" className={SIDE}>Set a project</Link>
         </nav>
       </header>
