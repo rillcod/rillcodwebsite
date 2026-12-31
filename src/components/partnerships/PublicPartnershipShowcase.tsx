@@ -70,6 +70,14 @@ export function PublicPartnershipShowcase() {
               your school earns a guaranteed revenue share every term.
             </p>
 
+            <a
+              href="#apply-partnership"
+              className="flex min-h-16 w-full items-center justify-center gap-3 whitespace-nowrap rounded-2xl bg-emerald-400 px-4 text-lg font-black text-slate-950 shadow-xl shadow-emerald-500/40 ring-4 ring-emerald-300/25 transition-colors hover:bg-emerald-300 focus-visible:outline-none focus-visible:ring-white sm:w-fit sm:px-8 sm:text-xl"
+            >
+              Register your school
+              <svg viewBox="0 0 20 20" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M10 4v12m-5-5 5 5 5-5" /></svg>
+            </a>
+
             <div className="flex flex-wrap gap-2 text-[11px] font-bold text-emerald-100">
               {[
                 'Basic 1–6 · JSS 1–3 · SS 1–3',
@@ -88,12 +96,6 @@ export function PublicPartnershipShowcase() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <a
-                href="#apply-partnership"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-6 py-3 text-xs font-black uppercase tracking-wider shadow-lg shadow-emerald-500/25 transition-colors"
-              >
-                Apply to Partner (2 mins) ↓
-              </a>
               <a
                 href={whatsappHref}
                 target="_blank"

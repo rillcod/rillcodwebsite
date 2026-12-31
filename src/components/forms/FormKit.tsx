@@ -36,7 +36,8 @@ export function Field({ label, optional, hint, problem, children }: {
   );
 }
 
-export type Choice = { value: string; label: string; note?: ReactNode };
+/** `tag` is the one fact to see first, such as the fee. */
+export type Choice = { value: string; label: string; note?: ReactNode; tag?: string; icon?: ReactNode };
 
 /** A question answered with one tap. */
 export function Choices({ label, name, value, options, onChange, problem, columns = 2, hideLabel }: {
@@ -62,11 +63,25 @@ export function Choices({ label, name, value, options, onChange, problem, column
               <input type="radio" name={`${name}-${id}`} value={o.value} checked={on} onChange={() => onChange(o.value)}
                 aria-invalid={problem && i === 0 ? true : undefined} aria-describedby={problem ? `${id}-note` : undefined}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-              <span className="flex items-center gap-2.5 text-sm font-semibold text-foreground">
-                <span aria-hidden className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${on ? 'border-primary' : 'border-muted-foreground/50'}`}>{on && <span className="h-2 w-2 rounded-full bg-primary" />}</span>
-                {o.label}
-              </span>
-              {o.note && <span className="mt-0.5 pl-[1.625rem] text-sm text-muted-foreground">{o.note}</span>}
+              {o.icon ? (
+                <span className="flex items-start gap-3 py-1.5 sm:gap-3.5">
+                  <span aria-hidden className={`grid size-10 shrink-0 sm:size-12 place-items-center rounded-xl ${on ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary'}`}>{o.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-bold text-foreground">{o.label}</span>
+                    {o.note && <span className="block text-sm text-muted-foreground">{o.note}</span>}
+                    {o.tag && <span className="mt-2 inline-block rounded-lg bg-emerald-500/15 px-2.5 py-1 text-sm font-bold tabular-nums text-emerald-800 dark:text-emerald-200">{o.tag}</span>}
+                  </span>
+                  <span aria-hidden className={`mt-1 hidden size-6 shrink-0 place-items-center sm:grid rounded-full border-2 ${on ? 'border-primary' : 'border-muted-foreground/40'}`}>{on && <span className="size-3 rounded-full bg-primary" />}</span>
+                </span>
+              ) : (
+                <>
+                  <span className="flex items-center gap-2.5 text-sm font-semibold text-foreground">
+                    <span aria-hidden className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${on ? 'border-primary' : 'border-muted-foreground/50'}`}>{on && <span className="h-2 w-2 rounded-full bg-primary" />}</span>
+                    {o.label}
+                  </span>
+                  {o.note && <span className="mt-0.5 pl-[1.625rem] text-sm text-muted-foreground">{o.note}</span>}
+                </>
+              )}
             </label>
           );
         })}
@@ -76,10 +91,18 @@ export function Choices({ label, name, value, options, onChange, problem, column
   );
 }
 
-export function FormPart({ title, children }: { title: string; children: ReactNode }) {
+/** One part of a form. With `step`, its number turns into a tick once everything in it is answered. */
+export function FormPart({ title, step, done, children }: { title: string; step?: number; done?: boolean; children: ReactNode }) {
   return (
     <section className="space-y-4 border-t border-border pt-6 first:border-t-0 first:pt-0">
-      <h3 className="text-lg font-bold text-foreground">{title}</h3>
+      <h3 className="flex items-center gap-3 text-lg font-bold text-foreground">
+        {step && (
+          <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold transition-colors ${done ? 'bg-emerald-700 text-white' : 'bg-primary text-primary-foreground'}`}>
+            {done ? <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Done"><path d="m4 10.5 4 4 8-9" /></svg> : step}
+          </span>
+        )}
+        {title}
+      </h3>
       {children}
     </section>
   );

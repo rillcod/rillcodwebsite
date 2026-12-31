@@ -223,7 +223,7 @@ export function SchoolRegistration() {
           </Agree>
           {err && <p role="alert" className={`rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 ${labelLook(true)}`}>{err}</p>}
           <button type="submit" disabled={loading} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60">
-            {loading ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : <>Send <ArrowRight className="h-5 w-5" /></>}
+            {loading ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : <>Register my school <ArrowRight className="h-5 w-5" /></>}
           </button>
         </div>
       </form>

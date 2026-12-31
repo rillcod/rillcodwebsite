@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Check, Clock, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Award, Check, Clock, House, Laptop, Loader2, MessageCircle, School, Sparkles, UserRound } from 'lucide-react';
 import { fetchActionJson } from '@/lib/async-timeout';
 import { createClient } from '@/lib/supabase/client';
 import { Agree, Choices, Field, FormPart, KeptNote, MoreQuestions, boxLook, goToFirstProblem } from '@/components/forms/FormKit';
 import { PaymentBox, type BankAccount } from '@/components/forms/PaymentBox';
 import { SchoolClassOptions } from '@/components/classes/GradeSelect';
 import { useKeptForm } from '@/hooks/useKeptForm';
+import { brandAssets, brandContact } from '@/config/brand';
+import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
 import { validateEmail } from '@/lib/validation';
 import { formatWhatsApp, isValidWhatsApp, suggestEmail } from '@/lib/form-helpers';
 import {
@@ -26,7 +28,7 @@ import {
 } from '@/lib/registration/enrollment-types';
 import { isAllowedReceiptFile } from '@/lib/summer-school/receipt-upload';
 import { resolveBankTransferSettlement } from '@/lib/summer-school/bank-transfer-amount';
-import { useFeaturedSpecialProgram } from '@/hooks/useFeaturedSpecialProgram';
+import { useFeaturedSpecialProgram, type FeaturedSpecialCta } from '@/hooks/useFeaturedSpecialProgram';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { useContactCapture } from '@/hooks/useContactCapture';
 import { consumeStudentPrefill } from '@/lib/whatsapp/mini-intake';
@@ -71,6 +73,69 @@ const defaultForm = {
 };
 const DRAFT = 'rillcod-registration-draft';
 type Form = typeof defaultForm;
+
+const PROMISES = [
+  { icon: Laptop, title: 'They make real things', say: 'Code, AI and robots on screen, with a teacher to guide them.' },
+  { icon: Award, title: 'You see how they are doing', say: 'A result each term, and a certificate when they earn it.' },
+  { icon: UserRound, title: 'They have their own account', say: 'To practise at home and keep their work.' },
+] as const;
+
+/** Who we are, what the learner gets and what happens next. On a phone only the top of it shows, so the form comes first. */
+function Welcome({ app }: { app: boolean }) {
+  const steps = ['Fill in this form', ...(app ? [] : ['Pay online or by bank transfer']), 'The login details come to your email'];
+  return (
+    <aside className="relative overflow-hidden rounded-3xl border border-white/15 bg-[linear-gradient(150deg,#07143d_0%,#0b2f86_55%,#5b1440_88%,#a3121b_115%)] p-5 text-white shadow-xl sm:p-7 lg:sticky lg:top-6 lg:p-8">
+      <div className="flex items-center gap-3">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white"><img src={brandAssets.logo} alt="" className="h-9 w-auto" /></span>
+        <p className="font-bold leading-tight">{brandContact.displayName}</p>
+      </div>
+      <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">Register a learner</h1>
+      <p className="mt-2 text-base leading-relaxed text-white/90">Coding, AI and robotics, taught by our own teachers. It takes about two minutes.</p>
+      <div className="hidden lg:block">
+        <ul className="mt-7 space-y-5">
+          {PROMISES.map(({ icon: Icon, title, say }) => (
+            <li key={title} className="flex gap-3.5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15"><Icon className="size-5" aria-hidden /></span>
+              <span><strong className="block text-[15px]">{title}</strong><span className="text-sm leading-relaxed text-white/85">{say}</span></span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-7 rounded-2xl bg-white/10 p-4">
+          <h2 className="text-[15px] font-bold">What happens next</h2>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-white/90">{steps.map((one) => <li key={one}>{one}</li>)}</ol>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/** The third way to join. It has its own page and dates, so it opens that page. With none open, a parent can ask for the next one. */
+function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecialCta; app: boolean }) {
+  const fees = [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
+  const tag = open && !app && fees.length ? `${fees.length > 1 && fees[0] !== fees[1] ? 'From ' : ''}₦${Math.min(...fees).toLocaleString('en-NG')}` : '';
+  const dates = cta.startsLabel && cta.endsLabel ? `${cta.startsLabel} to ${cta.endsLabel}` : '';
+  const look = '-mt-2 flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-4 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-3.5';
+  const inside = (
+    <>
+      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 sm:size-12"><Sparkles className="size-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-bold text-foreground">{open ? cta.title : 'A special programme'}</span>
+        <span className="block text-sm text-muted-foreground">
+          {open ? `Special programme, online or at our centre. Any school can join.${dates ? ` ${dates}.` : ''}` : 'Short courses with their own dates, open to every school. None is open today.'}
+        </span>
+        <span className="mt-2 flex flex-wrap gap-2 text-sm font-bold">
+          {tag && <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 tabular-nums text-emerald-800 dark:text-emerald-200">{tag}</span>}
+          {open && cta.deadlineLabel && <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200">Closes {cta.deadlineLabel}</span>}
+          {!open && <span className="text-primary">Tell me when the next one opens</span>}
+        </span>
+      </span>
+      <ArrowRight aria-hidden className="mt-1 hidden size-5 shrink-0 text-muted-foreground sm:block" />
+    </>
+  );
+  return open
+    ? <Link href={cta.registerHref} className={look}>{inside}</Link>
+    : <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. Please tell me when the next special programme opens.')} target="_blank" rel="noopener noreferrer" className={look}>{inside}</a>;
+}
 
 // ─── Main component ───────────────────────────────────────────────
 export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollmentType?: EnrollmentType }) {
@@ -665,45 +730,40 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
   const bad = attempted ? problems : {};
   const programmes: Array<{ value: string; label: string }> = et === 'school' ? [...SCHOOL_PROGRAMME_OPTIONS] : (offers?.programmes ?? []).map((p) => ({ value: p.name, label: SCHOOL_PROGRAMME_OPTIONS.find((o) => o.value === p.name)?.label ?? p.name }));
   /** The lowest fee, told before anything is chosen. The phone app shows no prices. */
-  const feeNote = (list?: Array<{ fee: number }>) => {
-    if (isNativeApp || !list?.length) return '';
+  const feeTag = (list?: Array<{ fee: number }>) => {
+    if (isNativeApp || !list?.length) return undefined;
     const fees = list.map((s) => s.fee);
     const least = Math.min(...fees);
-    return ` ${least < Math.max(...fees) ? 'From ' : ''}₦${least.toLocaleString('en-NG')} for a term.`;
+    return `${least < Math.max(...fees) ? 'From ' : ''}₦${least.toLocaleString('en-NG')} a term`;
   };
+  const answered = (...boxes: Array<keyof typeof problems>) => boxes.every((box) => !problems[box]);
   const followsClass = !ownProgramme && Boolean(programmeForClass(form.grade));
 
   return (
-    <div className="mx-auto w-full max-w-2xl py-2 sm:py-6">
+    <div className="mx-auto w-full max-w-2xl py-2 lg:max-w-6xl">
       {!isNativeApp && (
         <Link href="/" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Home
         </Link>
       )}
-      <header className="mb-6">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Register a learner</h1>
-        <p className="mt-2 text-base text-muted-foreground">It takes about two minutes. What you type is kept on this device until you finish.</p>
-      </header>
-
-      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
+      <div className="grid items-start gap-4 lg:grid-cols-[24rem_minmax(0,1fr)] lg:gap-7">
+      <Welcome app={isNativeApp} />
+      <div>
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-3xl border border-border bg-card p-5 shadow-xl sm:p-8">
         {kept && <KeptNote onClear={() => { forget(); setForm({ ...defaultForm, enrollmentType: et, preferredSchedule: et === 'school' ? 'Termly Programme' : '' }); setOwnProgramme(false); setAttempted(false); }} />}
 
-        <FormPart title="Where will the learner join?">
+        <FormPart step={1} done={answered('enrollmentType')} title="Where will the learner join?">
           <Choices label="Where will the learner join?" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
             options={[
-              { value: 'school', label: 'At their own school', note: `For schools that already work with Rillcod.${feeNote(offers?.school.slice(0, 1))}` },
-              ...(offers && !offers.online.length ? [] : [{ value: 'online', label: 'Online, from home', note: `Live classes on fixed days. Children, teenagers and grown-ups.${feeNote(offers?.online)}` }]),
+              { value: 'school', label: 'At their own school', icon: <School className="size-5" />, tag: feeTag(offers?.school.slice(0, 1)), note: 'For schools that already work with Rillcod.' },
+              ...(offers && !offers.online.length ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
             ]} />
-          {specialOpen && specialCta.slug && (
-            <p className="text-sm text-muted-foreground">
-              Or join our special programme, <Link href={specialCta.registerHref} className="font-semibold text-primary underline underline-offset-2">{specialCta.title}</Link>, online or at our centre.
-            </p>
-          )}
+          {specialLoaded && <SpecialChoice open={specialOpen && Boolean(specialCta.slug)} cta={specialCta} app={isNativeApp} />}
         </FormPart>
 
         {et && (
           <>
-            <FormPart title="The learner">
+            <FormPart step={2} done={answered('fullName', 'grade', 'dateOfBirth', 'gender', 'partnerSchoolId')} title="The learner">
               <Field label="Full name" problem={bad.fullName}>
                 <input name="fullName" value={form.fullName} onChange={set} onBlur={captureOnBlur} autoComplete="off" className={boxLook(!!bad.fullName)} />
               </Field>
@@ -736,7 +796,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               )}
             </FormPart>
 
-            <FormPart title={isAdult ? 'How we reach you' : 'Parent or guardian'}>
+            <FormPart step={3} done={answered('parentName', 'parentPhone', 'parentEmail')} title={isAdult ? 'How we reach you' : 'Parent or guardian'}>
               {!isAdult && (
                 <>
                   <Field label="Full name" problem={bad.parentName}>
@@ -759,7 +819,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               </div>
             </FormPart>
 
-            <FormPart title={isNativeApp ? 'Classes' : 'Classes and payment'}>
+            <FormPart step={4} done={answered('courseInterest', 'preferredSchedule', 'rcCode', 'payment')} title={isNativeApp ? 'Classes' : 'Classes and payment'}>
               {followsClass ? (
                 <p className="text-sm text-foreground">
                   {form.grade} learners join <strong>{programme}</strong>.{' '}
@@ -841,9 +901,15 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           </>
         )}
       </form>
-      <p className="mt-5 text-sm text-muted-foreground">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-1 text-sm text-muted-foreground">
+      <p>What you type is kept on this device until you finish.</p>
+      <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. I am registering a learner and I have a question.')} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"><MessageCircle className="size-5" aria-hidden /> Ask us on WhatsApp</a>
+      <p>
         Registered before? <Link href="/login" className="font-semibold text-primary underline underline-offset-2">Sign in</Link> or <Link href={TERM_BALANCE_PATH} className="font-semibold text-primary underline underline-offset-2">pay a balance</Link>.
       </p>
+      </div>
+      </div>
+      </div>
     </div>
   );
 }
