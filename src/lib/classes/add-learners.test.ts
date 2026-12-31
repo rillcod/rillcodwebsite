@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type ClassLearner } from './add-learners';
+import { gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, phonesInList, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type ClassLearner } from './add-learners';
 import { joiningRange, parseBandLabel } from './naming';
 
 const person = (id: string, full_name: string, extra: Partial<ClassLearner> = {}): ClassLearner => ({ id, full_name, grade: 'Basic 2', class_id: 'c2', ...extra });
@@ -139,5 +139,23 @@ describe('a badly copied name', () => {
     const plan = (answers?: Record<string, string>) => planAdditions({ text: 'Kevin Omasuehe Adetabawen -', roster: [], school: [{ id: 'old', full_name: 'Omasueno Adetebamen' }], answers } as any)[0];
     expect(plan()).toMatchObject({ status: 'ask', options: [{ id: 'old' }], canBeNew: true });
     expect(plan({ [plan().key]: NEW_LEARNER }).status).toBe('new');
+  });
+});
+
+describe('parent numbers written beside names', () => {
+  const list = '1. Ada Obi, 08031234567\nSam Agha - 0803 123 4568\nJoy Peter Basic 2 +234 803 123 4569\nBola Ade';
+  it('are not taken for names', () => {
+    expect(splitTypedNames(list).map((l) => readTypedLine(l).name)).toEqual(['Ada Obi', 'Sam Agha', 'Joy Peter', 'Bola Ade']);
+    expect(readTypedLine(splitTypedNames(list)[2]).grade).toBe('Basic 2');
+    expect(looksUntidy(list)).toBe(false);
+  });
+  it('are kept for the right learner, in any order of the names', () => {
+    const phone = phonesInList(list);
+    expect([phone('Obi Ada'), phone('Sam Agha'), phone('Joy Peter'), phone('Bola Ade')]).toEqual(['08031234567', '08031234568', '08031234569', null]);
+    expect(phonesInList('Ada Obi\t08031234567\tJSS 2')('Ada Obi')).toBe('08031234567');
+  });
+  it('are left out when the list disagrees with itself', () => {
+    expect(phonesInList('Ada Obi 08031234567\nAda Obi 08039999999')('Ada Obi')).toBeNull();
+    expect(phonesInList('Ada Obi, Sam Agha 08031234567')('Ada Obi')).toBeNull();
   });
 });

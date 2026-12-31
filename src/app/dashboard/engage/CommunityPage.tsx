@@ -121,8 +121,8 @@ const PROMPT_GROUPS = [
   },
 ];
 
-const WEEKLY_CHALLENGE = {
-  title: 'Weekly Challenge',
+const TRY_THIS = {
+  title: 'Build a weather checker',
   description: 'Build a simple weather checker: given a city name, display whether it is hot (above 30°C), warm, or cold. Use Python or JavaScript.',
   tags: ['python', 'javascript', 'beginner-friendly'],
 };
@@ -236,6 +236,8 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
   }).filter(p => {
     if (!topicFilter) return true;
     const { topic } = extractPostTopic(p.content);
+    // A post with no topic was put under General.
+    if (topicFilter === 'General' && !topic) return true;
     return topic === topicFilter || p.content.toLowerCase().includes(topicFilter.toLowerCase());
   }).filter(p =>
     !search.trim() ||
@@ -306,33 +308,33 @@ export function CommunityPage({ isEmbedded = false }: { isEmbedded?: boolean }) 
                     <BoltIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-xs font-bold uppercase tracking-wider text-primary">This Week’s Challenge</span>
-                    <p className="truncate text-sm font-semibold text-foreground">{WEEKLY_CHALLENGE.title}: Build a Weather Checker</p>
+                    <span className="text-sm font-bold text-primary">Something to try</span>
+                    <p className="truncate text-sm font-semibold text-foreground">{TRY_THIS.title}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowChallenge((v) => !v)}
-                  className="min-h-9 rounded-lg border border-primary/30 bg-background px-3 text-xs font-bold text-primary hover:bg-primary/10"
+                  className="min-h-11 rounded-lg border border-primary/30 bg-background px-3 text-xs font-bold text-primary hover:bg-primary/10"
                 >
-                  {showChallenge ? 'Hide details' : 'View challenge'}
+                  {showChallenge ? 'Close' : 'Open'}
                 </button>
               </div>
               {showChallenge && (
                 <div className="mt-3 space-y-3 border-t border-primary/15 pt-3">
-                  <p className="text-sm leading-relaxed text-foreground">{WEEKLY_CHALLENGE.description}</p>
+                  <p className="text-sm leading-relaxed text-foreground">{TRY_THIS.description}</p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1.5">
-                      {WEEKLY_CHALLENGE.tags.map(t => (
+                      {TRY_THIS.tags.map(t => (
                         <span key={t} className="rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{t}</span>
                       ))}
                     </div>
                     <button
                       type="button"
-                      onClick={() => { setMessage('My solution to the Weekly Challenge:\n\n'); setPostTag('Python'); setShowCode(true); setShowChallenge(false); composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); composerRef.current?.focus(); }}
+                      onClick={() => { setMessage('My weather checker:\n\n'); setPostTag('Python'); setShowCode(true); setShowChallenge(false); composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); composerRef.current?.focus(); }}
                       className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
                     >
-                      <RocketLaunchIcon className="h-3.5 w-3.5" /> Submit My Solution
+                      <RocketLaunchIcon className="h-3.5 w-3.5" /> Share mine
                     </button>
                   </div>
                 </div>

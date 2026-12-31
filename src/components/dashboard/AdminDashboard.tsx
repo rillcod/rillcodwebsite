@@ -7,6 +7,7 @@ import {
 } from '@/lib/icons';
 import Link from 'next/link';
 import { DonutChart, SparkCard, CHART_COLORS } from '@/components/charts';
+import type { Attention } from '@/lib/dashboard/attention';
 import TeacherQuickMaterialsCard from '@/components/dashboard/TeacherQuickMaterialsCard';
 
 interface DashStats { label: string; value: string | number; icon: any; gradient: string }
@@ -18,20 +19,11 @@ interface SchoolPayment {
   schools: { name: string } | null;
 }
 
-interface AdminAttention {
-  pendingPayments: number;
-  pendingStudents: number;
-  pendingSchools: number;
-  pendingTeachers: number;
-  openHelpCases: number;
-  newFeedback: number;
-}
-
 interface AdminDashboardProps {
   profile: { full_name: string | null; email: string };
   stats: DashStats[];
   partnerSchoolStats?: any[];
-  attention?: AdminAttention | null;
+  attention?: Attention | null;
   activities: Activity[];
   schoolPayments: SchoolPayment[];
   quickActions: QuickAction[];
@@ -39,67 +31,48 @@ interface AdminDashboardProps {
   onRefresh: () => void;
 }
 
+const MARK = { money: 'bg-rose-700', people: 'bg-amber-700', reply: 'bg-sky-700' } as const;
+
+/** What the office has to do, first on the page: money, then people, then answers. Each row opens where it is done. */
+export function WaitingForYou({ attention }: { attention: Attention }) {
+  const { waiting, unread } = attention;
+  return (
+    <section aria-label="Waiting for you" className={`rounded-2xl border p-3 sm:p-4 ${waiting.length || unread.length ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-600/40 bg-emerald-500/10'}`}>
+      <h2 className="text-lg font-bold text-foreground">{waiting.length ? 'Waiting for you' : unread.length ? 'Some things could not be checked' : 'Nothing is waiting for you'}</h2>
+      {unread.length > 0 && <p role="alert" className="mt-1 text-sm text-foreground">Not read just now: {unread.join(', ')}. Press Refresh to try again.</p>}
+      {waiting.length > 0 && (
+        <ul className="mt-2 grid gap-2 lg:grid-cols-2">
+          {waiting.map((w) => (
+            <li key={w.key}>
+              <Link href={w.href} className="flex h-full min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 hover:border-primary/50">
+                <span aria-hidden className={`h-10 w-1.5 shrink-0 rounded-full ${MARK[w.kind]}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-bold text-foreground">{w.says}</span>
+                  {w.names.length > 0 && <span className="block break-words text-sm text-muted-foreground">{w.names.slice(0, 3).join(', ')}{w.names.length > 3 ? ` and ${w.names.length - 3} more` : ''}</span>}
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-primary">Open</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function AdminDashboard({ profile, stats, partnerSchoolStats = [], attention = null, activities, schoolPayments, quickActions, dataLoading, onRefresh }: AdminDashboardProps) {
   const [showTracks, setShowTracks] = useState(false);
 
-  const overdueInvoices = schoolPayments.filter((inv) => inv.status === 'overdue').length;
-  const attentionItems = [
-    {
-      key: 'payments',
-      label: 'Payments awaiting verification',
-      detail: 'Bank transfers & payment proofs to confirm',
-      count: (attention?.pendingPayments || 0) + overdueInvoices,
-      href: '/dashboard/finance?workspace=payments',
-      tone: 'rose' as const,
-    },
-    {
-      key: 'approvals',
-      label: 'Student & school onboarding approvals',
-      detail: [
-        attention?.pendingStudents ? `${attention.pendingStudents} student${attention.pendingStudents === 1 ? '' : 's'}` : '',
-        attention?.pendingSchools ? `${attention.pendingSchools} school${attention.pendingSchools === 1 ? '' : 's'}` : '',
-      ].filter(Boolean).join(' · ') || 'New registrations waiting for approval',
-      count: (attention?.pendingStudents || 0) + (attention?.pendingSchools || 0),
-      href: '/dashboard/approvals',
-      tone: 'amber' as const,
-    },
-    {
-      key: 'teachers',
-      label: 'Teachers pending onboarding / activation',
-      detail: 'Inactive teacher accounts waiting for review',
-      count: attention?.pendingTeachers || 0,
-      href: '/dashboard/teachers',
-      tone: 'amber' as const,
-    },
-    {
-      key: 'cases',
-      label: 'Open help requests',
-      detail: 'Parent, student, and school issues in Office Center',
-      count: attention?.openHelpCases || 0,
-      href: '/dashboard/office?workspace=cases',
-      tone: 'sky' as const,
-    },
-    {
-      key: 'feedback',
-      label: 'New feedback & questions',
-      detail: 'Unread messages waiting for a reply',
-      count: attention?.newFeedback || 0,
-      href: '/dashboard/office?workspace=feedback',
-      tone: 'sky' as const,
-    },
-  ];
-  const urgentItems = attentionItems.filter((item) => item.count > 0);
-  const totalUrgent = urgentItems.reduce((sum, item) => sum + item.count, 0);
-
   return (
     <div className="space-y-6">
+      {!dataLoading && attention && <WaitingForYou attention={attention} />}
 
       {/* Stats Grid */}
       <div>
         <div className="flex items-center justify-between mb-2">
           <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Live Stats</p>
           <button onClick={onRefresh} disabled={dataLoading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-all disabled:opacity-40">
+            className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-all disabled:opacity-40">
             <ArrowPathIcon className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
@@ -129,66 +102,6 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
         </div>
       </div>
 
-      {/* Urgent Attention Queue: Payments, Approvals, Teacher Onboarding, Help & Feedback */}
-      {!dataLoading && (
-        urgentItems.length > 0 ? (
-          <section className="rounded-2xl border border-amber-500/35 bg-amber-500/5 p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
-                <h2 className="text-sm font-black uppercase tracking-wider text-foreground">
-                  Needs Your Attention
-                </h2>
-                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold tabular-nums text-white">
-                  {totalUrgent}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-xs font-semibold">
-                <Link href="/dashboard/approvals" className="text-primary hover:underline">Approvals</Link>
-                <Link href="/dashboard/finance?workspace=payments" className="text-primary hover:underline">Payments</Link>
-                <Link href="/dashboard/office?workspace=cases" className="text-primary hover:underline">Office</Link>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {urgentItems.map((item) => {
-                const badgeClass =
-                  item.tone === 'rose'
-                    ? 'bg-rose-600 text-white'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-700 text-white'
-                      : 'bg-sky-700 text-white';
-                return (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-3 hover:border-primary/50 hover:bg-muted/30 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-foreground truncate">{item.label}</p>
-                      <p className="text-xs text-muted-foreground truncate mt-0.5">{item.detail}</p>
-                    </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${badgeClass}`}>
-                      {item.count}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-sm">
-            <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-              All clear — no pending payments, onboarding approvals, or unread requests.
-            </p>
-            <div className="flex items-center gap-3 text-xs font-semibold">
-              <Link href="/dashboard/approvals" className="text-primary hover:underline">Approvals</Link>
-              <Link href="/dashboard/finance?workspace=payments" className="text-primary hover:underline">Payments</Link>
-              <Link href="/dashboard/teachers" className="text-primary hover:underline">Teachers</Link>
-            </div>
-          </div>
-        )
-      )}
-
       {/* Quick Push Exam Study Materials to Student Overview (Admin + Teacher parity) */}
       <TeacherQuickMaterialsCard />
 
@@ -211,7 +124,7 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
             <button
               type="button"
               onClick={() => setShowTracks((open) => !open)}
-              className="min-h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted"
+              className="min-h-11 rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted"
             >
               {showTracks ? 'Hide' : 'Show'}
             </button>

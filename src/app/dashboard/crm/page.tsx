@@ -1191,20 +1191,20 @@ export default function CRMPage() {
                                   href={`tel:${c.phone || c.phone_number}`}
                                   aria-label={`Call ${c.full_name}`}
                                   title={`Call ${c.full_name}`}
-                                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
+                                  className="grid h-11 w-11 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
                                 >
                                   <Phone size={13} />
                                 </a>
-                                <a
+                                {c.metadata?.quiet !== true && <a
                                   href={`https://wa.me/${normalizeWaPhone(c.phone || c.phone_number)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   aria-label={`WhatsApp ${c.full_name}`}
                                   title={`WhatsApp ${c.full_name}`}
-                                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
+                                  className="grid h-11 w-11 place-items-center rounded-lg border border-border bg-background text-emerald-700 dark:text-emerald-400 hover:bg-muted"
                                 >
                                   <MessageSquare size={13} />
-                                </a>
+                                </a>}
                               </div>
                             )}
                           </div>

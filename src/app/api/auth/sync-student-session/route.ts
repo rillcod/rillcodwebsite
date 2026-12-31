@@ -114,6 +114,8 @@ export async function POST(request: NextRequest) {
         classId: resolvedClassId,
         actorId: user.id,
         syncAuth: false,
+        // Signing in does not put a learner on this year's list.
+        saysHere: false,
       });
 
       const { data: refreshed } = await admin

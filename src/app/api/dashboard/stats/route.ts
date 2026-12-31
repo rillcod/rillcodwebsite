@@ -1,6 +1,7 @@
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { headcount, loadStandings } from '@/lib/academic/standing';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { loadAttention } from '@/lib/dashboard/attention';
 import { countWaiting } from '@/lib/grading-waiting';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -85,12 +86,7 @@ export async function GET(req: NextRequest) {
         gradedCounts,
         paymentsRes,
         schoolsListRes,
-        pendingPaymentsRes,
-        pendingStudentsRes,
-        pendingSchoolsRes,
-        pendingTeachersRes,
-        openCasesRes,
-        newFeedbackRes,
+        attention,
       ] = await Promise.all([
         supabase
           .from('schools')
@@ -127,34 +123,7 @@ export async function GET(req: NextRequest) {
           .eq('status', 'approved')
           .neq('is_deleted', true)
           .order('name'),
-        adminDb
-          .from('payment_transactions')
-          .select('id', { count: 'exact', head: true })
-          .in('payment_status', ['pending', 'processing', 'submitted']),
-        adminDb
-          .from('students')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'pending')
-          .neq('is_deleted', true),
-        adminDb
-          .from('schools')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'pending')
-          .neq('is_deleted', true),
-        adminDb
-          .from('portal_users')
-          .select('id', { count: 'exact', head: true })
-          .eq('role', 'teacher')
-          .eq('is_active', false)
-          .neq('is_deleted', true),
-        adminDb
-          .from('communication_cases')
-          .select('id', { count: 'exact', head: true })
-          .not('status', 'in', '(resolved,closed)'),
-        adminDb
-          .from('feedback')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'new'),
+        loadAttention(adminDb).catch((cause) => { console.error('[dashboard] attention', cause); return { waiting: [], unread: ['the waiting list'] }; }),
       ]);
 
       const schoolsList = schoolsListRes.data || [];
@@ -254,14 +223,7 @@ export async function GET(req: NextRequest) {
         gradedCbt: graded.graded_cbt || 0,
         schoolPayments: paymentsRes.data || [],
         partnerSchoolStats,
-        attention: {
-          pendingPayments: pendingPaymentsRes.count || 0,
-          pendingStudents: pendingStudentsRes.count || 0,
-          pendingSchools: pendingSchoolsRes.count || 0,
-          pendingTeachers: pendingTeachersRes.count || 0,
-          openHelpCases: openCasesRes.count || 0,
-          newFeedback: newFeedbackRes.count || 0,
-        },
+        attention,
       };
     } else if (role === 'teacher') {
       const [{ data, error }, waiting, learners] = await Promise.all([

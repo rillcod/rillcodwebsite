@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, XMarkIcon } from '@/lib/icons';
 import { bandCoversGrade, canonicalGrade, joiningRange, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
-import { gradeStep, gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type AddRow, type ClassLearner, type SchoolClass } from '@/lib/classes/add-learners';
+import { gradeStep, gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, phonesInList, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type AddRow, type ClassLearner, type SchoolClass } from '@/lib/classes/add-learners';
 import { GradeSelect } from '@/components/classes/GradeSelect';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 
@@ -226,8 +226,11 @@ onChanged: () => Promise<void>;
     }
   };
 
+  /** The lists as they came, because reading one keeps only names and classes. */
+  const listsRead = useRef<string[]>([]);
   const readList = async (source: string) => {
     if (source.trim().length < 2) return;
+    listsRead.current.push(source);
     setBusy('reading');
     try {
       const json = await send(`/api/classes/${classId}/enroll/ai-parse`, 'POST', {
@@ -379,6 +382,17 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
     };
     // One class after another, so a full class or a lost line stops only its own names.
     for (const stop of stops) await addTo(stop);
+
+    // A parent number written beside a name is kept with the learner. A number we already hold is left alone.
+    const phoneOf = phonesInList([...listsRead.current, text].join('\n'));
+    const numbers = done.added.flatMap((a) => {
+      const row = rows.find((r) => r.person?.id === a.id);
+      const phone = phoneOf(row?.name ?? a.name);
+      const to = done.before.find((b) => b.id === a.id)?.to;
+      return phone && to ? [{ name: a.name, to, body: { student_id: a.id, parent_phone: phone, only_if_empty: true } }] : [];
+    });
+    const lost = (await Promise.all(numbers.map((n) => send(`/api/classes/${n.to}/intake`, 'PATCH', n.body).then(() => null, () => n.name)))).filter(Boolean);
+    if (lost.length) done.problems.push(`The parent number was not saved for ${lost.join(', ')}. Add it under Parents.`);
 
     // Names still needing an answer stay in the box; the rest are finished with.
     setText(rows.filter((r) => keep.has(r.key)).map((r) => r.line).join('\n'));
@@ -670,7 +684,7 @@ const person = (s: SchoolLearner) => (
           autoCorrect="off"
           autoCapitalize="words"
           spellCheck={false}
-          placeholder={'Name and class, one on each line:\nAda Obi JSS 2\nSam Agha Basic 4'}
+          placeholder={'Name and class, one on each line:\nAda Obi JSS 2\nSam Agha Basic 4, 0803 123 4567'}
           className="block w-full resize-none lg:min-h-0 lg:flex-1 rounded-xl border border-border bg-background p-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
         />
         <div className={`flex items-center justify-between gap-4 ${keyboardOpen && !looksUntidy(text) ? 'hidden' : ''}`}>

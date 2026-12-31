@@ -189,6 +189,8 @@ export interface SyncStudentAccessOptions {
   classId: string;
   actorId?: string | null;
   syncAuth?: boolean;
+  /** False when nobody said the learner is in class now, such as a login. */
+  saysHere?: boolean;
 }
 
 export interface SyncStudentAccessResult {
@@ -281,8 +283,7 @@ export async function syncStudentAccessAndAllocation(
         ...(cls.teacher_id ? { primary_teacher_id: cls.teacher_id } : {}),
         metadata: {
           ...existingMeta,
-          confirmed_session: sessionLabel,
-          confirmed_at: nowIso,
+          ...(opts.saysHere !== false && { confirmed_session: sessionLabel, confirmed_at: nowIso }),
         },
         updated_at: nowIso,
       })

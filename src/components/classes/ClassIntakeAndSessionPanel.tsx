@@ -3,29 +3,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { ClassGroup } from '@/components/parents/ClassGroup';
 import {
   ArrowLeftIcon,
   ArrowsPointingOutIcon,
   CheckCircleIcon,
   ClipboardDocumentListIcon,
-  CloudArrowDownIcon,
-  ExclamationTriangleIcon,
   LockClosedIcon,
   LockOpenIcon,
   PhoneIcon,
-  PlusIcon,
-  PrinterIcon,
   ShieldCheckIcon,
-  UserGroupIcon,
   XMarkIcon,
 } from '@/lib/icons';
 import { SINGLE_GRADES, canonicalGrade, parseBandLabel } from '@/lib/classes/naming';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { maskPhone, rankLearners, sureLearner } from '@/lib/students/learner-match';
-import { confirmParentHref } from '@/lib/parents/class-parents';
 import { mergeQueues } from '@/lib/classes/intake-queue';
-import { openClassIntakeLetterheadPdf } from '@/lib/classes/print-intake-sheet';
 
 export interface IntakeStudentRow {
   id: string;
@@ -50,14 +42,10 @@ export interface DestinationClassOption {
 interface ClassIntakeAndSessionPanelProps {
   classId: string;
   className: string;
-  schoolName?: string | null;
   classGradeKey?: string | null;
   classGradeBand?: string | null;
   currentSession: string;
   students: IntakeStudentRow[];
-  formerStudents?: IntakeStudentRow[];
-  destinationClasses: DestinationClassOption[];
-  initialTab?: 'intake' | 'hygiene' | 'adopt';
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
 }
@@ -137,7 +125,6 @@ interface CheckedInLogEntry {
 }
 
 interface PersistedIntakeUiState {
-  tab?: 'intake' | 'hygiene' | 'adopt';
   lockGrade?: boolean;
   selectedGrade?: string;
   requirePhone?: boolean;
@@ -145,77 +132,6 @@ interface PersistedIntakeUiState {
   issuedLogins?: IssuedStudentLogin[];
   checkedInLog?: CheckedInLogEntry[];
   passAroundAddedCount?: number;
-}
-
-interface ParsedBulkLine {
-  full_name: string;
-  grade: string;
-  parent_phone: string;
-  matched: DirectoryCandidate | null;
-}
-
-function parseSmartBulkLines(
-  rawText: string,
-  defaultGrade: string,
-  directory: DirectoryCandidate[],
-): ParsedBulkLine[] {
-  const lines = rawText.split(/\r?\n/);
-  const seen = new Set<string>();
-  const parsed: ParsedBulkLine[] = [];
-
-  for (const raw of lines) {
-    let line = raw
-      .replace(/^\s*(?:\d+[.)\-:\s]+|[-•*]+\s+)/, '')
-      .trim();
-    if (!line) continue;
-
-    // Extract phone number (10-14 digits, optionally starting with +)
-    let phone = '';
-    const phoneMatch = line.match(/(?:\+?234|0)[789]\d[\d\s\-()]{7,12}/) || line.match(/\+?\d[\d\s\-()]{9,14}/);
-    if (phoneMatch) {
-      const digits = phoneMatch[0].replace(/\D/g, '');
-      if (digits.length >= 10) {
-        phone = phoneMatch[0].trim();
-        line = line.replace(phoneMatch[0], ' ');
-      }
-    }
-
-    // Extract grade if mentioned on the line (e.g. Basic 1, JSS 2, SS1, Primary 3)
-    let grade = defaultGrade;
-    const gradeMatch = line.match(/\b((?:basic|primary|pry|jss|js|sss|ss)\s*[1-6])\b/i);
-    if (gradeMatch) {
-      const canon = canonicalGrade(gradeMatch[1]);
-      if (canon) {
-        grade = canon;
-        line = line.replace(gradeMatch[0], ' ');
-      }
-    }
-
-    // Clean leftover separators (, ; | - tab)
-    const fullName = line
-      .replace(/[,;|\t]+/g, ' ')
-      .replace(/\s+-\s+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .replace(/^[\-\s,]+|[\-\s,]+$/g, '')
-      .trim();
-
-    if (fullName.length < 2) continue;
-    // Two learners can share a name, so only a repeated line is dropped.
-    const dedupeKey = `${fullName.toLowerCase()}|${phone.replace(/\D/g, '')}|${grade}`;
-    if (seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-
-    const match = sureLearner(fullName, directory, phone);
-
-    parsed.push({
-      full_name: match ? match.full_name : fullName,
-      grade,
-      parent_phone: phone || match?.parent_phone || '',
-      matched: match,
-    });
-  }
-
-  return parsed;
 }
 
 function findSmartCandidateMatches(
@@ -235,35 +151,13 @@ function formatWhatsAppDigits(phone?: string | null): string | null {
   return digits;
 }
 
-function suggestNextClass(
-  className: string,
-  classGradeKey: string | null | undefined,
-  destinations: DestinationClassOption[],
-): string {
-  const cur = canonicalGrade(classGradeKey || className);
-  if (!cur) return destinations[0]?.id ?? '';
-  const idx = (SINGLE_GRADES as readonly string[]).indexOf(cur);
-  const nextGrade = idx >= 0 && idx < SINGLE_GRADES.length - 1 ? SINGLE_GRADES[idx + 1] : null;
-  if (!nextGrade) return destinations[0]?.id ?? '';
-  const exact = destinations.find(
-    (c) =>
-      canonicalGrade(c.qa_grade_key || c.name) === nextGrade ||
-      c.name.toLowerCase().includes(nextGrade.toLowerCase()),
-  );
-  return exact?.id ?? destinations[0]?.id ?? '';
-}
-
 export function ClassIntakeAndSessionPanel({
   classId,
   className,
-  schoolName,
   classGradeKey,
   classGradeBand,
   currentSession,
   students,
-  formerStudents = [],
-  destinationClasses,
-  initialTab = 'intake',
   onClose,
   onRefresh,
 }: ClassIntakeAndSessionPanelProps) {
@@ -286,11 +180,6 @@ export function ClassIntakeAndSessionPanel({
     }
   }, [uiStateStorageKey]);
 
-  const [tab, setTab] = useState<'intake' | 'hygiene' | 'adopt'>(() =>
-    persistedState.tab && ['intake', 'hygiene', 'adopt'].includes(persistedState.tab)
-      ? persistedState.tab
-      : initialTab,
-  );
   // Multi-grade sections (e.g. Basic 1-3, JSS 1-3) default to student/teacher grade selection;
   // single-grade classes (e.g. Basic 1) default to Grade Locked. Teacher choice persists across exits!
   const [lockGrade, setLockGrade] = useState<boolean>(() =>
@@ -307,22 +196,17 @@ export function ClassIntakeAndSessionPanel({
   // instead of silently inheriting the previous classmate's grade.
   const [kioskPickedGrade, setKioskPickedGrade] = useState<string>('');
   const [requirePhone, setRequirePhone] = useState<boolean>(() => Boolean(persistedState.requirePhone));
-  const [gradeFilter, setGradeFilter] = useState<string>('all');
   // Kid-friendly Pass-Around Mode (full-screen zero-distraction classroom kiosk!)
   const [passAroundMode, setPassAroundMode] = useState(false);
   const [passAroundAddedCount, setPassAroundAddedCount] = useState<number>(() =>
     typeof persistedState.passAroundAddedCount === 'number' ? persistedState.passAroundAddedCount : 0,
   );
-  const [lastAddedName, setLastAddedName] = useState<string | null>(null);
   const [kioskCelebration, setKioskCelebration] = useState<string | null>(null);
   const [acknowledgeCandidate, setAcknowledgeCandidate] = useState<DirectoryCandidate | null>(null);
   const [ackPhoneOverride, setAckPhoneOverride] = useState<string>('');
   const [editingAckPhone, setEditingAckPhone] = useState<boolean>(false);
   const [ackGradeOverride, setAckGradeOverride] = useState<string>('');
   const [showKioskState, setShowKioskState] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const [showBulkPaste, setShowBulkPaste] = useState(false);
-  const [bulkPasteText, setBulkPasteText] = useState('');
   const [issuedLogins, setIssuedLogins] = useState<IssuedStudentLogin[]>(() =>
     Array.isArray(persistedState.issuedLogins) ? persistedState.issuedLogins : [],
   );
@@ -344,7 +228,6 @@ export function ClassIntakeAndSessionPanel({
     if (typeof window === 'undefined') return;
     try {
       const payload: PersistedIntakeUiState = {
-        tab,
         lockGrade,
         selectedGrade,
         requirePhone,
@@ -360,7 +243,6 @@ export function ClassIntakeAndSessionPanel({
     }
   }, [
     uiStateStorageKey,
-    tab,
     lockGrade,
     selectedGrade,
     requirePhone,
@@ -449,7 +331,6 @@ export function ClassIntakeAndSessionPanel({
     // Respect whatever Instant Logins / Queue First setting the teacher selected!
     setPassAroundMode(true);
     setKioskPickedGrade('');
-    setLastAddedName(null);
     // Automatically request true browser fullscreen on user gesture for distraction-free classroom pass-around
     if (typeof document !== 'undefined' && !document.fullscreenElement) {
       const target = overlayRootRef.current || document.documentElement;
@@ -562,9 +443,7 @@ export function ClassIntakeAndSessionPanel({
         setFullName('');
         setParentPhone('');
         setSelectedCandidate(null);
-        setShowSuggestions(false);
         setPassAroundAddedCount((c) => c + 1);
-        setLastAddedName(st?.full_name || cand.full_name);
         if (cred) {
           setKioskNewLogin(cred);
         } else {
@@ -622,8 +501,6 @@ export function ClassIntakeAndSessionPanel({
     setFullName('');
     setParentPhone('');
     setSelectedCandidate(null);
-    setShowSuggestions(false);
-    setLastAddedName(cand.full_name);
     setKioskCelebration(cand.full_name);
     setTimeout(() => {
       setKioskCelebration(null);
@@ -631,19 +508,12 @@ export function ClassIntakeAndSessionPanel({
     }, 1150);
   };
 
-  // Organize / filter / sort controls for Tab 1 live sheet
-  const [sheetSearch, setSheetSearch] = useState('');
-  const [sheetFilter, setSheetFilter] = useState<'all' | 'missing_phone' | 'pending_verify' | 'verified' | 'old_session'>('all');
-  const [sheetSort, setSheetSort] = useState<'name' | 'grade' | 'phone' | 'session'>('name');
-  const [reinstatingId, setReinstatingId] = useState<string | null>(null);
-
   // Quick intake form + Smart Autocomplete + Zero-Lag Teacher Verification Queue
   const queueStorageKey = `rillcod:intake-queue:${classId}`;
   const [directory, setDirectory] = useState<DirectoryCandidate[]>([]);
   const [fullName, setFullName] = useState('');
   const [parentPhone, setParentPhone] = useState('');
   const [selectedCandidate, setSelectedCandidate] = useState<DirectoryCandidate | null>(null);
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [pendingQueue, setPendingQueue] = useState<PendingIntakeEntry[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -724,7 +594,6 @@ export function ClassIntakeAndSessionPanel({
   }, [syncQueue]);
 
   const [submitting, setSubmitting] = useState(false);
-  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -763,11 +632,11 @@ export function ClassIntakeAndSessionPanel({
 
   const handleSafeClose = () => {
     if (pendingQueue.length > 0) {
-      if (!confirm(`You have ${pendingQueue.length} unverified student entr${pendingQueue.length === 1 ? 'y' : 'ies'} in the queue. Close anyway? (Your queue stays saved locally until you return.)`)) {
+      if (!confirm(`${pendingQueue.length} ${pendingQueue.length === 1 ? 'name is' : 'names are'} not saved yet. Close anyway? They wait here until you come back.`)) {
         return;
       }
     } else if (issuedLogins.length > 0) {
-      if (!confirm('Have you finished copying the new student login credentials? Close now?')) {
+      if (!confirm('Have you copied the new logins? Close now?')) {
         return;
       }
     }
@@ -779,69 +648,6 @@ export function ClassIntakeAndSessionPanel({
     [fullName, directory],
   );
 
-  const parsedBulkPreview = useMemo(
-    () => parseSmartBulkLines(bulkPasteText, selectedGrade, directory),
-    [bulkPasteText, selectedGrade, directory],
-  );
-
-  const handleQueueBulkLines = () => {
-    if (parsedBulkPreview.length === 0) {
-      toast.error('Paste at least one student name first.');
-      return;
-    }
-    const entryKey = (p: { full_name: string; grade: string; parent_phone: string }) => `${p.full_name.trim().toLowerCase()}|${p.grade}|${p.parent_phone.replace(/\D/g, '')}`;
-    const existingNames = new Set(pendingQueue.map(entryKey));
-    const additions: PendingIntakeEntry[] = [];
-    for (const item of parsedBulkPreview) {
-      if (existingNames.has(entryKey(item))) continue;
-      existingNames.add(entryKey(item));
-      additions.push({
-        localId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${additions.length}`,
-        full_name: item.full_name,
-        grade: item.grade,
-        parent_name: item.matched?.parent_name || undefined,
-        parent_phone: item.parent_phone,
-        matched_student_id: item.matched?.id ?? null,
-        matched_label: item.matched
-          ? `${item.matched.consent_signed ? 'Consent Form' : item.matched.in_this_class ? 'In this class' : item.matched.section_class || 'Existing'}${item.matched.grade ? ` · ${item.matched.grade}` : ''}`
-          : null,
-        matched_verified: Boolean(item.matched?.parent_verified),
-        consent_signed: Boolean(item.matched?.consent_signed),
-      });
-    }
-    if (additions.length === 0) {
-      toast.info('All pasted students are already in your verification queue.');
-      return;
-    }
-    setPendingQueue((prev) => [...additions, ...prev]);
-    setBulkPasteText('');
-    setShowBulkPaste(false);
-    toast.success(`Added ${additions.length} student${additions.length === 1 ? '' : 's'} to Teacher Verification Queue — review and click Verify & Save All!`);
-  };
-
-  // Inline phone edit
-  const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
-  const [editingPhoneValue, setEditingPhoneValue] = useState('');
-  const [savingPhoneId, setSavingPhoneId] = useState<string | null>(null);
-
-  // Cohort hygiene (Old vs New Session)
-  const carryoverStudents = useMemo(
-    () => students.filter((s) => s.session_status === 'carryover_unconfirmed'),
-    [students],
-  );
-  const currentSessionStudents = useMemo(
-    () => students.filter((s) => s.session_status !== 'carryover_unconfirmed'),
-    [students],
-  );
-  const [selectedHygieneIds, setSelectedHygieneIds] = useState<Set<string>>(
-    () => new Set(carryoverStudents.map((s) => s.id)),
-  );
-  const [destClassId, setDestClassId] = useState<string>(() =>
-    suggestNextClass(className, classGradeKey, destinationClasses),
-  );
-  const [upgradeTargetGrade, setUpgradeTargetGrade] = useState<string>(defaultGrade);
-  const [hygieneBusy, setHygieneBusy] = useState<string | null>(null);
-  // 1-click Migrate / Adopt students from other classes or archive into THIS class
   // Support mobile swipe-back & browser Back button cleanly (never block with window.confirm inside popstate!):
   // Push history state ONCE on mount (using refs for latest state so updates never trigger history.back!).
   const closedByPopstateRef = useRef(false);
@@ -910,114 +716,6 @@ export function ClassIntakeAndSessionPanel({
     };
   }, []);
 
-  const withPhoneCount = useMemo(
-    () => students.filter((s) => Boolean(formatWhatsAppDigits(s.parent_phone))).length,
-    [students],
-  );
-  const verifiedCount = useMemo(
-    () => students.filter((s) => s.parent_verified).length,
-    [students],
-  );
-  const isEntryClass = /\b(basic\s*1|primary\s*1|jss\s*1|ss\s*1)\b/i.test(`${classGradeKey || ''} ${className}`);
-
-  const distinctSectionGrades = useMemo(() => {
-    const set = new Set<string>(sectionGrades);
-    for (const s of students) {
-      const g = canonicalGrade(s.grade) || String(s.grade || '').trim();
-      if (g) set.add(g);
-    }
-    return Array.from(set).sort(
-      (a, b) =>
-        (SINGLE_GRADES as readonly string[]).indexOf(a) - (SINGLE_GRADES as readonly string[]).indexOf(b) ||
-        a.localeCompare(b),
-    );
-  }, [sectionGrades, students]);
-
-  const filteredStudents = useMemo(() => {
-    const q = sheetSearch.trim().toLowerCase();
-    const list = students.filter((s) => {
-      if (gradeFilter !== 'all') {
-        const sg = canonicalGrade(s.grade) || String(s.grade || '').trim();
-        if (sg !== gradeFilter) return false;
-      }
-      if (q) {
-        const hay = `${s.full_name} ${s.grade || ''} ${s.parent_phone || ''} ${s.parent_name || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      const hasPhone = Boolean(formatWhatsAppDigits(s.parent_phone));
-      if (sheetFilter === 'missing_phone') return !hasPhone;
-      if (sheetFilter === 'pending_verify') return hasPhone && !s.parent_verified;
-      if (sheetFilter === 'verified') return Boolean(s.parent_verified);
-      if (sheetFilter === 'old_session') return s.session_status === 'carryover_unconfirmed';
-      return true;
-    });
-    return [...list].sort((a, b) => {
-      if (sheetSort === 'grade') return (a.grade || '').localeCompare(b.grade || '') || a.full_name.localeCompare(b.full_name);
-      if (sheetSort === 'phone') {
-        const score = (s: IntakeStudentRow) => (s.parent_verified ? 0 : formatWhatsAppDigits(s.parent_phone) ? 1 : 2);
-        return score(a) - score(b) || a.full_name.localeCompare(b.full_name);
-      }
-      if (sheetSort === 'session') {
-        const score = (s: IntakeStudentRow) => (s.session_status === 'carryover_unconfirmed' ? 0 : 1);
-        return score(a) - score(b) || a.full_name.localeCompare(b.full_name);
-      }
-      return a.full_name.localeCompare(b.full_name);
-    });
-  }, [students, sheetSearch, sheetFilter, sheetSort, gradeFilter]);
-
-  const copyGroupWelcomeMessage = async () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.rillcod.com';
-    const msg =
-      `Welcome to the ${className} (${currentSession}) Rillcod Technologies Parents WhatsApp Group! 🎓\n\n` +
-      `To verify your contact and check your child's progress reports & results anytime:\n` +
-      `1. Visit ${origin}/result-check\n` +
-      `2. Enter your child's RC Number (printed on their class card/sheet)\n` +
-      `3. Confirm your phone number & complete your parent details once.\n\n` +
-      `Thank you for partnering with Rillcod Technologies!`;
-    try {
-      await navigator.clipboard.writeText(msg);
-      toast.success('Copied WhatsApp group welcome & verification message!');
-    } catch {
-      toast.error('Could not copy message.');
-    }
-  };
-
-  const handleReinstateStudent = async (student: IntakeStudentRow) => {
-    if (!confirm(`Bring ${student.full_name} back into ${className} for ${currentSession}?`)) return;
-    setReinstatingId(student.id);
-    try {
-      const res = await fetch(`/api/classes/${classId}/intake`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'cohort_hygiene',
-          operation: 'reinstate_withdrawn',
-          student_ids: [student.id],
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Not brought back. Please try again.');
-      toast.success(json.message || `${student.full_name} is back in the class.`);
-      await onRefresh();
-    } catch (err: any) {
-      toast.error(err?.message || 'Not brought back. Please try again.');
-    } finally {
-      setReinstatingId(null);
-    }
-  };
-
-  const handleSelectCandidate = (c: DirectoryCandidate) => {
-    setSelectedCandidate(c);
-    setFullName(c.full_name);
-    if (c.parent_phone) {
-      setParentPhone(c.parent_phone);
-    }
-    if (!lockGrade && c.grade && (SINGLE_GRADES as readonly string[]).includes(c.grade)) {
-      setSelectedGrade(c.grade);
-    }
-    setShowSuggestions(false);
-  };
-
   // Smart submit:
   // - Matched existing / consent student → 0ms queue (no re-verification)
   // - Brand-new student when instantAccountMode is ON → creates account immediately & shows giant copyable Username + Password!
@@ -1027,7 +725,7 @@ export function ClassIntakeAndSessionPanel({
     const trimmed = fullName.trim();
     if (trimmed.length < 2) {
       toast.error('Please enter the student full name.');
-      (passAroundMode ? kioskInputRef : nameInputRef).current?.focus();
+      kioskInputRef.current?.focus();
       return;
     }
 
@@ -1104,8 +802,6 @@ export function ClassIntakeAndSessionPanel({
         setParentPhone('');
         setKioskPickedGrade('');
         setSelectedCandidate(null);
-        setShowSuggestions(false);
-        setLastAddedName(st?.full_name || trimmed);
         if (passAroundMode) {
           setPassAroundAddedCount((c) => c + 1);
           if (cred) {
@@ -1119,7 +815,6 @@ export function ClassIntakeAndSessionPanel({
           }
         } else {
           toast.success(`${st?.full_name || trimmed} saved — login credentials shown below!`);
-          setTimeout(() => nameInputRef.current?.focus(), 20);
         }
         await onRefresh();
       } catch (err: any) {
@@ -1137,12 +832,12 @@ export function ClassIntakeAndSessionPanel({
         && item.parent_phone.replace(/\D/g, '') === effectivePhone.replace(/\D/g, ''),
     );
     if (alreadyQueued) {
-      toast.info(`${trimmed} is already in the verification queue below.`);
+      toast.info(`${trimmed} is already waiting to be checked.`);
       setFullName('');
       setParentPhone('');
       setKioskPickedGrade('');
       setSelectedCandidate(null);
-      setTimeout(() => (passAroundMode ? kioskInputRef : nameInputRef).current?.focus(), 20);
+      setTimeout(() => kioskInputRef.current?.focus(), 20);
       return;
     }
 
@@ -1172,8 +867,6 @@ export function ClassIntakeAndSessionPanel({
     setParentPhone('');
     setKioskPickedGrade('');
     setSelectedCandidate(null);
-    setShowSuggestions(false);
-    setLastAddedName(entry.full_name);
     if (passAroundMode) {
       setPassAroundAddedCount((c) => c + 1);
       setKioskCelebration(entry.full_name);
@@ -1182,7 +875,6 @@ export function ClassIntakeAndSessionPanel({
         kioskInputRef.current?.focus();
       }, 1150);
     } else {
-      setTimeout(() => nameInputRef.current?.focus(), 20);
     }
   };
 
@@ -1217,164 +909,12 @@ export function ClassIntakeAndSessionPanel({
       if (json.committed > 0) toast.success(json.message);
       if (json.errors?.length) toast.error(json.errors.slice(0, 4).join('\n'), { duration: 12_000 });
       setPendingQueue((prev) => prev.filter((item) => !saved.has(item.localId)));
-      setLastAddedName(null);
       await onRefresh();
     } catch (err: any) {
       toast.error(err?.message || 'Batch verification failed.');
     } finally {
       setCommittingBatch(false);
       setSubmitting(false);
-    }
-  };
-
-  const handleInlinePhoneSave = async (studentId: string) => {
-    setSavingPhoneId(studentId);
-    try {
-      const res = await fetch(`/api/classes/${classId}/intake`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          student_id: studentId,
-          parent_phone: editingPhoneValue.trim(),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not update phone.');
-      toast.success('Parent phone updated.');
-      setEditingPhoneId(null);
-      await onRefresh();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update phone.');
-    } finally {
-      setSavingPhoneId(null);
-    }
-  };
-
-  const copyWhatsAppNumbers = async () => {
-    const nums = students
-      .map((s) => formatWhatsAppDigits(s.parent_phone))
-      .filter((v): v is string => Boolean(v))
-      .map((d) => `+${d}`);
-    if (nums.length === 0) {
-      toast.error('No parent phone numbers captured in this class yet.');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(nums.join('\n'));
-      toast.success(`Copied ${nums.length} WhatsApp parent number${nums.length === 1 ? '' : 's'}!`);
-    } catch {
-      toast.error('Could not copy to clipboard.');
-    }
-  };
-
-  const copyResultsBroadcast = async () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.rillcod.com';
-    const verifyUrl = `${origin}/result-check`;
-    const activeCount = students.length;
-    const message = [
-      `📢 *${className} — Rillcod Coding & Robotics Results & Progress Update*`,
-      `Session: *${currentSession}* (${activeCount} active learner${activeCount === 1 ? '' : 's'})`,
-      '',
-      'Dear Parents & Guardians,',
-      `Your child's latest Coding & Robotics scores, attendance, and term report for *${className}* are available on the Rillcod Parent Portal.`,
-      '',
-      '✅ *How to Check & Verify in 30 Seconds:*',
-      `1. Open: ${verifyUrl}`,
-      '2. Enter your child\'s *RC Student Code* (from their access card) or registered parent WhatsApp number.',
-      '3. View and download the official stamped term report.',
-      '',
-      'Need your child\'s RC code or want to update your WhatsApp number? Reply directly to this message and our instructor will assist immediately.',
-      '',
-      '— *Rillcod Technologies Academy*',
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(message);
-      toast.success('Copied Results & Verification WhatsApp announcement — ready to paste in the class group!');
-    } catch {
-      toast.error('Could not copy to clipboard.');
-    }
-  };
-
-  const exportIntakeCsv = () => {
-    const header = ['S/N', 'Full Name', 'Grade', 'Parent Phone', 'WhatsApp Format', 'Parent Status', 'Session Status', 'RC Code'];
-    const rows = students.map((s, idx) => {
-      const wa = formatWhatsAppDigits(s.parent_phone);
-      const pStatus = s.parent_verified
-        ? 'Parent Verified'
-        : wa
-        ? 'Pending Parent Verification'
-        : 'No Phone Yet';
-      const sStatus = s.session_status === 'carryover_unconfirmed'
-        ? 'Prior Session (Unconfirmed)'
-        : `Active (${currentSession})`;
-      const rc = formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id));
-      return [
-        String(idx + 1),
-        s.full_name,
-        s.grade || classGradeKey || className,
-        s.parent_phone || '',
-        wa ? `+${wa}` : '',
-        pStatus,
-        sStatus,
-        rc,
-      ];
-    });
-    const csv = [header, ...rows]
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${className.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-class-intake-${currentSession.replace('/', '-')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${students.length} student record${students.length === 1 ? '' : 's'} to CSV.`);
-  };
-
-  const runCohortHygiene = async (
-    operation: 'confirm_current' | 'archive_old' | 'promote_to_class' | 'sync_grades_to_class',
-    explicitIds?: string[],
-  ) => {
-    const ids = explicitIds ?? Array.from(selectedHygieneIds);
-    if (ids.length === 0) {
-      toast.error('Select at least one student first.');
-      return;
-    }
-    if (operation === 'promote_to_class' && !destClassId) {
-      toast.error('Choose the destination class first.');
-      return;
-    }
-    const labelMap = {
-      confirm_current: `Confirm ${ids.length} student(s) as active in ${className} for ${currentSession}?`,
-      archive_old: `Archive ${ids.length} prior-session student(s) out of ${className}'s active roster? Their past results and certificates stay 100% safe.`,
-      promote_to_class: `Move ${ids.length} student(s) to the selected next class for ${currentSession}?`,
-      sync_grades_to_class: `Upgrade ${ids.length} student(s) (including consent-form records) to ${upgradeTargetGrade} in ${className}?`,
-    };
-    if (!confirm(labelMap[operation])) return;
-
-    setHygieneBusy(operation);
-    try {
-      const res = await fetch(`/api/classes/${classId}/intake`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'cohort_hygiene',
-          operation,
-          student_ids: ids,
-          destination_class_id: operation === 'promote_to_class' ? destClassId : undefined,
-          target_grade: operation === 'sync_grades_to_class' ? upgradeTargetGrade : undefined,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not update session cohort.');
-      toast.success(json.message || 'Session cohort updated.');
-      setSelectedHygieneIds(new Set());
-      await onRefresh();
-    } catch (err: any) {
-      toast.error(err?.message || 'Cohort cleanup failed.');
-    } finally {
-      setHygieneBusy(null);
     }
   };
 
@@ -2141,568 +1681,50 @@ export function ClassIntakeAndSessionPanel({
           </form>
         </div>
       )}
-      {/* Crisp 2-row sticky mobile & desktop header — always visible Back button, zero screen crowding */}
-      <div
-        className="sticky top-0 z-50 bg-card border-b border-border shrink-0 shadow-sm pointer-events-auto"
-        style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}
-      >
-        {/* Row 1: Always-visible Back button + Class Title + Smart Fullscreen + Pass-Around + Close */}
-        <div className="max-w-5xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={handleSafeClose}
-              aria-label="Go back to class"
-              className="relative z-10 shrink-0 inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl bg-muted hover:bg-muted/80 active:scale-95 border border-border text-xs font-black text-foreground transition-all cursor-pointer touch-manipulation"
-            >
-              <ArrowLeftIcon className="w-4 h-4" />
-              <span>Back</span>
-            </button>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black text-foreground truncate">
-                {className}
-              </h3>
-              <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground truncate">
-                <span className="text-primary font-black">
-                  {isMultiGradeSection
-                    ? `${sectionGrades[0]}–${sectionGrades[sectionGrades.length - 1]}`
-                    : selectedGrade}
-                </span>
-                <span>·</span>
-                <span>{currentSession}</span>
-                {carryoverStudents.length > 0 && (
-                  <>
-                    <span>·</span>
-                    <span className="text-amber-700 dark:text-amber-300 font-black">
-                      {carryoverStudents.length} old session
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={enterPassAroundMode}
-              className="inline-flex items-center gap-1.5 min-h-11 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-xs font-black transition-all shadow-sm cursor-pointer touch-manipulation"
-              title="Open full-screen student pass-around check-in"
-            >
-              <UserGroupIcon className="w-4 h-4" />
-              <span className="hidden xs:inline sm:inline">Pass-Around</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void toggleSmartFullscreen()}
-              aria-label={isNativeFullscreen ? 'Exit full screen' : 'Enter full screen'}
-              title={isNativeFullscreen ? 'Exit full screen' : 'Expand to full screen'}
-              className={`inline-flex h-11 w-11 sm:w-auto sm:px-3 items-center justify-center gap-1.5 rounded-xl border text-xs font-black transition-all cursor-pointer touch-manipulation ${
-                isNativeFullscreen
-                  ? 'border-primary bg-primary/15 text-primary'
-                  : 'border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}
-            >
-              <ArrowsPointingOutIcon className="w-4 h-4" />
-              <span className="hidden md:inline">{isNativeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSafeClose}
-              aria-label="Close digital class sheet"
-              className="shrink-0 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95 transition-all cursor-pointer touch-manipulation"
-            >
-              <XMarkIcon className="w-5 h-5" />
-            </button>
-          </div>
+      <div className="sticky top-0 z-50 shrink-0 border-b border-border bg-card" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 pb-2">
+          <button type="button" onClick={handleSafeClose} aria-label="Go back to class" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-muted px-4 text-sm font-bold text-foreground">
+            <ArrowLeftIcon className="h-4 w-4" /> Back
+          </button>
+          <p className="min-w-0 break-words text-base font-bold text-foreground">{className}</p>
         </div>
-
-        {/* Row 2: 3-Step Guided Workflow Tabs (last term's learners, those who left, then new learners) */}
-        {!passAroundMode && (
-          <div className="max-w-5xl mx-auto px-3 sm:px-5 pb-2.5">
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 border border-border">
-              <button
-                type="button"
-                onClick={() => setTab('hygiene')}
-                className={`min-h-9 px-2 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all inline-flex items-center justify-center gap-1 ${
-                  tab === 'hygiene'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <span className="truncate">1. Last term</span>
-                {carryoverStudents.length > 0 && (
-                  <span className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                    tab === 'hygiene' ? 'bg-white/20 text-white' : 'bg-amber-500 text-black'
-                  }`}>
-                    {carryoverStudents.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('adopt')}
-                className={`min-h-9 px-2 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all inline-flex items-center justify-center gap-1 ${
-                  tab === 'adopt'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <span className="truncate">2. Bring back</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('intake')}
-                className={`min-h-9 px-2 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all inline-flex items-center justify-center gap-1 ${
-                  tab === 'intake'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <span className="truncate">3. New learners</span>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Scrollable full-screen content container */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto w-full">
-
-      {/* TAB 1: DIGITAL INTAKE & WHATSAPP CONTACT LIST */}
-      {tab === 'intake' && (
-        <div className="p-4 sm:p-6 space-y-5">
-          {/* Newly Created Student Login Credentials Banner (Very Visible & 1-Tap Copy) */}
-          {issuedLogins.length > 0 && (
-            <div className="rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/[0.06] p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-emerald-800 dark:text-emerald-300">
-                    ✓ New Student Login Credentials Ready ({issuedLogins.length})
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Share or copy these usernames and passwords so students can log in immediately.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyTextQuick(
-                        issuedLogins
-                          .map(
-                            (c, idx) =>
-                              `${idx + 1}. ${c.full_name} (${c.grade || className}) — Username: ${c.email} | Password: ${c.password || 'N/A'} | RC: ${c.rc_code}`,
-                          )
-                          .join('\n'),
-                        'All New Credentials',
-                      )
-                    }
-                    className="min-h-9 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-wider shadow-sm"
-                  >
-                    Copy All Logins
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIssuedLogins([])}
-                    className="min-h-9 px-2.5 py-1.5 rounded-lg border border-border bg-card text-[11px] font-bold text-muted-foreground hover:text-foreground"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {issuedLogins.map((c) => (
-                  <div
-                    key={c.student_id}
-                    className="rounded-xl border border-emerald-500/30 bg-card p-3 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-black text-foreground truncate">{c.full_name}</span>
-                      <span className="rounded bg-muted px-2 py-0.5 text-[10px] font-mono font-bold text-muted-foreground">
-                        {c.rc_code}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="block text-[9px] font-black uppercase text-muted-foreground">Username</span>
-                          <span className="font-mono font-bold text-foreground break-all">{c.email}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void copyTextQuick(c.email, 'Username')}
-                          className="shrink-0 px-2 py-1 rounded bg-primary text-primary-foreground text-[10px] font-black uppercase"
-                        >
-                          Copy
-                        </button>
-                      </div>
-                      <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="block text-[9px] font-black uppercase text-muted-foreground">Password</span>
-                          <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
-                            {c.password || 'Existing'}
-                          </span>
-                        </div>
-                        {c.password && (
-                          <button
-                            type="button"
-                            onClick={() => void copyTextQuick(c.password!, 'Password')}
-                            className="shrink-0 px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-black uppercase"
-                          >
-                            Copy
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {/* Teacher Grade Lock + Pass-Around Student Entry Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setLockGrade((v) => !v)}
-                className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border text-xs font-black transition-colors ${
-                  lockGrade
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-border bg-card text-foreground hover:bg-muted'
-                }`}
-              >
-                {lockGrade ? <LockClosedIcon className="w-3.5 h-3.5" /> : <LockOpenIcon className="w-3.5 h-3.5" />}
-                {lockGrade ? `Grade Locked: ${selectedGrade}` : 'Student Picks Grade'}
-              </button>
-              {lockGrade && (
-                <select
-                  aria-label="Locked class grade"
-                  value={selectedGrade}
-                  onChange={(e) => setSelectedGrade(e.target.value)}
-                  className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
-                >
-                  {SINGLE_GRADES.map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
+        <div className="mx-auto w-full max-w-3xl space-y-4 p-4 sm:p-6">
+          <section className="rounded-2xl border border-emerald-600/40 bg-emerald-500/10 p-4 sm:p-5">
+            <h2 className="text-lg font-bold text-foreground">Learners sign in on this phone</h2>
+            <p className="mt-1 text-sm text-foreground">Press Start and pass the phone round. Each learner finds or types their own name, then gives it to the next one.</p>
+            <div className="mt-3 divide-y divide-border rounded-xl border border-border bg-card px-3">
+              <label className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 py-2 text-sm font-semibold text-foreground">
+                Class in school
+                <select value={lockGrade ? selectedGrade : ''} onChange={(e) => { setLockGrade(Boolean(e.target.value)); if (e.target.value) setSelectedGrade(e.target.value); }} className="min-h-11 rounded-lg border border-border bg-background px-2 text-base text-foreground sm:text-sm">
+                  <option value="">Each learner chooses</option>
+                  {[...new Set([...sectionGrades, ...SINGLE_GRADES])].map((g) => <option key={g} value={g}>All {g}</option>)}
                 </select>
-              )}
-              <button
-                type="button"
-                onClick={() => setRequirePhone((v) => !v)}
-                className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border text-xs font-black transition-colors ${
-                  requirePhone
-                    ? 'border-amber-600 bg-amber-500/15 text-amber-900 dark:text-amber-200'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <PhoneIcon className="w-3.5 h-3.5" />
-                {requirePhone ? 'WhatsApp No: Required' : 'WhatsApp No: Flexible'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setInstantAccountMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border text-xs font-black transition-colors ${
-                  instantAccountMode
-                    ? 'border-emerald-600 bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <ShieldCheckIcon className="w-3.5 h-3.5" />
-                {instantAccountMode ? 'New Kids: Show Login Immediately' : 'New Kids: Queue for Review'}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowBulkPaste((v) => !v)}
-                className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border text-xs font-black uppercase tracking-wider transition-colors ${
-                  showBulkPaste
-                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                    : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'
-                }`}
-              >
-                <ClipboardDocumentListIcon className="w-4 h-4" />
-                {showBulkPaste ? 'Hide Bulk Paste' : 'Bulk Paste List'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (passAroundMode) exitPassAroundMode();
-                  else enterPassAroundMode();
-                }}
-                className={`inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${
-                  passAroundMode
-                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'
-                    : 'border border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
-                }`}
-              >
-                <UserGroupIcon className="w-4 h-4" />
-                {passAroundMode ? 'Exit Pass-Around Mode' : 'Student Pass-Around Mode'}
-              </button>
-            </div>
-          </div>
-
-          {/* Smart Bulk Paste Registration Assistant */}
-          {!passAroundMode && showBulkPaste && (
-            <div className="rounded-2xl border-2 border-primary/40 bg-primary/[0.04] p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-primary">
-                    Smart Bulk Registration Assistant
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Paste names from WhatsApp, Excel, or Notes — one per line (optional phone or grade on any line). Existing &amp; consent-form students auto-match with zero duplicates!
-                  </p>
-                </div>
-                {parsedBulkPreview.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
-                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-primary">
-                      {parsedBulkPreview.length} detected
-                    </span>
-                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-800 dark:text-emerald-300">
-                      {parsedBulkPreview.filter((p) => p.matched).length} auto-matched
-                    </span>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground">
-                      {parsedBulkPreview.filter((p) => !p.matched).length} brand new
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <textarea
-                rows={5}
-                aria-label="Bulk paste student names and optional parent phone numbers"
-                value={bulkPasteText}
-                onChange={(e) => setBulkPasteText(e.target.value)}
-                placeholder={'1. Chinedu Okafor, 08031234567\n2. Amaka Eze - 08098765432\n3. Tunde Bello, Basic 2, 07011223344\n4. Grace Musa'}
-                className="w-full rounded-xl border border-border bg-background p-3 text-xs sm:text-sm font-mono text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-
-              {parsedBulkPreview.length > 0 && (
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border text-xs">
-                  {parsedBulkPreview.slice(0, 20).map((item, idx) => (
-                    <div key={`${item.full_name}-${idx}`} className="px-3 py-1.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-[10px] text-muted-foreground">{idx + 1}.</span>
-                        <span className="font-bold text-foreground truncate">{item.full_name}</span>
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">{item.grade}</span>
-                        {item.parent_phone && (
-                          <span className="font-mono text-[10px] text-muted-foreground">{item.parent_phone}</span>
-                        )}
-                      </div>
-                      {item.matched ? (
-                        <span className="shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
-                          {item.matched.consent_signed ? 'Consent Match ✓' : 'Existing ✓'}
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[9px] font-black uppercase text-muted-foreground">
-                          New
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                  {parsedBulkPreview.length > 20 && (
-                    <p className="px-3 py-1.5 text-[10px] text-muted-foreground text-center">
-                      +{parsedBulkPreview.length - 20} more parsed…
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBulkPasteText('');
-                    setShowBulkPaste(false);
-                  }}
-                  className="min-h-10 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-bold text-muted-foreground hover:text-foreground"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={parsedBulkPreview.length === 0}
-                  onClick={handleQueueBulkLines}
-                  className="min-h-10 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-black uppercase tracking-wider shadow-sm"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  Add {parsedBulkPreview.length} to Verification Queue →
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Fast Intake Entry Form (Paper-Sheet Replacement) */}
-          <form
-            onSubmit={handleIntakeSubmit}
-            className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
-              passAroundMode
-                ? 'border-emerald-500/50 bg-emerald-500/[0.06]'
-                : 'border-primary/25 bg-primary/[0.03]'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest text-foreground">
-                  {passAroundMode
-                    ? '👋 Student Self-Entry — Type Your Name & Parent Phone'
-                    : 'Quick Add Student to Live Class List'}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Full name appears on results &amp; report cards. Parent phone is{' '}
-                  <strong className="text-foreground">optional</strong> (especially for Basic classes) — parents verify &amp; complete extra details when checking results.
-                </p>
-              </div>
-              {passAroundMode && passAroundAddedCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-xs font-black text-white">
-                  <CheckCircleIcon className="w-3.5 h-3.5" />
-                  {passAroundAddedCount} added
+              </label>
+              <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 py-2 text-sm font-semibold text-foreground">
+                A parent number must be given
+                <input type="checkbox" checked={requirePhone} onChange={(e) => setRequirePhone(e.target.checked)} className="h-6 w-6 shrink-0 accent-emerald-700" />
+              </label>
+              <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 py-2 text-sm font-semibold text-foreground">
+                <span>I check the names before they are saved
+                  <span className="block font-normal text-muted-foreground">{instantAccountMode ? 'Off: a new learner sees their login at once.' : 'On: the names wait here for you.'}</span>
                 </span>
-              )}
+                <input type="checkbox" checked={!instantAccountMode} onChange={(e) => setInstantAccountMode(!e.target.checked)} className="h-6 w-6 shrink-0 accent-emerald-700" />
+              </label>
             </div>
-
-            {lastAddedName && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
-                <span>
-                  ✓ <strong>{lastAddedName}</strong> saved to {className}!{' '}
-                  {passAroundMode ? 'Hand the device to the next classmate.' : 'Ready for the next student.'}
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className={`relative ${lockGrade ? 'sm:col-span-5' : 'sm:col-span-4'}`}>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Student Full Name *
-                  </label>
-                  {selectedCandidate && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
-                      <ShieldCheckIcon className="w-3 h-3" />
-                      {selectedCandidate.parent_verified ? 'Already Verified ✓' : 'In System ✓'}
-                    </span>
-                  )}
-                </div>
-                <input
-                  ref={nameInputRef}
-                  type="text"
-                  required
-                  autoComplete="off"
-                  value={fullName}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 160)}
-                  onChange={(e) => {
-                    setFullName(e.target.value);
-                    setSelectedCandidate(null);
-                    setShowSuggestions(true);
-                  }}
-                  placeholder="Start typing name — existing students auto-suggest…"
-                  className="w-full min-h-11 rounded-xl border border-border bg-background px-3.5 py-2 text-sm font-bold text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-
-                {/* Smart Instant Suggestions & Auto-Fill Dropdown */}
-                {showSuggestions && liveSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-primary/35 bg-card shadow-xl overflow-hidden divide-y divide-border">
-                    <div className="px-3 py-1.5 bg-primary/5 text-[9px] font-black uppercase tracking-widest text-primary">
-                      Already in system — tap to auto-fill &amp; skip re-verification
-                    </div>
-                    {liveSuggestions.map((cand) => (
-                      <button
-                        key={cand.id}
-                        type="button"
-                        onMouseDown={(ev) => {
-                          ev.preventDefault();
-                          handleSelectCandidate(cand);
-                        }}
-                        className="w-full px-3 py-2 text-left hover:bg-muted/60 flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-foreground truncate">{cand.full_name}</p>
-                          <p className="text-[10px] text-muted-foreground truncate">
-                            {cand.in_this_class
-                              ? 'Already in this class'
-                              : cand.is_active
-                              ? cand.section_class || 'Existing student'
-                              : 'Previously archived (returning)'}
-                            {cand.grade ? ` · ${cand.grade}` : ''}
-                            {cand.parent_phone ? ` · ${cand.parent_phone}` : ''}
-                          </p>
-                        </div>
-                        {cand.parent_verified ? (
-                          <span className="shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
-                            Verified ✓
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">
-                            Auto-fill
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {!lockGrade && (
-                <div className="sm:col-span-3">
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-                    Grade / Class *
-                  </label>
-                  <select
-                    aria-label="Student grade"
-                    value={selectedGrade}
-                    onChange={(e) => setSelectedGrade(e.target.value)}
-                    className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    {SINGLE_GRADES.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className={lockGrade ? 'sm:col-span-4' : 'sm:col-span-3'}>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-                  Parent WhatsApp Number{requirePhone ? ' *' : ''}
-                </label>
-                <input
-                  type="tel"
-                  required={requirePhone}
-                  value={parentPhone}
-                  onChange={(e) => setParentPhone(e.target.value)}
-                  placeholder="0801 234 5678"
-                  className="w-full min-h-11 rounded-xl border border-border bg-background px-3.5 py-2 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-
-              <div className={lockGrade ? 'sm:col-span-3 flex items-end' : 'sm:col-span-2 flex items-end'}>
-                <button
-                  type="submit"
-                  disabled={submitting || fullName.trim().length < 2}
-                  className="w-full min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-45 px-4 py-2 text-xs font-black uppercase tracking-wider text-primary-foreground shadow-sm transition-colors"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  Add &amp; Next
-                </button>
-              </div>
-            </div>
-            </form>
+            <button type="button" onClick={enterPassAroundMode} className="mt-3 min-h-12 w-full rounded-xl bg-emerald-700 px-5 text-base font-bold text-white hover:bg-emerald-800 sm:w-auto">Start</button>
+            {checkedInLog.length > 0 && <p className="mt-2 text-sm text-muted-foreground">{checkedInLog.length} signed in on this phone so far.</p>}
+          </section>
 
           {/* Teacher / Admin Post-Entry Smart Verification Queue (zero-lag collection → 1-click verify & save) */}
           {!passAroundMode && pendingQueue.length > 0 && (
-            <div className="rounded-2xl border-2 border-primary/40 bg-primary/[0.04] p-4 space-y-3">
+            <div className="space-y-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-primary">
-                    Teacher / Admin Verification Queue ({pendingQueue.length} ready)
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <h2 className="text-base font-bold text-foreground">{pendingQueue.length} {pendingQueue.length === 1 ? 'name' : 'names'} to check</h2>
+                  <p className="mt-0.5 text-sm text-foreground">
                     Check the names, then save.{' '}
                     {queueSync === 'device' ? 'Kept on this phone only for now. It will be backed up when the internet returns.' : queueSync === 'saved' ? 'Backed up, and visible on your other devices.' : 'Backing up…'}
                   </p>
@@ -2712,35 +1734,35 @@ export function ClassIntakeAndSessionPanel({
                     <button
                       type="button"
                       onClick={acceptAllSmartMatches}
-                      className="min-h-10 px-3 py-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+                      className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground"
                     >
-                      Auto-Link All Matches
+                      Use the names we already have
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => {
-                      if (confirm(`Clear all ${pendingQueue.length} unsaved entries from the queue?`)) {
+                      if (confirm(`Remove all ${pendingQueue.length} names? They have not been saved.`)) {
                         setPendingQueue([]);
                       }
                     }}
-                    className="min-h-10 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-bold text-muted-foreground hover:text-foreground"
+                    className="min-h-11 rounded-xl px-3 text-sm font-semibold text-muted-foreground hover:text-foreground"
                   >
-                    Clear
+                    Remove all
                   </button>
                   <button
                     type="button"
                     disabled={committingBatch}
                     onClick={() => void handleCommitVerifiedQueue()}
-                    className="min-h-10 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
                     <CheckCircleIcon className="w-4 h-4" />
-                    {committingBatch ? 'Verifying & Saving…' : `Verify & Save All (${pendingQueue.length})`}
+                    {committingBatch ? 'Saving…' : `Save ${pendingQueue.length === 1 ? 'this name' : `all ${pendingQueue.length}`}`}
                   </button>
                 </div>
               </div>
 
-              <div className="max-h-96 overflow-y-auto space-y-2.5 pr-0.5">
+              <div className="space-y-2.5">
                 {pendingQueue.map((entry, i) => {
                   const bestMatch = !entry.matched_student_id && !entry.is_new
                     ? rankLearners(entry.full_name, directory, { phone: entry.parent_phone, limit: 1, lookalikes: true })[0]
@@ -2762,12 +1784,12 @@ export function ClassIntakeAndSessionPanel({
                               prev.map((row) => (row.localId === entry.localId ? { ...row, full_name: val } : row)),
                             );
                           }}
-                          className="flex-1 min-w-0 h-10 rounded-lg border border-border bg-background px-3 text-sm font-bold text-foreground focus:outline-none focus:border-primary"
+                          className="flex-1 min-w-0 h-11 rounded-lg border border-border bg-background px-3 text-base sm:text-sm font-bold text-foreground focus:outline-none focus:border-primary"
                         />
                         {entry.matched_student_id ? (
                           <button
                             type="button"
-                            title="Matched to existing student — click to treat as brand new instead"
+                            title="Press if this is a different learner"
                             onClick={() =>
                               setPendingQueue((prev) =>
                                 prev.map((row) =>
@@ -2777,12 +1799,12 @@ export function ClassIntakeAndSessionPanel({
                                 ),
                               )
                             }
-                            className="shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:text-emerald-300"
+                            className="min-h-11 shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300"
                           >
-                            {entry.matched_verified ? 'Verified ✓' : 'Existing ✓'}
+                            We have them ✓
                           </button>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-black uppercase text-muted-foreground">
+                          <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-muted-foreground">
                             New
                           </span>
                         )}
@@ -2792,7 +1814,7 @@ export function ClassIntakeAndSessionPanel({
                           onClick={() =>
                             setPendingQueue((prev) => prev.filter((row) => row.localId !== entry.localId))
                           }
-                          className="shrink-0 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-rose-600 hover:border-rose-500/40"
+                          className="shrink-0 inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-rose-600 hover:border-rose-500/40"
                         >
                           <XMarkIcon className="w-4 h-4" />
                         </button>
@@ -2808,7 +1830,7 @@ export function ClassIntakeAndSessionPanel({
                               prev.map((row) => (row.localId === entry.localId ? { ...row, grade: val } : row)),
                             );
                           }}
-                          className="w-full h-10 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground"
+                          className="h-11 w-full rounded-lg border border-border bg-background px-3 text-base font-semibold text-foreground sm:text-sm"
                         >
                           {SINGLE_GRADES.map((g) => (
                             <option key={g} value={g}>{g}</option>
@@ -2824,21 +1846,21 @@ export function ClassIntakeAndSessionPanel({
                               prev.map((row) => (row.localId === entry.localId ? { ...row, parent_phone: val } : row)),
                             );
                           }}
-                          placeholder="Parent WhatsApp (e.g. 0801 234 5678)"
-                          className="w-full h-10 rounded-lg border border-border bg-background px-3 text-xs font-mono text-foreground"
+                          placeholder="Parent number"
+                          className="h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground sm:text-sm"
                         />
                       </div>
 
                       {/* Smart Duplicate / Existing-Student Suggestion */}
                       {smartSuggestion && (
-                        <div className="sm:ml-8 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px]">
+                        <div className="sm:ml-8 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-sm">
                           <span className="text-amber-950 dark:text-amber-200 font-semibold">
-                            Match found: <strong>{smartSuggestion.full_name}</strong> ({smartSuggestion.grade || smartSuggestion.section_class || 'In school'})
+                            Is this <strong>{smartSuggestion.full_name}</strong> ({smartSuggestion.grade || smartSuggestion.section_class || 'in this school'})?
                             {bestMatch ? ` · ${bestMatch.reason}` : ''}
                           </span>
-                          <button type="button" className="min-h-9 px-2 text-xs font-bold text-foreground"
+                          <button type="button" className="min-h-11 px-3 text-sm font-bold text-foreground"
                             onClick={() => setPendingQueue((prev) => prev.map((row) => (row.localId === entry.localId ? { ...row, is_new: true } : row)))}>
-                            Different learner
+                            No, someone else
                           </button>
                           <button
                             type="button"
@@ -2858,9 +1880,9 @@ export function ClassIntakeAndSessionPanel({
                                 ),
                               )
                             }
-                            className="shrink-0 rounded-md bg-amber-800 hover:bg-amber-900 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white"
+                            className="min-h-11 shrink-0 rounded-xl bg-amber-800 px-4 text-sm font-bold text-white hover:bg-amber-900"
                           >
-                            Link &amp; Auto-Fill
+                            Yes
                           </button>
                         </div>
                       )}
@@ -2871,640 +1893,25 @@ export function ClassIntakeAndSessionPanel({
             </div>
           )}
 
-          {/* Teacher / Admin Live List + WhatsApp Export (hidden in Pass-Around Mode!) */}
-          {!passAroundMode && (
-            <div className="space-y-3">
-              {/* Accurate Headcount + WhatsApp / Admin Export Bar */}
-              <div className="space-y-2.5 rounded-xl border border-border bg-muted/30 p-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="rounded-lg bg-card border border-border px-3 py-2">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Active Count</p>
-                    <p className="text-lg font-black text-foreground">{students.length}</p>
-                  </div>
-                  <div className="rounded-lg bg-card border border-emerald-500/30 px-3 py-2">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">WhatsApp Ready</p>
-                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{withPhoneCount} <span className="text-[11px] font-bold text-muted-foreground">({verifiedCount} verified)</span></p>
-                  </div>
-                  <div className="rounded-lg bg-card border border-amber-500/30 px-3 py-2">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">Old Session</p>
-                    <p className="text-lg font-black text-amber-800 dark:text-amber-300">{carryoverStudents.length}</p>
-                  </div>
-                  <div className="rounded-lg bg-card border border-border px-3 py-2">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Withdrawn (Safe)</p>
-                    <p className="text-lg font-black text-muted-foreground">{formerStudents.length}</p>
-                  </div>
-                </div>
-
-                <ClassGroup classId={classId} className={className} compact />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const ok = openClassIntakeLetterheadPdf({
-                        className,
-                        schoolName,
-                        currentSession,
-                        classGradeKey: lockGrade ? selectedGrade : classGradeKey,
-                        students: filteredStudents,
-                        withdrawnCount: formerStudents.length,
-                      });
-                      if (!ok) toast.error('Allow pop-ups to open the letterhead PDF preview.');
-                    }}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-primary-foreground shadow-sm"
-                  >
-                    <PrinterIcon className="w-3.5 h-3.5" />
-                    Letterhead PDF
-                  </button>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setShowExportMenu((v) => !v)}
-                      aria-expanded={showExportMenu}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-foreground"
-                    >
-                      <CloudArrowDownIcon className="w-3.5 h-3.5" />
-                      More Exports ▾
-                    </button>
-                    {showExportMenu && (
-                      <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-30 w-56 rounded-xl border border-border bg-card shadow-xl py-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            exportIntakeCsv();
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted flex items-center gap-2"
-                        >
-                          <CloudArrowDownIcon className="w-4 h-4 text-primary" />
-                          Attendance / Admin CSV
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            void copyWhatsAppNumbers();
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted flex items-center gap-2"
-                        >
-                          <ClipboardDocumentListIcon className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                          Copy WhatsApp Numbers
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            void copyGroupWelcomeMessage();
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted flex items-center gap-2"
-                        >
-                          <PhoneIcon className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                          Copy Group Welcome Post
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            void copyResultsBroadcast();
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted flex items-center gap-2"
-                        >
-                          <CheckCircleIcon className="w-4 h-4 text-primary" />
-                          Copy Results &amp; Verify Post
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Search, Organize & Filter Controls */}
-                <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <input
-                    type="search"
-                    aria-label="Search class intake list"
-                    value={sheetSearch}
-                    onChange={(e) => setSheetSearch(e.target.value)}
-                    placeholder="Search student name or parent phone…"
-                    className="flex-1 min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground"
-                  />
-                  <select
-                    aria-label="Sort class intake list"
-                    value={sheetSort}
-                    onChange={(e) => setSheetSort(e.target.value as any)}
-                    className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground"
-                  >
-                    <option value="name">Sort: Name A–Z</option>
-                    <option value="grade">Sort: Grade</option>
-                    <option value="phone">Sort: Phone Status</option>
-                    <option value="session">Sort: Old Session First</option>
-                  </select>
-                </div>
-                {/* Multi-Grade Section Filter Chips (e.g. Basic 1 | Basic 2 | Basic 3) */}
-                {distinctSectionGrades.length > 1 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground shrink-0 pr-1">
-                      Grades:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setGradeFilter('all')}
-                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors ${
-                        gradeFilter === 'all'
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      All Grades ({students.length})
-                    </button>
-                    {distinctSectionGrades.map((g) => {
-                      const count = students.filter((s) => (canonicalGrade(s.grade) || String(s.grade || '').trim()) === g).length;
-                      return (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => setGradeFilter(g)}
-                          className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors ${
-                            gradeFilter === g
-                              ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {g} ({count})
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  {([
-                    { id: 'all', label: `All Active (${students.length})` },
-                    { id: 'missing_phone', label: `Missing Phone (${Math.max(0, students.length - withPhoneCount)})` },
-                    { id: 'pending_verify', label: `To confirm (${Math.max(0, withPhoneCount - verifiedCount)})` },
-                    { id: 'verified', label: `Confirmed (${verifiedCount})` },
-                    ...(carryoverStudents.length > 0 ? [{ id: 'old_session', label: `Old Session (${carryoverStudents.length})` }] : []),
-                  ] as Array<{ id: typeof sheetFilter; label: string }>).map((pill) => (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      onClick={() => setSheetFilter(pill.id)}
-                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors ${
-                        sheetFilter === pill.id
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Live Digital Intake List */}
-              {filteredStudents.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-                  {students.length === 0
-                    ? `No students in ${className} yet. Start adding names above — they automatically populate the live class list and WhatsApp contact sheet.`
-                    : 'No students match your current filter.'}
-                </div>
-              ) : (
-                <div className="max-h-96 overflow-y-auto rounded-xl border border-border divide-y divide-border">
-                  {filteredStudents.map((s, idx) => {
-                    const isEditing = editingPhoneId === s.id;
-                    const hasPhone = Boolean(formatWhatsAppDigits(s.parent_phone));
-                    const waHref = confirmParentHref(s, className, window.location.origin);
-                    return (
-                      <div
-                        key={s.id}
-                        className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-card hover:bg-muted/20"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="text-[11px] font-mono text-muted-foreground w-6 shrink-0">
-                            {idx + 1}.
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-bold text-foreground truncate">
-                                {s.full_name}
-                              </span>
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-black text-muted-foreground">
-                                {s.grade || classGradeKey || '—'}
-                              </span>
-                              {s.session_status === 'carryover_unconfirmed' && (
-                                <span className="rounded bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-800 dark:text-amber-300">
-                                  Old Session
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 pl-8 sm:pl-0 flex-wrap">
-                          {isEditing ? (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="tel"
-                                aria-label={`Parent phone for ${s.full_name}`}
-                                value={editingPhoneValue}
-                                onChange={(e) => setEditingPhoneValue(e.target.value)}
-                                placeholder="0801 234 5678"
-                                autoFocus
-                                className="h-8 w-36 rounded-lg border border-primary bg-background px-2 text-xs font-mono text-foreground"
-                              />
-                              <button
-                                type="button"
-                                disabled={savingPhoneId === s.id}
-                                onClick={() => void handleInlinePhoneSave(s.id)}
-                                className="h-8 px-2.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-black uppercase"
-                              >
-                                {savingPhoneId === s.id ? '…' : 'Save'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingPhoneId(null)}
-                                className="h-8 px-2 rounded-lg border border-border text-[10px] font-bold text-muted-foreground"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingPhoneId(s.id);
-                                  setEditingPhoneValue(s.parent_phone || '');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-border bg-background hover:border-primary/50 px-2.5 py-1 text-xs font-mono text-foreground transition-colors"
-                              >
-                                <PhoneIcon className="w-3 h-3 text-muted-foreground" />
-                                {s.parent_phone || 'Add phone'}
-                              </button>
-
-                              {waHref && (
-                                <a
-                                  href={waHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`Send WhatsApp message to parent of ${s.full_name}`}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white"
-                                >
-                                  WhatsApp
-                                </a>
-                              )}
-
-                              {s.parent_verified ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
-                                  <ShieldCheckIcon className="w-3 h-3" />
-                                  Confirmed
-                                </span>
-                              ) : hasPhone ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
-                                  Not confirmed yet
-                                </span>
-                              ) : (
-                                <span className="text-[10px] font-semibold text-muted-foreground">
-                                  No number yet
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: OLD VS NEW SESSION COHORT CLEANUP */}
-      {tab === 'hygiene' && (
-        <div className="p-4 sm:p-5 space-y-4">
-          <div className={`rounded-xl border p-3.5 text-xs space-y-1 ${
-            carryoverStudents.length > 0
-              ? 'border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-200'
-              : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200'
-          }`}>
-            <p className="font-black uppercase tracking-wider">
-              {carryoverStudents.length > 0
-                ? `${carryoverStudents.length} Prior-Session Student${carryoverStudents.length === 1 ? '' : 's'} Mixed Into ${className}`
-                : `✓ ${className} is 100% Clean for ${currentSession}`}
-            </p>
-            <p className="opacity-90">
-              {carryoverStudents.length > 0
-                ? isEntryClass
-                  ? `${className} is a fresh-intake entry class. Move last session's set up to the next class or archive them cleanly (all past results stay safe) so only new ${currentSession} students remain here.`
-                  : `Separate last session's students from this session's new/confirmed students: Promote them to the next class, Archive anyone who left, or Confirm returning students.`
-                : `Every student currently on this roster is confirmed for ${currentSession}. You can still select students below if you need to promote or archive anyone.`}
-            </p>
-          </div>
-
-          {/* 1-Click Clean Slate Smart Decision Wizard (zero manual ticking!) */}
-          {carryoverStudents.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              {destinationClasses.length > 0 && (
-                <button
-                  type="button"
-                  disabled={hygieneBusy !== null}
-                  onClick={() => void runCohortHygiene('promote_to_class', carryoverStudents.map((s) => s.id))}
-                  className="text-left rounded-xl border-2 border-primary/40 bg-primary/[0.06] hover:bg-primary/10 p-3.5 transition-all disabled:opacity-40 space-y-1"
-                >
-                  <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-                    {isEntryClass ? '★ Recommended · Clean Slate' : '1-Click Promote All Old Set'}
-                  </p>
-                  <p className="text-sm font-black text-foreground">
-                    Move {carryoverStudents.length} → {destinationClasses.find((c) => c.id === destClassId)?.name || 'Next Class'}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Upgrades grades &amp; switches exams to next class, leaving {className} spotless for {currentSession}.
-                  </p>
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={hygieneBusy !== null}
-                onClick={() => void runCohortHygiene('archive_old', carryoverStudents.map((s) => s.id))}
-                className="text-left rounded-xl border-2 border-rose-500/35 bg-rose-500/[0.05] hover:bg-rose-500/10 p-3.5 transition-all disabled:opacity-40 space-y-1"
-              >
-                <p className="text-[10px] font-black uppercase tracking-widest text-rose-700 dark:text-rose-400">
-                  Start 100% Clean Slate
-                </p>
-                <p className="text-sm font-black text-foreground">
-                  Archive All {carryoverStudents.length} Old-Session Students
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Clears {className} immediately. Past results stay safe &amp; you can bring anyone back.
-                </p>
-              </button>
-              <button
-                type="button"
-                disabled={hygieneBusy !== null}
-                onClick={() => void runCohortHygiene('confirm_current', carryoverStudents.map((s) => s.id))}
-                className="text-left rounded-xl border-2 border-emerald-500/35 bg-emerald-500/[0.05] hover:bg-emerald-500/10 p-3.5 transition-all disabled:opacity-40 space-y-1"
-              >
-                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-800 dark:text-emerald-300">
-                  Same Set Returning
-                </p>
-                <p className="text-sm font-black text-foreground">
-                  Confirm All {carryoverStudents.length} for {currentSession}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Keeps everyone in {className} and marks them active for this session&apos;s attendance &amp; reports.
-                </p>
-              </button>
-            </div>
-          )}
-
-          {/* Bulk Action Bar */}
-          <div className="rounded-xl border border-border bg-muted/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedHygieneIds(new Set(carryoverStudents.map((s) => s.id)))}
-                className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/20"
-              >
-                Select All Old Session ({carryoverStudents.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedHygieneIds(new Set(students.map((s) => s.id)))}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-[11px] font-bold text-foreground hover:bg-muted"
-              >
-                Select All ({students.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedHygieneIds(new Set())}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-[11px] font-bold text-muted-foreground hover:text-foreground"
-              >
-                Clear ({selectedHygieneIds.size})
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {destinationClasses.length > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <select
-                    aria-label="Destination class for promotion"
-                    value={destClassId}
-                    onChange={(e) => setDestClassId(e.target.value)}
-                    className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground max-w-[190px]"
-                  >
-                    {destinationClasses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        → {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={hygieneBusy !== null || selectedHygieneIds.size === 0}
-                    onClick={() => void runCohortHygiene('promote_to_class')}
-                    className="min-h-9 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-[11px] font-black uppercase tracking-wider"
-                  >
-                    {hygieneBusy === 'promote_to_class' ? 'Moving…' : 'Promote Selected'}
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={hygieneBusy !== null || selectedHygieneIds.size === 0}
-                onClick={() => void runCohortHygiene('confirm_current')}
-                className="min-h-9 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-[11px] font-black uppercase tracking-wider"
-              >
-                {hygieneBusy === 'confirm_current' ? 'Saving…' : `Confirm Returning (${currentSession})`}
-              </button>
-
-              <button
-                type="button"
-                disabled={hygieneBusy !== null || selectedHygieneIds.size === 0}
-                onClick={() => void runCohortHygiene('archive_old')}
-                className="min-h-9 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 disabled:opacity-40 text-white text-[11px] font-black uppercase tracking-wider"
-              >
-                {hygieneBusy === 'archive_old' ? 'Archiving…' : 'Archive Old Set'}
-              </button>
-
-              {/* Fix stale entry grades (e.g. consent-form JSS 1 stuck after moving to JSS 2) */}
-              <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="Target grade for upgrade"
-                  value={upgradeTargetGrade}
-                  onChange={(e) => setUpgradeTargetGrade(e.target.value)}
-                  className="min-h-9 rounded-lg border border-border bg-card px-2 py-1 text-xs font-bold text-foreground"
-                >
-                  {SINGLE_GRADES.map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={hygieneBusy !== null || selectedHygieneIds.size === 0}
-                  onClick={() => void runCohortHygiene('sync_grades_to_class')}
-                  className="min-h-9 px-3 py-1.5 rounded-lg border border-primary bg-primary/10 hover:bg-primary/20 disabled:opacity-40 text-primary text-[11px] font-black uppercase tracking-wider"
-                >
-                  {hygieneBusy === 'sync_grades_to_class' ? 'Upgrading…' : 'Upgrade Grade'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Split List: Prior Session vs Active Current Session */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Prior Session / Unconfirmed */}
-            <div className="rounded-xl border border-amber-500/35 overflow-hidden">
-              <div className="bg-amber-500/10 px-3.5 py-2 border-b border-amber-500/25 flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                  Prior Session / Unconfirmed ({carryoverStudents.length})
+          {issuedLogins.length > 0 && (
+            <section className="rounded-2xl border border-emerald-600/40 bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-foreground">Logins to give out ({issuedLogins.length})</h2>
+                <span className="flex gap-4">
+                  <button type="button" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary" onClick={() => void copyTextQuick(issuedLogins.map((c, i) => `${i + 1}. ${c.full_name}${c.grade ? ` (${c.grade})` : ''}: ${c.email} / ${c.password || 'password not changed'} / RC ${c.rc_code}`).join('\n'), 'the logins')}>Copy all</button>
+                  <button type="button" className="inline-flex min-h-11 items-center text-sm font-semibold text-muted-foreground" onClick={() => setIssuedLogins([])}>Clear</button>
                 </span>
               </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-border bg-card">
-                {carryoverStudents.length === 0 ? (
-                  <p className="p-4 text-xs text-muted-foreground text-center">
-                    No unconfirmed prior-session students in this class.
-                  </p>
-                ) : (
-                  carryoverStudents.map((s) => {
-                    const checked = selectedHygieneIds.has(s.id);
-                    return (
-                      <label
-                        key={s.id}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer hover:bg-muted/30"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => {
-                              setSelectedHygieneIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(s.id)) next.delete(s.id);
-                                else next.add(s.id);
-                                return next;
-                              });
-                            }}
-                            className="h-4 w-4 accent-amber-600 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-foreground truncate">{s.full_name}</p>
-                            <p className="text-[10px] text-muted-foreground">
-                              {s.grade || '—'} · Added {s.created_at ? new Date(s.created_at).toLocaleDateString() : 'earlier'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          {s.parent_phone || 'No phone'}
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Active This Session */}
-            <div className="rounded-xl border border-emerald-500/35 overflow-hidden">
-              <div className="bg-emerald-500/10 px-3.5 py-2 border-b border-emerald-500/25 flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
-                  Active This Session · {currentSession} ({currentSessionStudents.length})
-                </span>
-              </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-border bg-card">
-                {currentSessionStudents.length === 0 ? (
-                  <p className="p-4 text-xs text-muted-foreground text-center">
-                    No students confirmed for {currentSession} yet.
-                  </p>
-                ) : (
-                  currentSessionStudents.map((s) => {
-                    const checked = selectedHygieneIds.has(s.id);
-                    return (
-                      <label
-                        key={s.id}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer hover:bg-muted/30"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => {
-                              setSelectedHygieneIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(s.id)) next.delete(s.id);
-                                else next.add(s.id);
-                                return next;
-                              });
-                            }}
-                            className="h-4 w-4 accent-emerald-700 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-foreground truncate">{s.full_name}</p>
-                            <p className="text-[10px] text-muted-foreground">
-                              {s.grade || '—'} · Confirmed {currentSession}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          {s.parent_phone || 'No phone'}
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: LEARNERS WHO LEFT */}
-      {tab === 'adopt' && (
-        <div className="p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-            <p className="min-w-0 text-sm text-foreground">Learners already in the school are added in one place. Close this page and press <strong>Add learners</strong>.</p>
-            <button type="button" onClick={handleSafeClose} className="min-h-10 rounded-xl border border-border bg-background px-4 text-xs font-bold text-foreground hover:bg-muted">Close</button>
-          </div>
-          {formerStudents.length === 0 && <p className="text-sm text-muted-foreground">Nobody has left this class.</p>}
-
-          {/* Withdrawn / Safe Archive (Excluded from active counts & reports, 1-click Reinstate if they return) */}
-          {formerStudents.length > 0 && (
-            <div className="rounded-xl border border-border overflow-hidden">
-              <div className="bg-muted/50 px-3.5 py-2 border-b border-border flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-                  Learners who left ({formerStudents.length})
-                </span>
-                <span className="text-[10px] font-semibold text-muted-foreground">
-                  Their results are safe. Press Bring back if one returns.
-                </span>
-              </div>
-              <div className="max-h-56 overflow-y-auto divide-y divide-border bg-card">
-                {formerStudents.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between gap-2 px-3.5 py-2 hover:bg-muted/20"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-muted-foreground truncate">{s.full_name}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {s.grade || '—'} · {s.parent_phone || 'No phone'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={reinstatingId === s.id}
-                      onClick={() => void handleReinstateStudent(s)}
-                      className="shrink-0 inline-flex items-center rounded-lg border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 disabled:opacity-40"
-                    >
-                      {reinstatingId === s.id ? 'Bringing back…' : 'Bring back'}
-                    </button>
-                  </div>
+              <ul className="divide-y divide-border">
+                {issuedLogins.map((c) => (
+                  <li key={c.student_id} className="py-2 text-sm text-foreground">
+                    <p className="font-bold">{c.full_name}</p>
+                    <p className="break-all text-muted-foreground">{c.email} · {c.password ? <b className="text-foreground">{c.password}</b> : 'password not changed'} · {c.rc_code}</p>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+            </section>
           )}
-        </div>
-      )}
         </div>
       </div>
     </div>

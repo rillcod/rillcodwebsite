@@ -91,7 +91,7 @@ const need = <T,>(read: { data: T[] | null; error: { message: string } | null },
  */
 export async function loadAccountabilityPeople(db: any): Promise<{ people: Person[]; accounts: Map<string, AccountRow>; schools: SchoolRecord[]; classes: ClassRecord[]; stale: number }> {
   // Registers and results only mark that they changed. The saved report is brought up to date here.
-  await db.rpc('freshen_accountability_cache').catch(() => {});
+  await db.rpc('freshen_accountability_cache');
   const all = <T,>(table: string, columns: string, narrow: (query: any) => any = (query) => query) =>
     fetchAllSupabaseRows<T>((from, to) => narrow(db.from(table).select(columns)).order('id').range(from, to));
   const [saved, live, schoolRows, classRows, termRows, reportRows] = await Promise.all([
@@ -135,10 +135,9 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
     const liveSlot = liveReports.get(account.id);
     const reportsPublished = hasLiveReportQuery ? (liveSlot?.published ?? 0) : (Number(row?.reports_published) || 0);
     const reportsDraft = hasLiveReportQuery ? (liveSlot?.draft ?? 0) : (Number(row?.reports_draft) || 0);
-    const baseStanding = standings.get(account.id) ?? 'carryover_unconfirmed';
-    // If a teacher already filed a report/score for this learner in the current term, they are here this session
+    // The register is the one answer. A score written this term already puts the learner on it, so a report is never read as a second answer here.
     const effectiveGroup: Group = isLearner(account)
-      ? (baseStanding === 'carryover_unconfirmed' && (reportsPublished > 0 || reportsDraft > 0) ? 'here' : GROUP[baseStanding])
+      ? GROUP[standings.get(account.id) ?? 'carryover_unconfirmed']
       : account.is_active !== false ? 'here' : 'left';
     const person: Person = {
       ...(row ?? {

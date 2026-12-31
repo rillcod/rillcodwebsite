@@ -20,3 +20,6 @@ public/workbox-*.js
 **/__tests__
 agent-transcripts
 .cursor
+
+# Private papers. Never public.
+public/images/New folder/

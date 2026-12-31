@@ -74,12 +74,13 @@ export function WhoPaid({ schoolId = '', role, besidePapers = false, onPick, onO
   const urlTerm = asked.get('term') ?? '';
   const [school, setSchool] = useState(urlSchool);
   const [term, setTerm] = useState(urlTerm);
-  useEffect(() => {
-    if (urlSchool && urlSchool !== school) setSchool(urlSchool);
-  }, [urlSchool, school]);
-  useEffect(() => {
-    if (urlTerm && urlTerm !== term) setTerm(urlTerm);
-  }, [urlTerm, term]);
+  // The address leads only when it changes. After that, what is chosen on the page stays.
+  const [address, setAddress] = useState({ urlSchool, urlTerm });
+  if (address.urlSchool !== urlSchool || address.urlTerm !== urlTerm) {
+    setAddress({ urlSchool, urlTerm });
+    if (urlSchool && address.urlSchool !== urlSchool) setSchool(urlSchool);
+    if (urlTerm && address.urlTerm !== urlTerm) setTerm(urlTerm);
+  }
   const [schools, setSchools] = useState<Array<{ id: string; name: string }>>([]);
   const [data, setData] = useState<WhoPaidData | null>(null);
   const [busy, setBusy] = useState(true);

@@ -286,6 +286,12 @@ export async function findOrCreateStudentPortal(
     return { ok: false, status: 500, error: upsertErr.message || 'Could not set up student profile' };
   }
 
+  // A new account in a class is on that class's register from the first minute, whichever page made it.
+  if (classId) {
+    const { error: registerError } = await admin.rpc('learner_is_here', { p_learner: studentId });
+    if (registerError) console.error('[provision] register', studentId, registerError.message);
+  }
+
   await maybeArchive(password);
 
   return {

@@ -6,7 +6,7 @@ import { ClassGroup } from '@/components/parents/ClassGroup';
 import { ChevronDownIcon } from '@/lib/icons';
 import { confirmParentHref, parentState, splitByParent, type ParentRow } from '@/lib/parents/class-parents';
 
-const BUTTON = 'inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl px-3 text-xs font-bold disabled:opacity-50';
+const BUTTON = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl px-3 text-sm font-bold disabled:opacity-50';
 
 /** The one place in a class for parents: who is confirmed, who to ask, and which learners share a parent. */
 export function ClassParents({ classId, className, students, canChange, startOpen = false, onRefresh }: {
@@ -77,15 +77,15 @@ export function ClassParents({ classId, className, students, canChange, startOpe
     `${groups.confirmed.length} confirmed`,
     groups.waiting.length > 0 && `${groups.waiting.length} to confirm`,
     groups.missing.length > 0 && `${groups.missing.length} with no number`,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(', ');
 
   return (
-    <section ref={boxRef} aria-label="Parents" className="scroll-mt-24 border-b border-border px-4 py-3 sm:px-5">
-      <ClassGroup classId={classId} className={className} />
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-10 w-full items-center justify-between gap-3 text-left">
+    <section ref={boxRef} aria-label="Parents" className="scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="px-3 py-2 sm:px-4">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-foreground">Parents</span>
-          <span className="block text-xs text-muted-foreground">{counts}</span>
+          <span className="block text-base font-bold text-foreground">Parents</span>
+          <span className="block text-sm text-muted-foreground">{counts}</span>
         </span>
         <ChevronDownIcon className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -176,6 +176,8 @@ export function ClassParents({ classId, className, students, canChange, startOpe
           })}
         </ul>
       )}
+      </div>
+      <ClassGroup classId={classId} className={className} />
     </section>
   );
 }

@@ -61,6 +61,11 @@ export function gradeThatFits(current: string | null | undefined, band: Canonica
 const EMAIL = /[^\s,<]+@[^\s,>]+\.[^\s,>]+/;
 const GRADE = /(?:\s*[-–—|,(]\s*|\s+)((?:jss|sss|ss|js|basic|primary|pry|grade|kg|nursery|year)\s*\d+(?:\s*[a-d])?)\)?\s*$/i;
 
+/** A Nigerian mobile number, however it is spaced: 08031234567, 0803 123 4567, +234 803 123 4567. */
+const PHONE = /(?<!\w)\(?(?:(?:\+?234|0)[\s-]?)?[789]\d(?:[\s-]?\d){8}\)?(?![\w@])/g;
+
+const withoutPhones = (line: string) => line.replace(PHONE, ',').replace(/\s*[-–—|:]\s*,/g, ',');
+
 /** The words between a name and its class: "Ada Obi in class JSS 2". */
 const IN_CLASS = /[\s,(]+(?:in\s+class|in|class)\s+(?=(?:j\.?s|s\.?s|basic|primary|pry|grade|kg|nursery|year)[\s.a-z]*\d*)/i;
 
@@ -70,7 +75,8 @@ export function splitTypedNames(text: string): string[] {
   const seen = new Set<string>();
   let heading = '';
   let headingGrade: string | null = null;
-  for (const line of text.split(/[\n;]+/)) {
+  for (const typed of text.split(/[\n;]+/)) {
+    const line = withoutPhones(typed);
     const title = readGradeHeading(line, headingGrade);
     if (title) {
       headingGrade = title.grade;
@@ -109,7 +115,22 @@ export function splitTypedNames(text: string): string[] {
 
 /** A pasted table or a paragraph, rather than one name on each line. */
 export function looksUntidy(text: string): boolean {
-  return text.split('\n').some((line) => /\t|\d{7,}/.test(line) || line.split(',').some((part) => part.trim().split(/\s+/).length > 6));
+  return text.split('\n').map((line) => (line.includes('\t') ? line : withoutPhones(line))).some((line) => /\t|\d{7,}/.test(line) || line.split(',').some((part) => part.trim().split(/\s+/).length > 6));
+}
+
+const nameKey = (name: string) => name.toLowerCase().split(/[^\p{L}\p{N}'-]+/u).filter(Boolean).sort().join(' ');
+
+/** Parent numbers written beside names in a list. Two different numbers for one name are left out, not guessed. */
+export function phonesInList(text: string): (name: string) => string | null {
+  const found = new Map<string, string | null>();
+  for (const line of text.split(/[\n;]+/)) {
+    const phones = [...new Set((line.match(PHONE) ?? []).map((p) => p.replace(/\D/g, '').slice(-10)))];
+    const names = phones.length ? splitTypedNames(line.replace(/\t/g, ', ')) : [];
+    if (phones.length !== 1 || names.length !== 1) continue;
+    const key = nameKey(readTypedLine(names[0]).name), phone = `0${phones[0]}`;
+    found.set(key, found.has(key) && found.get(key) !== phone ? null : phone);
+  }
+  return (name) => found.get(nameKey(name)) ?? null;
 }
 
 export function readTypedLine(line: string): { name: string; grade: string | null } {

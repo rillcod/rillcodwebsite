@@ -65,6 +65,7 @@ function buildCredentialsHtml(input: {
         <td class="mono">${esc(s.email || '—')}</td>
         <td class="mono pw">${esc(s.temp_password || 'Not archived — tap Generate')}</td>
         ${rcCell}
+        <td></td>
       </tr>`;
     })
     .join('');
@@ -183,6 +184,7 @@ function buildCredentialsHtml(input: {
         <th>Username (Email)</th>
         <th>Password</th>
         ${includeRc ? '<th>RC Login Code</th>' : ''}
+        <th style="width:90px">Signed</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>

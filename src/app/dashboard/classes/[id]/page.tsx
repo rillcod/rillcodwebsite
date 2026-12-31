@@ -14,8 +14,7 @@ import {
   ClipboardDocumentCheckIcon, PlusIcon, ExclamationTriangleIcon,
   ChevronDownIcon, ArrowPathIcon, TrashIcon, ChartBarIcon,
   ClipboardDocumentListIcon,
-  CloudArrowDownIcon,
-  PencilSquareIcon as PencilSquareIconOutline, CheckIcon as CheckIconOutline,
+  PencilSquareIcon as PencilSquareIconOutline, 
   CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon, CameraIcon
 } from '@/lib/icons';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
@@ -42,7 +41,7 @@ import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
 import { ClassParents } from '@/components/classes/ClassParents';
-import { ReturningLearners } from '@/components/classes/ReturningLearners';
+import { ClassCheck, type Checked } from '@/components/classes/ClassCheck';
 import { askIfStillHere, sayNames } from '@/lib/classes/returning-words';
 import { ClassMissingDetails } from '@/components/classes/ClassMissingDetails';
 import type { CarryOver } from '@/components/classes/AddLearners';
@@ -187,8 +186,6 @@ export default function ClassDetailPage() {
   const [credSheetBusy, setCredSheetBusy] = useState(false);
   const [credSheetNotice, setCredSheetNotice] = useState<string | null>(null);
   const [credIncludeRc, setCredIncludeRc] = useState(false);
-  const [confirmKeepIds, setConfirmKeepIds] = useState<Set<string>>(new Set());
-  const [confirmGrades, setConfirmGrades] = useState<Record<string, string>>({});
   const [lastSavedGradeSnapshot, setLastSavedGradeSnapshot] = useState<Array<{ studentId: string; grade: string }> | null>(null);
   const [lastClearedReturningIds, setLastClearedReturningIds] = useState<string[]>([]);
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
@@ -727,45 +724,7 @@ export default function ClassDetailPage() {
     }
   };
 
-  const nextStepGradeLabel = (currentGrade?: string | null): string => {
-    const canon = canonicalGrade(currentGrade) ?? (currentGrade || '').trim();
-    if (!canon) return defaultEntryGradeForClass();
-    const idx = (SINGLE_GRADES as readonly string[]).indexOf(canon);
-    if (idx >= 0 && idx < SINGLE_GRADES.length - 1) return SINGLE_GRADES[idx + 1];
-    return canon;
-  };
-
-  const prevStepGradeLabel = (currentGrade?: string | null): string => {
-    const canon = canonicalGrade(currentGrade) ?? (currentGrade || '').trim();
-    if (!canon) return defaultEntryGradeForClass();
-    const idx = (SINGLE_GRADES as readonly string[]).indexOf(canon);
-    if (idx > 0) return SINGLE_GRADES[idx - 1];
-    return canon;
-  };
-
-  const defaultEntryGradeForClass = (): string => {
-    if (cls?.qa_grade_key && (SINGLE_GRADES as readonly string[]).includes(cls.qa_grade_key)) {
-      return cls.qa_grade_key;
-    }
-    const band = parseBandLabel(cls?.name?.split('·').pop()?.trim());
-    if (band) return `${band.lvl} ${band.low}`;
-    return '';
-  };
-
-  const buildInitialConfirmGrades = (active: any[]): Record<string, string> => {
-    const nextMap: Record<string, string> = {};
-    const fallback = defaultEntryGradeForClass();
-    for (const s of active) {
-      const canon = canonicalGrade(s.grade);
-      nextMap[s.id] = canon || (s.grade || '').trim() || fallback;
-    }
-    return nextMap;
-  };
-
   const openSessionConfirm = () => {
-    const active = currentTermStudents;
-    setConfirmKeepIds(new Set(active.map((s: any) => s.id)));
-    setConfirmGrades(buildInitialConfirmGrades(active));
     setSessionConfirmNotice(null);
     setShowSessionConfirm(true);
     setShowCredSheet(false);
@@ -918,92 +877,30 @@ export default function ClassDetailPage() {
     }
   };
 
-  const promoteAllConfirmGrades = () => {
-    const hasUnconfirmed = currentTermStudents.some((s: any) => s.session_status !== 'confirmed_current');
-    setConfirmGrades((prev) => {
-      const next = { ...prev };
-      for (const s of currentTermStudents) {
-        if (!confirmKeepIds.has(s.id)) continue;
-        // Avoid double-promoting students who are already confirmed in the current session
-        if (hasUnconfirmed && (s as any).session_status === 'confirmed_current') continue;
-        const cur = next[s.id] || canonicalGrade(s.grade) || s.grade || '';
-        const stepped = nextStepGradeLabel(cur);
-        if (stepped) next[s.id] = stepped;
-      }
-      return next;
-    });
-  };
-
-  const demoteAllConfirmGrades = () => {
-    setConfirmGrades((prev) => {
-      const next = { ...prev };
-      for (const s of currentTermStudents) {
-        if (!confirmKeepIds.has(s.id)) continue;
-        const cur = next[s.id] || canonicalGrade(s.grade) || s.grade || '';
-        const stepped = prevStepGradeLabel(cur);
-        if (stepped) next[s.id] = stepped;
-      }
-      return next;
-    });
-  };
-
-  const revertConfirmGrades = () => {
-    setConfirmKeepIds(new Set(currentTermStudents.map((s: any) => s.id)));
-    setConfirmGrades(buildInitialConfirmGrades(currentTermStudents));
-  };
-
-  const undoLastSessionConfirmSave = async () => {
-    if (!id || !lastSavedGradeSnapshot || lastSavedGradeSnapshot.length === 0) return;
-    setSavingSessionConfirm(true);
-    try {
-      const res = await fetch(`/api/classes/${id}/enroll`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates: lastSavedGradeSnapshot }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not revert saved grades');
-      const restoredMap: Record<string, string> = {};
-      for (const item of lastSavedGradeSnapshot) restoredMap[item.studentId] = item.grade;
-      setConfirmGrades((prev) => ({ ...prev, ...restoredMap }));
-      setLastSavedGradeSnapshot(null);
-      setSessionConfirmNotice({
-        summary: `Reverted ${lastSavedGradeSnapshot.length} student grade${lastSavedGradeSnapshot.length === 1 ? '' : 's'} back to previous values.`,
-        added: [],
-        errors: [],
-      });
-      await fetchData();
-    } catch (e: any) {
-      alert(e?.message || 'Could not revert saved grades');
-    } finally {
-      setSavingSessionConfirm(false);
-    }
-  };
-
   /** The whole class answered at once: who is here this session, and who left. */
-  const saveReturning = async (hereIds: string[], leftIds: string[]) => {
+  const saveCheck = async (here: Checked[], leftIds: string[]) => {
     if (!id || savingSessionConfirm) return;
-    const fallbackGrade = defaultEntryGradeForClass() || '';
-    const targets = currentTermStudents.filter((s: any) => hereIds.includes(s.id));
-    const updates = targets.map((s: any) => ({ studentId: s.id as string, grade: (canonicalGrade(s.grade) || s.grade || '').trim() || fallbackGrade }));
-    const without = targets.filter((_: any, i: number) => !updates[i].grade);
-    if (without.length > 0) {
-      alert(`Choose the grade for ${sayNames(without.map((s: any) => s.full_name))} first.`);
-      return;
-    }
+    const updates = here.map((one) => ({ studentId: one.id, grade: one.grade }));
+    const hereIds = here.map((one) => one.id), gradeNow = new Map(here.map((one) => [one.id, one.grade]));
+    const oldGrades = currentTermStudents.flatMap((s: any) => {
+      const was = (canonicalGrade(s.grade) || s.grade || '').trim();
+      return was && gradeNow.has(s.id) && gradeNow.get(s.id) !== was ? [{ studentId: s.id as string, grade: was }] : [];
+    });
     setSavingSessionConfirm(true);
     setSessionConfirmNotice(null);
     try {
       const res = await fetch(`/api/classes/${id}/enroll`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates, withdrawStudentIds: leftIds, defaultGrade: fallbackGrade || undefined }),
+        body: JSON.stringify({ updates, withdrawStudentIds: leftIds }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'The class was not saved. Please try again.');
       const gone = new Set(leftIds);
       const leaving = currentTermStudents.filter((s: any) => gone.has(s.id));
       setLastClearedReturningIds(leftIds);
+      setLastSavedGradeSnapshot(oldGrades.length ? oldGrades : null);
+      setShowSessionConfirm(false);
       setSessionConfirmNotice({
         summary: [
           hereIds.length ? `${hereIds.length} ${hereIds.length === 1 ? 'learner is' : 'learners are'} here for ${currentSessionLabel}.` : '',
@@ -1013,7 +910,7 @@ export default function ClassDetailPage() {
         added: [],
         errors: [],
       });
-      setEnrollments((prev) => prev.filter((s: any) => !gone.has(s.id)).map((s: any) => (hereIds.includes(s.id) ? { ...s, session_status: 'confirmed_current' } : s)));
+      setEnrollments((prev) => prev.filter((s: any) => !gone.has(s.id)).map((s: any) => (hereIds.includes(s.id) ? { ...s, grade: gradeNow.get(s.id) ?? s.grade, session_status: 'confirmed_current' } : s)));
       setFormerEnrollments((prev) => [...leaving.map((s: any) => ({ ...s, roster_status: 'withdrawn' })), ...prev.filter((s: any) => !gone.has(s.id))]);
       setRosterFilter('current_session');
       void refreshRosterSilently();
@@ -1024,10 +921,6 @@ export default function ClassDetailPage() {
     }
   };
 
-  /**
-   * 1-tap "Start Afresh": remove all unconfirmed carryover students from this
-   * class roster (their historical reports & records stay untouched).
-   */
   // Lightweight background roster refresh (no full-page reload or input blocking)
   const closeAdd = () => {
     const { logins, changed } = addCarry.current;
@@ -1065,127 +958,32 @@ export default function ClassDetailPage() {
     } catch { /* non-blocking background sync */ }
   };
 
-  const clearReturningStudentsAfresh = async (mode: 'unconfirmed_only' | 'all' = 'unconfirmed_only', only?: string) => {
-    if (!id || savingSessionConfirm) return;
-    const unconfirmedTargets = currentTermStudents.filter(
-      (s: any) => s.session_status === 'carryover_unconfirmed',
-    );
-    const targets = only
-      ? unconfirmedTargets.filter((s: any) => s.id === only)
-      : mode === 'all' || unconfirmedTargets.length === 0
-        ? currentTermStudents
-        : unconfirmedTargets;
-    if (targets.length === 0) return;
-    // One learner answered for by name can be undone at once, so no second question is asked.
-    const here = targets.filter((s: any) => s.session_status === 'confirmed_current').length;
-    const confirmed = Boolean(only) || window.confirm(
-      (here ? `Careful: ${here === 1 ? '1 of them is' : `${here} of them are`} in this class this school year.\n\n` : '') +
-      `Take ${targets.length === 1 ? 'this learner' : `these ${targets.length} learners`} out of ${cls?.name || 'this class'}?\n\n${targets.map((s: any) => s.full_name).join(', ')}\n\nTheir results are kept, and you can undo this.`,
-    );
-    if (!confirmed) return;
-    setSavingSessionConfirm(true);
-    setSessionConfirmNotice(null);
-    try {
-      const res = await fetch(`/api/classes/${id}/enroll`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updates: [],
-          withdrawStudentIds: targets.map((s: any) => s.id),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not clear returning students');
-      const clearedIds = targets.map((s: any) => s.id as string).filter(Boolean);
-      const clearedSet = new Set(clearedIds);
-      setLastClearedReturningIds((before) => (only ? [...new Set([...before, ...clearedIds])] : clearedIds));
-      // Instant optimistic update — zero waiting for full page reload
-      setEnrollments((prev) => prev.filter((s: any) => !clearedSet.has(s.id)));
-      setFormerEnrollments((prev) => [
-        ...targets.map((t: any) => ({ ...t, roster_status: 'withdrawn' })),
-        ...prev.filter((p: any) => !clearedSet.has(p.id)),
-      ]);
-      setRosterFilter('current_session');
-      setSessionConfirmNotice({
-        summary: `${sayNames(targets.map((s: any) => s.full_name))} ${targets.length === 1 ? 'was' : 'were'} taken out of this class. The results are kept.`,
-        added: [],
-        errors: [],
-      });
-      void refreshRosterSilently();
-      if (!only) setTimeout(() => rosterSearchInputRef.current?.focus(), 60);
-    } catch (e: any) {
-      alert(e?.message || 'Could not take them out of the class');
-    } finally {
-      setSavingSessionConfirm(false);
-    }
-  };
-
+  /** Undoes the last save of the class list: those who were marked as gone, and the classes that were changed. */
   const undoLastClearReturning = async () => {
-    if (!id || savingSessionConfirm || lastClearedReturningIds.length === 0) return;
+    if (!id || savingSessionConfirm || (lastClearedReturningIds.length === 0 && !lastSavedGradeSnapshot)) return;
     setSavingSessionConfirm(true);
     try {
       const res = await fetch(`/api/classes/${id}/enroll`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reinstateStudentIds: lastClearedReturningIds }),
+        body: JSON.stringify({ reinstateStudentIds: lastClearedReturningIds, updates: lastSavedGradeSnapshot ?? [] }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not restore cleared students');
-      const restoredCount = lastClearedReturningIds.length;
+      const restoredCount = lastClearedReturningIds.length, gradesBack = lastSavedGradeSnapshot?.length ?? 0;
       setLastClearedReturningIds([]);
+      setLastSavedGradeSnapshot(null);
       setSessionConfirmNotice({
-        summary: `${restoredCount} learner${restoredCount === 1 ? ' is' : 's are'} back in this class.`,
+        summary: [
+          restoredCount ? `${restoredCount} learner${restoredCount === 1 ? ' is' : 's are'} back in this class.` : '',
+          gradesBack ? `${gradesBack} ${gradesBack === 1 ? 'learner has' : 'learners have'} the old class again.` : '',
+        ].filter(Boolean).join(' '),
         added: [],
         errors: [],
       });
       await refreshRosterSilently();
     } catch (e: any) {
       alert(e?.message || 'Could not restore cleared students');
-    } finally {
-      setSavingSessionConfirm(false);
-    }
-  };
-
-  const submitSessionConfirm = async () => {
-    if (!id) return;
-    const leaving = currentTermStudents.filter((s: any) => !confirmKeepIds.has(s.id));
-    const leavingHere = leaving.filter((s: any) => s.session_status === 'confirmed_current').length;
-    if (leaving.length > 0 && !window.confirm(
-      (leavingHere ? `Careful: ${leavingHere === 1 ? '1 of them is' : `${leavingHere} of them are`} in this class this school year.\n\n` : '') +
-      `Take ${leaving.length} learner${leaving.length === 1 ? '' : 's'} off this class?\n\n${leaving.map((s: any) => s.full_name).join(', ')}\n\nTheir results stay safe.`,
-    )) return;
-    setSavingSessionConfirm(true);
-    setSessionConfirmNotice(null);
-    try {
-      const updates: Array<{ studentId: string; grade: string }> = [];
-      const previousSnapshot: Array<{ studentId: string; grade: string }> = [];
-      for (const s of currentTermStudents) {
-        if (!confirmKeepIds.has(s.id)) continue;
-        const targetG = (confirmGrades[s.id] || s.grade || '').trim();
-        const prevG = (canonicalGrade(s.grade) || s.grade || '').trim();
-        if (!targetG) continue;
-        updates.push({ studentId: s.id, grade: targetG });
-        if (prevG && prevG !== targetG) previousSnapshot.push({ studentId: s.id, grade: prevG });
-      }
-      const res = await fetch(`/api/classes/${id}/enroll`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates, withdrawStudentIds: leaving.map((s: any) => s.id) }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not save the class list');
-      if (previousSnapshot.length > 0) setLastSavedGradeSnapshot(previousSnapshot);
-      const parts: string[] = [];
-      if (json.updatedCount) parts.push(`${json.updatedCount} in the class`);
-      if (json.withdrawnCount) parts.push(`${json.withdrawnCount} taken off`);
-      setSessionConfirmNotice({ summary: parts.length ? `Saved: ${parts.join(', ')}.` : 'Nothing needed changing.', added: [], errors: [] });
-      const resetCreds = Array.isArray(json.resetCredentials) ? json.resetCredentials : [];
-      if (resetCreds.length > 0) {
-        setIssuedCredentials((prev) => [...resetCreds, ...prev.filter((p) => !resetCreds.some((r: any) => r.studentId === p.studentId))]);
-      }
-      await refreshRosterSilently();
-    } catch (e: any) {
-      alert(e.message || 'Could not update roster');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -1536,203 +1334,6 @@ export default function ClassDetailPage() {
     }
   };
 
-  const handleExportLogins = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-
-    const issuedDate = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-    const docRef = `RC-${cls.id?.slice(0, 8).toUpperCase()}-${Date.now().toString().slice(-6)}`;
-
-    // Deduplicate enrollments and default to confirmed current-session learners
-    const exportSource = confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
-    const uniqueEnrollments = Array.from(new Map(exportSource.map((e: any) => [e.portal_user_id || e.id, e])).values());
-
-    const enrRows = uniqueEnrollments.map((enr: any, idx: number) => `
-      <tr style="page-break-inside: avoid;">
-        <td style="text-align:center; font-weight:700; color:#64748b;">${idx + 1}</td>
-        <td>
-          <div style="font-weight:700; color:#1e293b; font-size:13px;">${enr.full_name || '—'}</div>
-          ${enr.section_class ? `<div style="font-size:10px; color:#94a3b8; margin-top:2px;">Section: ${enr.section_class}</div>` : ''}
-        </td>
-        <td style="font-size:12px; color:#334155;">${cls.name}</td>
-        <td style="font-size:12px; color:#334155;">${enr.email || 'N/A'}</td>
-        <td style="text-align:center;">
-          <div style="display:inline-block; width:130px; border-bottom:1.5px solid #94a3b8; margin-top:10px;">&nbsp;</div>
-        </td>
-        <td style="text-align:center;">
-          <div style="border:1px solid #e2e8f0; border-radius:4px; padding:6px 4px; font-size:10px; color:#94a3b8;">Acknowledgement</div>
-        </td>
-      </tr>
-    `).join('');
-
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <title>Student Access Register — ${cls.name} — ${issuedDate}</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4; margin: 18mm 15mm 20mm 15mm; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; font-size: 12px; line-height: 1.5; }
-
-    /* ─ Letterhead ─ */
-    .letterhead { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 12px; border-bottom: 3px solid #1e293b; margin-bottom: 16px; }
-    .brand-logo { display: flex; align-items: center; gap: 10px; }
-    .brand-logo img { height: 52px; width: auto; object-fit: contain; }
-    .brand-text .name { font-size: 20px; font-weight: 900; color: #1e293b; letter-spacing: 0.5px; text-transform: uppercase; }
-    .brand-text .tag { font-size: 8.5px; font-weight: 700; color: #64748b; letter-spacing: 2.5px; text-transform: uppercase; }
-    .partner-block { text-align: right; }
-    .partner-block .school-logo { height: 48px; width: auto; max-width: 140px; object-fit: contain; margin-bottom: 4px; display: block; margin-left: auto; }
-    .partner-block .school-name { font-size: 12px; font-weight: 800; color: #4F46E5; text-transform: uppercase; letter-spacing: 0.5px; }
-    .partner-block .school-tag { font-size: 9px; color: #94a3b8; }
-
-    /* ─ Title block ─ */
-    .doc-title-block { text-align: center; margin: 14px 0 10px; border: 1px solid #e2e8f0; padding: 10px 20px; border-radius: 6px; background: #f8fafc; }
-    .doc-title { font-size: 16px; font-weight: 900; text-transform: uppercase; letter-spacing: 1.5px; color: #0f172a; }
-    .doc-subtitle { font-size: 9.5px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
-    .doc-ref { font-size: 9px; color: #94a3b8; margin-top: 4px; }
-
-    /* ─ Metadata grid ─ */
-    .meta-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; margin: 12px 0; }
-    .meta-cell { padding: 8px 12px; border-right: 1px solid #e2e8f0; }
-    .meta-cell:last-child { border-right: none; }
-    .meta-cell .meta-label { font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
-    .meta-cell .meta-value { font-size: 12px; font-weight: 700; color: #1e293b; margin-top: 2px; }
-
-    /* ─ Instruction box ─ */
-    .instruction { font-size: 10px; color: #64748b; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 7px 12px; margin-bottom: 12px; }
-    .instruction strong { color: #92400e; }
-
-    /* ─ Table ─ */
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    thead { background: #1e293b; color: #fff; }
-    thead th { padding: 9px 10px; text-align: left; font-weight: 800; font-size: 9.5px; letter-spacing: 0.8px; text-transform: uppercase; }
-    thead th:first-child { text-align: center; width: 36px; }
-    tbody tr { border-bottom: 1px solid #f1f5f9; }
-    tbody tr:nth-child(even) { background: #f8fafc; }
-    tbody td { padding: 9px 10px; vertical-align: middle; }
-
-    /* ─ Footer ─ */
-    .doc-footer { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 12px; display: flex; justify-content: space-between; align-items: flex-end; }
-    .signature-box { text-align: center; }
-    .sig-line { display: inline-block; width: 180px; border-bottom: 1.5px solid #334155; margin-bottom: 4px; }
-    .sig-label { font-size: 9px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
-    .footer-note { font-size: 9px; color: #94a3b8; text-align: right; max-width: 300px; }
-    .footer-note strong { color: #64748b; }
-
-    /* ─ Print controls (screen only) ─ */
-    .screen-only { margin: 24px 0; text-align: center; }
-    .print-btn { padding: 12px 32px; background: #1e293b; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 14px; letter-spacing: 0.5px; }
-    .print-btn:hover { background: #334155; }
-    @media print { .screen-only { display: none; } }
-  </style>
-</head>
-<body>
-
-  <!-- LETTERHEAD -->
-  <div class="letterhead">
-    <div class="brand-logo">
-      <img src="/images/logo.png" alt="Rillcod Technologies Logo" onerror="this.style.display='none'" />
-      <div class="brand-text">
-        <div class="name">Rillcod Technologies</div>
-        <div class="tag">Future-Proof STEM Education</div>
-      </div>
-    </div>
-    <div class="partner-block">
-      ${cls.schools?.logo_url ? `<img src="${cls.schools.logo_url}" alt="${cls.schools?.name || 'School'} Logo" class="school-logo" onerror="this.style.display='none'" />` : ''}
-      <div class="school-name">${cls.schools?.name || 'Partner Institution'}</div>
-      <div class="school-tag">Affiliated Academic Partner</div>
-    </div>
-  </div>
-
-  <!-- DOCUMENT TITLE -->
-  <div class="doc-title-block">
-    <div class="doc-title">Student Access Register</div>
-    <div class="doc-subtitle">Official Portal Login Credentials — Confidential</div>
-    <div class="doc-ref">Document Ref: ${docRef} &nbsp;|&nbsp; Issued: ${issuedDate}</div>
-  </div>
-
-  <!-- METADATA GRID -->
-  <div class="meta-grid">
-    <div class="meta-cell">
-      <div class="meta-label">Class / Group</div>
-      <div class="meta-value">${cls.name}</div>
-    </div>
-    <div class="meta-cell">
-      <div class="meta-label">Programme</div>
-      <div class="meta-value">${cls.programs?.name || 'N/A'}</div>
-    </div>
-    <div class="meta-cell">
-      <div class="meta-label">Facilitator</div>
-      <div class="meta-value">${cls.portal_users?.full_name || 'N/A'}</div>
-    </div>
-    <div class="meta-cell">
-      <div class="meta-label">Total Students</div>
-      <div class="meta-value">${enrollments.length}</div>
-    </div>
-    <div class="meta-cell">
-      <div class="meta-label">Class Status</div>
-      <div class="meta-value" style="text-transform:capitalize;">${cls.status || 'Active'}</div>
-    </div>
-    <div class="meta-cell">
-      <div class="meta-label">Date Issued</div>
-      <div class="meta-value">${issuedDate}</div>
-    </div>
-  </div>
-
-  <!-- INSTRUCTION -->
-  <div class="instruction">
-    <strong>INSTRUCTIONS:</strong> Distribute this register to each student. Each student must write their assigned password in the designated field and sign the acknowledgement column upon receipt. This document is <strong>CONFIDENTIAL</strong> — do not share publicly. Passwords should be changed by students upon first login.
-  </div>
-
-  <!-- STUDENTS TABLE -->
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Student Full Name</th>
-        <th>Class / Group</th>
-        <th>Portal Email Address (Login ID)</th>
-        <th style="text-align:center; width:140px;">Assigned Password</th>
-        <th style="text-align:center; width:80px;">Signature</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${enrRows}
-    </tbody>
-  </table>
-
-  <!-- FOOTER / SIGNATURES -->
-  <div class="doc-footer">
-    <div class="signature-box">
-      <div class="sig-line">&nbsp;</div><br/>
-      <div class="sig-label">Facilitator Signature &amp; Date</div>
-    </div>
-    <div class="signature-box">
-      <div class="sig-line">&nbsp;</div><br/>
-      <div class="sig-label">School Authority / Stamp</div>
-    </div>
-    <div class="footer-note">
-      <strong>Rillcod Technologies Portal</strong><br/>
-      Powered by Rillcod Technologies — rillcod.com<br/>
-      This document is an official school record.<br/>
-      Ref: ${docRef}
-    </div>
-  </div>
-
-  <!-- PRINT BUTTON (screen only) -->
-  <div class="screen-only">
-    <button class="print-btn" onclick="window.print()">🖨 Print Official Register (A4)</button>
-  </div>
-
-</body>
-</html>`;
-
-    printWindow.document.write(html);
-    printWindow.document.close();
-    // Auto-trigger print dialog after load
-    printWindow.onload = () => { printWindow.focus(); };
-  };
 
   if (authLoading || loading) return (
     <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
@@ -2230,14 +1831,12 @@ export default function ClassDetailPage() {
                                 <span>Print a list</span>
                               </button>
                             )}
-                            <button type="button" onClick={() => { if (showCredSheet) setShowCredSheet(false); else openCredSheet(); }} className={JOB}>
-                              <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
-                              {showCredSheet ? 'Hide logins' : 'See logins'}
-                            </button>
-                            <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} className={JOB}>
-                              <PrinterIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                              ID and login cards
-                            </Link>
+                            {!viewingLockedTerm && !showSessionConfirm && toConfirm === 0 && currentTermStudents.length > 0 && (
+                              <button type="button" onClick={openSessionConfirm} className={JOB}>
+                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
+                                Check names and classes
+                              </button>
+                            )}
                             <button type="button" onClick={() => document.getElementById('class-jobs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary">
                               All other jobs
                             </button>
@@ -2263,20 +1862,17 @@ export default function ClassDetailPage() {
                       <ClassIntakeAndSessionPanel
                         classId={String(id)}
                         className={cls.name}
-                        schoolName={cls.schools?.name || cls.school_name || ''}
                         classGradeKey={cls.qa_grade_key}
                         classGradeBand={cls.qa_grade_band}
                         currentSession={currentSessionLabel}
                         students={currentTermStudents}
-                        formerStudents={inactiveTermStudents}
-                        destinationClasses={destinationClasses}
                         onClose={() => setPassAroundOpen(false)}
                         onRefresh={() => fetchData({ silent: true })}
                       />
                     )}
 
                     {rosterOpen && showCredSheet && isStaff && (
-                      <ClassCredentialsSheetCard
+                      <div id="class-logins" className="scroll-mt-20"><ClassCredentialsSheetCard
                         rows={credSheetRows}
                         loading={credSheetLoading}
                         busy={credSheetBusy}
@@ -2291,209 +1887,8 @@ export default function ClassDetailPage() {
                         onFixLegacyEmails={() => void fixOrGenerateClassCreds(false)}
                         onGenerateMissingPasswords={() => void fixOrGenerateClassCreds(true)}
                         onClose={() => setShowCredSheet(false)}
-                      />
+                      /></div>
                     )}
-
-                    {rosterOpen && showSessionConfirm && isStaff && (
-                      <div id="class-check" className="scroll-mt-20 space-y-3.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-3.5 sm:p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-bold text-foreground">
-                              Who is in this class this term?
-                            </h3>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              Untick anyone who has left. Correct a grade if it is wrong. Then save.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {currentTermStudents.length > 0 && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={promoteAllConfirmGrades}
-                                  title="Step each checked student up by +1 from their own grade (e.g. JSS 1 → JSS 2, SS 1 → SS 2)"
-                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 transition-colors"
-                                >
-                                  ⬆ Promote All (+1)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={demoteAllConfirmGrades}
-                                  title="Step each checked student down by -1 grade (e.g. JSS 2 → JSS 1)"
-                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition-colors"
-                                >
-                                  ⬇ Demote (-1)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={revertConfirmGrades}
-                                  title="Revert all unsaved grade & checkbox changes back to current saved values"
-                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-500/20 transition-colors"
-                                >
-                                  ↺ Revert
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setShowSessionConfirm(false)}
-                              className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
-                            >
-                              Close
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Existing roster confirmation rows */}
-                        {currentTermStudents.length > 0 && (
-                          <div className="max-h-72 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
-                            <div className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2 text-xs font-bold text-muted-foreground">
-                              <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 accent-emerald-700"
-                                  checked={currentTermStudents.length > 0 && currentTermStudents.every((s: any) => confirmKeepIds.has(s.id))}
-                                  onChange={(e) =>
-                                    setConfirmKeepIds(
-                                      e.target.checked ? new Set(currentTermStudents.map((s: any) => s.id)) : new Set(),
-                                    )
-                                  }
-                                />
-                                Returning ({confirmKeepIds.size}/{currentTermStudents.length})
-                              </label>
-                              <span>New Session Grade</span>
-                            </div>
-                            {currentTermStudents.map((s: any) => {
-                              const kept = confirmKeepIds.has(s.id);
-                              const chosenGrade = confirmGrades[s.id] ?? s.grade ?? '';
-                              const changed = kept && chosenGrade && s.grade && chosenGrade !== s.grade;
-                              return (
-                                <div
-                                  key={`confirm-${s.id}`}
-                                  className={`flex flex-wrap items-center gap-2.5 px-3 py-2 text-xs transition-colors ${kept ? 'bg-card' : 'bg-rose-500/5 opacity-75'
-                                    }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={kept}
-                                    onChange={(e) =>
-                                      setConfirmKeepIds((prev) => {
-                                        const next = new Set(prev);
-                                        if (e.target.checked) next.add(s.id);
-                                        else next.delete(s.id);
-                                        return next;
-                                      })
-                                    }
-                                    aria-label={`Keep ${s.full_name} in class`}
-                                    className="h-4 w-4 shrink-0 accent-emerald-700"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <p className="font-bold text-foreground truncate">{s.full_name}</p>
-                                    <p className="text-xs text-muted-foreground">
-                                      Was: {s.grade || 'No grade'}
-                                      {changed ? (
-                                        <span className="ml-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                                          → {chosenGrade}
-                                        </span>
-                                      ) : null}
-                                      {!kept && (
-                                        <span className="ml-1.5 font-bold text-rose-600 dark:text-rose-400">
-                                          · Will withdraw (history kept)
-                                        </span>
-                                      )}
-                                    </p>
-                                  </div>
-                                  {kept ? (
-                                    <select
-                                      aria-label={`Grade for ${s.full_name}`}
-                                      value={chosenGrade}
-                                      onChange={(e) =>
-                                        setConfirmGrades((prev) => ({ ...prev, [s.id]: e.target.value }))
-                                      }
-                                      className="min-h-11 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
-                                    >
-                                      <option value="">Select grade</option>
-                                      <optgroup label="Nursery">
-                                        {SINGLE_GRADES.filter((g) => g.startsWith('Nursery')).map((g) => <option key={g} value={g}>{g}</option>)}
-                                      </optgroup>
-                                      <optgroup label="Basic (Primary)">
-                                        {SINGLE_GRADES.filter((g) => g.startsWith('Basic')).map((g) => <option key={g} value={g}>{g}</option>)}
-                                      </optgroup>
-                                      <optgroup label="Junior Secondary (JSS)">
-                                        {SINGLE_GRADES.filter((g) => g.startsWith('JSS')).map((g) => <option key={g} value={g}>{g}</option>)}
-                                      </optgroup>
-                                      <optgroup label="Senior Secondary (SS)">
-                                        {SINGLE_GRADES.filter((g) => g.startsWith('SS')).map((g) => <option key={g} value={g}>{g}</option>)}
-                                      </optgroup>
-                                    </select>
-                                  ) : (
-                                    <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                                      Withdraw
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {sessionConfirmNotice && (
-                          <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs space-y-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="font-bold text-emerald-800 dark:text-emerald-200">{sessionConfirmNotice.summary}</p>
-                              {lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={savingSessionConfirm}
-                                  onClick={() => void undoLastSessionConfirmSave()}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-background px-2.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
-                                >
-                                  ↺ Undo Last Save ({lastSavedGradeSnapshot.length})
-                                </button>
-                              )}
-                            </div>
-                            {sessionConfirmNotice.errors.length > 0 && (
-                              <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                                {sessionConfirmNotice.errors.map((e) => `${e.input}: ${e.error}`).join(' · ')}
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                          <button
-                            type="button"
-                            disabled={savingSessionConfirm}
-                            onClick={() => void submitSessionConfirm()}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                          >
-                            {savingSessionConfirm ? (
-                              <><ArrowPathIcon className="h-4 w-4 animate-spin" /> Saving &amp; Syncing…</>
-                            ) : (
-                              <>
-                                <CheckCircleIcon className="h-4 w-4" />
-                                Save &amp; Confirm Roster
-                                {currentTermStudents.length - confirmKeepIds.size > 0
-                                  ? ` (${confirmKeepIds.size} keep · ${currentTermStudents.length - confirmKeepIds.size} withdraw)`
-                                  : ''}
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {rosterOpen && isStaff && !selectedHistoryTermId && cls && (
-                      <ClassParents
-                        classId={String(id)}
-                        className={cls.name}
-                        students={currentTermStudents as any[]}
-                        canChange={isStaff}
-                        startOpen={parentsOpen}
-                        onRefresh={() => fetchData({ silent: true })}
-                      />
-                    )}
-                    {rosterOpen && isStaff && !selectedHistoryTermId && cls && <ClassMissingDetails students={currentTermStudents as any[]} />}
 
                     {rosterOpen && isStaff && (
                       <IssuedCredentialsCard
@@ -2646,17 +2041,18 @@ export default function ClassDetailPage() {
                         <div className="space-y-2.5">
                           {/* What the class needs next: returning learners, a fresh start, or who can come up */}
                           {isStaff && (
-                            <ReturningLearners
-                              learners={unconfirmedReturning}
+                            <ClassCheck
+                              key={showSessionConfirm ? 'whole' : 'returning'}
+                              learners={showSessionConfirm ? currentTermStudents : unconfirmedReturning}
+                              whole={showSessionConfirm}
                               grades={classGrades}
                               lastSession={liveSessionBoundary.previousPeriodLabel}
                               busy={savingSessionConfirm}
-                              savingGradeId={savingGradeId}
-                              onGrade={(learner, grade) => void changeGrade(learner, grade)}
-                              onSave={(hereIds, leftIds) => void saveReturning(hereIds, leftIds)}
+                              onSave={(here, left) => void saveCheck(here, left)}
+                              onClose={showSessionConfirm ? () => setShowSessionConfirm(false) : undefined}
                             />
                           )}
-                          {isStaff && (lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
+                          {isStaff && !showSessionConfirm && (lastClearedReturningIds.length > 0 || Boolean(lastSavedGradeSnapshot) || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
                             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-600/40 bg-emerald-500/10 px-4 py-2">
                               <div className="min-w-0 flex-1">
                                 {sessionConfirmNotice && !showSessionConfirm ? (
@@ -2684,14 +2080,14 @@ export default function ClassDetailPage() {
                                     Add who came
                                   </button>
                                 )}
-                                {lastClearedReturningIds.length > 0 && (
+                                {(lastClearedReturningIds.length > 0 || lastSavedGradeSnapshot) && (
                                   <button
                                     type="button"
                                     disabled={savingSessionConfirm}
                                     onClick={() => void undoLastClearReturning()}
                                     className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
                                   >
-                                    Undo, bring {lastClearedReturningIds.length === 1 ? 'the learner' : `all ${lastClearedReturningIds.length}`} back
+                                    {lastClearedReturningIds.length > 0 ? `Undo, bring ${lastClearedReturningIds.length === 1 ? 'the learner' : `all ${lastClearedReturningIds.length}`} back` : 'Undo, put the old classes back'}
                                   </button>
                                 )}
                                 {sessionConfirmNotice && !showSessionConfirm && (
@@ -2708,7 +2104,7 @@ export default function ClassDetailPage() {
                             </div>
                           )}
 
-                          <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+                          {!showSessionConfirm && <><div className="flex flex-col sm:flex-row gap-2 min-w-0">
                             <div className="relative flex-1 min-w-0">
                               <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                               <input
@@ -2764,7 +2160,7 @@ export default function ClassDetailPage() {
                                 id: 'current_session',
                                 label: `In class (${currentTermStudents.length - unconfirmedCnt})`,
                               },
-                              ...(unconfirmedCnt > 0
+                              ...(unconfirmedCnt > 0 && !isStaff
                                 ? [
                                   {
                                     id: 'prior_session' as typeof rosterFilter,
@@ -2773,7 +2169,7 @@ export default function ClassDetailPage() {
                                 ]
                                 : []),
                               ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Different grade (${offBandCount})` }] : []),
-                              { id: 'active', label: `Everyone (${currentTermStudents.length})` },
+                              ...(unconfirmedCnt > 0 && !isStaff ? [{ id: 'active' as typeof rosterFilter, label: `Everyone (${currentTermStudents.length})` }] : []),
                               ...(reportIndicatorEnabled && needsReportCount > 0
                                 ? [{ id: 'needs_report' as typeof rosterFilter, label: `No report yet (${needsReportCount})` }]
                                 : []),
@@ -2804,13 +2200,13 @@ export default function ClassDetailPage() {
                                 )}
                               </div>
                             );
-                          })()}
+                          })()}</>}
                         </div>
                       );
                     })()}
                   </div>
 
-                  {!rosterOpen ? null : (
+                  {!rosterOpen || selectedHistoryTermId || showSessionConfirm || (isStaff && !rosterSearch.trim() && rosterFilter === 'current_session' && toConfirm > 0 && headCount === 0) ? null : (
                     <div className="space-y-3">
                       {visibleCurrent.length === 0 && visibleInactive.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-3">
@@ -2821,20 +2217,9 @@ export default function ClassDetailPage() {
                                   Nobody is confirmed for {currentSessionLabel} yet
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                  {askIfStillHere(unconfirmedCarryoverStudents.map((s: any) => s.full_name || 'Learner'), liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} Tap who left in the list above, then save.
+                                  {askIfStillHere(unconfirmedCarryoverStudents.map((s: any) => s.full_name || 'Learner'), liveSessionBoundary.previousPeriodLabel, currentSessionLabel).known} Their teacher will say who is still here.
                                 </p>
                               </div>
-                              {isStaff && (
-                                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setRosterFilter('prior_session')}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
-                                  >
-                                    See {unconfirmedCarryoverStudents.length === 1 ? 'this learner' : `all ${unconfirmedCarryoverStudents.length}`}
-                                  </button>
-                                </div>
-                              )}
                             </>
                           ) : !rosterSearch.trim() && rosterFilter === 'current_session' && confirmedCurrentStudents.length === 0 && unconfirmedCarryoverStudents.length === 0 ? (
                             <div className="mx-auto max-w-md space-y-2.5 py-2">
@@ -3415,7 +2800,20 @@ export default function ClassDetailPage() {
                     </div>
                   )}
 
-                  {isStaff && (
+                  {rosterOpen && isStaff && !selectedHistoryTermId && cls && (
+                    <ClassParents
+                      classId={String(id)}
+                      className={cls.name}
+                      students={currentTermStudents as any[]}
+                      canChange={isStaff}
+                      startOpen={parentsOpen}
+                      onRefresh={() => fetchData({ silent: true })}
+                    />
+                  )}
+                  {rosterOpen && isStaff && !selectedHistoryTermId && cls && <ClassMissingDetails students={currentTermStudents as any[]} />}
+
+
+                  {isStaff && !selectedHistoryTermId && (
                     <ClassPromotionPanel
                       classId={id!}
                       activeStudentCount={currentTermStudents.length}
@@ -3432,13 +2830,9 @@ export default function ClassDetailPage() {
                           <div>
                             <p className="mb-2 text-sm text-muted-foreground">The class list</p>
                             <div className="flex flex-wrap gap-2">
-                              <button type="button" onClick={() => { if (showSessionConfirm) setShowSessionConfirm(false); else { openSessionConfirm(); window.setTimeout(() => document.getElementById('class-check')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); } }} className={JOB}>
-                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
-                                {showSessionConfirm ? 'Close the class check' : 'Check names and grades'}
-                              </button>
                               <button type="button" onClick={() => setPassAroundOpen(true)} className={JOB}>
                                 <ArrowPathIcon className="h-4 w-4 shrink-0 text-primary" />
-                                Bring back or share out learners
+                                Learners sign in on this phone
                               </button>
                               <button type="button" onClick={() => setShowRegisterModal(true)} className={JOB}>
                                 <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
@@ -3448,17 +2842,11 @@ export default function ClassDetailPage() {
                                 <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
                                 Move to another class
                               </Link>
-                              {currentTermStudents.length > 0 && (
-                                <button type="button" disabled={savingSessionConfirm} onClick={() => void clearReturningStudentsAfresh(toConfirm > 0 ? 'unconfirmed_only' : 'all')} className={JOB}>
-                                  <TrashIcon className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                                  {savingSessionConfirm ? 'Clearing…' : toConfirm > 0 ? 'Take out all not confirmed' : 'Empty this class'}
-                                </button>
-                              )}
                             </div>
                           </div>
                         )}
                         <div>
-                          <p className="mb-2 text-sm text-muted-foreground">Print</p>
+                          <p className="mb-2 text-sm text-muted-foreground">Logins and printing</p>
                           <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => printBlankClassMarkSheet({
                     students: selectedHistoryTermId && termSnapshot ? termSnapshot.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
@@ -3474,10 +2862,14 @@ export default function ClassDetailPage() {
                               <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
                               Empty mark sheet
                             </button>
-                            <button type="button" onClick={handleExportLogins} className={JOB}>
-                              <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-primary" />
-                              Login sheet
+                            <button type="button" onClick={() => { openCredSheet(); window.setTimeout(() => document.getElementById('class-logins')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className={JOB}>
+                              <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
+                              Logins for the class
                             </button>
+                            <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} className={JOB}>
+                              <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                              ID and login cards
+                            </Link>
                           </div>
                         </div>
                         <div>

@@ -9,24 +9,30 @@ import { KINDS, STATE_FOR_WRITER, subjectFrom } from '@/lib/feedback/words';
 import type { FeedbackType } from '@/lib/feedback/validation';
 import { FeedbackThread, type FeedbackRow } from './FeedbackThread';
 
-const QUICK_ANSWERS: Array<{ q: string; a: string }> = [
-  {
-    q: 'How do I view or download a term report card?',
-    a: 'Open Report Cards / Results from your dashboard, select the student and term, and tap Print or Save PDF. Every published card also carries a QR code for instant verification.',
-  },
-  {
-    q: 'How do I pay fees or send a bank transfer receipt?',
-    a: 'You can pay online via card/transfer on your Fees or Invoices page, or transfer directly to Rillcod Ltd (Providus Bank · 7901178957) and upload your receipt photo for confirmation.',
-  },
-  {
-    q: 'A child is missing from a class or parent account — what do I do?',
-    a: 'Send us a short message below with the child’s full name, school, and class. Our academic office will link the record and reply right here.',
-  },
-  {
-    q: 'How fast does the Rillcod team respond?',
-    a: 'Most requests are answered within the same school day. For urgent issues during class hours, use the Call or WhatsApp buttons above.',
-  },
-];
+type Answer = { q: string; a: string };
+const bank = brandContact.bankAccount;
+const SOON: Answer = { q: 'How soon will you answer?', a: 'We answer in the order the messages came. If it cannot wait, call us or write on WhatsApp.' };
+const PAY_US = `${bank.accountName}, ${bank.bankName}, ${bank.accountNumber}`;
+/** Only what is true for the person reading. A family whose school collects the money is not told to pay us. */
+const ANSWERS: Record<string, Answer[]> = {
+  parent: [
+    { q: 'Where is my child’s result?', a: 'Choose your child, then open the report card. It shows as soon as the teacher has released it, and you can print or save it.' },
+    { q: 'How do I pay?', a: 'Open Finance Center. It says how your child’s school collects the money. If it is paid with the school fees, please pay the school, then send us the receipt number or a photo of it there.' },
+    { q: 'I cannot see my child', a: 'Write to us below with your child’s full name, school and class. We will join your child to your account.' },
+    SOON,
+  ],
+  student: [
+    { q: 'Where is my result?', a: 'Open My Report Card. It shows as soon as your teacher has released it.' },
+    { q: 'I am in the wrong class', a: 'Tell your teacher first. If it is still wrong, write to us below with your full name, school and class.' },
+    SOON,
+  ],
+  school: [
+    { q: 'Where are our learners’ results?', a: 'Open Report Cards and choose the class and the term.' },
+    { q: 'How do we pay an invoice?', a: `Open the invoice to see the amount. Pay to ${PAY_US}, then send us the receipt.` },
+    { q: 'A learner is missing or has left', a: 'Open the class and add the learner, or tell the class teacher who has left.' },
+    SOON,
+  ],
+};
 
 /** The one place a family, a learner or a school tells us something, and reads our answer. */
 export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
@@ -56,6 +62,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
   };
 
   if (open) return <div className="mx-auto max-w-2xl p-4"><FeedbackThread id={open} onBack={() => { setOpen(null); void load(); }} onChanged={() => void load()} /></div>;
+  const answers = ANSWERS[profile?.role ?? ''] ?? [SOON];
   const now = KINDS.find((k) => k.key === kind)!;
 
   return (
@@ -63,8 +70,8 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
       {/* Header + Direct Contact Cards */}
       <div className="space-y-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight">Help &amp; Support</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">Get quick answers, message the Rillcod office, or track replies in one place.</p>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">Help</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">Write to the Rillcod office and read our answers here.</p>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <a
@@ -75,12 +82,12 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
               <Phone className="h-4 w-4" />
             </span>
             <span className="min-w-0">
-              <span className="block text-xs font-black text-foreground">Call Office</span>
-              <span className="block truncate text-xs text-muted-foreground">{brandContact.phoneShort}</span>
+              <span className="block text-xs font-black text-foreground">Call us</span>
+              <span className="block text-xs text-muted-foreground">{brandContact.phoneShort}</span>
             </span>
           </a>
           <a
-            href="https://wa.me/2348116600091"
+            href={brandContact.whatsapp}
             target="_blank"
             rel="noopener noreferrer"
             className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 hover:bg-emerald-500/15 transition-colors"
@@ -89,8 +96,8 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
               <MessageSquare className="h-4 w-4" />
             </span>
             <span className="min-w-0">
-              <span className="block text-xs font-black text-emerald-950 dark:text-emerald-200">WhatsApp Us</span>
-              <span className="block truncate text-xs text-emerald-800 dark:text-emerald-300">Fast reply</span>
+              <span className="block text-xs font-black text-emerald-950 dark:text-emerald-200">WhatsApp</span>
+              <span className="block truncate text-xs text-emerald-800 dark:text-emerald-300">Write to us</span>
             </span>
           </a>
         </div>
@@ -109,7 +116,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
       ) : (
         <form className="space-y-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm" onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <div>
-            <p className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-2">1. Choose a topic</p>
+            <p className="mb-2 text-sm font-bold">What is it about?</p>
             <div role="group" aria-label="What is it about?" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {KINDS.map((k) => (
                 <button key={k.key} type="button" aria-pressed={kind === k.key} onClick={() => setKind(k.key)}
@@ -118,19 +125,19 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
             </div>
           </div>
           <label className="block text-sm font-bold">
-            <span>2. {now.ask}</span>
+            <span>{now.ask}</span>
             <textarea
               rows={4}
               maxLength={5000}
               value={message}
-              placeholder="Include the student or school name if relevant so we can help faster…"
+              placeholder="Say the child’s name and school if it is about one child"
               onChange={(event) => setMessage(event.target.value)}
               className="mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base font-normal text-foreground outline-none focus:border-primary"
             />
           </label>
           {problem && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{problem}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">{message.length}/5000</span>
+            {message.length > 4500 && <span className="text-sm text-muted-foreground">{5000 - message.length} letters left</span>}
             <button type="submit" disabled={busy || !message.trim()} className={`${MAIN_BUTTON} w-full sm:w-auto`}>{busy ? 'Sending…' : 'Send message'}</button>
           </div>
         </form>
@@ -171,7 +178,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
           <h2 className="text-sm font-black">Quick answers</h2>
         </div>
         <div className="divide-y divide-border">
-          {QUICK_ANSWERS.map((item) => (
+          {answers.map((item) => (
             <details key={item.q} className="group">
               <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-foreground hover:bg-muted/40">
                 <span>{item.q}</span>

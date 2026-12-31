@@ -64,7 +64,7 @@ export function OfficeFeedbackPanel({ embedded = false }: { embedded?: boolean }
         <div role="group" aria-label="Which messages" className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
           {TABS.map((key) => (
             <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
-              className={`min-h-10 rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${tab === key ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-foreground hover:bg-muted'}`}>
+              className={`min-h-11 rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${tab === key ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-foreground hover:bg-muted'}`}>
               {STATE_FOR_OFFICE[key]} <span className="tabular-nums opacity-80">{rows.filter((row) => inTab(row, key)).length}</span>
             </button>
           ))}
@@ -75,14 +75,14 @@ export function OfficeFeedbackPanel({ embedded = false }: { embedded?: boolean }
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search messages"
-            placeholder="Search by name, subject, or message…"
-            className="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary sm:col-span-8"
+            placeholder="Find a person or a message"
+            className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground outline-none focus:border-primary sm:col-span-8 sm:text-sm"
           />
           <select
             aria-label="Filter by topic"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground sm:col-span-4"
+            className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground sm:col-span-4"
           >
             <option value="all">All topics</option>
             {Object.entries(KIND_WORDS).map(([k, label]) => (
@@ -96,9 +96,9 @@ export function OfficeFeedbackPanel({ embedded = false }: { embedded?: boolean }
         : loading ? <p className="py-8 text-center text-sm text-muted-foreground">Loading messages…</p>
           : visible.length === 0 ? (
             <div className="rounded-2xl border border-border bg-card p-6 text-center space-y-2">
-              <p className="text-sm font-semibold text-muted-foreground">{search || typeFilter !== 'all' ? 'Nothing matches those filters.' : tab === 'active' ? 'All caught up — everybody has an answer.' : 'Nothing here yet.'}</p>
+              <p className="text-sm font-semibold text-muted-foreground">{search || typeFilter !== 'all' ? 'Nothing matches those filters.' : tab === 'active' ? 'Everybody has an answer.' : 'Nothing here yet.'}</p>
               {(search || typeFilter !== 'all') && (
-                <button type="button" onClick={() => { setSearch(''); setTypeFilter('all'); }} className="text-xs font-bold text-primary hover:underline">Clear filters</button>
+                <button type="button" onClick={() => { setSearch(''); setTypeFilter('all'); }} className="min-h-11 text-sm font-bold text-primary">Clear filters</button>
               )}
             </div>
           ) : (
@@ -111,10 +111,9 @@ export function OfficeFeedbackPanel({ embedded = false }: { embedded?: boolean }
                     <button type="button" onClick={() => (office ? office.openFeedback(row.id) : setHere(row.id))} className="w-full px-4 py-3.5 text-left text-sm text-foreground hover:bg-muted/50 transition-colors">
                       <span className="flex items-start justify-between gap-2">
                         <span className="min-w-0">
-                          <span className="block break-words font-bold text-foreground">{row.subject || row.user_name}</span>
-                          <span className="block text-xs text-muted-foreground">{row.user_name}</span>
+                          <span className="block break-words text-base font-bold text-foreground">{row.user_name}</span>
                         </span>
-                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${row.type === 'complaint' && open ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-border bg-muted text-muted-foreground'}`}>
+                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-bold ${row.type === 'complaint' && open ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-border bg-muted text-muted-foreground'}`}>
                           {KIND_WORDS[row.type] ?? row.type}
                         </span>
                       </span>

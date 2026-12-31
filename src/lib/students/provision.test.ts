@@ -44,6 +44,7 @@ function createMemoryAdmin(seed?: { portal_users?: Row[] }) {
       return true;
     });
 
+  const registered: string[][] = [];
   function from(table: string) {
     if (!db[table]) db[table] = [];
     const state: { filters: Array<{ col: string; op: string; val: any }>; payload: any; action: string } = {
@@ -114,7 +115,10 @@ function createMemoryAdmin(seed?: { portal_users?: Row[] }) {
         deleteUser: async () => ({ data: null, error: null }),
       },
     },
+    // The register line for a new learner, as the database function writes it.
+    rpc: async (name: string, args: { p_learner: string }) => { registered.push([name, args.p_learner]); return { data: true, error: null }; },
     _db: db,
+    _registered: registered,
   } as any;
 }
 
@@ -139,6 +143,7 @@ describe('findOrCreateStudentPortal', () => {
     expect(result.studentId).toBeTruthy();
     expect(result.password).toBeTruthy();
     expect(admin._db.portal_users[0].role).toBe('student');
+    expect(admin._registered).toEqual([['learner_is_here', result.studentId]]);
   });
 
   it('reuses existing student without resetting password when policy is keep', async () => {
