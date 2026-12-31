@@ -6,11 +6,12 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Award, Check, Clock, House, Laptop, Loader2, MessageCircle, School, Sparkles, UserRound } from 'lucide-react';
 import { fetchActionJson } from '@/lib/async-timeout';
 import { createClient } from '@/lib/supabase/client';
+import { FormWelcome } from '@/components/forms/FormWelcome';
 import { Agree, Choices, Field, FormPart, KeptNote, MoreQuestions, boxLook, goToFirstProblem } from '@/components/forms/FormKit';
 import { PaymentBox, type BankAccount } from '@/components/forms/PaymentBox';
 import { SchoolClassOptions } from '@/components/classes/GradeSelect';
 import { useKeptForm } from '@/hooks/useKeptForm';
-import { brandAssets, brandContact } from '@/config/brand';
+import { brandContact } from '@/config/brand';
 import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
 import { validateEmail } from '@/lib/validation';
 import { formatWhatsApp, isValidWhatsApp, suggestEmail } from '@/lib/form-helpers';
@@ -80,33 +81,9 @@ const PROMISES = [
   { icon: UserRound, title: 'They have their own account', say: 'To practise at home and keep their work.' },
 ] as const;
 
-/** Who we are, what the learner gets and what happens next. On a phone only the top of it shows, so the form comes first. */
 function Welcome({ app }: { app: boolean }) {
   const steps = ['Fill in this form', ...(app ? [] : ['Pay online or by bank transfer']), 'The login details come to your email'];
-  return (
-    <aside className="relative overflow-hidden rounded-3xl border border-white/15 bg-[linear-gradient(150deg,#07143d_0%,#0b2f86_55%,#5b1440_88%,#a3121b_115%)] p-5 text-white shadow-xl sm:p-7 lg:sticky lg:top-6 lg:p-8">
-      <div className="flex items-center gap-3">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white"><img src={brandAssets.logo} alt="" className="h-9 w-auto" /></span>
-        <p className="font-bold leading-tight">{brandContact.displayName}</p>
-      </div>
-      <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">Register a learner</h1>
-      <p className="mt-2 text-base leading-relaxed text-white/90">Coding, AI and robotics, taught by our own teachers. It takes about two minutes.</p>
-      <div className="hidden lg:block">
-        <ul className="mt-7 space-y-5">
-          {PROMISES.map(({ icon: Icon, title, say }) => (
-            <li key={title} className="flex gap-3.5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15"><Icon className="size-5" aria-hidden /></span>
-              <span><strong className="block text-[15px]">{title}</strong><span className="text-sm leading-relaxed text-white/85">{say}</span></span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-7 rounded-2xl bg-white/10 p-4">
-          <h2 className="text-[15px] font-bold">What happens next</h2>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-white/90">{steps.map((one) => <li key={one}>{one}</li>)}</ol>
-        </div>
-      </div>
-    </aside>
-  );
+  return <FormWelcome tone="learner" title="Register a learner" say="Coding, AI and robotics, taught by our own teachers. It takes about two minutes." points={PROMISES} steps={steps} />;
 }
 
 /** The third way to join. It has its own page and dates, so it opens that page. With none open, a parent can ask for the next one. */

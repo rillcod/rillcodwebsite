@@ -2,8 +2,9 @@
 
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Loader2 } from 'lucide-react';
+import { ArrowRight, Check, FileText, Laptop, Loader2, School, UsersRound } from 'lucide-react';
 import { fetchActionJson, friendlyActionError } from '@/lib/async-timeout';
+import { FormWelcome } from '@/components/forms/FormWelcome';
 import { Agree, Choices, Field, FormPart, KeptNote, MoreQuestions, boxLook, goToFirstProblem, labelLook } from '@/components/forms/FormKit';
 import Modal from '@/components/ui/Modal';
 import { useKeptForm } from '@/hooks/useKeptForm';
@@ -86,7 +87,15 @@ function RequestStatus() {
   );
 }
 
-export function SchoolRegistration() {
+const POINTS = [
+  { icon: UsersRound, title: 'Our teachers come to you', say: 'With the lessons, the learner books and an online account for each learner.' },
+  { icon: FileText, title: 'A report for every learner', say: 'Each term, for the parent and for the school.' },
+  { icon: Laptop, title: EQUIPMENT.label, say: EQUIPMENT.short },
+] as const;
+const STEPS = ['Send this form', 'We call or write to agree a day to talk', 'We sign an agreement, then classes start'];
+
+/** `inPage` when it sits lower on a page that already has its own title. */
+export function SchoolRegistration({ inPage = false }: { inPage?: boolean } = {}) {
   const isNativeApp = useIsNativeApp();
   const formRef = useRef<HTMLFormElement>(null);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -121,6 +130,7 @@ export function SchoolRegistration() {
     return p;
   }, [form]);
   const bad = attempted ? problems : {};
+  const answered = (...boxes: Array<keyof Form>) => boxes.every((box) => !problems[box]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -160,16 +170,14 @@ export function SchoolRegistration() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-2xl py-2 sm:py-6">
+    <div className="mx-auto w-full max-w-2xl py-2 lg:max-w-6xl">
       <Terms isOpen={showTerms} onClose={() => setShowTerms(false)} />
-      <header className="mb-6">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Bring Rillcod to your school</h1>
-        <p className="mt-2 text-base text-muted-foreground">Coding, robotics and AI lessons for your learners, taught at your school. Send this short form and we will contact you.</p>
-      </header>
-
-      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
+      <div className="grid items-start gap-4 lg:grid-cols-[24rem_minmax(0,1fr)] lg:gap-7">
+      <FormWelcome tone="school" heading={inPage ? 'h2' : 'h1'} title="Bring Rillcod to your school" say="Coding, AI and robotics lessons for your learners, taught at your school. Send this short form and we will contact you." points={POINTS} steps={STEPS} />
+      <div>
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-3xl border border-border bg-card p-5 shadow-xl sm:p-8">
         {kept && <KeptNote onClear={() => { forget(); setForm(EMPTY); setAttempted(false); }} />}
-        <FormPart title="The school">
+        <FormPart step={1} done={answered('schoolName', 'schoolType', 'schoolAddress', 'state')} title="The school">
           <Field label="Name of the school" problem={bad.schoolName}>
             <input name="schoolName" value={form.schoolName} onChange={set} autoComplete="organization" className={boxLook(!!bad.schoolName)} />
           </Field>
@@ -186,7 +194,7 @@ export function SchoolRegistration() {
           </Field>
         </FormPart>
 
-        <FormPart title="Who we should talk to">
+        <FormPart step={2} done={answered('principalName', 'schoolPhone', 'schoolEmail')} title="Who we should talk to">
           <Field label="Your name" problem={bad.principalName}>
             <input name="principalName" value={form.principalName} onChange={set} autoComplete="name" className={boxLook(!!bad.principalName)} />
           </Field>
@@ -222,12 +230,14 @@ export function SchoolRegistration() {
             These details are correct, and I have read <button type="button" onClick={() => setShowTerms(true)} className="font-semibold text-primary underline underline-offset-2">how the partnership works</button>.
           </Agree>
           {err && <p role="alert" className={`rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 ${labelLook(true)}`}>{err}</p>}
-          <button type="submit" disabled={loading} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60">
-            {loading ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : <>Register my school <ArrowRight className="h-5 w-5" /></>}
+          <button type="submit" disabled={loading} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-6 text-base font-bold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60">
+            {loading ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : <><School className="h-5 w-5" /> Register my school <ArrowRight className="h-5 w-5" /></>}
           </button>
         </div>
       </form>
       <RequestStatus />
+      </div>
+      </div>
     </div>
   );
 }
