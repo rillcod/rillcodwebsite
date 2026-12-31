@@ -253,11 +253,18 @@ export async function PATCH(
   if (update.school_name   !== undefined) { studentSync.school_name = update.school_name; }
   if (update.gender        !== undefined) { studentSync.gender = update.gender; }
   if (update.date_of_birth !== undefined) { studentSync.date_of_birth = update.date_of_birth; }
-  if (update.phone         !== undefined) { studentSync.parent_phone = update.phone; }
   if (Object.keys(studentSync).length > 0) {
     const { error: studentSyncError } = await admin.from('students').update(studentSync).eq('user_id', id);
     if (studentSyncError) syncWarnings.push(`Student profile mirror: ${studentSyncError.message}`);
   }
+  }
+
+  // Staff changed the number on a learner's record: it is the parent's number, saved by the one rule for numbers.
+  // A learner changing their own phone never touches it.
+  if (data?.role === 'student' && !isSelf && update.phone?.trim() && update.phone !== current.phone) {
+    const { saveParentNumber } = await import('@/lib/parents/save-number');
+    const number = await saveParentNumber(admin, { learnerId: id, phone: update.phone, actorId: user.id, source: 'learner_record' });
+    if (!number.ok) syncWarnings.push(number.error);
   }
 
   // Mirror the canonical grade to the students shadow (grade + grade_level) regardless of which

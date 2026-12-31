@@ -9,6 +9,7 @@ import { groupLinkFrom } from '@/lib/whatsapp/group-link';
 import { classParentsHref } from './class-parents';
 import { sayInGroup, type Place } from './load-phone-contacts';
 import { numberLooksRight } from './phone-contacts';
+import { saveParentNumber } from './save-number';
 
 /** Parents open rillcod.com/join/REG, say who their child is and join the group. Staff say yes before a number goes on a record. */
 const fine = <T,>(result: { data: T; error: any }): T => { if (result.error) throw new Error(result.error.message); return result.data; };
@@ -118,11 +119,12 @@ export async function decideAnswers(db: any, actorId: string, place: Place, lear
     const answer = fine(await db.from('join_answers').select('id, phone, parent_name, email, tapped_at').eq('id', String(one.id)).eq('code', place.join).eq('status', 'waiting').maybeSingle()) as any;
     if (!answer) continue;
     // A parent who confirmed their own details changes them on their own page.
-    if (await isParentCaptured(db, learnerId)) { not.push(here.get(learnerId)!); continue; }
+    const number = await saveParentNumber(db, { learnerId, phone: answer.phone, actorId, source: 'join_link' });
+    if (!number.ok) { not.push(here.get(learnerId)!); continue; }
     const row = fine(await db.from('students').select('id, parent_name, parent_email').eq('user_id', learnerId).maybeSingle()) as any;
     if (!row) { not.push(here.get(learnerId)!); continue; }
-    // The same change on the record also fills Contacts, by the rule in the database.
-    fine(await db.from('students').update({ parent_phone: answer.phone, ...(row.parent_name?.trim() ? {} : { parent_name: answer.parent_name }), ...(answer.email && !row.parent_email?.trim() ? { parent_email: answer.email } : {}) }).eq('id', row.id));
+    const gaps = { ...(row.parent_name?.trim() ? {} : { parent_name: answer.parent_name }), ...(answer.email && !row.parent_email?.trim() ? { parent_email: answer.email } : {}) };
+    if (Object.keys(gaps).length) fine(await db.from('students').update(gaps).eq('id', row.id));
     fine(await db.from('join_answers').update({ status: 'yes', learner_id: learnerId, decided_by: actorId, decided_at: at }).eq('id', answer.id));
     if (answer.tapped_at && page) await markIn(db, page, actorId, [answer.phone]);
     saved += 1;

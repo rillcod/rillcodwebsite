@@ -134,7 +134,18 @@ export async function POST(req: NextRequest) {
 
     const term = await loadAcademicTermBounds(db, termId);
 
-    const [cbtRes, examAttRes, subRes, attRes, teamOf, practiceRes] = await Promise.all([
+    // Was homework set for this class this term? Null when it cannot be known.
+    const homework = async (): Promise<boolean | null> => {
+      if (!termId || !classId) return null;
+      const set = () => db.from('assignments').select('assignment_type, metadata').eq('term_id', termId).eq('is_active', true).limit(100);
+      const answers = await Promise.all([
+        set().eq('class_id', classId),
+        ...(courseId && schoolId ? [set().is('class_id', null).eq('course_id', courseId).eq('school_id', schoolId)] : []),
+      ]);
+      if (answers.some((answer) => answer.error)) return null;
+      return answers.flatMap((answer) => answer.data ?? []).some((work: any) => work.assignment_type !== 'project' && work.metadata?.result_eligible !== false);
+    };
+    const [cbtRes, examAttRes, subRes, attRes, teamOf, practiceRes, homeworkSet] = await Promise.all([
       db
         .from('cbt_sessions')
         .select('id, user_id, score, status, needs_grading, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
@@ -166,6 +177,7 @@ export async function POST(req: NextRequest) {
         .in('student_id', allowedStudentIds)
         .order('id', { ascending: true })
         .range(from, to)),
+      homework(),
     ]);
 
     type RankedPaper = { mark: PulledPaperMark; rank: number; at: number };
@@ -405,6 +417,7 @@ export async function POST(req: NextRequest) {
       meta: {
         studentsChecked: allowedStudentIds.length,
         studentsWithEvidence,
+        homeworkSet,
         waiting: [...waitingExams.values()].sort((a, b) => b.count - a.count),
       },
     });

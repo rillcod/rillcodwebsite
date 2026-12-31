@@ -11,7 +11,9 @@ vi.mock('@/lib/supabase/fetch-all-rows', () => ({ allRows: async (q: any) => q }
 vi.mock('@/lib/parents/form-families', () => ({ readForms: async () => seen.world, linesToClose: () => [], formFamilies: () => [], joinFormFamily: seen.join }));
 import { answerReply } from './reply-actions';
 
-const tables: Record<string, any> = { classes: [{ id: 'k', name: 'Regila · Basic 4-6', school_id: 's', status: 'active' }], schools: [{ id: 's', name: 'Regila' }], portal_users: [{ id: 'mum' }] };
+const tables: Record<string, any> = { classes: [{ id: 'k', name: 'Regila · Basic 4-6', school_id: 's', status: 'active' }], schools: [{ id: 's', name: 'Regila' }], portal_users: [{ id: 'mum' }], students: [{ id: 'r', full_name: 'Adaeze Chioma Obi', school_id: 's', parent_name: null, parent_phone: null }] };
+vi.mock('@/lib/parent-claim/captured', () => ({ isParentCaptured: async () => false }));
+vi.mock('@/lib/parents/sibling-links', () => ({ joinFamilyByNumber: async () => null }));
 const wrote: string[] = [];
 const db = { from: (table: string) => {
   const q: any = new Proxy({}, { get: (_, key) => key === 'then' ? (ok: any) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(ok)

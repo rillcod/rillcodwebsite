@@ -40,7 +40,7 @@ import {
     REPORT_COMMENT_MAX,
     addCommentSentence,
     tidyTypedComment,
-    limitStudentNameMentions,
+    callByFirstName,
     compactGrowthText,
     compactStrengthText,
     smartMilestonesForModule,
@@ -92,6 +92,8 @@ import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
 import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, formatHostTotalWithPercent, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
+import { classWorkOf, emptyClassWork } from '@/lib/reports/class-work';
+import { classTeacherName, teacherForReport } from '@/lib/reports/report-teacher';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks, draftNoLongerFits, remarkBand, teacherFacts, teacherPoints, type AutoDraft, type SmartRemarksInput } from '@/lib/reports/smart-remarks';
 import { habitWordChoices, habitWordsFromScores } from '@/lib/reports/learning-habits';
@@ -448,6 +450,8 @@ function ReportBuilderInner() {
     const [classFilter, setClassFilter] = useState('');
     const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
     const [draftedIds, setDraftedIds] = useState<Set<string>>(new Set());
+    /** Class work boxes still empty on each saved draft. */
+    const [emptyWork, setEmptyWork] = useState<Record<string, number>>({});
     const [enrolledClassStudentIds, setEnrolledClassStudentIds] = useState<Set<string>>(new Set());
     const [hydratedProfileId, setHydratedProfileId] = useState<string | null>(null);
     const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -701,6 +705,10 @@ function ReportBuilderInner() {
                 if (_step && _step !== 'session') {
                     setStep(_step as any);
                     if (_sessionDone) setSessionDone(true);
+                    // Back to the class as it was left. Without its name the list was the whole school,
+                    // and the first child in it was opened under this class's course.
+                    setClassFilter(String((parsed.config as Partial<SessionConfig>).section_class ?? ''));
+                    skipAutoPickRef.current = true;
                 }
                 if (_selectedStudentId) {
                     pendingRestoreStudentId.current = String(_selectedStudentId);
@@ -1172,7 +1180,7 @@ function ReportBuilderInner() {
                 }
                 setSessionConfig(s => ({
                     ...s,
-                    instructor_name: s.instructor_name || profile?.full_name || '',
+                    instructor_name: teacherForReport({ office: profile?.role === 'admin', ownName: profile?.full_name, already: s.instructor_name }),
                     // Auto-fill school from profile if not already set
                     school_name: s.school_name || profile?.school_name || (schoolsList.length === 1 ? schoolsList[0].name : ''),
                     school_id: s.school_id || profile?.school_id || (schoolsList.length === 1 ? schoolsList[0].id : ''),
@@ -1306,11 +1314,11 @@ function ReportBuilderInner() {
         const term = sessionConfig.report_term || '';
         const period = sessionConfig.report_period || '';
         (async () => {
-            const rows: { student_id: string | null; is_published: boolean | null }[] = [];
+            const rows: { student_id: string | null; is_published: boolean | null; practical_score: number | null; attendance_score: number | null; engagement_metrics: unknown }[] = [];
             for (let i = 0; i < ids.length; i += 300) {
                 const batch = ids.slice(i, i + 300);
                 let q = db.from('student_progress_reports')
-                    .select('student_id, is_published')
+                    .select('student_id, is_published, practical_score, attendance_score, engagement_metrics')
                     .in('student_id', batch);
                 if (termId && term && period) {
                     const orFilter = coverageSessionOrFilter({ termId, termLabel: term, periodLabel: period });
@@ -1330,6 +1338,7 @@ function ReportBuilderInner() {
             const drafts = new Set(rows.filter(r => r.is_published !== true && !published.has(r.student_id || '')).map(r => r.student_id).filter(Boolean) as string[]);
             setReportedIds(published);
             setDraftedIds(drafts);
+            setEmptyWork(Object.fromEntries(rows.filter((r) => r.student_id && r.is_published !== true).map((r) => [r.student_id!, emptyClassWork(classWorkOf(r), false)])));
         })();
         return () => { cancelled = true; };
     }, [students, sessionConfig.term_id, sessionConfig.report_term, sessionConfig.report_period]); // eslint-disable-line
@@ -1551,7 +1560,7 @@ function ReportBuilderInner() {
             report_period: nextPeriod,
             term_id: reportRow.term_id || '',
             school_section: reportRow.school_section || prev.school_section || 'school',
-            instructor_name: reportRow.instructor_name || prev.instructor_name || profile?.full_name || '',
+            instructor_name: reportRow.instructor_name || teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: isAdmin ? '' : prev.instructor_name, cls: teacherClasses.find((c) => c.id === nextClassId) }),
         }));
 
         const nextParams = new URLSearchParams();
@@ -1619,7 +1628,7 @@ function ReportBuilderInner() {
             report_term: nextTerm,
             report_period: nextPeriod,
             school_section: prev.school_section || 'school',
-            instructor_name: prev.instructor_name || profile?.full_name || '',
+            instructor_name: teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: isAdmin && matchedClass && matchedClass.id !== prev.class_id ? '' : prev.instructor_name, cls: matchedClass }),
             report_date: prev.report_date || new Date().toISOString().split('T')[0],
         }));
         setSessionDone(true);
@@ -1735,7 +1744,7 @@ function ReportBuilderInner() {
     // One-flow: after session start, open the first student who still needs a report.
     useEffect(() => {
         if (!sessionDone || selectedStudent || skipAutoPickRef.current || loading) return;
-        const list = (sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents) as PortalUser[];
+        const list = (sessionStudents.current.length > 0 ? sessionStudents.current : hasChosenClass ? classRoster : filteredStudents) as PortalUser[];
         if (list.length === 0) return;
         const firstNeed = list.find((s) => !reportedIds.has(s.id) && !draftedIds.has(s.id))
             ?? list.find((s) => !reportedIds.has(s.id))
@@ -1853,6 +1862,8 @@ function ReportBuilderInner() {
             return {
                 ...current,
                 class_id: matchingClass.id,
+                // Another class has another teacher.
+                instructor_name: teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: isAdmin && current.class_id !== matchingClass.id ? '' : current.instructor_name, cls: matchingClass }),
                 // Never attach a class term_id that belongs to a different session identity.
                 // Labels drive identity; the sync effect resolves the matching term_id.
                 term_id: sameAsClassTerm
@@ -1909,7 +1920,7 @@ function ReportBuilderInner() {
             course_id: course?.id || cls.course_id || '',
             course_name: course?.title || cls.course_name || '',
             school_section: current.school_section || 'school',
-            instructor_name: current.instructor_name || profile?.full_name || '',
+            instructor_name: teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: isAdmin ? '' : current.instructor_name, cls: today }),
         }));
         sessionStudents.current = [];
         skipAutoPickRef.current = true;
@@ -1946,7 +1957,6 @@ function ReportBuilderInner() {
         setImportedClassEntries(null);
         setDuplicateWarning(null);
         setCourseSyncNotice(null);
-        setSessionConfig((s) => ({ ...s, instructor_name: s.instructor_name || profile?.full_name || '' }));
         setSessionDone(true);
         setStep('pick');
         toTop();
@@ -1963,7 +1973,7 @@ function ReportBuilderInner() {
         sessionStudents.current = [];
         skipAutoPickRef.current = true;
         setClassFilter('');
-        setSessionConfig((s) => ({ ...s, school_section: 'bootcamp', class_id: '', section_class: '', instructor_name: s.instructor_name || profile?.full_name || '' }));
+        setSessionConfig((s) => ({ ...s, school_section: 'bootcamp', class_id: '', section_class: '', instructor_name: teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: isAdmin ? '' : s.instructor_name }) }));
         setSessionDone(true);
         setStep('pick');
         toTop();
@@ -3050,8 +3060,8 @@ function ReportBuilderInner() {
                     const rawGrowth = aiData.areas_for_growth || '';
 
                     put(
-                        rawStrengths ? compactStrengthText(limitStudentNameMentions(rawStrengths, form.student_name)) : ready.key_strengths,
-                        rawGrowth ? compactGrowthText(limitStudentNameMentions(rawGrowth, form.student_name)) : ready.areas_for_growth,
+                        rawStrengths ? compactStrengthText(callByFirstName(rawStrengths, form.student_name)) : ready.key_strengths,
+                        rawGrowth ? compactGrowthText(callByFirstName(rawGrowth, form.student_name)) : ready.areas_for_growth,
                     );
                 }
             } catch (err) {
@@ -3255,6 +3265,7 @@ function ReportBuilderInner() {
                 updated_at: savedUpdatedAt,
                 calculation_mode: 'manual',
             } as unknown as StudentReport));
+            setEmptyWork((now) => ({ ...now, [selectedStudent.id]: emptyClassWork(classWorkOf(payload), studentStats.totalAssignments > 0) }));
             if (!publish && !reportedIds.has(selectedStudent.id)) {
                 setDraftedIds(current => new Set(current).add(selectedStudent.id));
             }
@@ -3488,8 +3499,8 @@ function ReportBuilderInner() {
                 // The teacher has moved on to another student: this draft is not theirs.
                 if (startedFor !== selectionVersion.current) return;
 
-                const strengthsText = compactStrengthText(limitStudentNameMentions(aiData.key_strengths || ready.key_strengths, form.student_name));
-                const growthText = compactGrowthText(limitStudentNameMentions(aiData.areas_for_growth || ready.areas_for_growth, form.student_name));
+                const strengthsText = compactStrengthText(callByFirstName(aiData.key_strengths || ready.key_strengths, form.student_name));
+                const growthText = compactGrowthText(callByFirstName(aiData.areas_for_growth || ready.areas_for_growth, form.student_name));
 
                 // Only the box that was asked for changes. The other one is filled only when
                 // it is empty, or when both were asked for.
@@ -3797,6 +3808,7 @@ function ReportBuilderInner() {
             away && (s.section_class || s.school_name),
             s._moved_to && `was in ${s.section_class}, now ${s._moved_to}`,
             reportedIds.has(s.id) && Number(s._term_drafts ?? 0) > 0 && 'also has a draft',
+            !reportedIds.has(s.id) && hasDraft(s) && emptyWork[s.id] > 0 && (emptyWork[s.id] === 1 ? 'one class work box empty' : `${emptyWork[s.id]} class work boxes empty`),
         ].filter(Boolean).join(' · '),
         state: reportedIds.has(s.id) ? 'out' : hasDraft(s) ? 'draft' : 'none',
     });
@@ -3812,7 +3824,11 @@ function ReportBuilderInner() {
         return Number(c?.confirmed_students ?? 0) || Number(c?.unconfirmed_students ?? 0);
     };
     const publishedIn = new Map<string, number>();
-    for (const s of students) if (s.class_id && reportedIds.has(s.id)) publishedIn.set(s.class_id, (publishedIn.get(s.class_id) ?? 0) + 1);
+    const draftsIn = new Map<string, number>();
+    for (const s of students) {
+        const into = !s.class_id ? null : reportedIds.has(s.id) ? publishedIn : hasDraft(s) ? draftsIn : null;
+        into?.set(s.class_id!, (into.get(s.class_id!) ?? 0) + 1);
+    }
     const showWhole = async (on: boolean) => {
         if (!on && sheet.current && !(await sheet.current.save())) return;
         setQuickTableOpen(on);
@@ -3822,7 +3838,7 @@ function ReportBuilderInner() {
         if (programId) setSessionProgramId(programId);
         setSessionConfig((s) => ({
             ...s,
-            instructor_name: s.instructor_name || profile?.full_name || '',
+            instructor_name: teacherForReport({ office: isAdmin, ownName: profile?.full_name, already: s.instructor_name, cls: teacherClasses.find((row) => row.id === s.class_id) }),
             school_section: s.school_section || 'school',
             course_id: c.id,
             course_name: c.title || '',
@@ -3857,7 +3873,11 @@ function ReportBuilderInner() {
             const { data: rows, error: readError } = await q;
             // A sheet with every mark missing looks like a class with no results.
             if (readError) { setError('The saved marks could not be read, so the sheet was not printed. Please try again.'); return; }
-            (rows ?? []).forEach((r: any) => { if (!reportById[r.student_id]) reportById[r.student_id] = r; });
+            // Marks of another course do not belong on this sheet.
+            const course = sessionConfig.course_name.trim().toLowerCase();
+            (rows ?? []).filter((r: any) => !course || !r.course_name?.trim() || r.course_name.trim().toLowerCase() === course)
+                .sort((a: any, b: any) => Number(!a.course_name?.trim()) - Number(!b.course_name?.trim()))
+                .forEach((r: any) => { if (!reportById[r.student_id]) reportById[r.student_id] = r; });
         }
         printClassMasterBroadsheet({
             students: classRoster.map((s: any) => ({
@@ -3969,7 +3989,7 @@ function ReportBuilderInner() {
     ): HabitRow => {
         const value = isUnsetScore(form[key]) ? '' : String(Math.round(Number(form[key])));
         return {
-            key, label, record, value,
+            key, label, record, value, quick: Boolean(word), optional: key === 'attendance_score' && studentStats.totalAssignments === 0,
             onValue: (typed) => setHabit(key, typed, word),
             marked: marked !== null && String(marked) !== value ? String(marked) : null,
             ...(word ? {
@@ -4117,7 +4137,10 @@ function ReportBuilderInner() {
                         classes={teacherClasses.map((c) => ({
                             id: c.id,
                             name: c.name,
-                            course: [resolveClassCourseInherited(c, courses)?.title, manySchools && schools.find((school) => school.id === c.school_id)?.name].filter(Boolean).join(' · '),
+                            course: resolveClassCourseInherited(c, courses)?.title ?? '',
+                            school: schools.find((school) => school.id === c.school_id)?.name ?? '',
+                            teacher: isAdmin ? classTeacherName(c) || 'No teacher yet' : undefined,
+                            drafts: draftsIn.get(c.id) ?? 0,
                             learners: classMeta(c.id),
                             published: publishedIn.get(c.id) ?? 0,
                         }))}
@@ -4219,7 +4242,8 @@ function ReportBuilderInner() {
                                 importedEntries={importedClassEntries}
                                 onClearImported={() => setImportedClassEntries(null)}
                                 onOpenStudent={(stu) => openFromBoard(stu.id)}
-                                onBatchSaved={({ publishedIds, draftedIds: newDraftIds, message }) => {
+                                onBatchSaved={({ publishedIds, draftedIds: newDraftIds, message, emptyWork: stillEmpty }) => {
+                                    setEmptyWork((now) => ({ ...now, ...stillEmpty }));
                                     setReportedIds((prev) => new Set([...prev, ...publishedIds]));
                                     setDraftedIds((prev) => new Set([...[...prev].filter((id) => !publishedIds.includes(id)), ...newDraftIds]));
                                     shelf.clear();

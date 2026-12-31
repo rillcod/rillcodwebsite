@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import type { Database, TablesInsert, TablesUpdate } from '@/types/supabase';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
+import { teacherForReport } from '@/lib/reports/report-teacher';
 import { offeringOfClass } from '@/lib/reports/class-offering';
 import { generateProgressReportVerificationCode, publishedProgressReportEditIssue } from '@/lib/reports/publication';
 import { assertTeacherReportCourseScope } from '@/lib/reports/scope';
@@ -48,7 +49,7 @@ async function requireStaff() {
   if (error || !user) return null;
   const { data: profile } = await adminClient()
     .from('portal_users')
-    .select('id, role, school_id')
+    .select('id, role, school_id, full_name')
     .eq('id', user.id)
     .single();
   if (!profile || !['admin', 'teacher'].includes(profile.role)) return null;
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest) {
   delete (updatePayload as Record<string, unknown>).overall_grade;
   delete (insertPayload as Record<string, unknown>).overall_score;
   delete (insertPayload as Record<string, unknown>).overall_grade;
-  // On insert, always stamp teacher_id as caller.
+  // On insert, stamp teacher_id as caller (the class's teacher takes over when the office writes, below).
   // On update, do NOT overwrite — original owner stays (ownership is verified below).
   updatePayload.updated_at = new Date().toISOString();
   insertPayload.teacher_id = caller.id;
@@ -586,6 +587,13 @@ export async function POST(request: NextRequest) {
   } else {
     if (typeof insertPayload.student_id !== 'string' || !insertPayload.student_id.trim()) {
       return NextResponse.json({ error: 'student_id is required' }, { status: 400 });
+    }
+    // The office can write a result, but it belongs to the class's own teacher, in name and in the records.
+    if (caller.role === 'admin' && insertPayload.class_id) {
+      const { data: room } = await admin.from('classes')
+        .select('teacher_id, portal_users!classes_teacher_id_fkey ( id, full_name )').eq('id', insertPayload.class_id).maybeSingle();
+      if (room?.teacher_id) insertPayload.teacher_id = room.teacher_id;
+      insertPayload.instructor_name = teacherForReport({ office: true, ownName: caller.full_name, already: insertPayload.instructor_name, cls: room }) || null;
     }
     insertPayload.verification_code = await generateProgressReportVerificationCode(admin);
     const { data, error } = await admin

@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS, recentSelectableSessions } from '@/lib/reports/academic-period';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
-import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { resultWord } from '@/lib/classes/class-list';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
@@ -58,7 +58,16 @@ import {
 } from '@/lib/reports/session-workflows';
 import { automaticResultHasNoEvidence } from '@/lib/reports/score';
 import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
-import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
+import { MoreMenu } from '@/components/ui/MoreMenu';
+import { PrintReportCards } from '@/components/reports/PrintReportCards';
+import { printElements } from '@/lib/print/print-element';
+import { openOfficialOfficePrintable, printClassMasterBroadsheet, resultsSummary, type SheetLook, type SummaryLine } from '@/lib/reports/office-printables';
+import { classSheets } from '@/lib/reports/result-sheets';
+import { draftStops, draftsElsewhere, nextWaiting } from '@/lib/reports/draft-walk';
+import { useWalk } from '@/lib/reports/use-walk';
+import { PrintResults, type PrintPaper } from '@/components/reports/PrintResults';
+import { ResultSteps, type ResultStop } from '@/components/reports/ResultSteps';
+import { DraftBar } from '@/components/reports/DraftBar';
 import { buildSchoolTermReadiness } from '@/lib/reports/term-readiness';
 import { AdminTermReadinessBoard } from '@/components/reports/AdminTermReadinessBoard';
 import { ResultLearnerList, type ResultLearnerRow, type ResultListSort } from '@/components/reports/ResultLearnerList';
@@ -258,8 +267,11 @@ function ResultsPageInner() {
     const [emailShareSending, setEmailShareSending] = useState(false);
     const [emailShareError, setEmailShareError] = useState<string | null>(null);
     const [isBatchDownloading, setIsBatchDownloading] = useState(false);
-    const [isBulkPrinting, setIsBulkPrinting] = useState(false);
-    const [namesOpen, setNamesOpen] = useState(false);
+    /** The report cards being got ready for printing. */
+    const [cardsToPrint, setCardsToPrint] = useState<string[] | null>(null);
+    const [printOpen, setPrintOpen] = useState(false);
+    /** The learners whose names are being printed. */
+    const [namesFor, setNamesFor] = useState<ReadonlySet<string> | null>(null);
     const [isBulkEmailing, setIsBulkEmailing] = useState(false);
     const [reportEmailEvents, setReportEmailEvents] = useState<{ id: string; event: string; email: string | null; occurred_at: string | null }[]>([]);
     const [loadingEmailEvents, setLoadingEmailEvents] = useState(false);
@@ -268,7 +280,6 @@ function ResultsPageInner() {
     const bulkEmailResultsRef = useRef<{ studentName: string; email: string; success: boolean; error?: string }[]>([]);
     const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; mode: 'download' | 'print' | 'email' } | null>(null);
     const [captureReport, setCaptureReport] = useState<StudentReport | null>(null);
-    const [bulkPrintReports, setBulkPrintReports] = useState<StudentReport[] | null>(null);
 
     const pdfRef = useRef<HTMLDivElement>(null);  // single-student capture (legacy/standard)
     const printableRef = useRef<HTMLDivElement>(null); // modern capture
@@ -277,7 +288,6 @@ function ResultsPageInner() {
     const captureIdx = useRef<number>(0);
     const batchMode = useRef<'download' | 'print' | 'email'>('download');
     const pdfPages = useRef<{ dataUrl: string; format: 'JPEG'; w: number; h: number }[]>([]);
-    const bulkPrintTemplateRef = useRef<'standard' | 'modern' | 'printable'>('standard');
     const [showSidebar, setShowSidebar] = useState(true);
     const [showMoreFilters, setShowMoreFilters] = useState(false);
 
@@ -287,6 +297,16 @@ function ResultsPageInner() {
     const staffPeriodReady = !isStaff || !!(confirmedPeriod?.year && confirmedPeriod?.term);
     /** Mobile drill-down: roster hidden, report open — stay on Progress Reports visually. */
     const mobileReportFocus = isStaff && !!selectedStudent && !showSidebar;
+
+    const pageTop = useRef<HTMLDivElement>(null);
+    const wasReading = useRef(false);
+    // On a phone each result starts at the top, and going back shows the learner who was open.
+    useEffect(() => {
+        const back = wasReading.current && !mobileReportFocus;
+        wasReading.current = mobileReportFocus;
+        if (mobileReportFocus) pageTop.current?.scrollIntoView();
+        else if (back && selectedStudent) requestAnimationFrame(() => document.querySelector(`[data-learner="${selectedStudent.id}"]`)?.scrollIntoView({ block: 'center' }));
+    }, [mobileReportFocus, selectedStudent]);
 
     const syncStudentQuery = (studentId: string | null) => {
         urlStudentSyncRef.current = studentId;
@@ -728,7 +748,7 @@ function ResultsPageInner() {
         if (!selectedReport || loadingReport) return;
         autoPrintFired.current = true;
         // Give React time to render the report card before opening the print dialog
-        const t = setTimeout(() => window.print(), 900);
+        const t = setTimeout(printOpenReport, 900);
         return () => clearTimeout(t);
     }, [selectedReport, loadingReport]); // eslint-disable-line
 
@@ -880,6 +900,14 @@ function ResultsPageInner() {
         return today && then && !sameClassName(today, then) ? today : null;
     };
     const draftsOf = (id: string) => (termReportsMap[id] ?? []).filter((r) => r.is_published !== true);
+    /** Drafts of every term, so those of an earlier one are not forgotten. */
+    const [allDrafts, setAllDrafts] = useState<Array<{ student_id: string; teacher_id: string | null; report_term: string | null; report_period: string | null }>>([]);
+    useEffect(() => {
+        if (!isEditor) return;
+        let gone = false;
+        void allRows<any>(createClient().from('student_progress_reports').select('id, student_id, teacher_id, report_term, report_period').not('is_published', 'is', true)).then(({ data }) => { if (!gone) setAllDrafts(data ?? []); });
+        return () => { gone = true; };
+    }, [isEditor, refreshTick]);
 
     // Classes are renamed and regrouped between terms. A class picked for one term
     // may not exist in another; an empty list there looks like lost records.
@@ -1067,9 +1095,21 @@ function ResultsPageInner() {
         draftReports: filtered.reduce((n, s) => n + draftsOf(s.id).length, 0),
     };
 
-    const currentIdx = selectedStudent
-        ? filtered.findIndex(s => s.id === selectedStudent.id)
-        : -1;
+    /** The results in the list, in its order. In the list of drafts each draft is a stop of its own. */
+    const listedDrafts = draftStops(filtered, draftsOf);
+    const { stops, at: currentIdx } = useWalk<ResultStop>(
+        filterStatus === 'draft' ? listedDrafts : filtered.map((s) => ({ studentId: s.id, reportId: null, name: s.full_name ?? 'Learner' })),
+        (stop) => stop.studentId === selectedStudent?.id && (!stop.reportId || !selectedReport || stop.reportId === selectedReport.id),
+        (stop) => stop.reportId ?? stop.studentId,
+    );
+    const { stops: draftWalk } = useWalk(listedDrafts, (stop) => stop.reportId === selectedReport?.id, (stop) => stop.reportId);
+    const waitingDrafts = new Set(Object.values(termReportsMap).flat().filter((r) => r.is_published !== true).map((r) => String(r.id)));
+    const draftsLeft = draftWalk.filter((stop) => stop.reportId !== selectedReport?.id && waitingDrafts.has(stop.reportId)).length;
+    const nextDraft = nextWaiting(draftWalk, selectedReport?.id ?? null, (id) => id !== selectedReport?.id && waitingDrafts.has(id));
+    const openStop = (stop: { studentId: string; reportId: string | null } | null | undefined) => {
+        const who = stop && students.find((s) => s.id === stop.studentId);
+        if (who) void loadStudentReport(who, stop.reportId);
+    };
 
     // Merge student portal data as fallback for missing report fields
     const reportToDisplay: StudentReport | null = selectedReport
@@ -1086,11 +1126,7 @@ function ResultsPageInner() {
         : null;
 
     // Fast review: step to the previous/next student in the filtered list (their report auto-loads).
-    const stepStudent = (dir: 1 | -1) => {
-        if (currentIdx < 0) return;
-        const target = filtered[currentIdx + dir];
-        if (target) loadStudentReport(target);
-    };
+    const stepStudent = (dir: 1 | -1) => { if (currentIdx >= 0) openStop(stops[currentIdx + dir]); };
     // Mobile-first: swipe left → next report, swipe right → previous (predominantly-horizontal only,
     // so vertical scrolling of the report is unaffected).
     const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -1177,7 +1213,11 @@ function ResultsPageInner() {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [selectedStudent?.id, currentIdx, filtered.length]); // eslint-disable-line
+    }, [selectedStudent?.id, currentIdx, stops]); // eslint-disable-line
+
+    const printOpenReport = () => {
+        if (printableRef.current) printElements([printableRef.current], { title: `${reportToDisplay?.student_name || 'Learner'} report card`, card: true });
+    };
 
     const downloadSinglePDF = async () => {
         if (!reportToDisplay) return;
@@ -1320,39 +1360,6 @@ function ResultsPageInner() {
         setCaptureReport(queue[0]);
     }
 
-    // ── Bulk Print — DOM native ──
-    async function startBulkPrint(targetIds?: string[]) {
-        const ids = targetIds ?? (selectedIds.size > 0 ? [...selectedIds] : filtered.map(s => s.id));
-        if (ids.length === 0) return;
-        setIsBulkPrinting(true);
-
-        const { data: reports } = await scopedBulkReportsQuery(ids);
-
-        if (!reports || reports.length === 0) {
-            setIsBulkPrinting(false);
-            alert(bulkScopeNote('No reports found for the selected students'));
-            return;
-        }
-
-        const seen = new Set<string>();
-        const queue: StudentReport[] = [];
-        for (const r of reports) {
-            if (!seen.has(r.student_id)) { seen.add(r.student_id); queue.push(r as StudentReport); }
-        }
-
-        setBulkPrintReports(queue);
-        
-        // Wait a short moment for React to render the components into the hidden print div
-        setTimeout(() => {
-            window.print();
-            // Wait before cleaning up so the print dialog completes setup
-            setTimeout(() => {
-                setIsBulkPrinting(false);
-                setBulkPrintReports(null);
-            }, 1000);
-        }, 1500);
-    }
-
     // ── Bulk Email to Parents ──────────────────────────────────────────────────
     async function sendBulkReportEmails() {
         const ids = [...selectedIds];
@@ -1478,12 +1485,6 @@ function ResultsPageInner() {
         return () => { cancelled = true; clearTimeout(timer); };
     }, [captureReport]);
 
-    // ── Navigate prev/next ─────────────────────────────────────────────────────
-    async function navigateTo(idx: number) {
-        if (idx < 0 || idx >= filtered.length) return;
-        await loadStudentReport(filtered[idx]);
-    }
-
     // ── Delete report ──────────────────────────────────────────────────────────
     async function handleDeleteReport() {
         if (!selectedReport) return;
@@ -1498,9 +1499,12 @@ function ResultsPageInner() {
             }
             // Remove from local map and clear selected
             if (selectedStudent) {
+                const others = (termReportsMap[selectedStudent.id] ?? []).filter((r) => r.id !== selectedReport.id);
+                setTermReportsMap((prev) => ({ ...prev, [selectedStudent.id]: others }));
                 setReportsMap(prev => {
                     const next = { ...prev };
-                    delete next[selectedStudent.id];
+                    if (others.length) next[selectedStudent.id] = others[0];
+                    else delete next[selectedStudent.id];
                     return next;
                 });
             }
@@ -1511,8 +1515,18 @@ function ResultsPageInner() {
     }
 
     // ── Toggle Invoice ────────────────────────────────────────────────────────
-    async function handlePublishToggle() {
+    /** Puts a changed report back in the list, so the counts and the list agree with what was saved. */
+    const keepInList = (studentId: string, report: any) => {
+        const all = sortTermReports((termReportsMap[studentId] ?? []).some((r) => r.id === report.id)
+            ? termReportsMap[studentId].map((r) => (r.id === report.id ? { ...r, ...report } : r))
+            : termReportsMap[studentId] ?? []);
+        if (all.length) setTermReportsMap((prev) => ({ ...prev, [studentId]: all }));
+        setReportsMap((prev) => (all.length ? { ...prev, [studentId]: all[0] } : prev[studentId]?.id === report.id ? { ...prev, [studentId]: report } : prev));
+    };
+
+    async function handlePublishToggle(thenNext = false) {
         if (!selectedReport) return;
+        const next = nextDraft;
         setIsTogglingPublish(true);
         const nextVal = !selectedReport.is_published;
         try {
@@ -1536,11 +1550,17 @@ function ResultsPageInner() {
                     : json.error ?? 'The report could not be updated. Please try again.');
                 return;
             }
-            const updated = { ...selectedReport, ...json.data, is_published: nextVal };
-            setSelectedReport(updated as StudentReport);
-            if (selectedStudent) {
-                setReportsMap(prev => ({ ...prev, [selectedStudent.id]: updated }));
+            const updated = { ...selectedReport, ...json.data, is_published: nextVal } as StudentReport;
+            if (selectedStudent) keepInList(selectedStudent.id, updated);
+            if (nextVal && thenNext && next) {
+                toast.success(`${updated.student_name || selectedStudent?.full_name || 'The report'} is published.`);
+                openStop(next);
+                return;
             }
+            setSelectedReport(updated);
+            if (nextVal && listedDrafts.length > 0 && !next) toast.success('Published. No more drafts in this list.');
+        } catch {
+            alert('The report could not be updated. Check your network and try again.');
         } finally {
             setIsTogglingPublish(false);
         }
@@ -1566,7 +1586,7 @@ function ResultsPageInner() {
             }
             const updated = { ...selectedReport, ...json.data, is_published: false } as StudentReport;
             setSelectedReport(updated);
-            setReportsMap(prev => ({ ...prev, [selectedStudent.id]: updated }));
+            keepInList(selectedStudent.id, updated);
             router.push(
                 reportBuilderEditHref(
                     selectedStudent.id,
@@ -1609,62 +1629,47 @@ function ResultsPageInner() {
         }
     }
 
-    // ── Print the in-page performance report (letterhead + student grade table) ──
-    function handlePrintSummary() {
-        setSelectedReport(null);
-        setBulkPrintReports(null);
-        setTimeout(() => window.print(), 80);
-    }
-
-    // ── Print group performance broadsheet (Official 6-Component WAEC / Host Papers PDF) ──
-    async function handlePrintPerformanceSheet() {
-        const db2 = createClient();
-        const studentsToSheet = filtered.length > 0 ? filtered : students;
-        if (studentsToSheet.length === 0) { alert('No students to print.'); return; }
-
-        // The sheet prints the same report each row shows, so a learner who changed
-        // class (or whose session label was typed differently) is not left blank.
-        const shownReportIds = studentsToSheet
-            .map(s => (termReportsMap[s.id]?.[0] ?? null)?.id as string | undefined)
-            .filter((id): id is string => !!id);
-        const byReport = !!confirmedPeriod;
-        const sheetQuery = (batch: string[]) => db2
+    /** The papers that need more than the list holds: every mark, for everyone in the classes chosen. */
+    async function printPaper(paper: PrintPaper, ids: string[], look: SheetLook = {}): Promise<string | void> {
+        const chosen = new Set(ids);
+        const who = filtered.filter((s) => chosen.has(s.id));
+        const reportsOf = (s: PortalUser): any[] => (termReportsMap[s.id]?.length ? termReportsMap[s.id] : reportsMap[s.id] ? [reportsMap[s.id]] : []);
+        if (paper === 'cards') { setCardsToPrint(who.flatMap((s) => reportsOf(s).flatMap((r) => (r?.id ? [r.id as string] : [])))); return; }
+        if (paper === 'names') { setNamesFor(chosen); return; }
+        // Opened in the tap itself: a phone refuses a tab that opens later.
+        const win = window.open('', '_blank');
+        win?.document.write('<p style="font:18px system-ui;padding:24px">Getting the sheet ready…</p>');
+        const roomOf = (s: PortalUser) => `${studentSchoolName(s)}|${studentClassName(s)}`.toLowerCase();
+        const rooms = new Set(who.map(roomOf));
+        const people = paper === 'summary' ? who : inTerm.filter((s) => rooms.has(roomOf(s)));
+        const { data, error } = await fetchRowsByIds<any>(people.flatMap((s) => reportsOf(s).map((r) => String(r.id))), (some) => createClient()
             .from('student_progress_reports')
-            .select('student_id, course_name, report_term, theory_score, practical_score, attendance_score, participation_score, overall_score, overall_grade, engagement_metrics, is_published, instructor_name, updated_at')
-            .in(byReport ? 'id' : 'student_id', batch)
-            .order('is_published', { ascending: false })
-            .order('updated_at', { ascending: false });
-        const { data: allReports, error: sheetError } = await fetchRowsByIds<any>(
-            byReport ? shownReportIds : studentsToSheet.map(s => s.id),
-            sheetQuery,
-        );
-        if (sheetError) { alert('The results could not be loaded for printing. Please try again.'); return; }
-
-        const fullRMap: Record<string, any> = {};
-        (allReports ?? []).forEach(r => { if (!fullRMap[r.student_id]) fullRMap[r.student_id] = r; });
-        const usesHostPapers = Object.values(fullRMap).some((report: any) => !!hostSchoolScoreboard(report?.engagement_metrics));
-        const firstReport = Object.values(fullRMap)[0] as any;
-
-        const ok = printClassMasterBroadsheet({
-            students: studentsToSheet.map(s => ({
-                id: s.id,
-                full_name: s.full_name ?? 'Student',
-                student_grade: (s as any).grade || fullRMap[s.id]?.student_grade || null,
-                class_label: studentClassName(s) || null,
-                school_name: studentSchoolName(s) || null,
-                report: fullRMap[s.id] ?? null,
-            })),
-            term: confirmedPeriod?.term || firstReport?.report_term || null,
-            academicYear: confirmedPeriod?.year || null,
-            className: filterClass || null,
-            courseName: firstReport?.course_name || null,
-            schoolName: filterSchool || orgSettings?.org_name || 'Partner School',
-            orgLogoUrl: orgSettings?.logo_url || '/logo.png',
-            orgName: orgSettings?.org_name || 'Rillcod Technologies',
-            instructorName: firstReport?.instructor_name || profile?.full_name || null,
-            scoringMode: usesHostPapers ? 'host_papers' : 'rillcod_weighted',
-        });
-        if (!ok) { alert('Pop-up blocked. Please allow pop-ups for this site.'); }
+            .select('id, student_id, student_grade, section_class, course_name, theory_score, practical_score, attendance_score, participation_score, overall_score, overall_grade, engagement_metrics, is_published, instructor_name')
+            .in('id', some));
+        if (error) { win?.close(); return 'The results could not be read. Check your network and try again.'; }
+        const full = new Map(data.map((row) => [String(row.id), row]));
+        const marks = (s: PortalUser) => reportsOf(s).flatMap((r) => full.get(String(r.id)) ?? []);
+        const term = [confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' ');
+        const office = { orgLogoUrl: orgSettings?.logo_url || '/logo.png', orgName: orgSettings?.org_name || 'Rillcod Technologies' };
+        if (paper === 'broadsheet') {
+            printClassMasterBroadsheet(classSheets(people.map((s) => ({
+                id: s.id, name: s.full_name ?? 'Learner', grade: studentEffectiveGrade(s) || null, className: studentClassName(s) || '', schoolName: studentSchoolName(s) || '', reports: marks(s),
+            })), chosen).map((sheet) => ({ ...sheet, ...office, ...look, term: confirmedPeriod?.term, academicYear: confirmedPeriod?.year })), win);
+            return;
+        }
+        openOfficialOfficePrintable(resultsSummary({
+            term, ...look, preparedBy: profile?.full_name, ...office,
+            lines: who.flatMap((s): SummaryLine[] => {
+                const line = { name: s.full_name ?? 'Learner', grade_class: resolveReportClassIdentity({ studentGrade: studentEffectiveGrade(s), sectionClass: studentClassName(s) }).classLabel ?? '', section: studentClassName(s) || '', schoolName: studentSchoolName(s) || '', code: formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id)) };
+                const own = marks(s);
+                if (!own.length) return [{ ...line, course: '', score: '—', percent: null, grade: null, status: 'none' }];
+                return own.map((r) => {
+                    const board = hostSchoolScoreboard(r.engagement_metrics);
+                    const percent = board ? (board.complete ? board.total?.percent ?? null : null) : r.overall_score == null || !Number.isFinite(Number(r.overall_score)) ? null : Math.round(Number(r.overall_score));
+                    return { ...line, course: r.course_name ?? '', score: board ? formatHostTotalWithPercent(board.total) : percent == null ? '—' : `${percent}%`, percent, grade: percent == null ? null : r.overall_grade ?? null, status: r.is_published ? 'published' : 'draft'};
+                });
+            }),
+        }), win);
     }
 
     // ── Loading screen ─────────────────────────────────────────────────────────
@@ -1674,11 +1679,23 @@ function ResultsPageInner() {
         </div>
     );
 
+    const steps = <ResultSteps stops={stops} at={currentIdx} busy={loadingReport || isTogglingPublish} onGo={(index) => openStop(stops[index])} />;
+    const draftBar = isEditor && selectedStudent && selectedReport && !selectedReport.is_published ? (
+        <DraftBar
+            missing={progressReportPublishIssues(selectedReport as unknown as Record<string, unknown>)}
+            left={draftsLeft} nextName={nextDraft?.name ?? null} busy={isTogglingPublish}
+            editHref={reportBuilderEditHref(selectedStudent.id, selectedReport, confirmedPeriod, activeFilterClassId ?? selectedStudent.class_id, activeFilterSchoolId ?? selectedStudent.school_id)}
+            onPublish={(thenNext) => void handlePublishToggle(thenNext)}
+            onNext={() => openStop(nextDraft)}
+        />
+    ) : null;
+    const otherDrafts = isEditor ? draftsElsewhere(allDrafts.filter((r) => profile?.role === 'admin' || r.teacher_id === profile?.id || students.some((s) => s.id === r.student_id)), confirmedPeriod) : [];
+
     // ── Render ─────────────────────────────────────────────────────────────────
     return (
         <>
         <style>{`@media print { @page { size: A4 portrait; margin: 0; } html, body { margin: 0 !important; padding: 0 !important; background: white !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } .print\\:hidden { display: none !important; } }`}</style>
-        <div className="min-h-screen bg-background text-foreground mobile-page-root print:bg-white print:text-black print:min-h-0">
+        <div ref={pageTop} className="min-h-screen scroll-mt-20 bg-background text-foreground mobile-page-root print:bg-white print:text-black print:min-h-0">
 
             {/* ══ Screen UI ══ */}
             <div className={cn(
@@ -1733,54 +1750,29 @@ function ResultsPageInner() {
                             <button
                                 type="button"
                                 onClick={returnToProgressReportsRoster}
-                                className="flex h-9 flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground touch-manipulation"
+                                className="flex min-h-11 flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground touch-manipulation"
                             >
-                                <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                Roster
+                                <ArrowLeftIcon className="h-4 w-4" />
+                                List
                             </button>
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-extrabold text-foreground">
+                                <p className="truncate text-sm font-bold text-foreground">
                                     {selectedReport?.student_name ?? selectedStudent?.full_name ?? 'Student'}
                                 </p>
-                                <p className="truncate text-[10px] text-muted-foreground">
+                                <p className="truncate text-xs text-muted-foreground">
                                     {[
                                         confirmedPeriod ? `${confirmedPeriod.term} · ${confirmedPeriod.year}` : null,
                                         selectedReport?.course_name,
-                                    ].filter(Boolean).join(' · ')}
+                                    ].filter(Boolean).join(', ')}
                                 </p>
                             </div>
-                            {filtered.length > 1 && (
-                                <div className="flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        aria-label="Previous student"
-                                        onClick={() => navigateTo(currentIdx - 1)}
-                                        disabled={currentIdx <= 0 || loadingReport}
-                                        className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-25 touch-manipulation"
-                                    >
-                                        <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                    </button>
-                                    <span className="px-1 text-[10px] font-black tabular-nums text-muted-foreground">
-                                        {currentIdx + 1}/{filtered.length}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        aria-label="Next student"
-                                        onClick={() => navigateTo(currentIdx + 1)}
-                                        disabled={currentIdx >= filtered.length - 1 || loadingReport}
-                                        className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-25 touch-manipulation"
-                                    >
-                                        <ArrowRightIcon className="h-3.5 w-3.5" />
-                                    </button>
-                                </div>
-                            )}
                             {selectedReport && (
                                 <button
                                     type="button"
                                     aria-label="Download PDF"
                                     onClick={downloadSinglePDF}
                                     disabled={isDownloadingPdf}
-                                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm disabled:opacity-50 touch-manipulation"
+                                    className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm disabled:opacity-50 touch-manipulation"
                                 >
                                     {isDownloadingPdf
                                         ? <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
@@ -1788,6 +1780,7 @@ function ResultsPageInner() {
                                 </button>
                             )}
                         </div>
+                        <div className="mt-2">{steps}</div>
                     </div>
                 )}
 
@@ -1887,7 +1880,7 @@ function ResultsPageInner() {
                                 <>
                                     <button
                                         onClick={startBatchDownload}
-                                        disabled={isBatchDownloading || isBulkPrinting || isBulkEmailing}
+                                        disabled={isBatchDownloading || isBulkEmailing}
                                         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white transition-all hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                         {isBatchDownloading
@@ -1901,7 +1894,7 @@ function ResultsPageInner() {
                                     </button>
                                     {isEditor && <button
                                         onClick={sendBulkReportEmails}
-                                        disabled={isBulkEmailing || isBatchDownloading || isBulkPrinting}
+                                        disabled={isBulkEmailing || isBatchDownloading}
                                         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-sky-700 px-3.5 py-2.5 text-xs font-bold text-white transition-all hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                         {isBulkEmailing
@@ -1915,82 +1908,39 @@ function ResultsPageInner() {
                                     </button>}
                                 </>
                             )}
-                            {isStaff && staffPeriodReady && students.length > 0 && (() => {
-                                const readyIds = filtered.filter((s) => Boolean(reportsMap[s.id]?.id)).map((s) => s.id);
-                                const targetIds = readyIds.length > 0 ? readyIds : filtered.map((s) => s.id);
-                                return (
-                                    <button
-                                        type="button"
-                                        onClick={() => startBulkPrint(targetIds)}
-                                        disabled={isBulkPrinting || isBatchDownloading || targetIds.length === 0}
-                                        title={readyIds.length > 0 ? `Print all ${readyIds.length} ready report card(s)` : `Print filtered (${filtered.length})`}
-                                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
-                                    >
-                                        <PrinterIcon className="h-4 w-4 text-primary shrink-0" />
-                                        <span className="whitespace-nowrap">
-                                            {isBulkPrinting ? 'Preparing…' : `Print Ready (${targetIds.length})`}
-                                        </span>
-                                    </button>
-                                );
-                            })()}
+                            {isStaff && staffPeriodReady && students.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPrintOpen(true)}
+                                    disabled={isBatchDownloading || filtered.length === 0}
+                                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                                >
+                                    <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                                    {selectedIds.size > 0 ? `Print (${filtered.filter((s) => selectedIds.has(s.id)).length} ticked)` : 'Print'}
+                                </button>
+                            )}
                             {staffPeriodReady && (
-                                <details className="relative">
-                                    <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
-                                        <span>More</span>
-                                        <span className="text-[10px] opacity-60">▾</span>
-                                    </summary>
-                                    <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
-                                        {students.length > 0 && (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    disabled={filtered.length === 0}
-                                                    onClick={() => setNamesOpen(true)}
-                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
-                                                >
-                                                    <PrinterIcon className="h-4 w-4 text-primary shrink-0" />
-                                                    <span>Print names ({filtered.length})</span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={handlePrintPerformanceSheet}
-                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
-                                                >
-                                                    <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                                    <span>Class Broadsheet</span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={handlePrintSummary}
-                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
-                                                >
-                                                    <DocumentTextIcon className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                                                    <span>Summary Sheet</span>
-                                                </button>
-                                            </>
-                                        )}
+                                <MoreMenu className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none" label={<>More <span className="text-[10px] opacity-60">▾</span></>}>
                                         <Link
                                             href={`/dashboard/card-studio?view=roster${filterClass ? `&class_id=${encodeURIComponent(filterClass)}` : ''}${filterSchool ? `&school=${encodeURIComponent(filterSchool)}` : ''}`}
                                             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
                                         >
                                             <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                            <span>RC Result Cards</span>
+                                            <span>Result checking cards</span>
                                         </Link>
                                         <Link
                                             href="/dashboard/school-reports"
                                             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
                                         >
                                             <AcademicCapIcon className="h-4 w-4 text-primary shrink-0" />
-                                            <span>School Reports</span>
+                                            <span>School performance reports</span>
                                         </Link>
                                         {isEditor && filtered.some((s) => Boolean(reportsMap[s.id]?.id)) && (
                                             <>
                                                 <div className="my-1 border-t border-border" />
                                                 <button
                                                     type="button"
-                                                    onClick={(e) => {
-                                                        const detailsEl = e.currentTarget.closest('details');
-                                                        if (detailsEl) detailsEl.open = false;
+                                                    onClick={() => {
                                                         // Smart default: if currently on First Term 2026/2027, suggest Third Term 2025/2026
                                                         const curTerm = confirmedPeriod?.term || periodDraft.term;
                                                         const curYear = confirmedPeriod?.year || periodDraft.year;
@@ -2007,12 +1957,11 @@ function ResultsPageInner() {
                                                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10"
                                                 >
                                                     <ClockIcon className="h-4 w-4 shrink-0" />
-                                                    <span>Fix Term / Session…</span>
+                                                    <span>These results are in the wrong term</span>
                                                 </button>
                                             </>
                                         )}
-                                    </div>
-                                </details>
+                                </MoreMenu>
                             )}
                         </div>
                     )}
@@ -2146,7 +2095,7 @@ function ResultsPageInner() {
                                                 <p className="text-xs leading-5 text-muted-foreground">{item.issues.join(' ')}</p>
                                             </div>
                                             {student && (
-                                                <button type="button" onClick={() => void loadStudentReport(student)} className="min-h-9 rounded-lg border border-primary/40 px-3 text-xs font-bold text-primary hover:bg-primary/10">
+                                                <button type="button" onClick={() => void loadStudentReport(student, item.id)} className="min-h-11 rounded-lg border border-primary/40 px-3 text-xs font-bold text-primary hover:bg-primary/10">
                                                     Open
                                                 </button>
                                             )}
@@ -2194,6 +2143,15 @@ function ResultsPageInner() {
                         <AcademicCapIcon className="w-14 h-14 mx-auto text-muted-foreground/40 mb-4" />
                         <h2 className="text-lg font-black text-foreground">Confirm Academic Year And Term</h2>
                     </div>
+                )}
+
+                {otherDrafts.length > 0 && !mobileReportFocus && (
+                    <p className="flex flex-wrap items-center gap-x-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-1 text-sm">
+                        <span className="py-2 font-semibold">Drafts in other terms, not published:</span>
+                        {otherDrafts.map((one) => (
+                            <button key={`${one.term}${one.year}`} type="button" onClick={() => { applyRosterPeriod(one); setFilterStatus('draft'); }} className="min-h-11 font-semibold text-primary">{one.count} in {one.term} {one.year}</button>
+                        ))}
+                    </p>
                 )}
 
                 {/* ── Admin Partner School Term Readiness Board ── */}
@@ -2507,21 +2465,7 @@ function ResultsPageInner() {
                                         </div>
 
                                         {!loadingReport && reportToDisplay && <PublishedResultSummary report={reportToDisplay} />}
-                                        {!loadingReport && isEditor && selectedReport && !selectedReport.is_published && (() => {
-                                            const missing = progressReportPublishIssues(selectedReport as unknown as Record<string, unknown>);
-                                            return missing.length ? (
-                                                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-950 dark:text-amber-100 print:hidden">
-                                                    <p className="text-sm font-bold">Before you can publish</p>
-                                                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-6">
-                                                        {missing.map((issue) => <li key={issue}>{issue}</li>)}
-                                                    </ul>
-                                                </div>
-                                            ) : (
-                                                <p className="rounded-lg border border-emerald-600/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-900 dark:text-emerald-100 print:hidden">
-                                                    Ready to publish. The family cannot see it until you do.
-                                                </p>
-                                            );
-                                        })()}
+                                        {!loadingReport && draftBar}
                                         <div aria-label="Report actions" className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:text-sm [&_a]:min-h-11 [&_a]:text-sm">
                                             {reportHistory.length > 1 && (
                                                 <label className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 sm:w-auto sm:min-w-[16rem]">
@@ -2542,36 +2486,16 @@ function ResultsPageInner() {
                                                 </label>
                                             )}
 
-                                            {isStaff && currentIdx >= 0 && (
-                                                <div className={cn('min-h-11 items-center gap-1 rounded-md border border-border bg-card px-1', mobileReportFocus ? 'hidden lg:flex' : 'flex')}>
-                                                    <button
-                                                        onClick={() => navigateTo(currentIdx - 1)}
-                                                        disabled={currentIdx <= 0 || loadingReport}
-                                                        className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-20"
-                                                        title="Previous student"
-                                                    >
-                                                        <ArrowLeftIcon className="h-3 w-3" />
-                                                    </button>
-                                                    <span className="min-w-[2.75rem] px-0.5 text-center text-[10px] font-black tracking-tighter text-muted-foreground">{currentIdx + 1}/{filtered.length}</span>
-                                                    <button
-                                                        onClick={() => navigateTo(currentIdx + 1)}
-                                                        disabled={currentIdx >= filtered.length - 1 || loadingReport}
-                                                        className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-20"
-                                                        title="Next student"
-                                                    >
-                                                        <ArrowRightIcon className="h-3 w-3" />
-                                                    </button>
-                                                </div>
-                                            )}
+                                            {isStaff && <div className={cn('w-full', mobileReportFocus && 'hidden lg:block')}>{steps}</div>}
 
                                             <ReportAppearanceControls template={template} style={modernTemplateId} onTemplateChange={setTemplate} onStyleChange={setModernTemplateId}
                                                 everyone={{ ...cardFormats, period: reportToDisplay?.report_period, term: reportToDisplay?.report_term, isAdmin: profile?.role === 'admin' }} />
 
                                             {isEditor && (selectedStudent || selectedReport) && (
                                                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                                    {selectedReport && (
+                                                    {selectedReport?.is_published && (
                                                         <button
-                                                            onClick={handlePublishToggle}
+                                                            onClick={() => void handlePublishToggle()}
                                                             disabled={isTogglingPublish}
                                                             title={selectedReport.is_published ? 'Unpublish report before making corrections' : 'Publish report — makes it visible to student'}
                                                             className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wide transition-all disabled:opacity-50 ${selectedReport.is_published ? 'border border-amber-500/30 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300' : 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-sm'}`}
@@ -2591,20 +2515,7 @@ function ResultsPageInner() {
                                                             >
                                                                 <PencilSquareIcon className="h-3.5 w-3.5 text-primary" /> Unpublish to edit
                                                             </button>
-                                                        ) : (
-                                                            <Link
-                                                                href={reportBuilderEditHref(
-                                                                    selectedStudent.id,
-                                                                    selectedReport,
-                                                                    confirmedPeriod,
-                                                                    activeFilterClassId ?? selectedStudent.class_id,
-                                                                    activeFilterSchoolId ?? selectedStudent.school_id,
-                                                                )}
-                                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-bold text-primary transition-all hover:bg-primary/20"
-                                                            >
-                                                                <PencilSquareIcon className="h-3.5 w-3.5" /> Edit draft
-                                                            </Link>
-                                                        )
+                                                        ) : null
                                                     )}
                                                 </div>
                                             )}
@@ -2664,7 +2575,7 @@ function ResultsPageInner() {
                                                         Share
                                                     </button>
                                                     <button
-                                                        onClick={() => window.print()}
+                                                        onClick={printOpenReport}
                                                         title="Print"
                                                         className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground transition-all hover:bg-muted"
                                                     >
@@ -2684,12 +2595,7 @@ function ResultsPageInner() {
                                                         <svg className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round"/></svg>
                                                         <span>Email</span>
                                                     </button>}
-                                                    <details className="relative">
-                                                        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
-                                                            <span>More</span>
-                                                            <span className="text-[10px] opacity-60">▾</span>
-                                                        </summary>
-                                                        <div className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                                                    <MoreMenu className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none" label={<>More <span className="text-[10px] opacity-60">▾</span></>}>
                                                             {selectedReport?.verification_code && (
                                                                 <button
                                                                     type="button"
@@ -2750,8 +2656,7 @@ function ResultsPageInner() {
                                                                     </button>
                                                                 </>
                                                             )}
-                                                        </div>
-                                                    </details>
+                                                    </MoreMenu>
                                                 </div>
                                             )}
                                         </div>
@@ -3007,6 +2912,9 @@ function ResultsPageInner() {
 
                         ) : null}
                         {/* On a phone the list is put away while a report is open. The chart stays, and a bar brings those learners back. */}
+                        {mobileReportFocus && !loadingReport && (
+                            <div className="mt-3 space-y-3 lg:hidden">{reportToDisplay && draftBar}{steps}</div>
+                        )}
                         {mobileReportFocus && !termLoadError && (
                             <div className="mt-4 lg:hidden">
                                 {gradeChart((band) => { setGradeBand(band); returnToProgressReportsRoster(); })}
@@ -3017,212 +2925,11 @@ function ResultsPageInner() {
                 )}
             </div>
 
-            {/* ══ Print view — branded letterhead + performance table (list only, no report selected) ══ */}
-            <div className={(selectedReport || bulkPrintReports) ? 'hidden' : 'hidden print:block'} style={{ fontFamily: 'system-ui, sans-serif', color: '#111827' }}>
-
-              {/* Letterhead */}
-              <div style={{ borderBottom: '3px solid #1d4ed8', paddingBottom: '14px', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/logo.png" alt="Rillcod Technologies" style={{ width: '64px', height: '64px', objectFit: 'contain', flexShrink: 0 }} />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '20px', fontWeight: 900, color: '#1d4ed8', letterSpacing: '-0.5px', lineHeight: 1.1 }}>RILLCOD TECHNOLOGIES</div>
-                  <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '2px' }}>Coding Today, Innovating Tomorrow</div>
-                  <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '2px' }}>26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City &nbsp;·&nbsp; {brandContact.phoneShort} &nbsp;·&nbsp; {brandContact.email}</div>
-                </div>
-                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '1.5px' }}>Document</div>
-                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#1d4ed8', textTransform: 'uppercase' }}>Performance Report</div>
-                  <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '4px' }}>
-                    {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Summary strip + statistical KPIs + student table + accountability sign-off */}
-              {(() => {
-                  const printScores = filtered
-                      .map((s) => {
-                          const r = reportsMap[s.id];
-                          const hb = hostSchoolScoreboard(r?.engagement_metrics);
-                          if (hb) return hb.complete ? (hb.total?.percent ?? null) : null;
-                          return r?.overall_score != null && Number.isFinite(Number(r.overall_score))
-                              ? Math.round(Number(r.overall_score))
-                              : null;
-                      })
-                      .filter((n): n is number => n !== null);
-                  const printAvg = printScores.length
-                      ? Math.round(printScores.reduce((a, b) => a + b, 0) / printScores.length)
-                      : null;
-                  const printPassCount = printScores.filter((v) => v >= 50).length;
-                  const printPassRate = printScores.length
-                      ? Math.round((printPassCount / printScores.length) * 100)
-                      : null;
-                  const printPubCount = filtered.filter((s) => reportsMap[s.id]?.is_published).length;
-                  const printDraftCount = filtered.filter((s) => reportsMap[s.id] && !reportsMap[s.id]?.is_published).length;
-                  const printAnyHost = filtered.some((s) => !!hostSchoolScoreboard(reportsMap[s.id]?.engagement_metrics));
-
-                  return (
-                      <>
-                          <div style={{
-                              background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
-                              borderRadius: '10px', padding: '12px 20px', marginBottom: '12px',
-                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                          }}>
-                              <div>
-                                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#fff' }}>Official Student Performance &amp; Result Summary</div>
-                                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.82)', marginTop: '2px' }}>
-                                      {confirmedPeriod?.term && `${confirmedPeriod.term}${confirmedPeriod.year ? ` · ${confirmedPeriod.year}` : ''}  ·  `}
-                                      {filterSchool && `School: ${filterSchool}  ·  `}
-                                      {filterClass && `Class: ${filterClass}  ·  `}
-                                      {filtered.length} student{filtered.length !== 1 ? 's' : ''}
-                                  </div>
-                              </div>
-                              <div style={{ display: 'flex', gap: '10px' }}>
-                                  {gradeSpread(filtered.map(s => s.id), reportsMap).bars.map(({ key, count }) => {
-                                      const hexMap: Record<GradeBand, string> = {
-                                          'A1': '#10b981', 'B2-B3': '#22c55e', 'C4-C6': '#60a5fa',
-                                          'D7': '#fbbf24', 'E8': '#fb923c', 'F9': '#f87171',
-                                      };
-                                      return count > 0 ? (
-                                          <div key={key} style={{ textAlign: 'center', color: '#fff' }}>
-                                              <div style={{ fontSize: '16px', fontWeight: 900, lineHeight: 1 }}>{count}</div>
-                                              <div style={{ fontSize: '9px', fontWeight: 700, color: hexMap[key], background: 'rgba(255,255,255,0.15)', borderRadius: '4px', padding: '1px 5px', marginTop: '2px' }}>{key.replace('-', '–')}</div>
-                                          </div>
-                                      ) : null;
-                                  })}
-                              </div>
-                          </div>
-
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginBottom: '14px' }}>
-                              <div style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc' }}>
-                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#64748b' }}>Published / Draft</div>
-                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>{printPubCount} Published · {printDraftCount} Draft</div>
-                              </div>
-                              <div style={{ padding: '7px 10px', border: '1px solid #a7f3d0', borderRadius: '6px', background: '#ecfdf5' }}>
-                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#047857' }}>Class Average</div>
-                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#065f46', marginTop: '2px' }}>{printAvg != null ? `${printAvg}%` : '—'}</div>
-                              </div>
-                              <div style={{ padding: '7px 10px', border: '1px solid #c7d2fe', borderRadius: '6px', background: '#eef2ff' }}>
-                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#4338ca' }}>Credit / Pass Rate</div>
-                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#312e81', marginTop: '2px' }}>{printPassRate != null ? `${printPassRate}% (≥50%)` : '—'}</div>
-                              </div>
-                              <div style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc' }}>
-                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#64748b' }}>Pending Entry</div>
-                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>{Math.max(0, filtered.length - printPubCount - printDraftCount)} Learner{filtered.length - printPubCount - printDraftCount === 1 ? '' : 's'}</div>
-                              </div>
-                          </div>
-
-                          {/* Students table */}
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px' }}>
-                              <thead>
-                                  <tr style={{ background: '#0f172a', color: '#fff' }}>
-                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '4%' }}>#</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '24%' }}>Student Name</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '16%' }}>Class &amp; Section</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '20%' }}>
-                                          {printAnyHost ? 'Official Papers (1st · 2nd · Exam)' : 'School / Course'}
-                                      </th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '10%' }}>Score</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '8%' }}>WAEC</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '9%' }}>Status</th>
-                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '9%' }}>Ref Code</th>
-                                  </tr>
-                              </thead>
-                              <tbody>
-                                  {filtered.map((s, i) => {
-                                      const r = reportsMap[s.id];
-                                      const hb = hostSchoolScoreboard(r?.engagement_metrics);
-                                      const clsIdentity = resolveReportClassIdentity({
-                                          studentGrade: studentEffectiveGrade(s),
-                                          sectionClass: studentClassName(s),
-                                      });
-                                      const grade = hb && !hb.complete ? null : (r?.overall_grade ?? null);
-                                      const scoreDisplay = hb
-                                          ? formatHostTotalWithPercent(hb.total)
-                                          : r?.overall_score != null && Number.isFinite(Number(r.overall_score))
-                                              ? `${Math.round(Number(r.overall_score))}%`
-                                              : '—';
-                                      const papersSummary = hb
-                                          ? hb.papers.map((p) => formatHostMark(p.mark)).join(' · ')
-                                          : (r?.course_name || studentSchoolName(s) || '—');
-                                      const gradeColors: Record<string, string> = {
-                                          A1: '#059669', B2: '#0891b2', B3: '#4f46e5',
-                                          C4: '#2563eb', C5: '#2563eb', C6: '#2563eb',
-                                          D7: '#d97706', E8: '#ea580c', F9: '#dc2626',
-                                      };
-                                      return (
-                                          <tr key={s.id} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                              <td style={{ padding: '6px 8px', color: '#64748b', fontWeight: 700 }}>{i + 1}</td>
-                                              <td style={{ padding: '6px 8px', fontWeight: 700, color: '#0f172a' }}>{s.full_name ?? '—'}</td>
-                                              <td style={{ padding: '6px 8px', color: '#475569', fontWeight: 600 }}>{clsIdentity.combinedLabel}</td>
-                                              <td style={{ padding: '6px 8px', color: '#334155', fontSize: '10px' }}>{papersSummary}</td>
-                                              <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>{scoreDisplay}</td>
-                                              <td style={{ padding: '6px 8px', textAlign: 'center' }}>
-                                                  {hb && !hb.complete ? (
-                                                      <span style={{ fontSize: '9px', fontWeight: 800, color: '#b45309' }}>Pending</span>
-                                                  ) : grade ? (
-                                                      <span style={{ fontWeight: 900, fontSize: '12px', color: gradeColors[grade] ?? '#374151' }}>{grade}</span>
-                                                  ) : (
-                                                      <span style={{ color: '#cbd5e1' }}>—</span>
-                                                  )}
-                                              </td>
-                                              <td style={{ padding: '6px 8px', textAlign: 'center' }}>
-                                                  {!r ? (
-                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#f1f5f9', color: '#64748b', borderRadius: '4px', padding: '2px 6px' }}>PENDING</span>
-                                                  ) : r.is_published ? (
-                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#dcfce7', color: '#065f46', borderRadius: '4px', padding: '2px 6px' }}>PUBLISHED</span>
-                                                  ) : (
-                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#fef3c7', color: '#92400e', borderRadius: '4px', padding: '2px 6px' }}>DRAFT</span>
-                                                  )}
-                                              </td>
-                                              <td style={{ padding: '6px 8px', color: '#475569', fontFamily: 'monospace', fontSize: '9.5px', fontWeight: 700 }}>
-                                                  {r?.verification_code || '—'}
-                                              </td>
-                                          </tr>
-                                      );
-                                  })}
-                              </tbody>
-                          </table>
-
-                          {/* Official Accountability Sign-Off Block */}
-                          <div style={{ marginTop: '22px', paddingTop: '14px', borderTop: '1.5px solid #cbd5e1', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', pageBreakInside: 'avoid' }}>
-                              <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>{profile?.full_name || '\u00a0'}</div>
-                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
-                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>Facilitator / Instructor Signature &amp; Date</div>
-                              </div>
-                              <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>&nbsp;</div>
-                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
-                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>Rillcod Academic QA Verification</div>
-                              </div>
-                              <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>&nbsp;</div>
-                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
-                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>School Principal / Head of School Stamp</div>
-                              </div>
-                          </div>
-
-                          <div style={{ marginTop: '14px', fontSize: '9px', color: '#64748b', borderTop: '1px solid #e5e7eb', paddingTop: '8px', display: 'flex', justifyContent: 'space-between' }}>
-                              <span>Official Academic Performance Ledger · Verify codes at rillcod.com/result-check</span>
-                              <span>Generated {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                          </div>
-                      </>
-                  );
-              })()}
-
-            </div>
+            {/* The browser's own print of the list says where the papers are. */}
+            {!selectedReport && <p className="hidden p-10 text-base print:block">To print results, press Print on the Results page and choose the paper.</p>}
 
             {/* ══ Print view — individual report card (untouched) ══ */}
-            {bulkPrintReports ? (
-                <div className="hidden print:block print:w-[794px] print:mx-auto">
-                    {bulkPrintReports.map((report, idx) => (
-                        <div key={report.id || idx} style={{ pageBreakAfter: 'always' }}>
-                            <ReportCardByFormat report={report} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
-                        </div>
-                    ))}
-                </div>
-            ) : reportToDisplay ? (
+            {reportToDisplay ? (
                 <div className="hidden print:block print:w-[794px] print:mx-auto">
                     <ReportCardByFormat report={reportToDisplay} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                 </div>
@@ -3318,16 +3025,33 @@ function ResultsPageInner() {
                     setRefreshTick((t) => t + 1);
                 }}
             />
-            {namesOpen && (
+            {cardsToPrint && (
+                <PrintReportCards
+                    reportIds={cardsToPrint}
+                    term={[confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' ')}
+                    look={{ orgSettings, template, style: modernTemplateId, locks: cardFormats.rows }}
+                    onClose={() => setCardsToPrint(null)}
+                />
+            )}
+            {printOpen && (
+                <PrintResults
+                    people={filtered.map((s) => ({ id: s.id, name: s.full_name ?? 'Learner', grade: studentEffectiveGrade(s) || '', className: studentClassName(s) || '', schoolName: studentSchoolName(s) || '', cards: (termReportsMap[s.id]?.length || (reportsMap[s.id]?.id ? 1 : 0)) }))}
+                    ticked={selectedIds}
+                    term={[confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' ')}
+                    onPrint={printPaper}
+                    onClose={() => setPrintOpen(false)}
+                />
+            )}
+            {namesFor && (
                 <ClassListMaker
-                    people={filtered.map((s) => ({
+                    people={filtered.filter((s) => namesFor.has(s.id)).map((s) => ({
                         id: s.id, full_name: s.full_name ?? 'Student', email: s.email, gender: (s as any).gender ?? null,
                         grade: studentEffectiveGrade(s), class_name: studentClassName(s), school_name: studentSchoolName(s),
                         parent_email: (s as any).parent_email ?? null,
                         result: resultWord(reportsMap[s.id]?.is_published, draftsOf(s.id).length || Boolean(reportsMap[s.id])),
                     }))}
                     session={confirmedPeriod ? `${confirmedPeriod.term} · ${confirmedPeriod.year}` : ''}
-                    onClose={() => setNamesOpen(false)}
+                    onClose={() => setNamesFor(null)}
                 />
             )}
         </div>

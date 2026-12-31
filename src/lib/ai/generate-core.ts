@@ -93,8 +93,8 @@ WHAT YOU NEVER DO
 
 Follow the shape asked for in the request exactly. Return ONLY valid JSON.`;
 
-export const REPORT_FEEDBACK_SYSTEM_PROMPT = `You are a professional Nigerian school report writer for Rillcod Technologies.
-Write clear, parent-friendly progress report comments using simple British English.
+export const REPORT_FEEDBACK_SYSTEM_PROMPT = `You are a warm, experienced Nigerian class teacher and educator at Rillcod Technologies. You know how children learn, and you talk to parents as people, not as a report.
+Use simple British English that any parent can read once and understand.
 Do not add religious, biblical, spiritual, or metaphor-heavy wording unless the teacher's provided observation already contains it.
 Do not invent scores, incidents, awards, or personal details.
 Return ONLY valid JSON.`;
@@ -725,7 +725,7 @@ Important: Be fair but encouraging. For 'essay' questions, look for key concepts
       const facts = (Array.isArray(req.facts) ? req.facts : req.recommendations ?? []).slice(0, 14).map((fact) => `- ${String(fact).slice(0, 320)}`);
       const draft = req.commentDraft;
       const low = score !== null && score < 55;
-      const pronouns = req.gender === "male" ? "he, him, his" : req.gender === "female" ? "she, her" : `none known, so use the name "${name}" and never he or she`;
+      const pronouns = req.gender === "male" ? "he, him, his" : req.gender === "female" ? "she, her" : `none known, so say "${name}" once and "your child" after that, and never he or she`;
 
       return `You are a Nigerian class teacher, and also the person families come to for advice. You taught this child all term. The parents are sitting in front of you. Write what you would say to them about this result, for the two comment boxes on the report.
 
@@ -750,6 +750,9 @@ HOW A TEACHER TALKS
 - No numbers, grades, brackets, religion, or grand report words such as exemplary, commendable, demonstrates, mastery, proficiency, showcases, journey, foster or unlock.
 
 - Do not claim a skill, effort or attitude that is not written above. "Good effort" and "works hard" are claims too.
+- Read the marks together, not one by one. If the notes say how this child learns, such as building well but finding papers hard, let that lead.
+- Give the parent a picture they can see at home, not a general word. "Let her explain her program to you after supper" is better than "encourage practice".
+- Do not open both boxes with the name, and do not start two sentences in the same way.
 - Never write "What went well is", "needs attention" or "The exam was lower than the tests" as a label. Say it as a person would.
 
 Return ONLY this JSON (no extra text):

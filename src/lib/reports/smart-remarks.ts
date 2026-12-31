@@ -45,6 +45,13 @@ export function remarkBand(score: number): RemarkBand {
   return 'support';
 }
 
+/** A short mark of a pair of comments, to tell later whether anyone has changed them. */
+export function wordsMark(strengths: unknown, growth: unknown): string {
+  let hash = 0;
+  for (const letter of `${String(strengths ?? '').trim()}|${String(growth ?? '').trim()}`) hash = ((hash << 5) - hash + letter.charCodeAt(0)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
 export type CommentField = 'key_strengths' | 'areas_for_growth';
 /** Comments the system wrote by itself, and the level of the total it wrote them for. */
 export type AutoDraft = { studentId: string } & { [field in CommentField]?: { words: string; band: RemarkBand } };
@@ -57,12 +64,12 @@ export function draftNoLongerFits(draft: AutoDraft | null, studentId: string, fi
 
 const clean = (value?: string | null) => String(value ?? '').replace(/^(?:module|week|lesson)\s*\d+\s*[:.–-]\s*/i, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
 
-/** Unknown is never guessed from a name; the name itself is used instead. */
-function wordsFor(name: string, gender?: string | null) {
+/** Unknown is never guessed from a name. "Your child" is what a teacher would say, and it saves repeating the name. */
+function wordsFor(gender?: string | null) {
   const g = String(gender ?? '').trim().toLowerCase();
   if (/^(male|m|boy)$/.test(g)) return { he: 'he', him: 'him', his: 'his' };
   if (/^(female|f|girl)$/.test(g)) return { he: 'she', him: 'her', his: 'her' };
-  return { he: name, him: name, his: `${name}’s` };
+  return { he: 'your child', him: 'your child', his: 'your child’s' };
 }
 
 /**
@@ -104,7 +111,7 @@ function read(input: SmartRemarksInput): Told {
   const next = clean(input.nextModule);
   const score = Math.max(0, Math.min(100, Math.round(Number(input.overallScore) || 0)));
   const band = remarkBand(score);
-  const person = wordsFor(name, input.gender);
+  const person = wordsFor(input.gender);
   const lens = LENSES.find((row) => row.match.test(course.toLowerCase())) ?? LENSES.find((row) => row.match.test(topic.toLowerCase())) ?? ANY_COURSE;
   const values: Record<string, string> = {
     name, topic, ...person, He: person.he[0].toUpperCase() + person.he.slice(1), His: person.his[0].toUpperCase() + person.his.slice(1),
@@ -127,7 +134,26 @@ function read(input: SmartRemarksInput): Told {
   const say = (side: TeacherPoint['side'], id: string, label: string, list: string[], fromMarks = true) => points.push({ side, id, label, text: fill(pick(list, id)), fromMarks });
   const { tests = null, exam = null, homework = null, attendance = null, practical = null, classwork = null, lastTotal = null } = input;
 
+  // A teacher does not read one mark at a time. Put side by side, the marks say how this child learns.
+  const onPaper = [tests, exam].filter((mark): mark is number => mark != null);
+  const papers = onPaper.length ? onPaper.reduce((a, b) => a + b, 0) / onPaper.length : null;
+  const doer = practical != null && papers != null && practical >= 60 && practical - papers >= 15;
+  const quietOnPaper = !doer && classwork != null && papers != null && classwork >= 65 && classwork - papers >= 15;
+  const helpedAtHome = !doer && !quietOnPaper && homework != null && papers != null && homework >= 65 && homework - papers >= 20;
+
   // ── What went well, the most telling first ──
+  if (doer) say('strength', 'doer', 'Learns best by doing', [
+    'Give {him} something to build and the idea soon makes sense. That is how {he} learns best.',
+    '{He} learns best with {his} hands busy, building first and explaining after.',
+  ]);
+  if (score < 55 && attendance != null && attendance >= 85) say('strength', 'kept-coming', 'Kept coming when it was hard', [
+    '{He} still came to class week after week, even when the work was hard. We noticed that.',
+    'The work was hard, but {he} did not stay away, and that gives us something to build on.',
+  ]);
+  if (classwork != null && homework != null && Math.min(classwork, homework) >= 75) say('strength', 'both-places', 'Works in class and at home', [
+    'What {he} starts in class, {he} finishes at home, and it shows.',
+    '{He} works well in class and again at home. Thank you for the part you play.',
+  ]);
   if (lastTotal != null && score - lastTotal >= 5) say('strength', 'better', 'Better than last time', [
     'This is better than the last report, and we are glad to see it.',
     '{He} has moved up since the last report. Please tell {him} you noticed.',
@@ -140,11 +166,11 @@ function read(input: SmartRemarksInput): Told {
     '{He} did especially well when it was time to build and try things.',
     'Practical work brought out the best in {him}.',
   ]);
-  if (homework != null && homework >= 80) say('strength', 'homework', 'Homework done', [
+  if (homework != null && homework >= 80 && !(classwork != null && classwork >= 75)) say('strength', 'homework', 'Homework done', [
     'Homework was done well, so please keep that habit going.',
     '{His} homework was good. Thank you for the support at home.',
   ]);
-  if (classwork != null && classwork >= 75) say('strength', 'classwork', 'Good class exercises', [
+  if (classwork != null && classwork >= 75 && !(homework != null && homework >= 75)) say('strength', 'classwork', 'Good class exercises', [
     '{His} class exercises were good too.',
     '{He} worked well on the exercises in class.',
   ]);
@@ -161,6 +187,18 @@ function read(input: SmartRemarksInput): Told {
   if (attendance != null && attendance < 75) say('growth', 'absent', 'Missed lessons', [
     '{name} missed some lessons, and each one leaves a gap. Please help {him} be in class every week.',
     'Missed lessons made this term harder for {name}. Being in class every week is the first thing to put right.',
+  ]);
+  if (doer) say('growth', 'write-it', 'Can build it, must write it', [
+    '{name} can do the work, but putting it on paper is harder. After each practical, let {him} tell you in two sentences what was built and why.',
+    'The papers were harder for {name} than the building was. Writing a few lines about each project will help {him} answer questions about it.',
+  ]);
+  if (quietOnPaper) say('growth', 'alone', 'Good in class, harder alone', [
+    'In class {name} can do this work, but alone with a question paper it is harder. Two questions a week, tried alone before asking anyone, will help.',
+    '{name} manages well in class with others around. Now we want {him} to try the first step alone before asking for help.',
+  ]);
+  if (helpedAtHome) say('growth', 'home-first', 'Try homework alone first', [
+    'Homework is stronger than the papers. Let {him} try each question alone first, and only then look at it together.',
+    '{name} does better at home than on paper. Please let {him} make a few mistakes alone before you step in. They teach a lot.',
   ]);
   if (tests != null && exam != null && tests - exam >= 12) say('growth', 'exam-down', 'Exam lower than tests', [
     '{name} knew more in the tests than the exam paper showed. Answering a few questions against the clock at home will build confidence.',
@@ -212,26 +250,36 @@ const OPENING: Record<RemarkBand, string[]> = {
     '{name} understands our work on {topic} very well and can be proud of this result.',
     'It has been a joy to teach {name} this term. The work on {topic} is very clear to {him}.',
     '{name} has done excellent work in {course}, and the work on {topic} is now a real strength.',
+    'You should be very pleased with {name}. {topic} is not easy, and {he} handles it well.',
+    '{name} could explain {topic} to a friend by now, and that is the best sign of real understanding.',
   ],
   strong: [
     '{name} has a good understanding of {topic} and worked well this term.',
     'Well done to {name}. Most of our work on {topic} is clear, and the result shows it.',
     '{name} did well in {course} this term and has a good hold on {topic}.',
+    'We are happy with how {name} handled {topic} this term.',
+    '{topic} made sense to {name} this term, with only a few small gaps left.',
   ],
   steady: [
     '{name} understands the main ideas in {topic} and is getting surer of them.',
     '{name} is making steady progress in {course}. The main ideas in {topic} are becoming clear.',
     'We can see {name} growing in {course}. Much of our work on {topic} is now clear.',
+    '{name} has the main picture of {topic}. The finer points will come with practice.',
+    '{name} is getting there with {topic}, one lesson at a time.',
   ],
   pass: [
     '{name} has made a start with {topic} and understands some of the first ideas.',
     'Some of our work on {topic} is now clear to {name}, and we can build on that.',
     '{name} found parts of {course} hard, but some first ideas in {topic} are in place.',
+    '{topic} did not come easily to {name}, but the first ideas are there and we can work with them.',
+    'We have seen {name} begin to make sense of {topic}, and that is where it starts.',
   ],
   support: [
     '{name} found {topic} hard this term, and we will keep helping.',
     'This was a hard term for {name} in {course}, but it does not show all that {he} can do.',
     'Our work on {topic} has not been easy for {name}. We now know where to begin helping.',
+    'We want to be honest with you: {topic} is still hard for {name}. We also know it can change.',
+    '{name} is still at the beginning with {topic}, and there is no shame in that.',
   ],
 };
 /** Said when the marks give no more to praise. Kind, and true for anyone at that level. */
@@ -242,6 +290,9 @@ const CLOSING: Record<RemarkBand, string[]> = {
   pass: ['Every small step counts, and we will build on this one.', 'We will build on this together.'],
   support: ['With patience at school and at home, this can change.', 'One low result does not decide what {he} can become.'],
 };
+
+/** These already say what to do at home, so a second task is not added. */
+const WHOLE_ADVICE = new Set(['practical-low', 'write-it', 'alone', 'home-first', 'homework-low', 'exam-down']);
 
 const joined = (sentences: string[]) => sentences.reduce((all, sentence) => {
   const next = all ? `${all} ${sentence}` : sentence;
@@ -261,7 +312,7 @@ export function teacherFacts(input: SmartRemarksInput): string[] {
   return [
     ...(taught.length ? [`Topics taught this term: ${taught.join(', ')}.`] : []),
     ...(clean(input.nextModule) ? [`Next topic: ${clean(input.nextModule)}.`] : []),
-    ...points.filter((point) => point.fromMarks).map((point) => `${point.side === 'strength' ? 'Went well' : 'Needs attention'}: ${point.label.toLowerCase()}.`),
+    ...points.filter((point) => point.fromMarks).map((point) => `${point.side === 'strength' ? 'Went well' : 'Needs attention'}: ${point.label.toLowerCase()}. A teacher might say: ${point.text}`),
     ...points.filter((point) => point.id === 'step' || point.id === 'ask').map((point) => `Advice that fits this course: ${point.text}`),
   ];
 }
@@ -271,10 +322,12 @@ export function buildSmartStudentRemarks(input: SmartRemarksInput): SmartRemarks
   const praise = points.filter((point) => point.side === 'strength');
   const urgent = points.filter((point) => point.side === 'growth' && point.fromMarks);
   const [step, ask, next] = ['step', 'ask', 'next'].map((id) => points.find((point) => point.id === id)?.text ?? '');
-  const extra = praise[praise.length ? (input.variant ?? 0) % praise.length : 0]?.text;
+  const need = urgent[(input.variant ?? 0) % Math.min(urgent.length, 2)] ?? urgent[0];
+  // What the marks say together comes first. Another wording moves on to the next thing worth saying.
+  const extra = praise[praise.length ? (input.variant ?? 0) % Math.min(praise.length, 3) : 0]?.text;
   return {
-    keyStrengths: joined([fill(pick(OPENING[band], 'open')), extra ?? fill(pick(CLOSING[band], 'close'))]),
+    keyStrengths: joined([fill(pick(OPENING[band], 'open')), extra ?? '', fill(pick(CLOSING[band], 'close'))].filter(Boolean)),
     // One need, one step, one way to help. A parent given five things does none of them.
-    areasForGrowth: joined((urgent.length ? [urgent[(input.variant ?? 0) % urgent.length].text, urgent[0].id === 'practical-low' ? ask : step] : [step, (input.variant ?? 0) % 2 && next ? next : ask]).filter(Boolean)),
+    areasForGrowth: joined((urgent.length ? [need.text, WHOLE_ADVICE.has(need.id) ? ask : step] : [step, (input.variant ?? 0) % 2 && next ? next : ask]).filter(Boolean)),
   };
 }

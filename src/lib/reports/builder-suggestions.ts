@@ -151,19 +151,14 @@ export const REPORT_COMMENT_LIMIT = 320;
 /** The most the box accepts. The cards shrink the words slightly to keep one page. */
 export const REPORT_COMMENT_MAX = 520;
 
-export function limitStudentNameMentions(value: string, studentName: string): string {
-  const name = studentName.trim();
-  if (!name || !value.trim()) return value.trim();
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let seen = false;
-  return value.replace(new RegExp(escaped, 'gi'), (_match, offset: number) => {
-    if (!seen) {
-      seen = true;
-      return name;
-    }
-    const before = value.slice(0, offset).trimEnd();
-    return !before || /[.!?]$/.test(before) ? 'The student' : 'the student';
-  }).trim();
+/** A teacher says "Ada", not "Ada Obi" and never "the student". */
+export function callByFirstName(value: string, studentName: string): string {
+  const name = studentName.replace(/\s+/g, ' ').trim();
+  const typed = name.split(' ')[0] ?? '';
+  const first = typed.length > 2 && typed === typed.toUpperCase() ? typed[0] + typed.slice(1).toLowerCase() : typed;
+  if (!first || !value.trim()) return value.trim();
+  const full = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return value.replace(new RegExp(full, 'gi'), first).replace(/\b(?:the|this) (?:student|learner|pupil)\b/gi, first).trim();
 }
 
 export function growthSentences(value: string): string[] {

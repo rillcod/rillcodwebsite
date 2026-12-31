@@ -10,12 +10,12 @@ import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import {
   ArrowLeftIcon, BookOpenIcon, UserGroupIcon, CalendarIcon,
-  PencilIcon, CheckCircleIcon, AcademicCapIcon,
+  PencilIcon, AcademicCapIcon,
   ClipboardDocumentCheckIcon, PlusIcon, ExclamationTriangleIcon,
   ChevronDownIcon, ArrowPathIcon, TrashIcon, ChartBarIcon,
   ClipboardDocumentListIcon,
   PencilSquareIcon as PencilSquareIconOutline, 
-  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon, CameraIcon
+  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, PrinterIcon, ChatBubbleLeftRightIcon
 } from '@/lib/icons';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import {
@@ -44,6 +44,7 @@ import { ClassParents } from '@/components/classes/ClassParents';
 import { ClassCheck, type Checked } from '@/components/classes/ClassCheck';
 import { askIfStillHere, sayNames } from '@/lib/classes/returning-words';
 import { ClassMissingDetails } from '@/components/classes/ClassMissingDetails';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 import type { CarryOver } from '@/components/classes/AddLearners';
 import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
 import { toast } from 'sonner';
@@ -58,7 +59,6 @@ const ClassworkMarks = dynamic(() => import('@/components/classes/ClassworkMarks
 const ClassListMaker = dynamic(() => import('@/components/classes/ClassListMaker').then((m) => m.ClassListMaker), { loading: Opening });
 const ClassIntakeAndSessionPanel = dynamic(() => import('@/components/classes/ClassIntakeAndSessionPanel').then((m) => m.ClassIntakeAndSessionPanel), { loading: Opening });
 const ClassTeachingWorkspace = dynamic(() => import('@/components/classes/ClassTeachingWorkspace').then((m) => m.ClassTeachingWorkspace), { loading: Opening });
-const ClassBroadcastModal = dynamic(() => import('@/components/classes/ClassBroadcastModal').then((m) => m.ClassBroadcastModal), { loading: Opening });
 const ClassCredentialsSheetCard = dynamic(() => import('@/components/classes/ClassCredentialsSheetCard').then((m) => m.ClassCredentialsSheetCard), { loading: Opening });
 const AddStudentModal = dynamic(() => import('@/features/students/components/AddStudentModal').then((m) => m.AddStudentModal), { loading: Opening });
 
@@ -80,6 +80,13 @@ function enrollSkipMessage(json: any, requested: number): string | null {
 // Every job on this page is a button in plain sight. Green is the main job, white is any other.
 const JOB = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-left text-sm font-semibold text-foreground transition-colors hover:border-primary/50 disabled:opacity-50';
 const MAIN_JOB = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50';
+
+/** One line of the Print and More jobs lists: what it is, and what it does. */
+function MenuJob({ name, about, href, onClick }: { name: string; about: string; href?: string; onClick?: () => void }) {
+  const look = 'block w-full rounded-lg px-3 py-2 text-left hover:bg-muted';
+  const words = <><span className="block text-sm font-semibold text-foreground">{name}</span><span className="block text-sm font-normal text-muted-foreground">{about}</span></>;
+  return href ? <Link href={href} className={look}>{words}</Link> : <button type="button" onClick={onClick} className={look}>{words}</button>;
+}
 
 export default function ClassDetailPage() {
   const params = useParams();
@@ -304,14 +311,6 @@ export default function ClassDetailPage() {
       alert(e.message || 'Failed to update course focus');
     }
   };
-
-  // Broadcast State
-  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
-  const [broadcastForm, setBroadcastForm] = useState({ text: '', mediaUrl: '', use_template: false, template_name: '', template_variables: '' });
-  const [broadcasting, setBroadcasting] = useState(false);
-  const [reachableStudents, setReachableStudents] = useState<any[]>([]);
-  const [broadcastAudience, setBroadcastAudience] = useState<any | null>(null);
-  const [loadingReachable, setLoadingReachable] = useState(false);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher';
   const isSchool = profile?.role === 'school';
@@ -1290,50 +1289,6 @@ export default function ClassDetailPage() {
     }
   };
 
-  const loadReachableStudents = async () => {
-    if (!id) return;
-    setLoadingReachable(true);
-    try {
-      const res = await fetch(`/api/classes/${id}/broadcast`, { cache: 'no-store' });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not resolve WhatsApp audience');
-      const eligible = new Set<string>(json.eligible_student_ids ?? []);
-      setReachableStudents(enrollments.filter((student: any) => eligible.has(student.id || student.portal_user_id)));
-      setBroadcastAudience(json);
-    } catch (error) {
-      console.error('Error loading WhatsApp audience:', error);
-      setReachableStudents([]);
-      setBroadcastAudience(null);
-    } finally {
-      setLoadingReachable(false);
-    }
-  };
-  const handleBroadcast = async () => {
-    if (!broadcastForm.text.trim()) return;
-    setBroadcasting(true);
-    try {
-      const res = await fetch(`/api/classes/${id}/broadcast`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...broadcastForm, template_variables: broadcastForm.template_variables.split(',').map(v => v.trim()).filter(Boolean) })
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to broadcast');
-
-      // Show detailed success message with actual counts
-      const message = json.message || `WhatsApp broadcast sent to ${json.messages_sent || json.queued} students`;
-      alert(message);
-
-      setShowBroadcastModal(false);
-      setBroadcastForm({ text: '', mediaUrl: '', use_template: false, template_name: '', template_variables: '' });
-      setReachableStudents([]);
-    } catch (err: any) {
-      alert(err.message);
-    } finally {
-      setBroadcasting(false);
-    }
-  };
-
 
   if (authLoading || loading) return (
     <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
@@ -1574,9 +1529,9 @@ export default function ClassDetailPage() {
     {
       id: 'communication' as const,
       title: 'Register',
-      desc: 'Roll call, sessions & parent updates',
+      desc: 'Roll call and lessons held',
       icon: ClipboardDocumentCheckIcon,
-      stat: 'Lessons and messages',
+      stat: 'Who came, lesson by lesson',
       progress: null as number | null,
       attention: 0,
       attentionLabel: '',
@@ -1608,6 +1563,27 @@ export default function ClassDetailPage() {
           ? { say: `${assessmentSummary.awaiting_review} piece${assessmentSummary.awaiting_review === 1 ? '' : 's'} of work to mark.`, press: 'Mark work', href: `/dashboard/grades?class_id=${id}` }
           : null;
   const selectedOperation = operationCards.find(card => card.id === activeOperation) ?? operationCards[0];
+
+  /** The list on the screen: a past term prints its own learners. */
+  const printEmptyMarkSheet = () => {
+    const past = selectedHistoryTermId && activeOperation === 'roster' ? termSnapshot : null;
+    const rows: any[] = past ? past.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
+    printBlankClassMarkSheet({
+      students: rows.map((s) => ({ id: s.id, full_name: s.full_name || 'Learner', grade: s.grade ?? null, section_class: s.section_class || cls?.name || null })),
+      className: cls?.name || 'Class',
+      courseName: cls?.programs?.name || 'Coding & STEM',
+      schoolName: cls?.schools?.name ?? null,
+      schoolLogoUrl: cls?.schools?.logo_url ?? null,
+      term: past ? past.term.term_label : cls?.academic_terms?.term_label || liveSessionBoundary.termLabel,
+      academicYear: past ? past.term.academic_year : cls?.academic_terms?.academic_year || liveSessionBoundary.periodLabel,
+      instructorName: cls?.portal_users?.full_name || profile?.full_name || null,
+      scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
+    });
+  };
+  const showLogins = () => {
+    openCredSheet();
+    window.setTimeout(() => document.getElementById('class-logins')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
 
   const canMark = profile?.role === 'admin' || profile?.role === 'teacher';
   const enterMarks = (workId = '') => {
@@ -1821,25 +1797,33 @@ export default function ClassDetailPage() {
                                 <span>Add learners</span>
                               </button>
                             )}
-                            {isStaff && (
-                              <button
-                                type="button"
-                                onClick={() => setListMakerOpen(true)}
-                                className={JOB}
-                              >
-                                <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span>Print a list</span>
+                            {!viewingLockedTerm && currentTermStudents.length > 0 && (
+                              <button type="button" onClick={() => { setParentsOpen(true); window.setTimeout(() => document.getElementById('class-parents')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className={JOB}>
+                                <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                                Parents
                               </button>
                             )}
-                            {!viewingLockedTerm && !showSessionConfirm && toConfirm === 0 && currentTermStudents.length > 0 && (
-                              <button type="button" onClick={openSessionConfirm} className={JOB}>
-                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
-                                Check names and classes
-                              </button>
-                            )}
-                            <button type="button" onClick={() => document.getElementById('class-jobs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary">
-                              All other jobs
-                            </button>
+                            <MoreMenu wide="sm:w-80" className={JOB} label={<><PrinterIcon className="h-4 w-4 shrink-0 text-primary" />Print</>}>
+                              <MenuJob name="Class list" about="Names with the columns you choose: phone, result, signature" onClick={() => setListMakerOpen(true)} />
+                              <MenuJob name="Empty mark sheet" about="To write marks by hand" onClick={printEmptyMarkSheet} />
+                              <MenuJob name="Logins for the class" about="Each learner’s email and password" onClick={showLogins} />
+                              <MenuJob name="ID and login cards" about="Opens the card page for this class" href={`/dashboard/card-studio?type=student&class_id=${id}`} />
+                            </MoreMenu>
+                            <MoreMenu wide="sm:w-80" className={JOB} label="More jobs">
+                              {!viewingLockedTerm && (
+                                <>
+                                  <p className="px-3 pt-1 text-sm font-bold text-foreground">Learners</p>
+                                  {!showSessionConfirm && toConfirm === 0 && currentTermStudents.length > 0 && <MenuJob name="Check names and classes" about="Say who is here, who left, and who moved" onClick={openSessionConfirm} />}
+                                  <MenuJob name="Learners sign in on this phone" about="Pass the phone round and each one types their name" onClick={() => setPassAroundOpen(true)} />
+                                  <MenuJob name="Add one with full details" about="A new learner, with everything on one form" onClick={() => setShowRegisterModal(true)} />
+                                  <MenuJob name="Move to another class" about="Choose the learners, then the class" href={`/dashboard/classes/transfer?from=${id}`} />
+                                </>
+                              )}
+                              <p className="px-3 pt-1 text-sm font-bold text-foreground">This class</p>
+                              {cls?.school_id && <MenuJob name="Fees" about="Who has paid at this school" href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} />}
+                              <MenuJob name="Add a photo or video" about="Work and lessons of this class" href={`/dashboard/showcase?class=${id}&add=class`} />
+                              <MenuJob name="Class setup" about="Name, teacher, day and time, course" href={`/dashboard/classes/${id}/edit`} />
+                            </MoreMenu>
                           </div>
                         );
                       })()}
@@ -2822,78 +2806,6 @@ export default function ClassDetailPage() {
                     />
                   )}
 
-                  {isStaff && (
-                    <section id="class-jobs" className="scroll-mt-20 rounded-2xl border border-border bg-background p-4">
-                      <h3 className="text-base font-bold text-foreground">Other jobs for this class</h3>
-                      <div className="mt-3 grid gap-5 lg:grid-cols-3">
-                        {!selectedHistoryTermId && (
-                          <div>
-                            <p className="mb-2 text-sm text-muted-foreground">The class list</p>
-                            <div className="flex flex-wrap gap-2">
-                              <button type="button" onClick={() => setPassAroundOpen(true)} className={JOB}>
-                                <ArrowPathIcon className="h-4 w-4 shrink-0 text-primary" />
-                                Learners sign in on this phone
-                              </button>
-                              <button type="button" onClick={() => setShowRegisterModal(true)} className={JOB}>
-                                <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
-                                Add one with full details
-                              </button>
-                              <Link href={`/dashboard/classes/transfer?from=${id}`} className={JOB}>
-                                <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                Move to another class
-                              </Link>
-                            </div>
-                          </div>
-                        )}
-                        <div>
-                          <p className="mb-2 text-sm text-muted-foreground">Logins and printing</p>
-                          <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={() => printBlankClassMarkSheet({
-                    students: selectedHistoryTermId && termSnapshot ? termSnapshot.students.filter((s) => s.status !== 'withdrawn') : confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
-                    className: cls?.name,
-                    courseName: cls?.programs?.name,
-                    schoolName: cls?.schools?.name,
-                    schoolLogoUrl: cls?.schools?.logo_url,
-                    term: selectedHistoryTermId && termSnapshot ? termSnapshot.term.term_label : cls?.academic_terms?.term_label,
-                    academicYear: selectedHistoryTermId && termSnapshot ? termSnapshot.term.academic_year : cls?.academic_terms?.academic_year,
-                    instructorName: cls?.portal_users?.full_name,
-                    scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                  })} className={JOB}>
-                              <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                              Empty mark sheet
-                            </button>
-                            <button type="button" onClick={() => { openCredSheet(); window.setTimeout(() => document.getElementById('class-logins')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className={JOB}>
-                              <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
-                              Logins for the class
-                            </button>
-                            <Link href={`/dashboard/card-studio?type=student&class_id=${id}`} className={JOB}>
-                              <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                              ID and login cards
-                            </Link>
-                          </div>
-                        </div>
-                        <div>
-                          <p className="mb-2 text-sm text-muted-foreground">The class itself</p>
-                          <div className="flex flex-wrap gap-2">
-                            {cls?.school_id && (
-                              <Link href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} className={JOB}>
-                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                                Fees
-                              </Link>
-                            )}
-                            <Link href={`/dashboard/showcase?class=${id}&add=class`} className={JOB}>
-                              <CameraIcon className="h-4 w-4 shrink-0 text-primary" />
-                              Add a photo or video
-                            </Link>
-                            <Link href={`/dashboard/classes/${id}/edit`} className={JOB}>
-                              <PencilIcon className="h-4 w-4 shrink-0 text-primary" />
-                              Class setup
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    </section>
-                  )}
                 </div>
               )}
               {activeOperation === 'teaching' && (
@@ -2929,25 +2841,7 @@ export default function ClassDetailPage() {
                   resultsActionLabel={assessmentCopy?.resultsAction}
                   onEnterMarks={() => enterMarks()}
                   onSendToParents={() => { setParentsOpen(true); selectOperation('roster'); }}
-                  onPrintBlankSheet={() => {
-                    const sheetStudents = confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
-                    printBlankClassMarkSheet({
-                      students: sheetStudents.map((s: any) => ({
-                        id: s.id,
-                        full_name: s.full_name || 'Student',
-                        grade: s.grade ?? null,
-                        section_class: s.section_class || cls?.name || null,
-                      })),
-                      className: cls?.name || 'Class',
-                      courseName: cls?.programs?.name || 'Coding & STEM',
-                      schoolName: cls?.schools?.name ?? null,
-                      schoolLogoUrl: cls?.schools?.logo_url ?? null,
-                      term: cls?.academic_terms?.term_label || liveSessionBoundary.termLabel,
-                      academicYear: cls?.academic_terms?.academic_year || liveSessionBoundary.periodLabel,
-                      instructorName: cls?.portal_users?.full_name || profile?.full_name || null,
-                      scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                    });
-                  }}
+                  onPrintBlankSheet={printEmptyMarkSheet}
                   onToggleHostPapers={async (nextStanding) => {
                     if (!cls?.school_id) return;
                     const res = await fetch(`/api/schools/${cls.school_id}`, {
@@ -2960,17 +2854,13 @@ export default function ClassDetailPage() {
                 />
               )}
 
-              {/* The register, a message to the class, and a lesson added by hand */}
+              {/* The register, and a lesson added by hand. Writing to parents lives in the Parents box, with their numbers. */}
               {activeOperation === 'communication' && (
                 <div className="grid gap-2 sm:flex sm:flex-wrap">
                   <Link href={`/dashboard/attendance?class_id=${id}`} className={MAIN_JOB}>
                     <ClipboardDocumentCheckIcon className="h-4 w-4" />
                     {isStaff ? 'Take register' : 'Open the register'}
                   </Link>
-                  <button type="button" onClick={() => { setShowBroadcastModal(true); loadReachableStudents(); }} className={JOB}>
-                    <CloudArrowUpIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-                    Send a message to the class
-                  </button>
                   {isStaff && (
                     <button
                       type="button"
@@ -3703,24 +3593,6 @@ export default function ClassDetailPage() {
         </div>
       )}
 
-      {showBroadcastModal && (
-      <ClassBroadcastModal
-        open={showBroadcastModal}
-        broadcasting={broadcasting}
-        loadingReachable={loadingReachable}
-        enrollments={enrollments}
-        reachableStudents={reachableStudents}
-        broadcastAudience={broadcastAudience}
-        broadcastForm={broadcastForm}
-        onChangeForm={setBroadcastForm}
-        onClose={() => {
-          setShowBroadcastModal(false);
-          setReachableStudents([]);
-          setBroadcastForm({ text: '', mediaUrl: '', use_template: false, template_name: '', template_variables: '' });
-        }}
-        onSubmit={handleBroadcast}
-      />
-      )}
     </div>
   );
 }

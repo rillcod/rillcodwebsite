@@ -5,6 +5,7 @@ import { partName } from '@/lib/academic/course-part';
 import Link from 'next/link';
 import { TrashIcon, MagnifyingGlassIcon, ExclamationTriangleIcon, ArrowPathIcon, BookOpenIcon, SparklesIcon } from '@/lib/icons';
 import { toast } from 'react-hot-toast';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 
 interface Dependent {
   kind: string;
@@ -485,11 +486,7 @@ export function MasterCurriculumRoster({
             </button>
 
             {isAdmin && (
-              <details className="relative">
-                <summary className={`flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden ${BUTTON}`}>
-                  Clean up
-                </summary>
-                <div className="absolute left-0 z-30 mt-2 w-64 space-y-2 rounded-2xl border border-border bg-card p-3 shadow-xl">
+              <MoreMenu wide="sm:w-64" className={BUTTON} label="Clean up">
                   <p className="text-xs leading-5 text-muted-foreground">
                     Rarely needed.
                   </p>
@@ -510,8 +507,7 @@ export function MasterCurriculumRoster({
                     <ExclamationTriangleIcon className="h-4 w-4" />
                     Delete every curriculum
                   </button>
-                </div>
-              </details>
+              </MoreMenu>
             )}
           </div>
         </div>

@@ -59,7 +59,7 @@ export function TermSelect({ terms, term, onTerm, disabled }: { terms: TermChoic
 
 /** First screen: one tap on a class starts the work. */
 export function ClassPicker({ classes, people, onPerson, terms, term, onTerm, onPick, past, children }: {
-  classes: Array<{ id: string; name: string; course: string; learners: number; published: number }>;
+  classes: Array<{ id: string; name: string; course: string; school: string; /** Named when the office is looking. */ teacher?: string; learners: number; published: number; drafts: number }>;
   /** Every learner, so a name typed here opens that result at once. */
   people: LearnerRow[];
   onPerson: (id: string) => void;
@@ -72,8 +72,19 @@ export function ClassPicker({ classes, people, onPerson, terms, term, onTerm, on
   children?: ReactNode;
 }) {
   const [find, setFind] = useState('');
+  const [only, setOnly] = useState<'all' | 'write' | 'drafts' | 'done'>('all');
   const words = find.trim();
-  const shown = searchPeople(classes.map((row) => ({ ...row, note: row.course })), words);
+  const toStart = (row: (typeof classes)[number]) => Math.max(0, row.learners - row.published - row.drafts);
+  const fits = { all: () => true, write: (row: (typeof classes)[number]) => toStart(row) > 0, drafts: (row: (typeof classes)[number]) => row.drafts > 0, done: (row: (typeof classes)[number]) => row.learners > 0 && row.published >= row.learners };
+  // A class with nobody in it has nothing to write. It is kept out of the way, and a search still finds it.
+  const empty = classes.filter((row) => !row.learners);
+  const filled = classes.filter((row) => row.learners > 0);
+  const usable = words || !filled.length ? classes : filled;
+  const shown = searchPeople(usable.filter(words ? fits.all : fits[only]).map((row) => ({ ...row, note: [row.course, row.school, row.teacher].filter(Boolean).join(' ') })), words);
+  const severalSchools = new Set(classes.map((row) => row.school)).size > 1;
+  const bySchool = new Map<string, typeof shown>();
+  for (const row of shown) { const name = severalSchools ? row.school || 'No school' : ''; bySchool.set(name, [...(bySchool.get(name) ?? []), row]); }
+  const groups = [...bySchool].sort(([a], [b]) => a.localeCompare(b));
   const found = words.length >= 2 ? searchPeople(people, words).slice(0, 10) : [];
   return (
     <div className="space-y-4">
@@ -86,25 +97,38 @@ export function ClassPicker({ classes, people, onPerson, terms, term, onTerm, on
       </div>
       {past}
       {!past && classes.length > 0 && <SearchBox label="Find a class or a learner" value={find} onChange={setFind} />}
-      {!past && shown.length > 0 && (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map((row) => (
-            <li key={row.id}>
-              <button type="button" onClick={() => onPick(row.id)} className={`flex h-full min-h-20 w-full items-center gap-3 p-4 text-left hover:border-primary/50 hover:bg-primary/5 ${CARD}`}>
-                <span aria-hidden="true" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><AcademicCapIcon className="h-5 w-5" /></span>
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words font-bold">{row.name}</span>
-                  <span className="block break-words text-sm text-muted-foreground">{row.course || 'No course yet'}</span>
-                  <span className={`${PILL} mt-1.5 border-primary/25 bg-primary/10 text-primary`}>{row.learners} {row.learners === 1 ? 'learner' : 'learners'}{row.published > 0 && ` · ${row.published} published`}</span>
-                </span>
-                <ArrowRightIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
-              </button>
-            </li>
-          ))}
-        </ul>
+      {!past && !words && filled.length > 3 && (
+        <FilterTabs label="Which classes to show" value={only} onChange={setOnly} tabs={[['all', 'All', filled.length], ['write', 'To write', filled.filter(fits.write).length], ['drafts', 'With drafts', filled.filter(fits.drafts).length], ['done', 'All published', filled.filter(fits.done).length]]} />
       )}
+      {!past && groups.map(([school, rows]) => (
+        <section key={school} aria-label={school || 'Classes'} className="space-y-2.5">
+          {school && <h2 className="flex flex-wrap items-baseline gap-x-2 pt-1 font-bold">{school}<span className="text-sm font-normal text-muted-foreground">{rows.length} {rows.length === 1 ? 'class' : 'classes'}</span></h2>}
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <button type="button" onClick={() => onPick(row.id)} className={`flex h-full min-h-20 w-full items-center gap-3 p-4 text-left hover:border-primary/50 hover:bg-primary/5 ${CARD}`}>
+                  <span aria-hidden="true" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><AcademicCapIcon className="h-5 w-5" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words font-bold">{row.name}</span>
+                    <span className="block break-words text-sm text-muted-foreground">{row.course || 'No course yet'}</span>
+                    {row.teacher && <span className="block break-words text-sm text-muted-foreground">{row.teacher}</span>}
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
+                      <span className={`${PILL} border-primary/25 bg-primary/10 text-primary`}>{row.learners} {row.learners === 1 ? 'learner' : 'learners'}</span>
+                      {row.published > 0 && <span className={`${PILL} ${TONE.out}`}>{row.published >= row.learners ? 'All published' : `${row.published} published`}</span>}
+                      {row.drafts > 0 && <span className={`${PILL} ${TONE.draft}`}>{row.drafts} {row.drafts === 1 ? 'draft' : 'drafts'}</span>}
+                      {toStart(row) > 0 && <span className={`${PILL} ${TONE.none}`}>{toStart(row)} to write</span>}
+                    </span>
+                  </span>
+                  <ArrowRightIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {!past && !words && only === 'all' && filled.length > 0 && empty.length > 0 && <p className="text-sm text-muted-foreground">{empty.length} {empty.length === 1 ? 'class has' : 'classes have'} no learners and {empty.length === 1 ? 'is' : 'are'} not shown. Search by name to open one.</p>}
       {!past && found.length > 0 && <><h2 className="pt-1 text-sm font-semibold">Learners</h2><LearnerList rows={found} onOpen={onPerson} /></>}
-      {!past && !shown.length && !found.length && <p className={`p-6 text-center text-sm text-muted-foreground ${CARD}`}>{classes.length ? 'No class or learner has that name.' : 'You have no classes this term.'}</p>}
+      {!past && !shown.length && !found.length && <p className={`p-6 text-center text-sm text-muted-foreground ${CARD}`}>{!classes.length ? 'There are no classes this term.' : words ? 'No class or learner has that name.' : 'No class to show here.'}</p>}
       {children}
     </div>
   );
@@ -138,9 +162,9 @@ function LearnerList({ rows, onOpen }: { rows: LearnerRow[]; onOpen: (id: string
 }
 
 /** One tap shows only the learners you want. Slides sideways on a small phone. */
-export function FilterTabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (value: T) => void; tabs: ReadonlyArray<readonly [T, string, number]> }) {
+export function FilterTabs<T extends string>({ value, onChange, tabs, label: about = 'Which learners to show' }: { label?: string; value: T; onChange: (value: T) => void; tabs: ReadonlyArray<readonly [T, string, number]> }) {
   return (
-    <div role="group" aria-label="Which learners to show" className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1">
+    <div role="group" aria-label={about} className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1">
       {tabs.map(([id, label, count]) => (
         <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} className={`min-h-10 flex-auto whitespace-nowrap rounded-lg px-2.5 text-xs font-bold sm:text-sm ${value === id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground hover:bg-muted'}`}>{label} {count}</button>
       ))}

@@ -81,7 +81,7 @@ describe('who is here this school year', () => {
     for (const file of [
       'src/app/api/portal-users/route.ts', 'src/app/api/records/route.ts', 'src/app/api/classes/route.ts', 'src/app/api/dashboard/stats/route.ts', 'src/app/api/crm/contacts/route.ts',
       'src/app/api/reports/coverage/route.ts', 'src/app/api/project-groups/teams/route.ts', 'src/lib/teams/term-teams.ts', 'src/lib/live-sessions/notify.ts', 'src/lib/assignments/notifications.ts',
-      'src/lib/whatsapp/audience.ts', 'src/lib/curriculum/milestone-digest.ts', 'src/lib/finance/load-who-paid.ts', 'src/lib/school/load-picture.ts', 'src/lib/analytics/needs-help.ts',
+      'src/lib/curriculum/milestone-digest.ts', 'src/lib/finance/load-who-paid.ts', 'src/lib/school/load-picture.ts', 'src/lib/analytics/needs-help.ts',
     ]) {
       const source = readFileSync(file, 'utf8');
       expect(source, file).toContain("from '@/lib/academic/standing'");

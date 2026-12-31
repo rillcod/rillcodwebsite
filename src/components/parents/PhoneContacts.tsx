@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { TypeNumber } from '@/components/parents/TypeNumber';
 import { FamilyProfile } from '@/components/parents/FamilyProfile';
 import { GoogleContacts } from '@/components/parents/GoogleContacts';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
@@ -23,6 +24,13 @@ export async function call(url: string, body?: unknown) {
   const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || 'That did not work. Please try again.');
+  return json;
+}
+/** The same save as the Parents box of a class. */
+async function patchNumber(classId: string, body: { student_id: string; parent_phone: string; parent_name: string }): Promise<{ joined?: boolean }> {
+  const res = await fetch(`/api/classes/${classId}/intake`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || 'The number could not be saved. Please try again.');
   return json;
 }
 export const said = (error: unknown) => (error instanceof Error ? error.message : 'That did not work. Please try again.');
@@ -273,7 +281,19 @@ export function ContactList({ book, oneClass, canChange, after, title, scope, on
       {missing.length > 0 && (
         <details className="rounded-xl border border-border px-3">
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">{many(missing.length, 'learner')} with no parent number</summary>
-          <ul className="space-y-1 pb-3">{missing.map((m) => <li key={`${m.classId}${m.learner}`} className="flex justify-between gap-3"><span className="min-w-0 break-words">{m.learner}</span><a className="shrink-0 font-semibold text-primary" href={`/dashboard/classes/${m.classId}?operation=roster&parents=1`}>Add number</a></li>)}</ul>
+          <ul className="divide-y divide-border pb-3">{missing.map((m) => (
+            <li key={`${m.classId}${m.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="min-w-0 flex-1 basis-40 break-words">{m.learner}{!klass && <span className="block text-sm text-muted-foreground">{book.classes.find((k) => k.id === m.classId)?.name}</span>}</span>
+              {canChange && <TypeNumber name={m.learner} onSave={async (phone, parent) => {
+                try {
+                  const saved = await patchNumber(m.classId, { student_id: m.id, parent_phone: phone, parent_name: parent });
+                  toast.success(`Number saved for ${m.learner}.${saved.joined ? ' We know this parent already, so the child is joined to them.' : ''}`);
+                  await onReload();
+                  return true;
+                } catch (error) { toast.error(said(error)); return false; }
+              }} />}
+            </li>
+          ))}</ul>
         </details>
       )}
       {about && <FamilyProfile phone={about} place={scope} onClose={() => setAbout(null)} />}

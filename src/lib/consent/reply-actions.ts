@@ -1,3 +1,4 @@
+import { saveParentNumber } from '@/lib/parents/save-number';
 import { logAudit } from '@/lib/audit/log';
 import { attachConsentParentToLead } from '@/lib/consent/attach-parent';
 import { childOnForm, childToday } from '@/lib/consent/child-on-form';
@@ -110,10 +111,10 @@ export async function answerReply(db: any, only: Only, actor: { id: string }, bo
     }
 
     // No email, so no account yet. The number still goes on the child, where nothing is saved.
-    const { data: row } = await db.from('students').select('parent_name, parent_phone').eq('id', learner.rowId).maybeSingle();
-    await db.from('students').update({
-      ...(!row?.parent_name?.trim() && child.parentName ? { parent_name: child.parentName } : {}), ...(!row?.parent_phone?.trim() && child.phone ? { parent_phone: child.phone } : {}), updated_at: new Date().toISOString(),
-    }).eq('id', learner.rowId);
+    if (child.phone || child.parentName) {
+      const number = await saveParentNumber(db, { learnerId: learner.id, phone: child.phone, name: child.parentName, actorId: actor.id, source: 'consent_form', onlyIfEmpty: true });
+      if (!number.ok && number.status === 500) return no(number.error, 500);
+    }
     await upsertLeadChildLink(db, { lead_id: child.leadId, child_index: child.childIndex, student_portal_user_id: learner.id, student_name: child.childName, student_class: null, link_status: 'approved', source: 'staff_link', linked_by: actor.id });
     await db.from('form_leads').update({ match_status: 'approved', status: 'contacted', ...(child.childIndex === 0 ? { matched_student_id: learner.id } : {}), updated_at: new Date().toISOString() }).eq('id', child.leadId);
     await correctChildFromForm(db, learner.id, rd, child.childIndex, child.leadId);

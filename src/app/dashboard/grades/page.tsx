@@ -284,7 +284,6 @@ function exportPDF(
     openOfficialOfficePrintable({
         title: isStaff ? 'Official Gradebook & Assessment Ledger' : 'Student Academic Grade Record',
         subtitle: 'Verified Assignment, Project & Coursework Marking Register',
-        docCodePrefix: 'RC-GRADEBOOK',
         orientation: 'landscape',
         schoolName: profile?.school_name || 'Rillcod Partner Institution',
         metaItems: [

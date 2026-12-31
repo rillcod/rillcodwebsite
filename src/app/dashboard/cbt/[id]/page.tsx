@@ -37,6 +37,7 @@ import { writtenOnPaper } from '@/lib/exams/exam-intelligence';
 import { analyzeCbtExamQuestions } from '@/lib/cbt/key-audit';
 import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
 import { answersAreOut, missedQuestions, mostMissed } from '@/lib/cbt/practice';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 import { PractiseMissed } from '@/components/cbt/PractiseMissed';
 import {
   formatHostMark,
@@ -792,14 +793,10 @@ export default function ExamDetailPage() {
                 </button>
               )}
 
-              <details className="relative sm:ml-auto">
-                <summary className="inline-flex w-full sm:w-auto justify-center min-h-[40px] sm:min-h-[38px] cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
-                  <span>More</span>
-                  <span className="text-[10px] opacity-60">▾</span>
-                </summary>
-                <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+              <MoreMenu className="sm:ml-auto inline-flex w-full sm:w-auto justify-center min-h-[40px] sm:min-h-[38px] cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none" label={<>More <span className="text-[10px] opacity-60">▾</span></>}>
                   <button
                     type="button"
+                    data-stay
                     onClick={() => {
                       const link = `${window.location.origin}/dashboard/cbt/${exam.id}/take`;
                       void navigator.clipboard?.writeText(link);
@@ -847,8 +844,7 @@ export default function ExamDetailPage() {
                       </button>
                     </>
                   )}
-                </div>
-              </details>
+              </MoreMenu>
             </div>
           )}
           {examNotice && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-sm font-semibold text-rose-800 dark:text-rose-200">{examNotice}</p>}

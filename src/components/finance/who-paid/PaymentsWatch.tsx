@@ -6,11 +6,8 @@ import { FIELD, naira } from '@/components/finance/who-paid/WhoPaidSheets';
 import { PLAIN_BUTTON } from '@/components/people/PeopleList';
 import { fetchActionJson } from '@/lib/async-timeout';
 import type { Watched } from '@/lib/finance/who-paid';
+import { lastWatch as last, readWatched, type WatchStart as Start } from './watch-schools';
 
-const AT_ONCE = 6;
-type Start = { schools: Array<{ id: string; name: string }>; now: string; terms: Array<{ key: string; label: string }> };
-/** The last answer, kept while the app is open, so coming back shows it at once and it is checked quietly. */
-const last: { start: Start | null; rows: Map<string, Watched[]> } = { start: null, rows: new Map() };
 type Order = 'money' | 'unpaid' | 'old' | 'name';
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -32,26 +29,14 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
   const [stopping, setStopping] = useState('');
   const turn = useRef(0);
 
-  const get = async (params: Record<string, string>) => {
-    const { response, data } = await fetchActionJson<{ data?: any; error?: string }>(`/api/finance/who-paid?${new URLSearchParams(params)}`, {}, undefined, 45_000);
-    if (!response.ok || !data.data) throw new Error(data.error || 'The payments could not be opened. Please try again.');
-    return data.data;
-  };
   const load = useCallback(async () => {
     const mine = ++turn.current;
     setError(''); setReading(true);
     if (term) setRows(last.rows.get(term) ?? []);
     try {
-      const first: Start = await get({ schools: '1' });
+      const { start: first, rows: all } = await readWatched(term);
       if (mine !== turn.current) return;
-      const wanted = term || first.now;
-      last.start = first; setStart(first);
-      // All the schools are asked for together and shown together, so a total on the page is always the whole total.
-      const parts: string[] = [];
-      for (let i = 0; i < first.schools.length; i += AT_ONCE) parts.push(first.schools.slice(i, i + AT_ONCE).map((s) => s.id).join(','));
-      const all = (await Promise.all(parts.map((watch) => get({ watch, term: wanted })))).flatMap((part) => part.rows as Watched[]);
-      if (mine !== turn.current) return;
-      last.rows.set(wanted, all); setRows(all); setReading(false);
+      setStart(first); setRows(all); setReading(false);
     } catch (cause) { if (mine === turn.current) { setReading(false); setError(cause instanceof Error ? cause.message : 'The payments could not be opened. Please try again.'); } }
   }, [term]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the schools again when the term changes

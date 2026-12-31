@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REPORT_COMMENT_LIMIT } from './builder-suggestions';
-import { buildSmartStudentRemarks, draftNoLongerFits, teacherFacts, teacherPoints, type SmartRemarksInput } from './smart-remarks';
+import { buildSmartStudentRemarks, draftNoLongerFits, teacherFacts, teacherPoints, wordsMark, type SmartRemarksInput } from './smart-remarks';
 
 const python: SmartRemarksInput = { studentName: 'Ada Obi', gender: 'female', courseName: 'Python for Beginners', currentModule: 'Loops', nextModule: 'Functions', overallScore: 72 };
 const both = (input: SmartRemarksInput) => { const out = buildSmartStudentRemarks(input); return `${out.keyStrengths} ${out.areasForGrowth}`; };
@@ -30,6 +30,28 @@ describe('what a teacher tells the family', () => {
     expect(buildSmartStudentRemarks({ ...python, overallScore: 45, attendance: 50 }).areasForGrowth).toMatch(/missed (some )?lessons/i);
     expect(buildSmartStudentRemarks({ ...python, lastTotal: 60 }).keyStrengths).toMatch(/last report/i);
     expect(both({ ...python, lastTotal: 71 })).not.toMatch(/last report/i);
+  });
+
+  it('reads the marks together, the way a teacher does', () => {
+    const builds = buildSmartStudentRemarks({ ...python, overallScore: 52, tests: 50, exam: 54, practical: 85 });
+    expect(builds.keyStrengths).toMatch(/build/i);
+    expect(builds.areasForGrowth).toMatch(/paper/i);
+    expect(buildSmartStudentRemarks({ ...python, overallScore: 50, tests: 50, exam: 50, classwork: 80 }).areasForGrowth).toMatch(/alone/i);
+    expect(buildSmartStudentRemarks({ ...python, overallScore: 40, attendance: 95 }).keyStrengths).toMatch(/hard/i);
+    expect(both({ ...python, overallScore: 72, tests: 72, exam: 72, practical: 74, classwork: 74 })).not.toMatch(/on paper|alone with/i);
+  });
+
+  it('does not tell a whole class the same thing', () => {
+    const names = ['Ada', 'Bola', 'Chidi', 'Dayo', 'Efe', 'Fatima', 'Grace', 'Hassan', 'Ife', 'Kemi', 'Musa', 'Ngozi'];
+    const said = names.map((name, variant) => { const out = buildSmartStudentRemarks({ ...python, studentName: `${name} Obi`, overallScore: 72, variant }); return out.keyStrengths.replaceAll(name, '_'); });
+    expect(new Set(said).size).toBeGreaterThanOrEqual(7);
+  });
+
+  it('knows its own words, and knows when a teacher changed them', () => {
+    const out = buildSmartStudentRemarks(python);
+    const mark = wordsMark(out.keyStrengths, out.areasForGrowth);
+    expect(wordsMark(`${out.keyStrengths} `, out.areasForGrowth)).toBe(mark);
+    expect(wordsMark(`${out.keyStrengths} Well done.`, out.areasForGrowth)).not.toBe(mark);
   });
 
   it('gives advice that belongs to the course', () => {

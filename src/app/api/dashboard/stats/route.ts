@@ -2,6 +2,7 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { headcount, loadStandings } from '@/lib/academic/standing';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { loadAttention } from '@/lib/dashboard/attention';
+import { sumInvoices } from '@/lib/dashboard/school-invoices';
 import { countWaiting } from '@/lib/grading-waiting';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -82,10 +83,8 @@ export async function GET(req: NextRequest) {
         schoolAccounts,
         activeTeachers,
         learners,
-        studentRegistrations,
         gradedCounts,
-        paymentsRes,
-        schoolsListRes,
+        invoices,
         attention,
       ] = await Promise.all([
         supabase
@@ -106,103 +105,10 @@ export async function GET(req: NextRequest) {
           .eq('is_active', true)
           .neq('is_deleted', true),
         learnersNow(null),
-        supabase
-          .from('students')
-          .select('id', { count: 'exact', head: true })
-          .or('status.is.null,status.neq.rejected'),
         supabase.rpc('get_admin_session_graded_counts'),
-        supabase
-          .from('invoices')
-          .select('id, invoice_number, amount, currency, status, due_date, created_at, schools(name)')
-          .not('school_id', 'is', null)
-          .order('created_at', { ascending: false })
-          .limit(10),
-        supabase
-          .from('schools')
-          .select('id, name, commission_rate')
-          .eq('status', 'approved')
-          .neq('is_deleted', true)
-          .order('name'),
+        allRows<any>(adminDb.from('invoices').select('id, amount, status, due_date').not('school_id', 'is', null).order('id')),
         loadAttention(adminDb).catch((cause) => { console.error('[dashboard] attention', cause); return { waiting: [], unread: ['the waiting list'] }; }),
       ]);
-
-      const schoolsList = schoolsListRes.data || [];
-      const approvedSchoolIds = schoolsList.map((s: any) => s.id);
-
-      const [studentsRes, transactionsRes] = approvedSchoolIds.length > 0
-        ? await Promise.all([
-            allRows(supabase
-              .from('students')
-              .select('id, user_id, school_id, enrollment_type, partner_program_track, status')
-              .in('school_id', approvedSchoolIds)),
-            supabase
-              .from('payment_transactions')
-              .select('id, school_id, amount, payment_gateway_response, portal_user_id')
-              .eq('payment_status', 'completed')
-              .in('school_id', approvedSchoolIds),
-          ])
-        : [{ data: [] }, { data: [] }];
-
-      const studentTrackMap = new Map();
-      const userTrackMap = new Map();
-      const allSchoolStudents = studentsRes.data || [];
-      allSchoolStudents.forEach((s: any) => {
-        studentTrackMap.set(s.id, s.partner_program_track);
-        if (s.user_id) userTrackMap.set(s.user_id, s.partner_program_track);
-      });
-
-      const activeEnrolledSchoolStudents = allSchoolStudents.filter(
-        (s: any) =>
-          s.enrollment_type === 'school' &&
-          (s.status === 'active' || s.status === 'approved'),
-      );
-
-      const partnerSchoolStats = schoolsList.map((school: any) => {
-        const commissionRate = school.commission_rate ?? 15;
-        const schoolStudents = activeEnrolledSchoolStudents.filter((s: any) => s.school_id === school.id);
-        const termEnrolments = schoolStudents.filter((s: any) => s.partner_program_track !== 'holiday').length;
-        const holidayEnrolments = schoolStudents.filter((s: any) => s.partner_program_track === 'holiday').length;
-
-        const schoolTxs = (transactionsRes.data || []).filter((t: any) => t.school_id === school.id);
-        let termRevenue = 0;
-        let holidayRevenue = 0;
-        let schoolSettlement = 0;
-        let platformRevenue = 0;
-
-        schoolTxs.forEach((tx: any) => {
-          const amount = Number(tx.amount || 0);
-          let track = tx.payment_gateway_response?.partner_program_track;
-          if (!track && tx.payment_gateway_response?.student_id) {
-            track = studentTrackMap.get(tx.payment_gateway_response.student_id);
-          }
-          if (!track && tx.portal_user_id) {
-            track = userTrackMap.get(tx.portal_user_id);
-          }
-          if (!track) {
-            track = 'term';
-          }
-
-          if (track === 'holiday') {
-            holidayRevenue += amount;
-          } else {
-            termRevenue += amount;
-            schoolSettlement += amount * (1 - commissionRate / 100);
-            platformRevenue += amount * (commissionRate / 100);
-          }
-        });
-
-        return {
-          schoolId: school.id,
-          schoolName: school.name,
-          commissionRate,
-          termEnrolments,
-          holidayEnrolments,
-          termRevenue,
-          holidayRevenue,
-          schoolSettlement,
-          platformRevenue,
-        };
-      });
 
       const graded = (gradedCounts.data ?? {}) as {
         total_graded?: number;
@@ -216,13 +122,11 @@ export async function GET(req: NextRequest) {
         totalTeachers: activeTeachers.count || 0,
         totalStudents: learners.here,
         studentsToCheck: learners.check,
-        studentRegistrations: studentRegistrations.count || 0,
         totalPartners: schoolAccounts.count || 0,
         totalGraded: graded.total_graded || 0,
         gradedAssignments: graded.graded_assignments || 0,
         gradedCbt: graded.graded_cbt || 0,
-        schoolPayments: paymentsRes.data || [],
-        partnerSchoolStats,
+        schoolInvoices: invoices.error ? null : sumInvoices(invoices.data ?? []),
         attention,
       };
     } else if (role === 'teacher') {

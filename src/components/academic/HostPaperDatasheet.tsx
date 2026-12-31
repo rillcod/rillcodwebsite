@@ -758,7 +758,6 @@ export function HostPaperDatasheet(props: {
     const ok = openOfficialOfficePrintable({
       title: `${paperName} Official Mark Sheet`,
       subtitle: [className, courseName || programName].filter(Boolean).join(' · ') || 'Class Assessment Record',
-      docCodePrefix: props.kind === 'examination' ? 'RC-EXAM' : 'RC-TEST',
       orientation: 'portrait',
       schoolName: schoolName || profile?.school_name || 'Partner School',
       metaItems: [
@@ -864,7 +863,6 @@ export function HostPaperDatasheet(props: {
     const ok = openOfficialOfficePrintable({
       title: 'Combined Assessment Master Broadsheet',
       subtitle: `${[className, courseName || programName].filter(Boolean).join(' · ')} — First Test + Second Test + Examination`,
-      docCodePrefix: 'RC-BROADSHEET',
       orientation: 'landscape',
       schoolName: schoolName || profile?.school_name || 'Partner School',
       metaItems: [

@@ -254,7 +254,7 @@ export function ClassListMaker({ classes: allClasses = [], initialIds = [], term
 
   return (
     <Modal
-      isOpen onClose={onClose} size="xl" title="Print a list"
+      isOpen onClose={onClose} size="xl" title={people ? 'Print a list' : 'Print a class list'}
       footer={tab === 'make' ? (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
           <button type="button" className={BTN} disabled={!ready || !total} onClick={() => void copy()}>Copy</button>

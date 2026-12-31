@@ -27,6 +27,7 @@ import { saveExam } from '@/lib/cbt/save-exam';
 import { HowTaken } from '@/components/exams/HowTaken';
 import CbtMarkdown from '@/components/cbt/CbtMarkdown';
 import QuestionAuthoringStudio, { type StudioGeneratedQuestion } from '@/components/cbt/QuestionAuthoringStudio';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
 import {
   buildCbtEntrySuggestion,
@@ -1061,13 +1062,8 @@ export default function NewExamPage() {
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {questions.some(q => q.question_text.trim()) && (
-              <details className="relative">
-                <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
-                  <span>Print / PDF</span>
-                  <span className="text-[10px] opacity-60">▾</span>
-                </summary>
-                <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-2 shadow-xl space-y-2">
-                  <div className="flex border border-border rounded-lg overflow-hidden bg-muted/30">
+              <MoreMenu className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none" label={<>Print / PDF <span className="text-[10px] opacity-60">▾</span></>}>
+                  <div data-stay className="flex border border-border rounded-lg overflow-hidden bg-muted/30">
                     {(['all', 'mcq', 'theory'] as const).map(f => (
                       <button
                         key={f}
@@ -1093,8 +1089,7 @@ export default function NewExamPage() {
                   >
                     <span>Print Marking Key (PDF)</span>
                   </button>
-                </div>
-              </details>
+              </MoreMenu>
             )}
           </div>
         </div>

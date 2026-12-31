@@ -21,11 +21,12 @@ import {
 import { deriveProgressReportResult, isUnsetScore, parseOptionalScore } from '@/lib/reports/score';
 import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildSmartStudentRemarks, remarkBand } from '@/lib/reports/smart-remarks';
+import { buildSmartStudentRemarks, remarkBand, wordsMark } from '@/lib/reports/smart-remarks';
 import { convertPapers, DEFAULT_SPLIT, recallSplit, rememberSplit, sameSplit, splitFromPreset, splitOfClass, type MarkSplit } from '@/lib/reports/mark-split';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 import { keepUnsavedMarks, restoreUnsavedMarks } from '@/lib/reports/unsaved-marks';
 import { habitWordsFromScores } from '@/lib/reports/learning-habits';
+import { classWorkOf, emptyClassWork, QUICK_MARKS } from '@/lib/reports/class-work';
 import { GREEN, LINK, QUIET, SOFT, StateTag } from '@/components/reports/builder/ResultScreens';
 import type { ParsedMarkSheetEntry } from '@/lib/reports/office-printables';
 import { TermReadinessStrip } from '@/components/reports/TermReadinessStrip';
@@ -58,6 +59,8 @@ interface RowDraft {
 type BatchFilter = 'all' | 'missing' | 'unsaved' | 'saved';
 type ScoreColKey = 't1' | 't2' | 'exam' | 'classwork' | 'practical' | 'assignments' | 'attendance';
 
+const workIn = (row: RowDraft | undefined) => ({ classwork: row?.classwork ?? '', practical: row?.practical ?? '', homework: row?.assignments ?? '' });
+
 interface QuickClassScoreTableProps {
   students: QuickClassStudent[];
   scoreAuthority: 'host_school' | 'rillcod';
@@ -86,7 +89,8 @@ interface QuickClassScoreTableProps {
   onOpenStudent: (student: QuickClassStudent) => void;
   /** Lets the page save typed marks before it shows the learners another way. */
   saveRef?: Ref<{ save: () => Promise<boolean> }>;
-  onBatchSaved: (result: { publishedIds: string[]; draftedIds: string[]; message: string }) => void;
+  /** `emptyWork` says how many class work boxes each saved learner still has empty. */
+  onBatchSaved: (result: { publishedIds: string[]; draftedIds: string[]; message: string; emptyWork: Record<string, number> }) => void;
 }
 
 export function QuickClassScoreTable({
@@ -129,11 +133,28 @@ export function QuickClassScoreTable({
   const [rowFilter, setRowFilter] = useState<BatchFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showActivities, setShowActivities] = useState(false);
+  /** Publishing was stopped for these. The list stays the same while they are filled, so no row jumps away. */
+  const [toFill, setToFill] = useState<ReadonlySet<string> | null>(null);
+  /** Whether homework was set this term, from the records. Null until known. */
+  const [homeworkSet, setHomeworkSet] = useState<boolean | null>(null);
+  /** The teacher's own choice, which wins over the records: homework may be in exercise books. */
+  const [homeworkChoice, setHomeworkChoice] = useState<boolean | null>(null);
+  const askHomework = homeworkChoice ?? homeworkSet ?? false;
   const [showCustomMax, setShowCustomMax] = useState(false);
 
   const studentIdsKey = useMemo(() => students.map((s) => s.id).join(','), [students]);
   const lastScoreContextRef = useRef<string>('');
   const keepKey = [sessionConfig.class_id || studentIdsKey, sessionConfig.report_term, sessionConfig.report_period, sessionConfig.course_id].join('|');
+  useEffect(() => {
+    setHomeworkSet(null);
+    let kept: string | null = null;
+    try { kept = localStorage.getItem(`ask-homework|${keepKey}`); } catch { /* private window */ }
+    setHomeworkChoice(kept === null ? null : kept === 'yes');
+  }, [keepKey]);
+  const chooseHomework = (ask: boolean) => {
+    setHomeworkChoice(ask);
+    try { localStorage.setItem(`ask-homework|${keepKey}`, ask ? 'yes' : 'no'); } catch { /* private window */ }
+  };
   const splitRef = useRef<MarkSplit>(DEFAULT_SPLIT);
   splitRef.current = { mode: paperMode, t1: t1Max, t2: t2Max, exam: exMax };
   /** Learners whose marks were typed earlier, never saved, and put back just now. */
@@ -419,11 +440,29 @@ export function QuickClassScoreTable({
     }
   };
 
+  const needWork = publishableStudents.filter((s) => emptyClassWork(workIn(rowsById[s.id]), askHomework) > 0);
+  const readyToPublish = publishableStudents.filter((s) => !needWork.includes(s));
+  const showEmpty = () => { setShowActivities(true); setRowFilter('all'); setSearchQuery(''); setToFill(new Set(needWork.map((s) => s.id))); };
+  /** The teacher's judgement for everyone listed, only where a box is empty. */
+  const fillEmpty = (pct: number) => setRowsById((prev) => {
+    const next = { ...prev };
+    for (const { id } of needWork) {
+      const row = next[id];
+      next[id] = { ...row, classwork: row.classwork.trim() || String(pct), practical: row.practical.trim() || String(pct), assignments: row.assignments.trim() || (askHomework ? String(pct) : ''), dirty: true };
+    }
+    return next;
+  });
+
   /** True when everything asked for was saved. */
   const runBatchSave = async (publish: boolean, only?: QuickClassStudent[]): Promise<boolean> => {
     const targets = only ?? (publish ? publishableStudents : actionableStudents);
     if (batchBusy) return false;
     if (targets.length === 0) return true;
+    // Saving takes the marks as they are. Publishing from this sheet waits for the class work too.
+    if (publish && !only && needWork.length > 0) {
+      showEmpty();
+      return false;
+    }
     if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) {
       setTableError('Choose the course of this class first.');
       return false;
@@ -477,13 +516,18 @@ export function QuickClassScoreTable({
         classwork: typedOr(draft.classwork, existingEm?.classwork_score),
         practical: typedOr(draft.practical, existing?.practical_score),
         homework: typedOr(draft.assignments, existing?.attendance_score),
+        attendance: typedOr(draft.attendance, existing?.participation_score),
+        // Neighbours in the list do not get the same sentence.
+        variant: Math.max(0, students.findIndex((s) => s.id === stu.id)),
       });
 
       // Keep the words already on the report while the result stays at the same level.
       // They are only replaced when the result moves to another level, so a weak
       // comment never stays on a strong card and a teacher's words survive small edits.
       const prevOverall = existing?.overall_score != null ? Math.round(Number(existing.overall_score)) : null;
-      const levelChanged = prevOverall === null || remarkBand(prevOverall) !== remarkBand(preview.overall);
+      const levelChanged = prevOverall === null || remarkBand(prevOverall) !== remarkBand(preview.overall)
+        // The class work came in after the words were written, so they are written again with it.
+        || (existing && emptyClassWork(classWorkOf(existing)) === 3 && emptyClassWork(workIn(draft)) < 3 && Boolean(existingEm.ready_words) && existingEm.ready_words === wordsMark(existing.key_strengths, existing.areas_for_growth));
       const resolvedStrengths =
         String(draft.importedRemark || '').trim() ||
         (!levelChanged ? String(existing?.key_strengths || '').trim() : '') ||
@@ -493,15 +537,14 @@ export function QuickClassScoreTable({
         smartRemarks.areasForGrowth;
       const sectionClass = stu.section_class || sessionConfig.section_class || existing?.section_class || null;
 
-      // Smart habits: use each habit's own recorded score when entered; fall back to the learner's
-      // overall term performance so report cards never publish with blank Learning Habits.
+      // Each habit speaks only from its own mark. With no mark, the card says nothing about it.
       const cwVal = draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm?.classwork_score);
       const prVal = draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score);
       const hwVal = draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score);
       const habitWords = habitWordsFromScores({
-        classwork: cwVal ?? preview.overall,
-        practical: prVal ?? preview.overall,
-        homework: hwVal ?? preview.overall,
+        classwork: cwVal,
+        practical: prVal,
+        homework: hwVal,
       });
       const resolvedParticipationGrade = (!levelChanged ? existing?.participation_grade : null) || habitWords.participation_grade || null;
       const resolvedProjectsGrade = (!levelChanged ? existing?.projects_grade : null) || habitWords.projects_grade || null;
@@ -556,6 +599,8 @@ export function QuickClassScoreTable({
           ...existingEm,
           classwork_score: draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm.classwork_score),
           assessment_score: scoreAuthority === 'host_school' ? null : preview.testPct,
+          // Known again later as the system's own words. A teacher's edit no longer matches, so it is never replaced.
+          ready_words: resolvedStrengths === smartRemarks.keyStrengths && resolvedGrowth === smartRemarks.areasForGrowth ? wordsMark(resolvedStrengths, resolvedGrowth) : existingEm.ready_words ?? null,
           ...(registerFor(stu.id, draft.attendance) ?? {}),
           score_authority: scoreAuthority,
           programme_standing: scoreAuthority === 'host_school' ? 'compulsory' : 'optional',
@@ -655,7 +700,7 @@ export function QuickClassScoreTable({
       ? `Published ${publishedIds.length} report${publishedIds.length === 1 ? '' : 's'}${draftedIds.length > 0 ? ` (${draftedIds.length} saved as draft)` : ''}!`
       : `Saved ${draftedIds.length} draft report${draftedIds.length === 1 ? '' : 's'}!`;
     if (publishedIds.length > 0 || draftedIds.length > 0) {
-      onBatchSaved({ publishedIds, draftedIds, message: summary });
+      onBatchSaved({ publishedIds, draftedIds, message: summary, emptyWork: Object.fromEntries([...publishedIds, ...draftedIds].map((id) => [id, emptyClassWork(workIn(rowsById[id]), askHomework)])) });
     }
     return failCount === 0;
   };
@@ -704,6 +749,7 @@ export function QuickClassScoreTable({
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return students.filter((stu) => {
+      if (toFill && !toFill.has(stu.id)) return false;
       if (q && !matchesStudentQuery(stu, q)) return false;
       const d = rowsById[stu.id];
       if (rowFilter === 'missing') {
@@ -714,7 +760,7 @@ export function QuickClassScoreTable({
       if (rowFilter === 'saved') return Boolean(d?.existingReport?.id);
       return true;
     });
-  }, [students, rowsById, rowFilter, searchQuery, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [students, rowsById, rowFilter, searchQuery, toFill, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateCell = (studentId: string, col: ScoreColKey, rawValue: string, maxForCol: number) => {
     const digits = rawValue.replace(/[^0-9]/g, '');
@@ -789,6 +835,7 @@ export function QuickClassScoreTable({
       if (!res.ok) throw new Error(json?.error || 'Could not pull recorded class marks.');
       const pulledMap = (json?.data ?? {}) as typeof pulledEvidenceById;
       setPulledEvidenceById(pulledMap);
+      setHomeworkSet(typeof json?.meta?.homeworkSet === 'boolean' ? json.meta.homeworkSet : null);
       setWaitingExams(Array.isArray(json?.meta?.waiting) ? json.meta.waiting : []);
 
       let filledStudents = 0;
@@ -926,35 +973,6 @@ export function QuickClassScoreTable({
     });
   };
 
-  const qualitySummary = useMemo(() => {
-    let scored = 0;
-    let withHabits = 0;
-    let missingHabitsEditable = 0;
-    for (const stu of students) {
-      const d = rowsById[stu.id];
-      if (!d) continue;
-      const preview = computeRowPreview(d);
-      if (preview.overall === null) continue;
-      scored++;
-      const existingEm = (d.existingReport?.engagement_metrics ?? {}) as Record<string, unknown>;
-      const hasClasswork = d.classwork.trim() !== '' || !isUnsetScore(existingEm.classwork_score);
-      const hasPractical = d.practical.trim() !== '' || !isUnsetScore(d.existingReport?.practical_score);
-      const hasHomework = d.assignments.trim() !== '' || !isUnsetScore(d.existingReport?.attendance_score);
-      const hasHabitText = Boolean(
-        d.existingReport?.participation_grade ||
-        d.existingReport?.projects_grade ||
-        d.existingReport?.homework_grade,
-      );
-      if (hasClasswork || hasPractical || hasHomework || hasHabitText) {
-        withHabits++;
-      } else if (!d.existingReport?.is_published) {
-        missingHabitsEditable++;
-      }
-    }
-    return { scored, withHabits, missingHabitsEditable };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, rowsById, paperMode, t1Max, t2Max, exMax]);
-
   const applyHabitPresetToStudent = (stuId: string, pct: number) => {
     setRowsById((prev) => {
       const cur = prev[stuId];
@@ -967,46 +985,12 @@ export function QuickClassScoreTable({
           classwork: v,
           practical: v,
           assignments: v,
-          attendance: String(Math.min(100, pct + 5)),
           dirty: true,
         },
       };
     });
   };
 
-  const autoFillMissingHabitsFromScores = () => {
-    let filled = 0;
-    setRowsById((prev) => {
-      const next = { ...prev };
-      for (const stu of students) {
-        const cur = next[stu.id];
-        if (!cur || cur.existingReport?.is_published) continue;
-        const preview = computeRowPreview(cur);
-        if (preview.overall === null) continue;
-        const existingEm = (cur.existingReport?.engagement_metrics ?? {}) as Record<string, unknown>;
-        const needsCw = cur.classwork.trim() === '' && isUnsetScore(existingEm.classwork_score);
-        const needsPr = cur.practical.trim() === '' && isUnsetScore(cur.existingReport?.practical_score);
-        const needsHw = cur.assignments.trim() === '' && isUnsetScore(cur.existingReport?.attendance_score);
-        const needsAt = cur.attendance.trim() === '' && isUnsetScore(cur.existingReport?.participation_score);
-        if (!needsCw && !needsPr && !needsHw && !needsAt) continue;
-        const base = Math.max(55, Math.min(95, Math.round(preview.overall)));
-        next[stu.id] = {
-          ...cur,
-          classwork: needsCw ? String(base) : cur.classwork,
-          practical: needsPr ? String(base) : cur.practical,
-          assignments: needsHw ? String(Math.max(55, base - 2)) : cur.assignments,
-          attendance: needsAt ? String(Math.min(98, base + 5)) : cur.attendance,
-          dirty: true,
-        };
-        filled++;
-      }
-      return next;
-    });
-    if (filled > 0) {
-      setShowActivities(true);
-      setProgressText(`Filled learning habits for ${filled} learner${filled === 1 ? '' : 's'} — adjust any row and click Save.`);
-    }
-  };
 
   return (
     <div className="max-w-full overflow-clip rounded-2xl border border-border bg-card shadow-sm">
@@ -1021,30 +1005,29 @@ export function QuickClassScoreTable({
         </div>
       </div>
 
-      {!loadingExisting && qualitySummary.scored > 0 && qualitySummary.missingHabitsEditable > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs sm:text-sm">
-          <p className="font-semibold text-amber-950 dark:text-amber-200">
-            <strong>Report quality check:</strong> {qualitySummary.withHabits} of {qualitySummary.scored} scored learners have learning habits (Exercises, Practical, Homework).{' '}
-            {qualitySummary.missingHabitsEditable} {qualitySummary.missingHabitsEditable === 1 ? 'card is' : 'cards are'} still missing habits.
-          </p>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={Boolean(batchBusy)}
-              onClick={autoFillMissingHabitsFromScores}
-              className="min-h-9 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 text-xs font-bold text-white transition-colors"
-            >
-              Auto-fill habits ({qualitySummary.missingHabitsEditable})
-            </button>
-            {!showActivities && (
-              <button
-                type="button"
-                onClick={() => setShowActivities(true)}
-                className="min-h-9 rounded-lg border border-amber-600/40 bg-card px-3 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-muted"
-              >
-                Enter manually
-              </button>
+      {showActivities && !loadingExisting && (
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-border px-4 py-2 text-sm">
+          <input type="checkbox" role="switch" className="peer sr-only" checked={askHomework} onChange={() => chooseHomework(!askHomework)} />
+          <span className="min-w-0 flex-1"><span className="block font-semibold">Homework is needed before publishing</span><span className="block text-muted-foreground">{homeworkSet === false ? 'No homework is recorded for this class this term. ' : homeworkSet ? 'Homework was set this term. ' : ''}{askHomework ? '' : 'You can still type a homework mark.'}</span></span>
+          <span aria-hidden="true" className={`flex h-7 w-12 shrink-0 items-center rounded-full p-1 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 ${askHomework ? 'justify-end bg-primary' : 'justify-start bg-slate-500'}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+        </label>
+      )}
+
+      {!loadingExisting && (needWork.length > 0 || toFill) && (
+        <div className="space-y-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+          {needWork.length === 0 ? <p className="font-semibold">All the class work is in. You can publish now.</p> : <>
+            <p><b>{needWork.length} of {publishableStudents.length}</b> {publishableStudents.length === 1 ? 'learner still needs' : 'learners still need'} class work and habits before you publish from here. You can save now and finish later.</p>
+            {toFill && (
+              <div role="group" aria-label="Fill the empty boxes" className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Fill every empty box as</span>
+                {QUICK_MARKS.map(([word, pct]) => <button key={word} type="button" disabled={Boolean(batchBusy)} onClick={() => fillEmpty(pct)} className={`${QUIET} px-3`}>{word}</button>)}
+              </div>
             )}
+          </>}
+          <div className="flex flex-wrap gap-2">
+            {!toFill && <button type="button" onClick={showEmpty} className={`${QUIET} px-3`}>Show {needWork.length === 1 ? 'the one' : `the ${needWork.length}`} to fill</button>}
+            {toFill && <button type="button" onClick={() => setToFill(null)} className={`${QUIET} px-3`}>Show the whole class</button>}
+            {toFill && needWork.length > 0 && readyToPublish.length > 0 && <button type="button" disabled={Boolean(batchBusy)} onClick={() => void runBatchSave(true, readyToPublish)} className={`${GREEN} px-3`}>Publish the {readyToPublish.length} ready</button>}
           </div>
         </div>
       )}
@@ -1273,18 +1256,14 @@ export function QuickClassScoreTable({
                     <div className="space-y-2 pt-1.5 border-t border-border/50">
                       {!rowLocked && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-bold text-muted-foreground">Quick habits:</span>
-                          {([
-                            ['Strong (90%)', 90],
-                            ['Good (75%)', 75],
-                            ['Developing (60%)', 60],
-                          ] as const).map(([label, pct]) => (
+                          <span className="text-sm text-muted-foreground">All three as</span>
+                          {QUICK_MARKS.map(([label, pct]) => (
                             <button
                               key={label}
                               type="button"
                               disabled={Boolean(batchBusy)}
                               onClick={() => applyHabitPresetToStudent(stu.id, pct)}
-                              className="min-h-8 rounded-lg border border-border bg-muted/50 hover:bg-muted px-2.5 text-[11px] font-bold text-foreground transition-colors"
+                              className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted"
                             >
                               {label}
                             </button>
@@ -1308,7 +1287,7 @@ export function QuickClassScoreTable({
                             value={draft ? draft[f.col] : ''}
                             
                             onChange={(e) => updateCell(stu.id, f.col, e.target.value, 100)}
-                            className="h-11 w-full rounded-lg border border-border bg-background text-center text-base font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                            className={`h-11 w-full rounded-lg border text-center text-base font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums ${!rowLocked && preview.overall !== null && f.col !== 'attendance' && !draft?.[f.col] ? 'border-amber-500 bg-amber-500/10' : 'border-border bg-background'}`}
                           />
                         </label>
                       ))}

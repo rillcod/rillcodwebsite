@@ -10,6 +10,10 @@ import {
 } from '@/lib/academic/host-marks';
 import { buildBroadsheet } from '@/lib/academic/broadsheet';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading-scheme';
+import { compareClassNames } from '@/lib/cards/exportRoster';
+import { shortClass } from '@/lib/timetable/class-times';
+import { printHtml } from '@/lib/print/print-document';
 
 export interface OfficePrintableKpi {
   label: string;
@@ -26,7 +30,6 @@ export interface OfficePrintableMeta {
 export interface OfficePrintableConfig {
   title: string;
   subtitle: string;
-  docCodePrefix?: string;
   orientation?: 'portrait' | 'landscape';
   schoolName?: string | null;
   schoolLogoUrl?: string | null;
@@ -51,346 +54,108 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-export function openOfficialOfficePrintable(config: OfficePrintableConfig): boolean {
-  if (typeof window === 'undefined') return false;
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) return false;
+const TONES: Record<NonNullable<OfficePrintableKpi['tone']>, { fg: string; bg: string; border: string }> = {
+  default: { fg: '#0f172a', bg: '#f8fafc', border: '#cbd5e1' },
+  emerald: { fg: '#047857', bg: '#ecfdf5', border: '#a7f3d0' },
+  amber: { fg: '#92400e', bg: '#fffbeb', border: '#fde68a' },
+  rose: { fg: '#be123c', bg: '#fff1f2', border: '#fecdd3' },
+  indigo: { fg: '#3730a3', bg: '#eef2ff', border: '#c7d2fe' },
+};
 
-  const issuedDate = new Date().toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-  const prefix = (config.docCodePrefix || 'RC-DOC').toUpperCase();
-  const docRef = `${prefix}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  const orientation = config.orientation || 'portrait';
+function sheetHtml(config: OfficePrintableConfig, printedOn: string): string {
   const orgName = config.orgName || 'Rillcod Technologies';
-  const orgLogo = config.orgLogoUrl || '/logo.png';
-  const schoolName = config.schoolName || 'Partner Academic Institution';
-
-  const toneColors: Record<NonNullable<OfficePrintableKpi['tone']>, { fg: string; bg: string; border: string }> = {
-    default: { fg: '#0f172a', bg: '#f8fafc', border: '#e2e8f0' },
-    emerald: { fg: '#047857', bg: '#ecfdf5', border: '#a7f3d0' },
-    amber: { fg: '#b45309', bg: '#fffbeb', border: '#fde68a' },
-    rose: { fg: '#be123c', bg: '#fff1f2', border: '#fecdd3' },
-    indigo: { fg: '#4338ca', bg: '#eef2ff', border: '#c7d2fe' },
-  };
-
-  const metaHtml = (config.metaItems ?? [])
-    .filter((m) => m.value && m.value.trim().length > 0)
-    .map(
-      (m) => `
-      <div class="meta-cell">
-        <div class="meta-label">${escapeHtml(m.label)}</div>
-        <div class="meta-value">${escapeHtml(m.value)}</div>
-      </div>`,
-    )
-    .join('');
-
-  const kpiHtml = (config.kpis ?? [])
-    .map((k) => {
-      const palette = toneColors[k.tone || 'default'];
-      return `
-      <div class="kpi-card" style="background:${palette.bg};border-color:${palette.border};">
-        <div class="kpi-label">${escapeHtml(k.label)}</div>
-        <div class="kpi-value" style="color:${palette.fg};">${escapeHtml(k.value)}</div>
-        ${k.sub ? `<div class="kpi-sub">${escapeHtml(k.sub)}</div>` : ''}
-      </div>`;
-    })
-    .join('');
-
-  const thHtml = config.headers
-    .map(
-      (h) =>
-        `<th style="text-align:${h.align || 'left'};${h.width ? `width:${h.width};` : ''}">${escapeHtml(h.label)}</th>`,
-    )
-    .join('');
-
   const signatories = config.signatories ?? [
-    { role: 'Facilitator / Instructor Signature & Date' },
-    { role: 'Academic Coordinator / Quality Assurance' },
-    { role: 'School Authority Stamp & Date' },
+    { role: 'Teacher, signature and date' },
+    { role: 'Rillcod office' },
+    { role: 'School, signature and stamp' },
   ];
+  const meta = (config.metaItems ?? []).filter((m) => m.value?.trim())
+    .map((m) => `<div><span class="label">${escapeHtml(m.label)}</span><b>${escapeHtml(m.value)}</b></div>`).join('');
+  const kpis = (config.kpis ?? []).map((k) => {
+    const tone = TONES[k.tone || 'default'];
+    return `<div style="background:${tone.bg};border-color:${tone.border}"><span class="label">${escapeHtml(k.label)}</span><b style="color:${tone.fg}">${escapeHtml(k.value)}</b>${k.sub ? `<span class="label">${escapeHtml(k.sub)}</span>` : ''}</div>`;
+  }).join('');
+  const heads = config.headers.map((h) => `<th style="text-align:${h.align || 'left'};${h.width ? `width:${h.width}` : ''}">${escapeHtml(h.label)}</th>`).join('');
+  const rows = config.rowsHtml.trim() || `<tr><td colspan="${config.headers.length}" class="none">${escapeHtml(config.emptyMessage || 'Nothing to show here.')}</td></tr>`;
+  return `<div class="sheet">
+    <div class="top">
+      <img src="${escapeHtml(config.orgLogoUrl || '/logo.png')}" alt="" class="logo" onerror="this.style.display='none'" />
+      <div class="grow"><div class="org">${escapeHtml(orgName)}</div><div class="label">${escapeHtml(brandContact.addressShort)}, ${escapeHtml(brandContact.phoneShort)}, ${escapeHtml(brandContact.email)}</div></div>
+      <div class="school">${config.schoolLogoUrl ? `<img src="${escapeHtml(config.schoolLogoUrl)}" alt="" class="logo" onerror="this.style.display='none'" />` : ''}${config.schoolName ? `<div>${escapeHtml(config.schoolName)}</div>` : ''}<div class="label">Printed ${escapeHtml(printedOn)}</div></div>
+    </div>
+    <h1>${escapeHtml(config.title)}</h1>
+    ${config.subtitle ? `<p class="sub">${escapeHtml(config.subtitle)}</p>` : ''}
+    ${meta ? `<div class="meta">${meta}</div>` : ''}
+    ${kpis ? `<div class="kpis">${kpis}</div>` : ''}
+    ${config.summaryBlockHtml || ''}
+    ${config.instructionHtml ? `<div class="note">${config.instructionHtml}</div>` : ''}
+    <table><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table>
+    <div class="signs" style="grid-template-columns:repeat(${signatories.length},1fr)">${signatories.map((s) => `<div><div class="who">${s.name ? escapeHtml(s.name) : '&nbsp;'}</div><div class="line"></div><div class="label">${escapeHtml(s.role)}</div></div>`).join('')}</div>
+  </div>`;
+}
 
-  const sigHtml = signatories
-    .map(
-      (s) => `
-      <div class="sig-box">
-        <div class="sig-name">${s.name ? escapeHtml(s.name) : '&nbsp;'}</div>
-        <div class="sig-line"></div>
-        <div class="sig-role">${escapeHtml(s.role)}</div>
-      </div>`,
-    )
-    .join('');
-
-  const html = `<!DOCTYPE html>
+/** Office papers as one document. Each paper starts on a new page. */
+export function officePaperHtml(papers: readonly OfficePrintableConfig[]): string {
+  const across = papers[0]?.orientation === 'landscape';
+  const printedOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(config.title)} — ${escapeHtml(schoolName)}</title>
+  <meta name="viewport" content="width=${across ? 1120 : 800}" />
+  <title>${escapeHtml([papers[0]?.title, papers.length === 1 ? papers[0]?.schoolName : ''].filter(Boolean).join(', '))}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4 ${orientation}; margin: 12mm 12mm 14mm 12mm; }
-    body {
-      font-family: 'Segoe UI', Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-      color: #0f172a;
-      background: #f1f5f9;
-      font-size: 11px;
-      line-height: 1.45;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .toolbar {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 24px;
-      background: #0f172a;
-      color: #fff;
-      border-bottom: 2px solid #4f46e5;
-    }
-    .toolbar-title { font-size: 13px; font-weight: 800; letter-spacing: 0.3px; }
-    .toolbar-sub { font-size: 10px; color: #94a3b8; margin-top: 2px; }
-    .toolbar-actions { display: flex; align-items: center; gap: 8px; }
-    .btn-print {
-      padding: 8px 18px;
-      border-radius: 8px;
-      border: none;
-      background: #4f46e5;
-      color: #fff;
-      font-weight: 800;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    .btn-print:hover { background: #4338ca; }
-    .btn-close {
-      padding: 8px 14px;
-      border-radius: 8px;
-      border: 1px solid #334155;
-      background: #1e293b;
-      color: #cbd5e1;
-      font-weight: 700;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .sheet {
-      max-width: ${orientation === 'landscape' ? '277mm' : '210mm'};
-      margin: 18px auto 32px;
-      background: #fff;
-      padding: 16mm 14mm;
-      border-radius: 8px;
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
-    }
-    .letterhead {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 10px;
-      border-bottom: 3px solid #0f172a;
-      margin-bottom: 12px;
-      gap: 16px;
-    }
-    .brand-left { display: flex; align-items: center; gap: 12px; }
-    .brand-logo { width: 48px; height: 48px; object-fit: contain; }
-    .brand-name { font-size: 18px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: #0f172a; }
-    .brand-tag { font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; color: #4f46e5; margin-top: 2px; }
-    .brand-contact { font-size: 8.5px; color: #64748b; margin-top: 2px; }
-    .brand-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; }
-    .school-logo { height: 42px; width: auto; max-width: 120px; object-fit: contain; margin-bottom: 3px; }
-    .school-name { font-size: 13px; font-weight: 900; text-transform: uppercase; color: #1e1b4b; }
-    .doc-badge {
-      display: inline-block;
-      margin-top: 3px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      font-size: 8.5px;
-      font-weight: 800;
-      color: #475569;
-      letter-spacing: 0.6px;
-    }
-    .title-banner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      border-left: 4px solid #4f46e5;
-      border-radius: 6px;
-      padding: 9px 14px;
-      margin-bottom: 10px;
-    }
-    .doc-title { font-size: 15px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.8px; color: #0f172a; }
-    .doc-subtitle { font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 2px; }
-    .doc-meta-right { text-align: right; font-size: 9px; color: #475569; font-weight: 700; }
-    .meta-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      overflow: hidden;
-      margin-bottom: 10px;
-    }
-    .meta-cell {
-      padding: 6px 10px;
-      border-right: 1px solid #e2e8f0;
-      border-bottom: 1px solid #e2e8f0;
-      background: #fff;
-    }
-    .meta-cell:last-child { border-right: none; }
-    .meta-label { font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; color: #64748b; }
-    .meta-value { font-size: 11px; font-weight: 800; color: #0f172a; margin-top: 1px; }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .kpi-card {
-      padding: 7px 10px;
-      border-radius: 6px;
-      border: 1px solid #e2e8f0;
-    }
-    .kpi-label { font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; color: #64748b; }
-    .kpi-value { font-size: 15px; font-weight: 900; margin-top: 2px; }
-    .kpi-sub { font-size: 8.5px; color: #64748b; font-weight: 600; margin-top: 1px; }
-    .instruction-box {
-      font-size: 9.5px;
-      color: #334155;
-      background: #fffbeb;
-      border: 1px solid #fde68a;
-      border-radius: 5px;
-      padding: 6px 10px;
-      margin-bottom: 10px;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-    thead tr { background: #0f172a; color: #ffffff; }
-    thead th {
-      padding: 7px 8px;
-      font-size: 8.5px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      border: 1px solid #1e293b;
-    }
-    tbody tr { page-break-inside: avoid; border-bottom: 1px solid #cbd5e1; }
+    @page { size: A4 ${across ? 'landscape' : 'portrait'}; margin: 11mm; }
+    body { font: 12.5px/1.4 'Segoe UI', Inter, system-ui, Arial, sans-serif; color: #0f172a; background: #f1f5f9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .bar { position: sticky; top: 0; z-index: 9; padding: 12px; text-align: center; background: #fff; border-bottom: 1px solid #cbd5e1; }
+    .bar button { min-height: 48px; padding: 0 26px; border: 0; border-radius: 10px; background: #1d4ed8; color: #fff; font: 700 18px system-ui, sans-serif; cursor: pointer; }
+    .sheet { max-width: ${across ? '277mm' : '190mm'}; margin: 18px auto; background: #fff; padding: 10mm; }
+    .sheet + .sheet { break-before: page; }
+    .top { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; border-bottom: 2px solid #1d4ed8; margin-bottom: 10px; }
+    .grow { flex: 1; min-width: 0; }
+    .logo { width: 46px; height: 46px; object-fit: contain; }
+    .org { font-size: 18px; font-weight: 800; }
+    .school { text-align: right; font-size: 15px; font-weight: 700; max-width: 45%; }
+    .label { display: block; font-size: 11.5px; font-weight: 400; color: #475569; }
+    h1 { font-size: 20px; line-height: 1.2; }
+    .sub { color: #334155; margin-top: 2px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 8px 0; }
+    .kpis { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 8px 0; }
+    .kpis > div { padding: 6px 10px; border: 1px solid; border-radius: 6px; }
+    .kpis b { font-size: 18px; line-height: 1.25; }
+    .grades { margin: 8px 0; }
+    .grades span { display: inline-block; margin-right: 14px; }
+    .note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    thead { display: table-header-group; }
+    th { padding: 6px; font-size: 12px; line-height: 1.2; background: #e0e7ff; border: 1px solid #94a3b8; }
+    td { padding: 5px 6px; border: 1px solid #cbd5e1; vertical-align: middle; }
+    tbody tr { break-inside: avoid; }
     tbody tr:nth-child(even) { background: #f8fafc; }
-    tbody td { padding: 6px 8px; border: 1px solid #e2e8f0; vertical-align: middle; color: #1e293b; }
-    .sig-grid {
-      margin-top: 18px;
-      padding-top: 12px;
-      border-top: 1.5px solid #cbd5e1;
-      display: grid;
-      grid-template-columns: repeat(${signatories.length}, 1fr);
-      gap: 20px;
-      page-break-inside: avoid;
-    }
-    .sig-box { text-align: center; }
-    .sig-name { font-size: 10px; font-weight: 700; color: #334155; min-height: 16px; margin-bottom: 12px; }
-    .sig-line { border-bottom: 1.5px solid #0f172a; width: 85%; margin: 0 auto 4px; }
-    .sig-role { font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; color: #64748b; }
-    .footer-bar {
-      margin-top: 12px;
-      padding-top: 6px;
-      border-top: 1px solid #e2e8f0;
-      display: flex;
-      justify-content: space-between;
-      font-size: 8px;
-      color: #64748b;
-      font-weight: 600;
-    }
-    @media print {
-      body { background: #fff; }
-      .toolbar { display: none !important; }
-      .sheet { max-width: 100%; margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
-    }
+    tbody tr.group { background: #f1f5f9; break-after: avoid; }
+    .group td { padding: 8px 6px 5px; border-top: 2px solid #64748b; }
+    .group b { font-size: 15px; margin-right: 8px; }
+    .group span { margin-right: 14px; color: #334155; }
+    .c { text-align: center; }
+    .none { text-align: center; padding: 26px; color: #475569; }
+    .signs { display: grid; gap: 24px; margin-top: 22px; text-align: center; break-inside: avoid; }
+    .who { min-height: 18px; margin-bottom: 20px; }
+    .line { border-bottom: 1.5px solid #0f172a; width: 85%; margin: 0 auto 4px; }
+    @media print { body { background: #fff; } .bar { display: none; } .sheet { max-width: none; margin: 0; padding: 0; } }
   </style>
 </head>
 <body>
-  <div class="toolbar">
-    <div>
-      <div class="toolbar-title">${escapeHtml(config.title)} — Official A4 Printable PDF</div>
-      <div class="toolbar-sub">Use your browser's "Save as PDF" destination or select an office printer.</div>
-    </div>
-    <div class="toolbar-actions">
-      <button class="btn-print" onclick="window.print()">🖨 Print / Save as Official PDF</button>
-      <button class="btn-close" onclick="window.close()">✕ Close</button>
-    </div>
-  </div>
-
-  <div class="sheet">
-    <div class="letterhead">
-      <div class="brand-left">
-        <img src="${escapeHtml(orgLogo)}" alt="Logo" class="brand-logo" onerror="this.style.display='none'" />
-        <div>
-          <div class="brand-name">${escapeHtml(orgName)}</div>
-          <div class="brand-tag">Academy &amp; Partner School Assessment Registry</div>
-          <div class="brand-contact">${escapeHtml(brandContact.addressShort)} · ${escapeHtml(brandContact.phoneShort)} · ${escapeHtml(brandContact.email)}</div>
-        </div>
-      </div>
-      <div class="brand-right">
-        ${config.schoolLogoUrl ? `<img src="${escapeHtml(config.schoolLogoUrl)}" alt="School Logo" class="school-logo" onerror="this.style.display='none'" />` : ''}
-        <div class="school-name">${escapeHtml(schoolName)}</div>
-        <div class="doc-badge">REF: ${escapeHtml(docRef)} · ISSUED: ${escapeHtml(issuedDate)}</div>
-      </div>
-    </div>
-
-    <div class="title-banner">
-      <div>
-        <div class="doc-title">${escapeHtml(config.title)}</div>
-        <div class="doc-subtitle">${escapeHtml(config.subtitle)}</div>
-      </div>
-      <div class="doc-meta-right">
-        <div>OFFICIAL RECORD</div>
-        <div style="color:#4f46e5;">rillcod.com/verify</div>
-      </div>
-    </div>
-
-    ${metaHtml ? `<div class="meta-grid">${metaHtml}</div>` : ''}
-    ${kpiHtml ? `<div class="kpi-grid">${kpiHtml}</div>` : ''}
-    ${config.summaryBlockHtml || ''}
-    ${config.instructionHtml ? `<div class="instruction-box">${config.instructionHtml}</div>` : ''}
-
-    <table>
-      <thead>
-        <tr>${thHtml}</tr>
-      </thead>
-      <tbody>
-        ${
-          config.rowsHtml.trim().length > 0
-            ? config.rowsHtml
-            : `<tr><td colspan="${config.headers.length}" style="text-align:center;padding:28px;color:#64748b;font-weight:700;">${escapeHtml(config.emptyMessage || 'No records available for this selection.')}</td></tr>`
-        }
-      </tbody>
-    </table>
-
-    <div class="sig-grid">
-      ${sigHtml}
-    </div>
-
-    <div style="margin-top:12px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:8.5px;color:#475569;page-break-inside:avoid;">
-      <div><strong>ACCOUNTABILITY &amp; VERIFICATION DECLARATION:</strong> Scores recorded on this official ledger match the Rillcod Academic Registry at time of issue. Any manual alteration without Principal &amp; Coordinator counter-signature is invalid.</div>
-      <div style="font-weight:800;color:#1e1b4b;white-space:nowrap;">Verify online: rillcod.com/result-check · Ref: ${escapeHtml(docRef)}</div>
-    </div>
-
-    <div class="footer-bar">
-      <span>© ${new Date().getFullYear()} ${escapeHtml(orgName)} · Official Academic &amp; Administrative Printable</span>
-      <span>Document Ref: ${escapeHtml(docRef)} · Generated ${escapeHtml(issuedDate)}</span>
-    </div>
-  </div>
+  <div class="bar"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
+  ${papers.map((paper) => sheetHtml(paper, printedOn)).join('')}
 </body>
 </html>`;
+}
 
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.onload = () => {
-    printWindow.focus();
-  };
+/** Prints an office paper through the one print helper, so a phone that blocks new tabs still prints. */
+export function openOfficialOfficePrintable(config: OfficePrintableConfig | readonly OfficePrintableConfig[], win?: Window | null): boolean {
+  if (typeof window === 'undefined') return false;
+  printHtml(officePaperHtml('title' in config ? [config] : config), { win });
   return true;
 }
 
@@ -403,12 +168,15 @@ export interface BroadsheetStudentRow {
   report?: any | null;
 }
 
-/**
- * Prints the complete 6-Component WAEC Class Master Broadsheet (or 3-paper Host School Broadsheet)
- * with full class analytics, tie-aware positions, grade distribution, and signatory blocks.
- */
-export function printClassMasterBroadsheet(params: {
+/** Classes under their own headings, or everyone in one list from A to Z with the class in a column. */
+export type SheetLayout = 'grouped' | 'list';
+export type SheetLook = { layout?: SheetLayout; /** Say which results are published and which are drafts. Shown unless switched off. */ showStatus?: boolean };
+
+export interface ClassBroadsheet extends SheetLook {
+  /** The whole class. Positions and averages are worked out from everyone here. */
   students: BroadsheetStudentRow[];
+  /** The learners to list, when not all of them. */
+  only?: ReadonlySet<string> | null;
   term?: string | null;
   academicYear?: string | null;
   className?: string | null;
@@ -419,62 +187,66 @@ export function printClassMasterBroadsheet(params: {
   orgName?: string | null;
   instructorName?: string | null;
   scoringMode?: 'rillcod_weighted' | 'host_papers';
-}): boolean {
+}
+
+/** One class, or several with each class on its own page. */
+export function printClassMasterBroadsheet(classes: ClassBroadsheet | readonly ClassBroadsheet[], win?: Window | null): boolean {
+  return openOfficialOfficePrintable(('students' in classes ? [classes] : classes).map(classBroadsheet), win);
+}
+
+/** The line above a class when one sheet holds several. */
+const groupRow = (span: number, name: string, count: number, scores: readonly number[], about = '') => `<tr class="group"><td colspan="${span}"><b>${escapeHtml(name)}</b>${about ? ` <span>${escapeHtml(about)}</span>` : ''} <span>${count} ${count === 1 ? 'learner' : 'learners'}${scores.length ? `, average ${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)}%` : ''}</span></td></tr>`;
+
+const STATUS = { published: ['Published', '#047857'], draft: ['Draft', '#92400e'], none: ['No result yet', '#475569'] } as const;
+export const statusWord = (kind: keyof typeof STATUS) => `<b style="color:${STATUS[kind][1]}">${STATUS[kind][0]}</b>`;
+
+/** Every mark of a class side by side, with positions, the average and how many got each grade. */
+export function classBroadsheet(params: ClassBroadsheet): OfficePrintableConfig {
   const autoDetectedHost = params.students.some((s) => !!hostSchoolScoreboard(s.report?.engagement_metrics));
   const isHost = params.scoringMode === 'host_papers' || autoDetectedHost;
-  const rows = params.students;
+  // One Rillcod section can hold several school classes. Each class is kept together, in school order,
+  // and a position is a place among children of the same class.
+  const gradeOf = (s: BroadsheetStudentRow) => resolveReportClassIdentity({ studentGrade: s.student_grade ?? s.report?.student_grade, sectionClass: s.class_label ?? s.report?.section_class }).classLabel ?? '';
+  const byClass = new Map<string, BroadsheetStudentRow[]>();
+  for (const s of params.students) byClass.set(gradeOf(s), [...(byClass.get(gradeOf(s)) ?? []), s]);
+  const classes = [...byClass].sort(([a], [b]) => Number(!a) - Number(!b) || compareClassNames(a, b));
+  const oneGrade = classes.length === 1 ? classes[0][0] : '';
+  const inList = params.layout === 'list';
+  const showStatus = params.showStatus !== false;
+  const rows = classes.flatMap(([, learners]) => learners);
+  if (inList) rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const classCell = (s: BroadsheetStudentRow) => (inList ? `<td>${escapeHtml(gradeOf(s) || 'Not known')}</td>` : '');
 
-  const hostBroadsheet = isHost
-    ? buildBroadsheet(
-        rows.map((s) => ({
-          studentId: s.id,
-          studentName: s.full_name,
-          metrics: s.report?.engagement_metrics ?? null,
-        })),
-      )
-    : null;
-  const hostRowByStudentId = new Map((hostBroadsheet?.rows ?? []).map((r) => [r.studentId, r]));
+  const hostRowByStudentId = new Map((isHost ? classes : []).flatMap(([, learners]) => buildBroadsheet(
+    learners.map((s) => ({ studentId: s.id, studentName: s.full_name, metrics: s.report?.engagement_metrics ?? null })),
+  ).rows).map((r) => [r.studentId, r]));
 
-  // Tie-aware ranking for 6-component WAEC mode
+  // Equal scores share a place, and the next place is skipped.
   const rillcodRankById = new Map<string, number>();
-  if (!isHost) {
-    const scoredList = rows
-      .map((s) => {
-        const raw = s.report?.overall_score;
-        const num = raw != null && raw !== '' && !Number.isNaN(Number(raw)) ? Math.round(Number(raw)) : null;
-        return { id: s.id, score: num };
-      })
-      .filter((x): x is { id: string; score: number } => x.score !== null)
-      .sort((a, b) => b.score - a.score);
-    let lastScore: number | null = null;
-    let lastPos = 0;
-    scoredList.forEach((item, idx) => {
-      if (lastScore !== null && item.score === lastScore) {
-        rillcodRankById.set(item.id, lastPos);
-      } else {
-        lastPos = idx + 1;
-        lastScore = item.score;
-        rillcodRankById.set(item.id, lastPos);
-      }
+  for (const [, learners] of isHost ? [] : classes) {
+    const scored = learners.flatMap((s) => {
+      const raw = s.report?.overall_score;
+      return raw != null && raw !== '' && !Number.isNaN(Number(raw)) ? [{ id: s.id, score: Math.round(Number(raw)) }] : [];
     });
+    for (const one of scored) rillcodRankById.set(one.id, 1 + scored.filter((other) => other.score > one.score).length);
   }
+  /** Scores of each class, for the line above it. */
+  const classScores = new Map<string, number[]>();
+  let listedHere = 0;
 
   const scoredScores: number[] = [];
   const gradeCounts: Record<string, number> = {};
   let publishedCount = 0;
   let draftCount = 0;
   let awaitingPapersCount = 0;
-  let topStudentName: string | null = null;
-  let topStudentScore = -1;
+  let listed = 0;
 
-  const rowsHtml = rows
-    .map((s, i) => {
+  const rowOf = (s: BroadsheetStudentRow): string => {
+      const show = !params.only || params.only.has(s.id);
+      if (show) { listed += 1; listedHere += 1; }
+      const keep = (score: number) => { scoredScores.push(score); classScores.set(gradeOf(s), [...(classScores.get(gradeOf(s)) ?? []), score]); };
       const r = s.report;
       const em = r?.engagement_metrics ?? {};
-      const clsIdentity = resolveReportClassIdentity({
-        studentGrade: s.student_grade ?? r?.student_grade,
-        sectionClass: s.class_label ?? r?.section_class,
-      });
 
       if (r?.is_published) publishedCount++;
       else if (r) draftCount++;
@@ -491,15 +263,11 @@ export function printClassMasterBroadsheet(params: {
             ? Math.round(Number(r.overall_score))
             : null);
         const waec = overallNum != null ? getWAECGrade(overallNum) : null;
-        const gradeCode = complete ? (hb?.grade || r?.overall_grade || waec?.code || '—') : partTotal ? 'Awaiting' : '—';
+        const gradeCode = complete ? (hb?.grade || r?.overall_grade || waec?.code || '—') : '—';
 
         if (complete && overallNum != null) {
-          scoredScores.push(overallNum);
+          keep(overallNum);
           gradeCounts[gradeCode] = (gradeCounts[gradeCode] || 0) + 1;
-          if (overallNum > topStudentScore) {
-            topStudentScore = overallNum;
-            topStudentName = s.full_name;
-          }
         } else if (partTotal) {
           awaitingPapersCount++;
         }
@@ -515,36 +283,31 @@ export function printClassMasterBroadsheet(params: {
             ? `${Math.round(taughtVals.reduce((a, b) => a + b, 0) / taughtVals.length)}%`
             : '—';
 
-        const statusBadge = r?.is_published
-          ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#047857;font-weight:800;font-size:8.5px;">PUBLISHED</span>`
-          : !complete && partTotal
-            ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">${3 - (hb?.missing.length ?? 0)}/3 PAPERS</span>`
-            : r
-              ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">DRAFT</span>`
-              : `<span style="padding:2px 6px;border-radius:4px;background:#f1f5f9;color:#64748b;font-weight:800;font-size:8.5px;">PENDING</span>`;
+        const statusBadge = !complete && partTotal && !r?.is_published
+          ? `<b style="color:#92400e">${3 - (hb?.missing.length ?? 0)} of 3 papers</b>`
+          : statusWord(r?.is_published ? 'published' : r ? 'draft' : 'none');
 
         const pos = hb?.position;
-        return `
+        return !show ? '' : `
         <tr>
-          <td style="text-align:center;font-weight:800;color:#64748b;">${i + 1}</td>
+          <td class="c">${listedHere}</td>
           <td>
-            <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
-            <div style="font-size:9px;color:#64748b;">${escapeHtml(clsIdentity.combinedLabel)}</div>
-          </td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.first_test))}</td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.second_test))}</td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.examination))}</td>
-          <td style="text-align:center;font-weight:900;font-size:11.5px;color:#0f172a;">${
+            <b>${escapeHtml(s.full_name)}</b>
+          </td>${classCell(s)}
+          <td class="c">${escapeHtml(formatHostMark(papers.first_test))}</td>
+          <td class="c">${escapeHtml(formatHostMark(papers.second_test))}</td>
+          <td class="c">${escapeHtml(formatHostMark(papers.examination))}</td>
+          <td class="c" style="font-weight:800">${
             totalMark
               ? escapeHtml(formatHostTotalWithPercent(totalMark))
               : partTotal
-                ? `<span style="color:#b45309;">${escapeHtml(formatHostTotalWithPercent(partTotal))} (part)</span>`
+                ? `<span style="color:#92400e;">${escapeHtml(formatHostTotalWithPercent(partTotal))} (part)</span>`
                 : '—'
           }</td>
-          <td style="text-align:center;font-weight:700;color:#334155;">${escapeHtml(taughtAvg)}</td>
-          <td style="text-align:center;font-weight:900;color:${complete ? '#4f46e5' : '#94a3b8'};">${escapeHtml(gradeCode)}</td>
-          <td style="text-align:center;font-weight:800;color:#0f172a;">${pos ? `#${pos}` : '—'}</td>
-          <td style="text-align:center;">${statusBadge}</td>
+          <td class="c">${escapeHtml(taughtAvg)}</td>
+          <td class="c" style="font-weight:800">${escapeHtml(gradeCode)}</td>
+          <td class="c" style="font-weight:800">${pos ?? '—'}</td>
+          ${showStatus ? `<td class="c">${statusBadge}</td>` : ''}
         </tr>`;
       }
 
@@ -555,19 +318,11 @@ export function printClassMasterBroadsheet(params: {
       const waec = overallNum != null ? getWAECGrade(overallNum) : null;
       const gradeCode = r?.overall_grade || waec?.code || '—';
       if (overallNum != null) {
-        scoredScores.push(overallNum);
+        keep(overallNum);
         gradeCounts[gradeCode] = (gradeCounts[gradeCode] || 0) + 1;
-        if (overallNum > topStudentScore) {
-          topStudentScore = overallNum;
-          topStudentName = s.full_name;
-        }
       }
 
-      const statusBadge = r?.is_published
-        ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#047857;font-weight:800;font-size:8.5px;">PUBLISHED</span>`
-        : r
-          ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">DRAFT</span>`
-          : `<span style="padding:2px 6px;border-radius:4px;background:#f1f5f9;color:#64748b;font-weight:800;font-size:8.5px;">PENDING</span>`;
+      const statusBadge = statusWord(r?.is_published ? 'published' : r ? 'draft' : 'none');
 
       const theory = r?.theory_score ?? '—';
       const classwork = em.classwork_score ?? '—';
@@ -577,26 +332,31 @@ export function printClassMasterBroadsheet(params: {
       const assessment = em.assessment_score ?? '—';
       const pos = rillcodRankById.get(s.id);
 
-      return `
+      return !show ? '' : `
       <tr>
-        <td style="text-align:center;font-weight:800;color:#64748b;">${i + 1}</td>
+        <td class="c">${listedHere}</td>
         <td>
-          <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
-          <div style="font-size:9px;color:#64748b;">${escapeHtml(clsIdentity.combinedLabel)}</div>
-        </td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(theory)}</td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(classwork)}</td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(practical)}</td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(assignments)}</td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(attendance)}</td>
-        <td style="text-align:center;font-weight:700;">${escapeHtml(assessment)}</td>
-        <td style="text-align:center;font-weight:900;font-size:12px;color:#0f172a;">${overallNum != null ? `${overallNum}%` : '—'}</td>
-        <td style="text-align:center;font-weight:900;color:#4f46e5;">${escapeHtml(gradeCode)}</td>
-        <td style="text-align:center;font-weight:800;color:#0f172a;">${pos ? `#${pos}` : '—'}</td>
-        <td style="text-align:center;">${statusBadge}</td>
+          <b>${escapeHtml(s.full_name)}</b>
+        </td>${classCell(s)}
+        <td class="c">${escapeHtml(theory)}</td>
+        <td class="c">${escapeHtml(classwork)}</td>
+        <td class="c">${escapeHtml(practical)}</td>
+        <td class="c">${escapeHtml(assignments)}</td>
+        <td class="c">${escapeHtml(attendance)}</td>
+        <td class="c">${escapeHtml(assessment)}</td>
+        <td class="c" style="font-weight:800">${overallNum != null ? `${overallNum}%` : '—'}</td>
+        <td class="c" style="font-weight:800">${escapeHtml(gradeCode)}</td>
+        <td class="c" style="font-weight:800">${pos ?? '—'}</td>
+        ${showStatus ? `<td class="c">${statusBadge}</td>` : ''}
       </tr>`;
-    })
-    .join('');
+  };
+  const rowsHtml = inList ? rows.map(rowOf).join('') : classes.map(([name, learners]) => {
+    listedHere = 0;
+    const body = learners.map(rowOf).join('');
+    if (classes.length === 1 || !listedHere) return body;
+    const scores = classScores.get(name) ?? [];
+    return groupRow((isHost ? 9 : 11) + Number(showStatus), name || 'Class not known', learners.length, scores) + body;
+  }).join('');
 
   const avgScore =
     scoredScores.length > 0
@@ -605,107 +365,121 @@ export function printClassMasterBroadsheet(params: {
   const maxScore = scoredScores.length > 0 ? Math.max(...scoredScores) : null;
   const passCount = scoredScores.filter((v) => v >= 50).length;
   const passRate = scoredScores.length > 0 ? Math.round((passCount / scoredScores.length) * 100) : null;
+  const noResult = rows.length - publishedCount - draftCount;
+  const part = listed < rows.length;
 
-  const gradeSummaryHtml =
-    Object.keys(gradeCounts).length > 0
-      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px;padding:6px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:9.5px;">
-          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-            <strong style="text-transform:uppercase;color:#475569;margin-right:4px;">WAEC Grade Breakdown:</strong>
-            ${Object.entries(gradeCounts)
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(
-                ([code, cnt]) =>
-                  `<span style="padding:2px 8px;border-radius:99px;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;font-weight:800;">${escapeHtml(code)}: ${cnt}</span>`,
-              )
-              .join('')}
-          </div>
-          ${topStudentName ? `<div style="font-weight:800;color:#047857;">Top Performer: ${escapeHtml(topStudentName)} (${topStudentScore}%)</div>` : ''}
-        </div>`
-      : '';
+  // Each report keeps the marks split it was worked out with. The heading shows it only when they all agree.
+  const splits = rows.filter((s) => s.report).map((s) => scoreWeightsFromReportMetrics(s.report.engagement_metrics));
+  const outOf = (key: keyof (typeof splits)[number]) => {
+    const shares = new Set(splits.map((split) => scoreWeightPercent(split, key)));
+    return shares.size === 1 ? ` (${[...shares][0]}%)` : '';
+  };
+  const mark = (label: string, width = '78px') => ({ label, align: 'center' as const, width });
 
-  return openOfficialOfficePrintable({
-    title: 'Class Master Performance Broadsheet',
-    subtitle: isHost
-      ? 'Official Host School Paper Score Ledger (First Test · Second Test · Examination + Taught Learning)'
-      : 'Official 6-Component WAEC Continuous Assessment & Examination Ledger',
-    docCodePrefix: 'RC-BROADSHEET',
+  return {
+    title: 'Class broadsheet',
+    subtitle: [classes.length > 1 ? (inList ? 'Position is the place in the learner’s own class.' : 'Each class is ranked on its own.') : '', part ? `${listed} of ${rows.length} learners listed. Positions and averages count everyone in the class.` : ''].filter(Boolean).join(' '),
     orientation: 'landscape',
     schoolName: params.schoolName,
     schoolLogoUrl: params.schoolLogoUrl,
     orgLogoUrl: params.orgLogoUrl,
     orgName: params.orgName,
     metaItems: [
-      { label: 'Class / Section', value: params.className || 'All Selected Classes' },
-      { label: 'Course / Subject', value: params.courseName || 'STEM & Coding Curriculum' },
-      { label: 'Academic Term', value: [params.term, params.academicYear].filter(Boolean).join(' · ') || 'Current Term' },
-      { label: 'Facilitator', value: params.instructorName || 'Assigned Facilitator' },
+      { label: classes.length > 1 ? 'Classes' : 'Class', value: classes.length > 1 ? classes.map(([name]) => name).filter(Boolean).join(', ') : oneGrade },
+      { label: 'Section', value: params.className || '' },
+      { label: 'Course', value: params.courseName || '' },
+      { label: 'Term', value: [params.term, params.academicYear].filter(Boolean).join(' ') },
+      { label: 'Teacher', value: params.instructorName || '' },
     ],
     kpis: [
-      { label: 'Class Size', value: rows.length, sub: `${publishedCount} published · ${draftCount} draft` },
-      {
-        label: 'Class Average',
-        value: avgScore != null ? `${avgScore}%` : '—',
-        sub: avgScore != null ? getWAECGrade(avgScore).label : 'No complete scores yet',
-        tone: avgScore != null && avgScore >= 65 ? 'emerald' : 'indigo',
-      },
-      {
-        label: 'Highest Score',
-        value: maxScore != null ? `${maxScore}%` : '—',
-        sub: `${scoredScores.length} of ${rows.length} complete`,
-        tone: 'emerald',
-      },
-      {
-        label: 'Credit / Pass Rate',
-        value: passRate != null ? `${passRate}%` : '—',
-        sub: `${passCount} scored ≥ 50%`,
-        tone: passRate != null && passRate >= 70 ? 'emerald' : 'amber',
-      },
-      {
-        label: isHost && awaitingPapersCount > 0 ? 'Awaiting Papers' : 'Pending Reports',
-        value: isHost && awaitingPapersCount > 0 ? awaitingPapersCount : Math.max(0, rows.length - publishedCount - draftCount),
-        sub: isHost && awaitingPapersCount > 0 ? '1–2 of 3 papers entered' : 'Awaiting grading',
-        tone: Math.max(awaitingPapersCount, rows.length - publishedCount - draftCount) > 0 ? 'rose' : 'emerald',
-      },
+      { label: 'Learners', value: rows.length, sub: !showStatus ? undefined : `${publishedCount} published, ${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'}` },
+      { label: classes.length > 1 ? 'Average of all' : 'Class average', value: avgScore != null ? `${avgScore}%` : '—', sub: `${scoredScores.length} with a full score`, tone: 'indigo' },
+      { label: 'Highest', value: maxScore != null ? `${maxScore}%` : '—', tone: 'emerald' },
+      { label: '50% or more', value: passRate != null ? `${passRate}%` : '—', sub: `${passCount} of ${scoredScores.length}`, tone: 'emerald' },
+      ...(awaitingPapersCount > 0 ? [{ label: 'Papers not complete', value: awaitingPapersCount, tone: 'amber' as const }] : []),
+      ...(noResult > 0 ? [{ label: 'No result yet', value: noResult, tone: 'rose' as const }] : []),
     ],
-    summaryBlockHtml: gradeSummaryHtml,
-    headers: isHost
-      ? [
-          { label: '#', align: 'center', width: '32px' },
-          { label: 'Student & Class' },
-          { label: 'First Test', align: 'center', width: '82px' },
-          { label: 'Second Test', align: 'center', width: '82px' },
-          { label: 'Examination', align: 'center', width: '84px' },
-          { label: 'School Paper Total', align: 'center', width: '112px' },
-          { label: 'Taught Avg', align: 'center', width: '76px' },
-          { label: 'WAEC Grade', align: 'center', width: '76px' },
-          { label: 'Rank', align: 'center', width: '54px' },
-          { label: 'Status', align: 'center', width: '88px' },
-        ]
-      : [
-          { label: '#', align: 'center', width: '30px' },
-          { label: 'Student & Class' },
-          { label: 'Examination (20%)', align: 'center', width: '78px' },
-          { label: 'Classwork (10%)', align: 'center', width: '78px' },
-          { label: 'Practical (25%)', align: 'center', width: '76px' },
-          { label: 'Assign. (20%)', align: 'center', width: '74px' },
-          { label: 'Attend. (10%)', align: 'center', width: '72px' },
-          { label: 'Test / CA (15%)', align: 'center', width: '76px' },
-          { label: 'Overall %', align: 'center', width: '70px' },
-          { label: 'WAEC', align: 'center', width: '58px' },
-          { label: 'Rank', align: 'center', width: '52px' },
-          { label: 'Status', align: 'center', width: '82px' },
-        ],
+    summaryBlockHtml: gradeLine(gradeCounts),
+    headers: [
+      mark('No.', '38px'),
+      { label: 'Learner' },
+      ...(inList ? [{ label: 'Class', width: '76px' }] : []),
+      ...(isHost
+        ? [mark('First Test'), mark('Second Test'), mark('Examination', '92px'), mark('School Paper Total', '118px'), mark('Class work average', '92px')]
+        : [mark(`Examination${outOf('theory')}`, '92px'), mark(`Classwork${outOf('classwork')}`, '82px'), mark(`Practical${outOf('practical')}`), mark(`Assignments${outOf('assignments')}`, '92px'), mark(`Attendance${outOf('attendance')}`, '86px'), mark(`Test${outOf('assessment')}`), mark('Total')]),
+      mark('Grade', '56px'),
+      mark('Position', '66px'),
+      ...(showStatus ? [mark('Result', '96px')] : []),
+    ],
     rowsHtml,
     signatories: [
-      { role: 'Facilitator / Instructor Signature & Date', name: params.instructorName },
-      { role: 'Academic Coordinator / Quality Assurance' },
-      { role: 'School Principal / Head of School Stamp' },
+      { role: 'Teacher, signature and date', name: params.instructorName },
+      { role: 'Rillcod office' },
+      { role: 'Head of school, signature and stamp' },
     ],
-  });
+  };
+}
+
+const gradeLine = (counts: Record<string, number>) => {
+  const list = Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
+  return list.length ? `<p class="grades"><b>Grades:</b> ${list.map(([code, n]) => `<span><b>${escapeHtml(code)}</b> ${n}</span>`).join('')}</p>` : '';
+};
+
+export type SummaryLine = { name: string; /** The school class, such as Basic 5. */ grade_class: string; /** The Rillcod class. */ section: string; schoolName: string; course: string; score: string; percent: number | null; grade: string | null; status: 'published' | 'draft' | 'none'; code: string | null };
+
+/** One line for each result: the short sheet for a file or a head teacher. */
+export function resultsSummary({ lines, term, preparedBy, orgLogoUrl, orgName, layout = 'grouped', showStatus = true }: SheetLook & { lines: readonly SummaryLine[]; term: string; preparedBy?: string | null; orgLogoUrl?: string | null; orgName?: string | null }): OfficePrintableConfig {
+  const one = (pick: (line: SummaryLine) => string) => { const all = new Set(lines.map(pick)); return all.size === 1 ? [...all][0] : ''; };
+  const school = one((l) => l.schoolName), level = one((l) => l.grade_class), section = one((l) => l.section), course = one((l) => l.course);
+  const showCourse = !course && lines.some((l) => l.course && !l.section.toLowerCase().includes(l.course.toLowerCase()));
+  // Learners of one class stay together under a line that names the class, its section and its school.
+  const groups = new Map<string, SummaryLine[]>();
+  for (const l of lines) { const id = [l.schoolName, l.section, l.grade_class].join('|'); groups.set(id, [...(groups.get(id) ?? []), l]); }
+  const ordered = [...groups.values()].sort(([a], [b]) => a.schoolName.localeCompare(b.schoolName) || compareClassNames(a.grade_class || a.section, b.grade_class || b.section) || a.section.localeCompare(b.section));
+  const inList = layout === 'list';
+  const place = (l: SummaryLine) => [section ? '' : school ? shortClass(l.section) : l.section, school ? '' : l.schoolName].filter(Boolean).join(', ');
+  const showPlace = inList && (!section || !school);
+  const span = 5 + Number(showCourse) + Number(showStatus);
+  const line = (l: SummaryLine, i: number) => `<tr><td class="c">${i + 1}</td><td><b>${escapeHtml(l.name)}</b></td>${inList ? `<td>${escapeHtml(l.grade_class || 'Not known')}</td>` : ''}${showPlace ? `<td>${escapeHtml(place(l))}</td>` : ''}${showCourse ? `<td>${escapeHtml(l.course)}</td>` : ''}<td class="c"><b>${escapeHtml(l.score)}</b></td><td class="c"><b>${escapeHtml(l.grade ?? '—')}</b></td>${showStatus ? `<td class="c">${statusWord(l.status)}</td>` : ''}<td style="white-space:nowrap">${escapeHtml(l.code ?? '')}</td></tr>`;
+  const scores = lines.flatMap((l) => (l.percent == null ? [] : [l.percent]));
+  const counts: Record<string, number> = {};
+  for (const l of lines) if (l.grade) counts[l.grade] = (counts[l.grade] ?? 0) + 1;
+  const of = (status: SummaryLine['status']) => lines.filter((l) => l.status === status).length;
+  const high = scores.filter((n) => n >= 50).length;
+  return {
+    title: 'Results summary',
+    subtitle: '',
+    orientation: showPlace ? 'landscape' : 'portrait',
+    schoolName: school, orgLogoUrl, orgName,
+    metaItems: [{ label: 'Term', value: term }, { label: 'Class', value: level }, { label: 'Section', value: section }, { label: 'Course', value: course }],
+    kpis: [
+      { label: 'Results', value: of('published') + of('draft'), sub: !showStatus ? undefined : `${of('published')} published, ${of('draft')} ${of('draft') === 1 ? 'draft' : 'drafts'}` },
+      { label: 'Average', value: scores.length ? `${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)}%` : '—', tone: 'indigo' },
+      { label: '50% or more', value: scores.length ? `${Math.round((high / scores.length) * 100)}%` : '—', sub: `${high} of ${scores.length}`, tone: 'emerald' },
+      ...(of('none') ? [{ label: 'No result yet', value: of('none'), tone: 'rose' as const }] : []),
+    ],
+    summaryBlockHtml: gradeLine(counts),
+    headers: [
+      { label: 'No.', align: 'center', width: '36px' }, { label: 'Learner' },
+      ...(inList ? [{ label: 'Class', width: '66px' }] : []),
+      ...(showPlace ? [{ label: 'Section', width: '24%' }] : []),
+      ...(showCourse ? [{ label: 'Course', width: showPlace ? '15%' : '24%' }] : []),
+      { label: 'Score', align: 'center', width: '62px' }, { label: 'Grade', align: 'center', width: '52px' },
+      ...(showStatus ? [{ label: 'Result', align: 'center' as const, width: '92px' }] : []), { label: 'RC code', width: '104px' },
+    ],
+    rowsHtml: inList
+      ? [...lines].sort((x, y) => x.name.localeCompare(y.name)).map(line).join('')
+      : ordered.map((group) => (ordered.length === 1 ? '' : groupRow(span, group[0].grade_class || 'Class not known', group.length, group.flatMap((l) => (l.percent == null ? [] : [l.percent])), [section ? '' : `Section: ${school ? shortClass(group[0].section) : group[0].section}`, school ? '' : group[0].schoolName].filter(Boolean).join(', '))) + group.map(line).join('')).join(''),
+    signatories: [
+      { role: 'Prepared by, signature and date', name: preparedBy },
+      { role: 'Rillcod office' },
+      { role: 'Head of school, signature and stamp' },
+    ],
+  };
 }
 
 /**
- * Prints an Official Blank Classroom Score & Attendance Recording Sheet (A4 Landscape)
+ * Prints an empty mark sheet (A4 across)
  * so teachers can record scores on paper in the classroom or exam hall and enter or upload them later.
  */
 export interface BlankMarkSheetPaperScheme {
@@ -780,12 +554,12 @@ export function printBlankClassMarkSheet(params: {
     { label: 'Practical %', align: 'center', width: '66px' },
     { label: 'Assign. %', align: 'center', width: '64px' },
     { label: 'Attend. %', align: 'center', width: '64px' },
-    { label: 'Key Strength / Remark' },
+    { label: 'Remark' },
   ];
 
   const headers: Array<{ label: string; align?: 'left' | 'center' | 'right'; width?: string }> = [
-    { label: '#', align: 'center', width: '28px' },
-    { label: 'Student Full Name', width: '190px' },
+    { label: 'No.', align: 'center', width: '38px' },
+    { label: 'Learner', width: '190px' },
     { label: 'Class', align: 'center', width: '62px' },
     ...coreHeaders,
     ...qualifierHeaders,
@@ -794,7 +568,8 @@ export function printBlankClassMarkSheet(params: {
   const blankCellCount = coreHeaders.length + qualifierHeaders.length;
   const blankCellsHtml = Array.from({ length: blankCellCount }, () => '<td>&nbsp;</td>').join('');
 
-  const rowsHtml = params.students
+  const classOf = (s: (typeof params.students)[number]) => { const own = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class || params.className }); return own.classLabel || own.combinedLabel; };
+  const rowsHtml = [...params.students].sort((a, b) => compareClassNames(classOf(a), classOf(b)))
     .map((s, idx) => {
       const clsIdentity = resolveReportClassIdentity({
         studentGrade: s.grade,
@@ -802,39 +577,35 @@ export function printBlankClassMarkSheet(params: {
       });
       return `
       <tr>
-        <td style="text-align:center;font-weight:800;color:#64748b;">${idx + 1}</td>
-        <td>
-          <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
-        </td>
-        <td style="text-align:center;font-size:9.5px;color:#475569;font-weight:700;">${escapeHtml(clsIdentity.classLabel || clsIdentity.combinedLabel)}</td>
+        <td class="c" style="height:32px">${idx + 1}</td>
+        <td><b>${escapeHtml(s.full_name)}</b></td>
+        <td class="c">${escapeHtml(clsIdentity.classLabel || clsIdentity.combinedLabel)}</td>
         ${blankCellsHtml}
       </tr>`;
     })
     .join('');
 
   return openOfficialOfficePrintable({
-    title: 'Official Flexible Score & Learning Qualifier Sheet',
-    subtitle: `Core Academic Papers (${schemeLabel}) + Learning & Activity Qualifiers`,
-    docCodePrefix: 'RC-MARKSHEET',
+    title: 'Empty mark sheet',
+    subtitle: '',
     orientation: 'landscape',
     schoolName: params.schoolName,
     schoolLogoUrl: params.schoolLogoUrl,
-    instructionHtml:
-      '<strong>FLEXIBLE SCORE ENTRY:</strong> Record actual paper marks in the Core columns (leave unused test columns blank if your school uses a single test or exam-only). Optional Learning &amp; Activity Qualifiers (Classwork, Practical, Assignments, Attendance) are recorded in %. Enter in <strong>Quick Class Score Entry</strong> or upload via <strong>Import Scores</strong> in Result Builder.',
+    instructionHtml: 'Write the marks each learner got. Leave a column empty if your school does not use it. Class work, practical, assignments and attendance are out of 100.',
     metaItems: [
-      { label: 'Class / Cohort', value: params.className || 'Class Roster' },
-      { label: 'Course / Module', value: params.courseName || 'Assigned Course' },
-      { label: 'Term & Session', value: [params.term, params.academicYear].filter(Boolean).join(' · ') || 'Current Session' },
-      { label: 'Scoring Scheme', value: schemeLabel },
-      { label: 'Facilitator', value: params.instructorName || '—' },
-      { label: 'Students Listed', value: `${params.students.length} Learners` },
+      { label: 'Class', value: params.className || '' },
+      { label: 'Course', value: params.courseName || '' },
+      { label: 'Term', value: [params.term, params.academicYear].filter(Boolean).join(' ') },
+      { label: 'Marks', value: schemeLabel },
+      { label: 'Teacher', value: params.instructorName || '' },
+      { label: 'Learners', value: String(params.students.length) },
     ],
     headers,
     rowsHtml,
     signatories: [
-      { role: 'Subject Facilitator Signature & Date', name: params.instructorName },
-      { role: 'Invigilator / Class Teacher Verification' },
-      { role: 'Academic Coordinator Stamp & Date' },
+      { role: 'Teacher, signature and date', name: params.instructorName },
+      { role: 'Class teacher, signature and date' },
+      { role: 'School, signature and stamp' },
     ],
   });
 }

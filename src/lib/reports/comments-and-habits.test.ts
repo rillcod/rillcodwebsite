@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCommentSentence, compactStrengthText, limitStudentNameMentions, REPORT_COMMENT_LIMIT, tidyTypedComment } from './builder-suggestions';
+import { addCommentSentence, compactStrengthText, callByFirstName, REPORT_COMMENT_LIMIT, tidyTypedComment } from './builder-suggestions';
 import { attendanceRecordText, buildConsolidatedHabits, cardComment, stripBracketedScores } from './clarity';
 import { habitWordsFromScores } from './learning-habits';
 import { buildSmartStudentRemarks, remarkBand } from './smart-remarks';
@@ -32,8 +32,8 @@ describe('words the app writes', () => {
     expect(text.endsWith('b.')).toBe(true);
   });
 
-  it('keep small letters inside a sentence when the name repeats', () => {
-    expect(limitStudentNameMentions('Ada Obi did well, and Ada Obi should continue.', 'Ada Obi')).toBe('Ada Obi did well, and the student should continue.');
+  it('call the child by the first name, never "the student"', () => {
+    expect(callByFirstName('Ada Obi did well, and the student should continue. The learner’s work is neat.', 'ADA OBI')).toBe('Ada did well, and Ada should continue. Ada’s work is neat.');
   });
 
   it('hold no numbers, brackets, unfilled gaps or stiff phrases for any result', () => {

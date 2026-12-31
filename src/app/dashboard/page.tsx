@@ -5,10 +5,10 @@
 import { MyMissingDetails } from '@/components/people/LearnerDetails';
 import { useAuth } from '@/contexts/auth-context';
 import {
-  ClockIcon, ExclamationTriangleIcon, BuildingOfficeIcon,
-  AcademicCapIcon, ChartBarIcon, CogIcon, UserPlusIcon,
+  ExclamationTriangleIcon, BuildingOfficeIcon,
+  AcademicCapIcon, ChartBarIcon, CogIcon,
   UserGroupIcon, ClipboardDocumentListIcon, BookOpenIcon,
-  RocketLaunchIcon, TrophyIcon, BanknotesIcon, ShieldCheckIcon, DocumentChartBarIcon
+  RocketLaunchIcon, TrophyIcon, BanknotesIcon, DocumentChartBarIcon
 } from '@/lib/icons';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
@@ -27,12 +27,6 @@ import { formatAcademicSession, liveAcademicSession } from '@/lib/reports/academ
 
 /* ── Quick actions by role ────────────────────────────── */
 const QUICK_ACTIONS = {
-  admin: [
-    { name: 'Partner Schools', href: '/dashboard/schools', icon: BuildingOfficeIcon, desc: 'View and approve partner schools' },
-    { name: 'Manage Teachers', href: '/dashboard/teachers', icon: AcademicCapIcon, desc: 'View and manage staff accounts' },
-    { name: 'Platform Configuration', href: '/dashboard/platform-operations', icon: CogIcon, desc: 'App behaviour, AI and system notifications' },
-    { name: 'Office Center', href: '/dashboard/office', icon: BuildingOfficeIcon, desc: 'Support cases & customer directory' },
-  ],
   // Register Students and Grading Center were dropped from here: the teacher
   // dashboard already gives each a richer surface — three explained registration
   // methods, and grading cards carrying the actual outstanding counts. Repeating
@@ -207,17 +201,7 @@ export default function DashboardPage() {
 
       {/* Role-specific dashboard */}
       {role === 'admin' && (
-        <AdminDashboard
-          profile={profile}
-          stats={transformStatsForAdmin(data.stats)}
-          partnerSchoolStats={data.stats?.partnerSchoolStats || []}
-          attention={data.stats?.attention || null}
-          activities={transformActivities(data.activities)}
-          schoolPayments={data.stats?.schoolPayments || []}
-          quickActions={quickActions}
-          dataLoading={dataLoading}
-          onRefresh={refetch}
-        />
+        <AdminDashboard stats={data.stats} activities={transformActivities(data.activities)} loading={dataLoading} onRefresh={refetch} />
       )}
       {role === 'teacher' && (
         <TeacherDashboard
@@ -249,10 +233,10 @@ export default function DashboardPage() {
       )}
 
       {/* Progress-report coverage — who still needs a report this term. A school sees its results in its own view. */}
-      {['admin', 'teacher'].includes(role) && <ReportCoverageWidget />}
+      {role === 'teacher' && <ReportCoverageWidget />}
 
-      {/* Inbox preview — role-scoped for staff, parent and student */}
-      {['admin', 'teacher', 'school', 'parent', 'student'].includes(role) && <InboxPreviewWidget />}
+      {/* The office has its results and messages inside its own page. */}
+      {role !== 'admin' && <InboxPreviewWidget />}
     </div>
   );
 }
@@ -271,71 +255,19 @@ function currentTermLabel(now: Date): { term: string; months: string; number: nu
 }
 
 function WelcomeBanner({ profile, now }: { profile: any; now: Date | null }) {
-  const role = profile.role;
   const termInfo = now ? currentTermLabel(now) : null;
   const firstName = profile.full_name?.split(' ')?.[0] || 'User';
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm sm:rounded-3xl sm:p-8 sm:shadow-xl">
-      <div className="pointer-events-none absolute right-0 top-0 hidden h-56 w-56 -translate-y-1/2 translate-x-1/3 rounded-full bg-primary/10 blur-3xl sm:block" />
-
-      <div className="relative z-10 flex items-center justify-between gap-4 sm:gap-8">
-        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
-          <div className="hidden h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-border bg-background p-3 shadow-sm sm:flex">
-            <img src="/images/logo.png" alt="" className="h-full w-full object-contain" />
-          </div>
-
-          <div className="min-w-0">
-            <div className="mb-2 flex min-w-0 items-center gap-2">
-              <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold capitalize text-primary">
-                {role} portal
-              </span>
-              {termInfo && (
-                <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
-                  <AcademicCapIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate sm:hidden">{termInfo.term}</span>
-                  <span className="hidden truncate sm:inline">{termInfo.display} · {termInfo.months}</span>
-                </span>
-              )}
-            </div>
-
-            <h1 className="truncate text-xl font-bold tracking-tight text-foreground sm:text-4xl">
-              Welcome back, <span className="text-primary">{firstName}</span>
-            </h1>
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
-              <ClockIcon className="h-4 w-4 shrink-0 text-primary" />
-              {now ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="relative z-10 hidden shrink-0 items-center gap-4 rounded-2xl border border-border bg-background/80 px-5 py-3 sm:flex">
-          <div className="text-3xl font-bold tabular-nums text-foreground">
-            {now ? now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '--:--'}
-          </div>
-          <div className="h-8 w-px bg-border" />
-          <div>
-            <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Online</p>
-            <p className="text-[10px] text-muted-foreground">Live updates</p>
-          </div>
-        </div>
-      </div>
+    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-2xl border border-border bg-card px-4 py-3 sm:px-5">
+      <h1 className="min-w-0 break-words text-xl font-bold text-foreground sm:text-2xl">Welcome back, {firstName}</h1>
+      <p className="text-sm text-muted-foreground">
+        {now ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}{termInfo ? `. ${termInfo.display}` : ''}
+      </p>
     </section>
   );
 }
 // Transform functions to match existing component interfaces
-function transformStatsForAdmin(stats: any) {
-  if (!stats) return [];
-  return [
-    { label: 'Approved Schools', value: stats.activeSchools || stats.totalSchools || 0, icon: BuildingOfficeIcon, gradient: 'from-primary to-primary' },
-    { label: 'School Accounts', value: stats.totalPartners || 0, icon: ShieldCheckIcon, gradient: 'from-primary to-primary' },
-    { label: 'Active Teachers', value: stats.totalTeachers || 0, icon: AcademicCapIcon, gradient: 'from-primary to-primary' },
-    { label: stats.studentsToCheck ? `Students here this year. ${stats.studentsToCheck} not checked yet` : 'Students here this year', value: stats.totalStudents || 0, icon: UserGroupIcon, gradient: 'from-primary to-primary' },
-    // Exams and homework, not report cards. Those are counted on Monitoring.
-    { label: `Marked this term: ${stats.gradedCbt || 0} exams, ${stats.gradedAssignments || 0} assignments`, value: stats.totalGraded || 0, icon: ChartBarIcon, gradient: 'from-primary to-primary' },
-  ];
-}
-
 function transformStatsForTeacher(stats: any) {
   if (!stats) return [];
   return [

@@ -20,9 +20,8 @@ export const plain = (url: string) => url.replace(/^https:\/\/(www\.)?/, '');
 type Side = 'class' | 'school';
 
 /** The parents' WhatsApp group, worked from inside the class. A school has one group for all its parents. A class that already had its own keeps it. */
-export function ClassGroup({ classId, className }: { classId: string; className: string }) {
+export function ClassGroup({ classId, className, own }: { classId: string; className: string; own: ReturnType<typeof useBook> }) {
   const [side, setSide] = useState<Side | null>(null);
-  const own = useBook({ classId });
   const whole = own.book?.wholeSchool ?? null;
   const classHasOne = !!own.book?.place && (!!own.book.place.group || own.book.place.inGroup.length > 0);
   const now: Side = side ?? (whole ? 'school' : 'class');
@@ -145,7 +144,8 @@ function GroupCard({ data, scope, name: fallback, pick, inClass = false }: { dat
     </li>
   );
   const showSave = now.toAdd.length > 0;
-  const write = place.group && place.groupId && <button type="button" className={now.step === 'done' && !asked ? MAIN_BUTTON : PLAIN_BUTTON} onClick={() => setOpen('write')}>Write to the group</button>;
+  // Inside a class, "Write to parents" at the top already writes to the class's own group.
+  const write = place.group && place.groupId && (school || !inClass) && <button type="button" className={now.step === 'done' && !asked ? MAIN_BUTTON : PLAIN_BUTTON} onClick={() => setOpen('write')}>{inClass ? 'Write to the whole school’s group' : 'Write to the group'}</button>;
   const shareJoin = canChange && <button type="button" disabled={busy} className={linkFirst && !asked ? MAIN_BUTTON : PLAIN_BUTTON} onClick={openLink}>Share the join link</button>;
 
   return (

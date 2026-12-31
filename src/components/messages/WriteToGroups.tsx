@@ -21,10 +21,13 @@ async function call(url: string, method = 'GET', body?: unknown) {
   return json;
 }
 
+/** The parents of one class: written to in the group, one at a time, or on their Rillcod page. */
+export type WriteClass = { id: string; name: string; schoolId: string | null; people: Array<{ phone: string; name: string }>; /** Children nobody can be reached for. */ missing: number };
+
 /** Choose a message, fill what is missing, send it. Used inside a class and on the groups page. */
-export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[]; onClose: () => void; onSent?: (id: string) => void }) {
+export function WriteToGroups({ groups, room, onClose, onSent }: { groups: WriteGroup[]; room?: WriteClass; onClose: () => void; onSent?: (id: string) => void }) {
   const one = groups.length === 1 ? groups[0] : null;
-  const schoolId = groups.every((g) => g.school_id === groups[0].school_id) ? groups[0].school_id : null;
+  const schoolId = room ? room.schoolId : groups.every((g) => g.school_id === groups[0]?.school_id) ? groups[0]?.school_id ?? null : null;
   const [facts, setFacts] = useState<Record<string, string> | null>(null);
   const [mine, setMine] = useState<Mine[]>([]);
   const [canShare, setCanShare] = useState(false);
@@ -38,6 +41,9 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
   const [sureClear, setSureClear] = useState(false);
+  const [written, setWritten] = useState<string[]>([]);
+  const [onPage, setOnPage] = useState<'' | 'busy' | 'done'>('');
+  const roomName = room?.name;
 
   useEffect(() => {
     let here = true;
@@ -49,18 +55,18 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
         if (old.length) localStorage.removeItem(OLD_KEY);
         const json = await call(`/api/ready-messages${schoolId ? `?school_id=${schoolId}` : ''}`);
         if (!here) return;
-        setFacts(json.facts ?? {}); setMine(json.mine ?? []); setCanShare(!!json.can_share);
+        setFacts({ ...(json.facts ?? {}), ...(roomName ? { class: roomName } : {}) }); setMine(json.mine ?? []); setCanShare(!!json.can_share);
       } catch (error) { if (here) { setFacts({}); setProblem((error as Error).message); } }
     })();
     return () => { here = false; };
-  }, [schoolId]);
+  }, [schoolId, roomName]);
 
   const said = useMemo(() => Object.fromEntries(Object.entries(values).map(([gap, typed]) => [gap, sayGap(gap, typed)])), [values]);
   const text = source === null ? '' : fillGaps(source, said);
   const left = gapsIn(text);
   const start = (body: string) => {
     const next = fillGaps(body, facts ?? {});
-    setSource(next); setAsked(gapsIn(next)); setValues({}); setNote(''); setProblem('');
+    setSource(next); setAsked(gapsIn(next)); setValues({}); setNote(''); setProblem(''); setWritten([]); setOnPage('');
   };
   const showWork = async () => {
     try { setWork((await call('/api/assignments?limit=40&is_active=true')).data ?? []); } catch (error) { setProblem((error as Error).message); }
@@ -81,6 +87,21 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
     record(group);
   };
   const ready = !!text.trim() && left.length === 0;
+  const people = room?.people ?? [], nextPerson = people.find((p) => !written.includes(p.phone)) ?? null;
+  const personLink = (phone: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text.trim())}`;
+  /** Kept on the family's page too, so nobody writes to them again the same week. */
+  const wroteTo = (phone: string) => {
+    if (written.includes(phone)) return;
+    setWritten((now) => [...now, phone]);
+    void call('/api/parents/to-write', 'POST', { phone, words: text.trim(), class_id: room?.id }).catch(() => setProblem('WhatsApp opened, but we could not keep a note of this message.'));
+  };
+  const showOnPage = async () => {
+    setOnPage('busy'); setProblem('');
+    try {
+      const json = await call(`/api/classes/${room!.id}/broadcast`, 'POST', { text: text.trim() });
+      setOnPage('done'); setNote(json.message);
+    } catch (error) { setOnPage(''); setProblem((error as Error).message); }
+  };
   const nextPendingGroup = !one ? groups.find((g) => !opened.includes(g.id) && Boolean(groupLinkFrom(g.link))) ?? null : null;
   const keep = () => void call('/api/ready-messages', 'POST', { body: source, for_all: forAll }).then((json) => { setMine((now) => [json.data, ...now]); setNote(forAll ? 'Saved for all teachers.' : 'Saved. It is under Your messages.'); }).catch((error) => setProblem(error.message));
 
@@ -94,9 +115,11 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
   const Row = ({ label, body }: { label: string; body: string }) => <button type="button" onClick={() => start(body)} className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-left font-semibold hover:bg-muted">{label}</button>;
 
   return (
-    <Sheet title={source === null ? 'Write to the group' : 'Your message'} note={one ? one.class_name || one.name : `${groups.length} groups`} onClose={onClose}
-      foot={source === null ? undefined : ready
-        ? <a href={`https://wa.me/?text=${encodeURIComponent(text.trim())}`} target="_blank" rel="noopener noreferrer" className={`${MAIN_BUTTON} inline-flex items-center justify-center`} onClick={() => { setNote('In WhatsApp, choose the group and tap send.'); groups.forEach(record); }}>Send on WhatsApp</a>
+    <Sheet title={source !== null ? 'Your message' : room ? 'Write to parents' : 'Write to the group'} note={room ? room.name : one ? one.class_name || one.name : `${groups.length} groups`} onClose={onClose}
+      foot={source === null ? undefined : ready && !groups.length ? (nextPerson
+        ? <a href={personLink(nextPerson.phone)} target="_blank" rel="noopener noreferrer" className={`${MAIN_BUTTON} inline-flex items-center justify-center`} onClick={() => wroteTo(nextPerson.phone)}>{written.length ? 'Next' : 'Start'}: {nextPerson.name}</a>
+        : <button type="button" className={MAIN_BUTTON} onClick={onClose}>Done</button>) : ready
+        ? <a href={`https://wa.me/?text=${encodeURIComponent(text.trim())}`} target="_blank" rel="noopener noreferrer" className={`${MAIN_BUTTON} inline-flex items-center justify-center`} onClick={() => { setNote('In WhatsApp, choose the group and tap send.'); groups.forEach(record); }}>{room ? 'Send to the group' : 'Send on WhatsApp'}</a>
         : <button type="button" disabled className={MAIN_BUTTON}>{left.length ? `Fill in: ${left[0]}` : 'Write a message'}</button>}>
       {source === null ? (
         !facts ? <p className="text-muted-foreground">Getting your messages ready…</p> : (
@@ -134,7 +157,7 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
           <button type="button" className="min-h-11 pr-4 font-semibold text-primary" onClick={() => setSource(null)}>Choose another message</button>
           <GapFields gaps={asked} values={values} onChange={(gap, typed) => setValues((now) => ({ ...now, [gap]: typed }))} />
           <label className="block font-semibold">Message
-            <textarea aria-label="Message" rows={9} className={FIELD} value={text} onChange={(event) => { setSource(event.target.value); setAsked(gapsIn(event.target.value)); setValues({}); setNote(''); }} />
+            <textarea aria-label="Message" rows={room ? 6 : 9} className={FIELD} value={text} onChange={(event) => { setSource(event.target.value); setAsked(gapsIn(event.target.value)); setValues({}); setNote(''); }} />
           </label>
           {left.length > 0 && <p className="text-muted-foreground">Still to fill: {left.map(askFor).join(', ')}.</p>}
           {ready && one && <Open group={one} label="Copy it and open the group" />}
@@ -148,7 +171,34 @@ export function WriteToGroups({ groups, onClose, onSent }: { groups: WriteGroup[
       )}
       {note && <p role="status" className="font-semibold">{note}</p>}
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      {!one && source !== null && (
+      {room && source !== null && (
+        <section className="space-y-2 rounded-xl border border-border p-3" aria-label="One parent at a time">
+          <p className="font-bold">{one ? 'Or write to one parent at a time' : 'One parent at a time'}</p>
+          <p role="status" className="text-muted-foreground">{!people.length ? 'No parent number is saved for this class yet.' : written.length ? `${written.length} of ${people.length} opened.` : `${people.length} ${people.length === 1 ? 'parent' : 'parents'}. WhatsApp opens with the message ready. You tap send, then come back for the next one.`}{room.missing > 0 ? ` ${room.missing} ${room.missing === 1 ? 'child has' : 'children have'} no parent number.` : ''}</p>
+          {people.length > 0 && (
+            <details open={!one}>
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">See the parents</summary>
+              <ul className="divide-y divide-border">
+                {people.map((person) => (
+                  <li key={person.phone} className="flex items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 flex-1 break-words">{person.name}</span>
+                    {ready ? <a href={personLink(person.phone)} target="_blank" rel="noopener noreferrer" aria-label={`Write to ${person.name}`} onClick={() => wroteTo(person.phone)} className={PLAIN_BUTTON}>{written.includes(person.phone) ? 'Opened ✓' : 'Open'}</a>
+                      : <button type="button" disabled className={PLAIN_BUTTON}>Open</button>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+      {room && source !== null && (
+        <section className="space-y-2 rounded-xl border border-border p-3" aria-label="On their Rillcod page">
+          <p className="font-bold">On their Rillcod page</p>
+          <p className="text-muted-foreground">The learners, and the parents who have joined, see it when they log in.</p>
+          <button type="button" disabled={!ready || onPage !== ''} className={PLAIN_BUTTON} onClick={() => void showOnPage()}>{onPage === 'busy' ? 'Putting it there…' : onPage === 'done' ? 'It is there ✓' : 'Put it on their page'}</button>
+        </section>
+      )}
+      {!one && groups.length > 0 && source !== null && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-semibold">
             <span>Progress: <strong>{opened.length} of {groups.length}</strong> groups opened</span>

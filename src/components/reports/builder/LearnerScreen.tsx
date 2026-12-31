@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, MagnifyingGlassIcon, RocketLaunchIcon, SparklesIcon, StarIcon } from '@/lib/icons';
+import { QUICK_MARKS } from '@/lib/reports/class-work';
 import { searchPeople } from '@/lib/students/smart-name-match';
 import { BOX, GREEN, Initial, LINK, MAIN, PILL, QUIET, SOFT, StateTag, type LearnerRow } from './ResultScreens';
 
@@ -130,14 +131,14 @@ export function SwipeArea({ onPrevious, onNext, className, children }: { onPrevi
 }
 
 /** Slide for a quick judgement, or type the exact number. The mark is set when the finger lifts, so scrolling past changes nothing. */
-function HabitCard({ row, at }: { row: HabitRow; at: number }) {
+function HabitCard({ row, at, wanted }: { row: HabitRow; at: number; /** The marks are in and this one is not. */ wanted: boolean }) {
   const [sliding, setSliding] = useState<string | null>(null);
   const held = useRef(false);
   const moved = useRef<string | null>(null);
   const shown = sliding ?? row.value;
   const drop = () => { held.current = false; moved.current = null; setSliding(null); };
   return (
-    <li className="rounded-xl border border-border p-3">
+    <li className={`rounded-xl border p-3 ${wanted ? 'border-amber-500 bg-amber-500/10' : 'border-border'}`}>
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0"><span className="flex items-center gap-2 text-sm font-bold"><Dot at={at} />{row.label}</span>{row.record && <span className="block text-sm text-muted-foreground">{row.record}</span>}</span>
         <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground"><MarkBox label={`${row.label} percent`} value={shown} onChange={row.onValue} />%</span>
@@ -148,6 +149,11 @@ function HabitCard({ row, at }: { row: HabitRow; at: number }) {
         onPointerUp={() => { const value = moved.current; drop(); if (value !== null) row.onValue(value); }}
         onPointerCancel={drop}
         className={`block h-11 w-full cursor-pointer touch-pan-y accent-primary ${shown === '' ? 'opacity-60' : ''}`} />
+      {wanted && row.quick && !row.marked && (
+        <div role="group" aria-label={`Quick mark for ${row.label}`} className="grid grid-cols-3 gap-2">
+          {QUICK_MARKS.map(([word, pct]) => <button key={word} type="button" onClick={() => row.onValue(String(pct))} className={`${QUIET} px-2`}>{word}</button>)}
+        </div>
+      )}
       {row.marked && <button type="button" onClick={() => row.onValue(row.marked!)} className={`${SOFT} min-h-10 px-3`}>Use {row.marked}% from the records</button>}
       {row.onWord && (row.value !== '' || row.word) && (
         <details>
@@ -175,7 +181,7 @@ function MarkBox({ label, value, onChange, wide }: { label: string; value: strin
 }
 
 export type PaperRow = { key: string; label: string; earned: string; max: number; onEarned: (value: string) => void; onMax: (value: number) => void };
-export type HabitRow = { key: string; label: string; value: string; onValue: (value: string) => void; /** What the records say, when the box says something else. */ marked?: string | null; record?: string | null; word?: string; words?: string[]; onWord?: (value: string) => void };
+export type HabitRow = { /** Not asked for, such as homework when none was set. It can still be filled. */ optional?: boolean; /** One tap may set it. Attendance comes from the register, so it has none. */ quick?: boolean; key: string; label: string; value: string; onValue: (value: string) => void; /** What the records say, when the box says something else. */ marked?: string | null; record?: string | null; word?: string; words?: string[]; onWord?: (value: string) => void };
 
 /** Tests and exam are typed, because they are exact. Class work is a quick judgement, so it can slide. */
 export function LearnerMarks({ papers, habits, total, verdict, splits, onFill, notices, disabled }: {
@@ -188,8 +194,26 @@ export function LearnerMarks({ papers, habits, total, verdict, splits, onFill, n
   notices?: ReactNode;
   disabled: boolean;
 }) {
+  // Asked for only when the main marks have begun, so a new page is not full of warnings.
+  const empty = disabled || !total ? [] : [
+    ...papers.filter((row) => !row.earned).map((row) => ({ label: SHORT[row.key] ?? row.label, box: `${row.label} mark` })),
+    ...habits.filter((row) => row.value === '' && !row.optional).map((row) => ({ label: row.label, box: `${row.label} percent` })),
+  ];
+  const goTo = (box: string) => {
+    const input = document.querySelector<HTMLInputElement>(`input[aria-label="${CSS.escape(box)}"]`);
+    input?.scrollIntoView({ block: 'center' });
+    input?.focus({ preventScroll: true });
+  };
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4">
+      {empty.length > 0 && (
+        <section aria-label="Still empty" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 sm:px-4">
+          <p className="text-sm font-bold">{empty.length === 1 ? 'One box is still empty' : `${empty.length} boxes are still empty`}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {empty.map((one) => <button key={one.box} type="button" onClick={() => goTo(one.box)} className={`${QUIET} px-3`}>{one.label}</button>)}
+          </div>
+        </section>
+      )}
       <section aria-label="Marks" className={CARD}>
         <div className={HEAD}>
           <h2 className="text-base font-bold">Tests and exam</h2>
@@ -230,7 +254,7 @@ export function LearnerMarks({ papers, habits, total, verdict, splits, onFill, n
       <section aria-label="Class work" className={CARD}>
         <div className={HEAD}><h2 className="text-base font-bold">Class work and habits</h2><p className="text-sm text-muted-foreground">Slide or type. An empty box stays off the report.</p></div>
         <ul className="grid gap-3 p-4 sm:grid-cols-2">
-          {habits.map((row, i) => <HabitCard key={row.key} row={row} at={i} />)}
+          {habits.map((row, i) => <HabitCard key={row.key} row={row} at={i} wanted={!disabled && Boolean(total) && row.value === '' && !row.optional} />)}
         </ul>
       </section>
     </fieldset>

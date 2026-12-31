@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BuildWithAI } from '@/components/lab/BuildWithAI';
 import { CodeHelp } from '@/components/lab/CodeHelp';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
 import IntegratedCodeRunner from '@/components/studio/IntegratedCodeRunner';
 import { ScratchBuilder } from '@/components/studio/ScratchBuilder';
@@ -39,21 +40,7 @@ const addTo = (code: string, piece: string, language: string) => {
 };
 
 /** A small menu that closes when something in it is pressed or the finger lands elsewhere. */
-function Menu({ label, children }: { label: string; children: React.ReactNode }) {
-  const box = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const away = (event: Event) => { if (box.current?.open && !box.current.contains(event.target as Node)) box.current.open = false; };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && box.current) box.current.open = false; };
-    document.addEventListener('pointerdown', away); document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', escape); };
-  }, []);
-  return (
-    <details ref={box} className="relative">
-      <summary className={`${PLAIN} cursor-pointer list-none`}>{label}</summary>
-      <div className="absolute right-0 z-30 mt-1 max-h-[60dvh] w-64 max-w-[80vw] overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-xl" onClick={(event) => { if ((event.target as HTMLElement).closest('[data-close]') && box.current) box.current.open = false; }}>{children}</div>
-    </details>
-  );
-}
+const Menu = ({ label, children }: { label: string; children: React.ReactNode }) => <MoreMenu label={label} className={PLAIN} wide="sm:w-64">{children}</MoreMenu>;
 
 export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { open: Open; task: Task | null; staff: boolean; onLeave: () => void; onSaved: (work: Saved) => void; onDeleted: (id: string) => void }) {
   const { profile } = useAuth();
@@ -185,16 +172,16 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
           {(work.language === 'python' || work.language === 'javascript') && mayEdit && <button type="button" onClick={() => { if (!blocks && !work.xml && work.code.trim() && work.code !== work.start && !confirm('Blocks begin empty. Your typed code will be replaced when you add a block. Go on?')) return; if (blocks) change({ xml: null }); setBlocks(!blocks); }} className={PLAIN}>{blocks ? 'Type the code' : 'Use blocks'}</button>}
           {(work.language === 'html' || work.language === 'robotics') && mayEdit && (
             <Menu label="Add">
-              {work.language === 'html' && <label data-close className={`${ITEM} cursor-pointer`}>A picture<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addPicture(file); }} /></label>}
-              {(work.language === 'html' ? PIECES : ORDERS).map(([name, piece]) => <button key={name} type="button" data-close className={ITEM} onClick={() => insert(piece)}>{name}</button>)}
+              {work.language === 'html' && <label className={`${ITEM} cursor-pointer`}>A picture<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addPicture(file); }} /></label>}
+              {(work.language === 'html' ? PIECES : ORDERS).map(([name, piece]) => <button key={name} type="button" className={ITEM} onClick={() => insert(piece)}>{name}</button>)}
             </Menu>
           )}
           <Menu label="More">
-            <button type="button" data-close className={ITEM} onClick={download}>Download the file</button>
-            <button type="button" data-close className={ITEM} onClick={() => void copy()}>Copy the code</button>
-            {profile?.role === 'student' && <button type="button" data-close className={ITEM} onClick={() => void vault()}>Keep a copy in my Code Vault</button>}
-            {work.language === 'html' && work.id && <div className="border-t border-border px-3 py-1"><SiteSwitch projectId={work.id} staff={staff} /></div>}
-            {mayEdit && work.id && <button type="button" data-close className={`${ITEM} text-destructive`} onClick={() => void remove()}>Delete this work</button>}
+            <button type="button" className={ITEM} onClick={download}>Download the file</button>
+            <button type="button" className={ITEM} onClick={() => void copy()}>Copy the code</button>
+            {profile?.role === 'student' && <button type="button" className={ITEM} onClick={() => void vault()}>Keep a copy in my Code Vault</button>}
+            {work.language === 'html' && work.id && <div data-stay className="border-t border-border px-3 py-1"><SiteSwitch projectId={work.id} staff={staff} /></div>}
+            {mayEdit && work.id && <button type="button" className={`${ITEM} text-destructive`} onClick={() => void remove()}>Delete this work</button>}
           </Menu>
           {task && !staff && !marked && <button type="button" disabled={busy || !work.code.trim()} onClick={() => void handIn()} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">{busy ? 'Handing in…' : handed?.status === 'submitted' ? 'Hand in again' : 'Hand in'}</button>}
         </div>

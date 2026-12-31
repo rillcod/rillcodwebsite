@@ -106,6 +106,7 @@ const ACTION_PHRASES: Record<string, string> = {
   reports_evidence_synced: 'Synced CBT and classwork evidence into reports',
   reports_term_reassigned: 'Moved reports to a corrected term or session',
   queue_class_broadcast: 'Queued a class broadcast',
+  write_to_class: 'Wrote to a class',
 
   // Operations and recovery
   run_automation_job_now: 'Ran scheduled work now',

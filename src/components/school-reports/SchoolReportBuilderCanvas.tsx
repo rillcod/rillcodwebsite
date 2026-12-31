@@ -38,6 +38,7 @@ import { isDraftSnapshotStale, snapshotAgeLabel } from '@/lib/school-reports/sou
 import { SegmentGrid, SegmentPanel } from '@/components/school-reports/SegmentPanel';
 import { DeliveryLedgerView } from '@/components/school-reports/DeliveryLedgerView';
 import { TopicsDeliveryPanel } from '@/components/school-reports/TopicsDeliveryPanel';
+import { MoreMenu } from '@/components/ui/MoreMenu';
 import { scoreText } from '@/lib/school-reports/ui/constants';
 
 export type EditorState = SchoolReportEditorState;
@@ -568,12 +569,7 @@ export function SchoolReportBuilderCanvas({
             </button>
 
             {canManage ? (
-              <details className="relative group">
-                <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted">
-                  <span>Links</span>
-                  <span className="text-[10px] text-muted-foreground transition-transform group-open:rotate-180">▼</span>
-                </summary>
-                <div className="absolute right-0 z-40 mt-1.5 w-64 rounded-2xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+              <MoreMenu wide="sm:w-64" className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted" label={<>Links <span className="text-[10px] text-muted-foreground">▾</span></>}>
                   {onCopyPrincipalSummary ? (
                     <button
                       type="button"
@@ -660,8 +656,7 @@ export function SchoolReportBuilderCanvas({
                       <span>{working === 'delete' ? 'Deleting…' : 'Delete draft permanently'}</span>
                     </button>
                   ) : null}
-                </div>
-              </details>
+              </MoreMenu>
             ) : null}
           </div>
         </div>

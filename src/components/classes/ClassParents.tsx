@@ -2,13 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { WriteToGroups } from '@/components/messages/WriteToGroups';
 import { ClassGroup } from '@/components/parents/ClassGroup';
+import { useBook } from '@/components/parents/PhoneContacts';
+import { TypeNumber } from '@/components/parents/TypeNumber';
 import { ChevronDownIcon } from '@/lib/icons';
-import { confirmParentHref, parentState, splitByParent, type ParentRow } from '@/lib/parents/class-parents';
+import { confirmParentHref, parentState, splitByParent, type ParentRow, type ParentState } from '@/lib/parents/class-parents';
 
 const BUTTON = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl px-3 text-sm font-bold disabled:opacity-50';
 
-/** The one place in a class for parents: who is confirmed, who to ask, and which learners share a parent. */
+const groupTitle: Record<'results' | ParentState, string> = { results: 'Results to send', missing: 'No number yet', waiting: 'Not confirmed yet', confirmed: 'Confirmed' };
+
+/** The one place in a class for parents: writing to them, their numbers, their results and their WhatsApp group. */
 export function ClassParents({ classId, className, students, canChange, startOpen = false, onRefresh }: {
   classId: string;
   className: string;
@@ -20,6 +25,8 @@ export function ClassParents({ classId, className, students, canChange, startOpe
 }) {
   const [open, setOpen] = useState(startOpen);
   const [sent, setSent] = useState<string[]>([]);
+  const [writing, setWriting] = useState(false);
+  const own = useBook({ classId });
   const boxRef = useRef<HTMLElement | null>(null);
   const sentKey = `result-links-sent:${classId}`;
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,11 +68,13 @@ export function ClassParents({ classId, className, students, canChange, startOpe
       const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not save. Please try again.');
-      toast.success(done);
+      toast.success(json.joined ? `${done} We know this parent already, so the child is joined to them.` : done);
       setEditing(null);
-      await onRefresh();
+      await Promise.all([onRefresh(), own.load()]);
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not save. Please try again.');
+      return false;
     } finally {
       setBusy(null);
     }
@@ -79,8 +88,12 @@ export function ClassParents({ classId, className, students, canChange, startOpe
     groups.missing.length > 0 && `${groups.missing.length} with no number`,
   ].filter(Boolean).join(', ');
 
+  const place = own.book?.place ?? null;
+  const people = (own.book?.contacts ?? []).filter((c) => !c.quiet && c.onWhatsApp).map((c) => ({ phone: c.phone, name: c.name }));
+  const parts = ([['results', toSend], ['missing', groups.missing], ['waiting', groups.waiting], ['confirmed', groups.confirmed.filter((s) => !toSend.includes(s))]] as const).filter(([, rows]) => rows.length > 0);
+
   return (
-    <section ref={boxRef} aria-label="Parents" className="scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card">
+    <section ref={boxRef} id="class-parents" aria-label="Parents" className="scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card">
       <div className="px-3 py-2 sm:px-4">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
         <span className="min-w-0">
@@ -89,6 +102,20 @@ export function ClassParents({ classId, className, students, canChange, startOpe
         </span>
         <ChevronDownIcon className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
+
+      {canChange && place && (
+        <div className="mb-1 mt-2 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setWriting(true)} className={`${BUTTON} bg-emerald-700 text-white hover:bg-emerald-800`}>Write to parents</button>
+          {groups.missing.length > 0 && !open && <button type="button" onClick={() => setOpen(true)} className={`${BUTTON} border border-border text-foreground`}>Type {groups.missing.length} missing {groups.missing.length === 1 ? 'number' : 'numbers'}</button>}
+        </div>
+      )}
+      {writing && place && (
+        <WriteToGroups
+          groups={place.kind === 'class' && place.group && place.groupId ? [{ id: place.groupId, name: className, link: place.group, school_id: own.book?.classes[0]?.school_id ?? null, can_change: own.canChange }] : []}
+          room={{ id: classId, name: className, schoolId: own.book?.classes[0]?.school_id ?? null, people, missing: own.book?.missing.length ?? 0 }}
+          onClose={() => setWriting(false)}
+        />
+      )}
 
       {questions.map((s) => (
         <div key={s.id} className="mt-2 rounded-xl bg-primary/5 p-3">
@@ -120,9 +147,11 @@ export function ClassParents({ classId, className, students, canChange, startOpe
         </div>
       ))}
 
-      {open && (
-        <ul className="mt-2 divide-y divide-border">
-          {[...toSend, ...groups.waiting, ...groups.missing, ...groups.confirmed.filter((s) => !toSend.includes(s))].map((s) => {
+      {open && parts.map(([part, rows]) => (
+        <div key={part} className="mt-3">
+        <h4 className="text-sm font-bold text-foreground">{groupTitle[part]} <span className="font-normal text-muted-foreground">({rows.length})</span></h4>
+        <ul className="divide-y divide-border">
+          {rows.map((s) => {
             const state = parentState(s);
             const href = confirmParentHref(s, className, origin);
             const wasSent = sent.includes(mark(s));
@@ -132,10 +161,12 @@ export function ClassParents({ classId, className, students, canChange, startOpe
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate text-sm font-semibold text-foreground">{s.full_name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {wasSent ? 'Message opened · ' : ''}{state === 'confirmed' ? `✓ ${s.parent_name?.trim() || 'Parent confirmed'}` : state === 'waiting' ? `${s.parent_phone} · not confirmed yet` : 'No number yet'}
+                    {[wasSent && 'Message opened', state === 'confirmed' ? `✓ ${s.parent_name?.trim() || 'Parent confirmed'}` : state === 'waiting' ? s.parent_phone : !canChange && 'No number yet'].filter(Boolean).join(', ')}
                   </p>
                 </div>
-                {editing?.id === s.id ? (
+                {canChange && state === 'missing' ? (
+                  <TypeNumber name={s.full_name} onSave={(phone, parent) => save(s.id, `/api/classes/${classId}/intake`, 'PATCH', { student_id: s.id, parent_phone: phone, parent_name: parent }, `Number saved for ${s.full_name}.`)} />
+                ) : editing?.id === s.id ? (
                   <form
                     className="flex w-full gap-2 sm:w-auto"
                     onSubmit={(e) => {
@@ -161,7 +192,7 @@ export function ClassParents({ classId, className, students, canChange, startOpe
                   <div className="flex gap-2">
                     {canChange && state !== 'confirmed' && (
                       <button type="button" onClick={() => setEditing({ id: s.id, phone: s.parent_phone || '' })} className={`${BUTTON} border border-border text-foreground`}>
-                        {state === 'missing' ? 'Add number' : 'Change'}
+                        Change
                       </button>
                     )}
                     {href && (
@@ -175,9 +206,10 @@ export function ClassParents({ classId, className, students, canChange, startOpe
             );
           })}
         </ul>
-      )}
+        </div>
+      ))}
       </div>
-      <ClassGroup classId={classId} className={className} />
+      <ClassGroup classId={classId} className={className} own={own} />
     </section>
   );
 }
