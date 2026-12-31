@@ -20,6 +20,7 @@ import { generateTempPassword } from '@/lib/utils/password';
 import { SchoolGalleryViewer } from '@/components/schools/SchoolGalleryViewer';
 import { TeacherSwapModal } from '@/components/teachers/TeacherSwapModal';
 import { toast } from 'sonner';
+import { RESULT_FROM } from '@/lib/academic/school-programme-standing';
 
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
@@ -796,7 +797,7 @@ export default function SchoolsPage() {
                             <span className="text-xs text-muted-foreground bg-card px-2 py-0.5 rounded-full">{s.school_type}</span>
                           )}
                           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${s.programme_standing === 'compulsory' ? 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300' : 'border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'}`}>
-                            {s.programme_standing === 'compulsory' ? 'School papers' : 'Rillcod evidence'}
+                            {RESULT_FROM[s.programme_standing === 'compulsory' ? 'school' : 'rillcod'].title}
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -934,7 +935,7 @@ export default function SchoolsPage() {
                   <div className="p-6 space-y-4 text-sm">
                     {[
                       { label: 'School Type', value: detail.school_type },
-                      { label: 'Result pathway', value: detail.programme_standing === 'compulsory' ? 'School papers — First Test, Second Test and Examination' : 'Rillcod evidence — classwork, projects and Rillcod assessments' },
+                      { label: 'Result comes from', value: `${RESULT_FROM[detail.programme_standing === 'compulsory' ? 'school' : 'rillcod'].title}. ${RESULT_FROM[detail.programme_standing === 'compulsory' ? 'school' : 'rillcod'].about}`, change: true },
                       { label: 'Test sitting', value: detail.programme_standing === 'compulsory' ? (detail.test_capture === 'cbt' ? 'CBT' : 'Printed paper') : null },
                       { label: 'Exam sitting', value: detail.programme_standing === 'compulsory' ? (detail.exam_capture === 'cbt' ? 'CBT (advanced labs)' : 'Printed paper') : null },
                       { label: 'Contact Person', value: detail.contact_person },
@@ -945,10 +946,10 @@ export default function SchoolsPage() {
                       { label: 'Student Count', value: detail.student_count ? `${detail.student_count} students` : null },
                       { label: 'Programme interests', value: detail.program_interest?.join(', ') },
                       { label: 'Registered', value: detail.created_at ? new Date(detail.created_at).toLocaleDateString() : null },
-                    ].map(({ label, value }) => value ? (
+                    ].map(({ label, value, change }) => value ? (
                       <div key={label} className="flex items-start gap-3 py-2 border-b border-border last:border-0">
                         <span className="text-muted-foreground w-28 flex-shrink-0 text-xs uppercase tracking-wider font-semibold pt-0.5">{label}</span>
-                        <span className="text-muted-foreground min-w-0 break-words">{value}</span>
+                        <span className="text-muted-foreground min-w-0 break-words">{value}{change && isAdmin && <button type="button" onClick={() => { setDetail(null); startEdit(detail); }} className="ml-2 inline-flex min-h-11 items-center font-bold text-primary hover:underline sm:min-h-0">Change</button>}</span>
                       </div>
                     ) : null)}
                     {detail.enrollment_types?.length > 0 && (
@@ -1253,8 +1254,8 @@ export default function SchoolsPage() {
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-widest text-muted-foreground">Result pathway</label>
-                    <div className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-muted/20 p-1.5 sm:grid-cols-2" role="radiogroup" aria-label="School result pathway">
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-widest text-muted-foreground">Where does the result come from?</label>
+                    <div className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-muted/20 p-1.5 sm:grid-cols-2" role="radiogroup" aria-label="Where does the result come from?">
                       <button
                         type="button"
                         role="radio"
@@ -1262,8 +1263,8 @@ export default function SchoolsPage() {
                         onClick={() => setCreateForm(prev => ({ ...prev, programmeStanding: 'optional' }))}
                         className={`min-h-16 rounded-xl border px-3 py-2.5 text-left transition-colors ${createForm.programmeStanding !== 'compulsory' ? 'border-cyan-500/40 bg-cyan-500/10 text-foreground shadow-sm' : 'border-transparent text-muted-foreground hover:bg-card'}`}
                       >
-                        <span className="block text-sm font-black">Rillcod evidence</span>
-                        <span className="mt-0.5 block text-[11px] leading-4">Classwork, projects and Rillcod assessments drive the result.</span>
+                        <span className="block text-sm font-black">{RESULT_FROM.rillcod.title}</span>
+                        <span className="mt-0.5 block text-[11px] leading-4">{RESULT_FROM.rillcod.about}</span>
                       </button>
                       <button
                         type="button"
@@ -1272,12 +1273,12 @@ export default function SchoolsPage() {
                         onClick={() => setCreateForm(prev => ({ ...prev, programmeStanding: 'compulsory' }))}
                         className={`min-h-16 rounded-xl border px-3 py-2.5 text-left transition-colors ${createForm.programmeStanding === 'compulsory' ? 'border-violet-500/40 bg-violet-500/10 text-foreground shadow-sm' : 'border-transparent text-muted-foreground hover:bg-card'}`}
                       >
-                        <span className="block text-sm font-black">School papers</span>
-                        <span className="mt-0.5 block text-[11px] leading-4">First Test, Second Test and Examination are authoritative.</span>
+                        <span className="block text-sm font-black">{RESULT_FROM.school.title}</span>
+                        <span className="mt-0.5 block text-[11px] leading-4">{RESULT_FROM.school.about}</span>
                       </button>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
-                      One central switch for this school. It changes future drafts and teaching tools; published reports keep the pathway recorded when they were released.
+                      One choice for the whole school. It counts for new results. Results already published stay as they are.
                     </p>
                   </div>
                   {createForm.programmeStanding === 'compulsory' ? (
@@ -1310,7 +1311,7 @@ export default function SchoolsPage() {
                     </>
                   ) : (
                     <p className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs leading-5 text-muted-foreground sm:col-span-2">
-                      Rillcod supplies the teaching sequence and CBT evaluations for optional-programme learners.
+                      Teachers mark work and exams in Rillcod, and the result adds itself up.
                     </p>
                   )}
                   <div>

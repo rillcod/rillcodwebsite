@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { brandContact } from '@/config/brand';
 import { useState, useEffect, useRef, useMemo, useCallback, Suspense, useDeferredValue, useSyncExternalStore } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -4619,7 +4620,7 @@ function ReportBuilderInner() {
                                     </Field>
                                     <Field label="Full Address">
                                         <input value={branding.org_address} onChange={e => setBranding(b => ({ ...b, org_address: e.target.value }))}
-                                            className={INPUT} placeholder="26 Ogiesoba Avenue..." />
+                                            className={INPUT} placeholder={brandContact.addressStreet} />
                                     </Field>
                                 </div>
                             </div>

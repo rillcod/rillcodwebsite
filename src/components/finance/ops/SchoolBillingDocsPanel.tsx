@@ -263,7 +263,7 @@ const BRAND = {
   email: brandContact.email,
   phone: brandContact.phone,
   phoneShort: brandContact.phoneShort,
-  address: brandContact.address,
+  get address() { return brandContact.address; },
   siteUrl: brandContact.siteUrl,
 } as const;
 

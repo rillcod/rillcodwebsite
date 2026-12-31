@@ -302,7 +302,7 @@ export function CurriculumPrintDoc({
             { label: 'Programme Name', value: programName || 'Rillcod STEM Path' },
             { label: 'Course / Module', value: course },
             { label: 'Part of the course', value: `${termLabel(activeTerm)} (${termTitle})` },
-            { label: 'Target School', value: school || 'Rillcod Managed Academy' },
+            { label: 'Target School', value: school || 'Rillcod Technologies' },
             { label: 'Instructor / Lead', value: teacherName || 'Authorized Instructor' },
             { label: 'Duration / Session', value: isLesson ? mins(plan?.duration_minutes) : mins(assessment?.duration_minutes) },
           ]} />

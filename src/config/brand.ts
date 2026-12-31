@@ -1,3 +1,5 @@
+import { officeHours, officeNow } from './office';
+
 // Brand configuration based on Rillcod Technologies logo colors
 export const brandColors = {
   // Primary colors from logo
@@ -91,17 +93,17 @@ export const brandContact = {
   email: 'support@rillcod.com',
   phone: '+234 811 660 0091',
   phoneShort: '0811 660 0091',
-  /** Full postal address for letterheads, email footers, and the site footer. */
-  address: 'No 26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City, Edo State, Nigeria',
-  /**
-   * Short form for tight UI / compact print lines.
-   *
-   * Same street as `address` — it said "Ogiesoba St" while everything else in
-   * the codebase says "Ogiesoba Avenue", so the terms of service, the privacy
-   * policy and the partnership proposal each named a street the contact block
-   * on their own page contradicted.
-   */
-  addressShort: 'No 26 Ogiesoba Avenue, Off Airport Road, Benin City',
+  /** Full postal address for letterheads, email footers, and the site footer. The office writes it in Settings. */
+  get address(): string { return `${officeNow().office_street}, ${officeNow().office_city}`; },
+  /** The same address in two lines, for a card with a title and a small line. */
+  get addressStreet(): string { return officeNow().office_street; },
+  get addressCity(): string { return officeNow().office_city; },
+  /** The same street and the town only, for a tight line. */
+  get addressShort(): string { return `${officeNow().office_street}, ${officeNow().office_city.split(',')[0]}`; },
+  /** Opening hours, said the same everywhere. Search engines read `opens` and `closes`. */
+  get hours(): string { return officeHours(); },
+  get opens(): string { return officeNow().office_opens; },
+  get closes(): string { return officeNow().office_closes; },
   web: 'www.rillcod.com',
   siteUrl: 'https://www.rillcod.com',
   whatsapp: 'https://wa.me/2348116600091',
@@ -149,7 +151,7 @@ export function brandContactFooterLine(sep = ' · '): string {
 export const contactInfo = {
   phone: brandContact.phone,
   email: brandContact.email,
-  address: brandContact.address,
+  get address(): string { return brandContact.address; },
   whatsapp: brandContact.whatsapp,
 };
 

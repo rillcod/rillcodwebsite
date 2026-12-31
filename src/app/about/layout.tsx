@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "About Us — Rillcod Technologies | STEM Education in Benin City, Nigeria",
   description:
-    "Learn about Rillcod Technologies, Nigeria's leading STEM and coding academy. Founded in Benin City, Edo State, we deliver hands-on technology education to children across Nigeria through partner schools.",
+    "Learn about Rillcod Technologies, a coding, AI and robotics innovation hub. Founded in Benin City, Edo State, we deliver hands-on technology education to children across Nigeria through partner schools.",
   keywords: [
     "about Rillcod Technologies",
     "STEM academy Nigeria",

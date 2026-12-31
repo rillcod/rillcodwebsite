@@ -103,7 +103,7 @@ export const DEFAULT_SPECIAL_OUTCOMES: SpecialProgramOutcome[] = [
   { icon: '💬', title: 'Live Chatbot Web App', desc: 'A working Python/JS chatbot program powered by Gemini' },
   { icon: '🎮', title: 'Playable AI Game', desc: 'A self-coded Pygame featuring intelligent pathfinding' },
   { icon: '📣', title: 'Video Ad Campaign', desc: 'A commercial video ad demonstrating their tech project' },
-  { icon: '🏆', title: 'Academy Certificate', desc: 'Official credentials of graduation from Rillcod' },
+  { icon: '🏆', title: 'Certificate', desc: 'Official credentials of graduation from Rillcod' },
   { icon: '🚀', title: 'Entrepreneur Mindset', desc: 'Experience taking a project from design to web launch' },
 ];
 

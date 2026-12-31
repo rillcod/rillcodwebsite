@@ -124,7 +124,7 @@ export function assignmentSheetHtml(assignment: any, school: string | null | und
 <img src="${logoUrl}" class="hdr-logo" onerror="this.style.display='none'" />
 <div class="hdr-org">
   <div class="hdr-school">${schoolName}</div>
-  <div class="hdr-brand">Rillcod Technologies · Coding &amp; STEM Academy</div>
+  <div class="hdr-brand">Rillcod Technologies · Coding, AI &amp; Robotics Innovation Hub</div>
   <div class="hdr-web">www.rillcod.com</div>
 </div>
 <div class="hdr-type">${kind.toUpperCase()}</div>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { brandContact } from '@/config/brand';
 
-export const metadata: Metadata = {
+export const generateMetadata = (): Metadata => ({
   title: "Contact Us — Rillcod Technologies | Benin City, Edo State, Nigeria",
   description:
     `Get in touch with Rillcod Technologies. Visit us at ${brandContact.address}. Call ${brandContact.phone} or email ${brandContact.email}. Partner your school or enroll your child today.`,
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
       `Reach Rillcod Technologies at ${brandContact.address}. Phone: ${brandContact.phone}. Email: ${brandContact.email}.`,
     url: "https://www.rillcod.com/contact",
   },
-};
+});
 
 export default function ContactLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;

@@ -1,5 +1,6 @@
 import { socialLinks } from '@/lib/social/links';
-import { contactInfo, companyInfo, brandAssets, seoConfig } from '@/config/brand';
+import { brandContact, contactInfo, companyInfo, brandAssets, seoConfig } from '@/config/brand';
+import { officeOpenDays } from '@/config/office';
 
 /**
  * JSON-LD Structured Data for SEO
@@ -22,9 +23,9 @@ export function OrganizationJsonLd() {
     email: contactInfo.email,
     address: {
       '@type': 'PostalAddress',
-      streetAddress: 'No 26 Ogiesoba Avenue',
-      addressLocality: 'Benin City',
-      addressRegion: 'Edo',
+      streetAddress: brandContact.addressStreet,
+      addressLocality: brandContact.addressCity.split(',')[0].trim(),
+      addressRegion: (brandContact.addressCity.split(',')[1] ?? 'Edo').replace(/ State$/, '').trim(),
       addressCountry: 'NG',
     },
     geo: {
@@ -93,9 +94,9 @@ export function OrganizationJsonLd() {
     priceRange: '₦₦',
     openingHoursSpecification: {
       '@type': 'OpeningHoursSpecification',
-      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-      opens: '08:00',
-      closes: '16:00',
+      dayOfWeek: officeOpenDays(),
+      opens: brandContact.opens,
+      closes: brandContact.closes,
     },
     aggregateRating: {
       '@type': 'AggregateRating',

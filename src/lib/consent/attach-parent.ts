@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { findOrCreateParentPortal } from '@/lib/parents/provision';
+import { findOrCreateParentPortal, knownParentEmail } from '@/lib/parents/provision';
 import { linkAndHarmonizeConsentLeadChildren } from '@/lib/consent/sync-lead-linked-identity';
 import { joinFormFamilies } from '@/lib/parents/form-families';
 import { linkParentSiblings, type SiblingLinkResult } from '@/lib/parents/sibling-links';
@@ -44,8 +44,9 @@ export async function attachConsentParentToLead(
   /** Family members linked (or surfaced) alongside the lead's own child. */
   siblings?: SiblingLinkResult;
 }> {
+  const parentEmail = await knownParentEmail(admin, { email: input.parentEmail, staffKnow: { phone: input.parentPhone, fullName: input.parentName, schoolId: input.parentSchoolId } });
   const provisioned = await findOrCreateParentPortal(admin, {
-    email: input.parentEmail,
+    email: parentEmail,
     fullName: input.parentName,
     phone: input.parentPhone ?? null,
     schoolId: input.parentSchoolId,
@@ -66,7 +67,7 @@ export async function attachConsentParentToLead(
   await linkAndHarmonizeConsentLeadChildren(admin, {
     leadId: input.leadId,
     parentId: provisioned.parentId,
-    parentEmail: input.parentEmail,
+    parentEmail,
     parentName: input.parentName,
     parentPhone: input.parentPhone ?? null,
     matchedStudentId: input.matchedStudentId ?? null,

@@ -3,7 +3,7 @@ import { parseBandLabel, parseGrades, shortSchoolName } from '@/lib/classes/nami
 /** Parents as they appear on a staff phone: "REG JSS1 Ada Obi (Mrs Obi)". Each child carries their own grade. */
 
 export type PhoneClass = { id: string; name: string; school_id: string | null };
-export type PhoneContact = { phone: string; name: string; /** The parent's own name, or empty. */ parent: string; learners: string[]; learnerIds: string[]; /** The parent's own account, when there is one. */ userIds: string[]; classIds: string[]; /** What to type to find the children of each class. */ tags: Array<{ classId: string; tag: string }>; number: 'fine' | 'check' };
+export type PhoneContact = { phone: string; name: string; /** The parent's own name, or empty. */ parent: string; learners: string[]; learnerIds: string[]; /** The parent's own account, when there is one. */ userIds: string[]; classIds: string[]; /** Every school a child of theirs is in, also a child with no class now. */ schoolIds: string[]; /** What to type to find the children of each class. */ tags: Array<{ classId: string; tag: string }>; number: 'fine' | 'check' };
 
 const letters = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const COMMON = new Set(['SCHOOL', 'SCHOOLS', 'OF', 'THE', 'AND', 'GROUP', 'CAMPUS']);
@@ -106,28 +106,30 @@ const plainName = (name: string | null | undefined) => {
   return /^(parent|guardian|parent\/guardian|unknown|n\/?a|none|)$/i.test(clean) ? '' : clean;
 };
 
-/** One contact for each number, so brothers and sisters come under one name. */
+/** One contact for each number, so brothers and sisters come under one name. A child between classes has an empty classId. */
 export function buildContacts(rows: Array<{ learnerId: string; learner: string; grade?: string | null; schoolId: string | null; classId: string; parents: Array<{ name: string; phone: string | null; userId?: string | null }> }>, schools: Map<string, string>, classes: Map<string, string>, shared: Set<string> = new Set()): PhoneContact[] {
-  const byPhone = new Map<string, { parent: string; learnerIds: Set<string>; userIds: Set<string>; kids: Map<string, { prefix: string; name: string; classId: string; room: string }>; classIds: Set<string> }>();
+  const byPhone = new Map<string, { parent: string; learnerIds: Set<string>; userIds: Set<string>; kids: Map<string, { prefix: string; name: string; classId: string; room: string }>; classIds: Set<string>; schoolIds: Set<string> }>();
   for (const row of [...rows].sort((a, b) => a.learner.localeCompare(b.learner) || a.classId.localeCompare(b.classId))) {
     const grade = gradeCode(row.grade), room = classes.get(row.classId) ?? '';
     const prefix = [schools.get(row.schoolId ?? '') ?? 'RIL', grade || room].filter(Boolean).join(' ');
     for (const parent of row.parents) {
       if (!parent.phone) continue;
-      const found = byPhone.get(parent.phone) ?? { parent: '', learnerIds: new Set<string>(), userIds: new Set<string>(), kids: new Map(), classIds: new Set<string>() };
+      const found = byPhone.get(parent.phone) ?? { parent: '', learnerIds: new Set<string>(), userIds: new Set<string>(), kids: new Map(), classIds: new Set<string>(), schoolIds: new Set<string>() };
       found.parent ||= plainName(parent.name);
       if (!found.kids.has(`${row.learnerId}|${row.classId}`)) found.kids.set(`${row.learnerId}|${row.classId}`, { prefix, name: row.learner.replace(/\s+/g, ' ').trim(), classId: row.classId, room: grade && room !== grade && shared.has(`${row.schoolId}|${grade}`) ? room : '' });
-      found.classIds.add(row.classId); found.learnerIds.add(row.learnerId); if (parent.userId) found.userIds.add(parent.userId);
+      if (row.classId) found.classIds.add(row.classId);
+      if (row.schoolId) found.schoolIds.add(row.schoolId);
+      found.learnerIds.add(row.learnerId); if (parent.userId) found.userIds.add(parent.userId);
       byPhone.set(parent.phone, found);
     }
   }
-  return [...byPhone.entries()].map(([phone, { parent, kids, classIds, learnerIds, userIds }]) => {
+  return [...byPhone.entries()].map(([phone, { parent, kids, classIds, schoolIds, learnerIds, userIds }]) => {
     const list = [...kids.values()], learners = [...new Set(list.map((k) => k.name))];
     const groups = new Map<string, string[]>();
     for (const k of list) groups.set(k.prefix, [...(groups.get(k.prefix) ?? []), k.name]);
     const about = [parent && !learners.includes(parent) ? parent : '', ...new Set(list.filter((k) => k.room).map((k) => `class ${k.room}`))].filter(Boolean).join(', ');
     const name = [...groups].map(([prefix, names]) => `${prefix} ${names.join(' & ')}`).join(', ') + (about ? ` (${about})` : '');
-    return { phone, name, parent, learners, learnerIds: [...learnerIds], userIds: [...userIds], classIds: [...classIds], tags: list.map((k) => ({ classId: k.classId, tag: k.prefix })), number: numberLooksRight(phone) && learners.length < 5 ? 'fine' as const : 'check' as const };
+    return { phone, name, parent, learners, learnerIds: [...learnerIds], userIds: [...userIds], classIds: [...classIds], schoolIds: [...schoolIds], tags: list.filter((k) => k.classId).map((k) => ({ classId: k.classId, tag: k.prefix })), number: numberLooksRight(phone) && learners.length < 5 ? 'fine' as const : 'check' as const };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

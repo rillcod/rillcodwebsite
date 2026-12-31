@@ -58,7 +58,7 @@ export default function Contact() {
     },
     {
       icon: <MapPin className="w-5 h-5 text-purple-500" />,
-      title: "STEM Centre Address",
+      title: "Our address",
       details: [brandContact.address],
       action: mapsUrl,
       actionText: "Open in Maps",
@@ -67,7 +67,7 @@ export default function Contact() {
     {
       icon: <Clock className="w-5 h-5 text-amber-500" />,
       title: "Working Hours",
-      details: ["Monday – Friday: 8:00 AM – 6:00 PM", "Saturday: 9:00 AM – 3:00 PM"],
+      details: [brandContact.hours],
       action: "/school-registration",
       actionText: "Schedule Visit",
       external: false
@@ -93,11 +93,11 @@ export default function Contact() {
     },
     {
       icon: <Building2 className="w-6 h-6 text-purple-500" />,
-      title: "Physical Consultation",
-      description: "Visit our STEM Innovation Centre for live demos & administrator briefings.",
-      contact: "Benin City, Nigeria",
+      title: "Visit us",
+      description: "Come to our Innovation Hub to see the work and talk with us.",
+      contact: brandContact.address,
       action: "/school-registration",
-      actionText: "Book Onsite Visit"
+      actionText: "Book a visit"
     }
   ];
 

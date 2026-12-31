@@ -5,6 +5,7 @@ import AppProviders from "@/components/layout/AppProviders";
 import { UniversalQrScannerButton } from "@/components/qr/UniversalQrScannerButton";
 import { OrganizationJsonLd, WebSiteJsonLd } from "@/components/landing/JsonLd";
 import { createClient } from "@/lib/supabase/server";
+import { officeScript } from "@/config/office";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -142,6 +143,7 @@ export default async function RootLayout({
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: officeScript() }} />
         <OrganizationJsonLd />
         <WebSiteJsonLd />
         <link rel="canonical" href="https://www.rillcod.com" />

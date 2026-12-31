@@ -1,3 +1,6 @@
+import { learnerSubmissionState } from '@/lib/assignments/learner-state';
+import { matchesAssignmentSession, resolveAssignmentTermId } from '@/lib/assignments/session';
+import { watToday } from '@/lib/notifications/term-window';
 import { onlyHere } from '@/lib/academic/standing';
 import { learnerInClass } from '@/lib/programmes/places';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -164,6 +167,55 @@ export async function triggerAssignmentReleaseNotifications(
       deadLetterId, error,
     };
   }
+}
+
+/** The whole of tomorrow in Nigeria, which is one hour ahead of UTC. */
+export function tomorrowInNigeria(now: Date): { from: string; to: string } {
+  const from = new Date(`${watToday(new Date(now.getTime() + 86_400_000))}T00:00:00+01:00`);
+  return { from: from.toISOString(), to: new Date(from.getTime() + 86_400_000 - 1).toISOString() };
+}
+
+/**
+ * "Due tomorrow", in the app and on the phone, to the same learners who were told the work
+ * was ready. Whoever has handed in is left alone, and a second run the same day says nothing.
+ */
+export async function remindAssignmentsDueTomorrow(now = new Date()): Promise<{ assignments: number; reminded: number; failed: number }> {
+  const db = createAdminClient();
+  const { from, to } = tomorrowInNigeria(now);
+  const liveTermId = await resolveAssignmentTermId(db as any, {});
+  const { data, error } = await allRows<any>(db
+    .from('assignments')
+    .select('id, title, assignment_type, due_date, class_id, course_id, program_id, metadata, school_id, school_name, term_id')
+    .eq('is_active', true).gte('due_date', from).lte('due_date', to));
+  if (error) throw new Error(`The work due tomorrow could not be read: ${error.message}`);
+  const due = (data ?? []).filter((row: any) => matchesAssignmentSession(row.term_id, liveTermId, true));
+
+  let reminded = 0;
+  let failed = 0;
+  for (const row of due) {
+    try {
+      const learners = await resolveTargetStudents(db, { ...row, metadata: row.metadata || {} });
+      const handed = await allRows<any>(db.from('assignment_submissions').select('id, portal_user_id, user_id, status').eq('assignment_id', row.id));
+      if (handed.error) throw new Error(handed.error.message);
+      const done = new Set((handed.data ?? []).filter((s: any) => learnerSubmissionState(s.status) !== 'action').map((s: any) => s.portal_user_id ?? s.user_id));
+      const project = row.assignment_type === 'project';
+      const url = `/dashboard/${project ? 'projects' : 'assignments'}/${row.id}`;
+      const title = project ? 'Your project is due tomorrow' : 'Your work is due tomorrow';
+      const message = `"${row.title}" is due tomorrow. Open it and hand it in.`;
+      const at = now.toISOString();
+      const sent = await deliverNotificationsOnce(db, learners.filter((l: any) => !done.has(l.id)).map((l: any) => ({
+        user_id: l.id, title, message, type: 'info', is_read: false, action_url: url,
+        notification_channel: 'in_app', delivery_status: 'sent', sent_at: at, created_at: at, updated_at: at,
+      })), { sourceType: 'assignment_reminder', sourceId: row.id, version: row.due_date });
+      if (sent.error) throw new Error(sent.error);
+      reminded += sent.createdUserIds.length;
+      await Promise.allSettled(sent.createdUserIds.map((id) => sendPushNotification(id, { title, body: message, url })));
+    } catch (cause) {
+      failed += 1;
+      console.error('[assignment reminder]', row.id, cause);
+    }
+  }
+  return { assignments: due.length, reminded, failed };
 }
 
 type TargetAssignment = {

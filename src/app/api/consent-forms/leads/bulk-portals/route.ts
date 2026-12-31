@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminSupabase } from '@supabase/supabase-js';
 import { getAllowedSchoolIds } from '@/lib/auth/school-scope';
+import { findOrCreateParentPortal, knownParentEmail } from '@/lib/parents/provision';
 import { onboardLeadChildren } from '@/lib/consent/onboard-lead-children';
 import {
   applyConsentSpellingToLinkedStudents,
@@ -152,9 +153,11 @@ export async function POST(req: NextRequest) {
 
     const rd = (lead.response_data ?? {}) as Record<string, unknown>;
     const str = (k: string) => ((rd[k] as string) ?? '').trim();
-    const parentEmail = (str('parent_email') || (lead.email as string ?? '')).toLowerCase().trim();
+    const typedEmail = (str('parent_email') || (lead.email as string ?? '')).toLowerCase().trim();
     const parentName  = str('parent_name') || 'Parent/Guardian';
     const parentPhone = str('parent_whatsapp') || str('parent_phone');
+    // This parent may already have an account under another email.
+    const parentEmail = await knownParentEmail(sb as any, { email: typedEmail, staffKnow: { phone: parentPhone, fullName: parentName, schoolId: parentSchoolId } });
     const childName   = str('child_name');
     const childGender = str('child_gender') || null;
 
@@ -264,7 +267,6 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const { findOrCreateParentPortal } = await import('@/lib/parents/provision');
       const provisioned = await findOrCreateParentPortal(sb as any, {
         email: parentEmail,
         fullName: parentName,

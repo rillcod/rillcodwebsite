@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   apexRedirectResponse,
+  freshPageScript,
   hasSupabaseSessionCookie,
   isCacheableVersionedAsset,
   isHumanBrowserNavigation,
@@ -8,6 +9,7 @@ import {
   isPublicStaticFileRequest,
   isScannerProbeRequest,
   isVersionedAssetRequest,
+  wantsFreshPage,
 } from './static-asset-cache';
 
 describe('gateway static cache boundary', () => {
@@ -24,6 +26,26 @@ describe('gateway static cache boundary', () => {
     expect(isCacheableVersionedAsset(new Response('asset', { headers: { ...headers, 'set-cookie': 'private=value' } }))).toBe(false);
     expect(isCacheableVersionedAsset(new Response('asset', { headers: { 'cache-control': 'private, immutable' } }))).toBe(false);
     expect(isCacheableVersionedAsset(new Response('missing', { status: 404, headers }))).toBe(false);
+  });
+  it('opens an old public page again when its script is gone, once, and never a dashboard', async () => {
+    const ask = (page: string, file = 'chunks/app/layout-old.js') => new Request(`https://www.rillcod.com/_next/static/${file}`, { headers: page ? { referer: page } : {} });
+    const gone = () => new Response('Not Found', { status: 404 });
+    const answer = freshPageScript(ask('https://www.rillcod.com/student-registration?from=a'), gone());
+    expect(answer?.status).toBe(200);
+    expect(answer?.headers.get('cache-control')).toBe('no-store');
+    const script = await answer!.text();
+    const run = (jar: string, keeps = true) => {
+      let reloads = 0, value = jar;
+      const doc = { get cookie() { return value; }, set cookie(v: string) { if (keeps) value = v.split(';')[0]; } };
+      new Function('document', 'location', script)(doc, { reload: () => { reloads += 1; } });
+      return reloads;
+    };
+    expect([run(''), run('rc_fresh=1'), run('', false)]).toEqual([1, 0, 0]);
+    expect(freshPageScript(ask('https://www.rillcod.com/'), new Response('ok'))).toBeNull();
+    for (const page of ['https://www.rillcod.com/dashboard/classes', 'https://other.com/', '']) expect(freshPageScript(ask(page), gone())).toBeNull();
+    expect(freshPageScript(ask('https://www.rillcod.com/', 'css/a.css'), gone())).toBeNull();
+    expect(wantsFreshPage(new Request('https://www.rillcod.com/', { headers: { cookie: 'a=2; rc_fresh=1' } }))).toBe(true);
+    expect(wantsFreshPage(new Request('https://www.rillcod.com/'))).toBe(false);
   });
   it('redirects bare apex GET requests at the edge without waking the container', () => {
     const redirect = apexRedirectResponse(new Request('https://rillcod.com/login?next=/dashboard'));

@@ -10,6 +10,7 @@ import { applyParentRecordEnrichment, normaliseChildAge, validateParentSuppliedR
 import { upsertResultCheckerLead } from '@/lib/parent-claim/upsert-lead';
 import { correctChildFromForm, harmonizeStudentParentIdentity } from '@/lib/sync/student-parent-identity';
 import { getExistingParentLink, resolveOrCreateStudentRowId } from '@/lib/parents/links';
+import { knownParentEmail } from '@/lib/parents/provision';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
 import { phonesMatch } from '@/lib/crm/contact-book';
 
@@ -105,7 +106,9 @@ async function notifyStaffOfClaim(admin: Db, schoolId: string | null, childName:
  * verification — one implementation so both paths behave identically.
  */
 export async function completeParentClaim(admin: Db, studentId: string, details: ClaimDetails): Promise<ClaimResult> {
-  const { fullName, email, phone, relationship, childGender, childAge, childDob, whatsappOptIn } = details;
+  const { fullName, phone, relationship, childGender, childAge, childDob, whatsappOptIn } = details;
+  // A second address of the same inbox is the same parent, not a second account.
+  const email = await knownParentEmail(admin as any, { email: details.email });
   const parsedAge = normaliseChildAge(childAge);
 
   // Staff finish with what the parent wrote; a gap is filled later instead of stopping them.

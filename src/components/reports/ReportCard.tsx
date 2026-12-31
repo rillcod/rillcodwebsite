@@ -213,7 +213,7 @@ export default function ReportCard({ report, orgSettings }: {
     const org: OrgSettings = {
         org_name: orgSettings?.org_name || 'Rillcod Technologies',
         org_tagline: orgSettings?.org_tagline || 'Excellence in Educational Technology',
-        org_address: orgSettings?.org_address || '26 Ogiesoba Avenue, GRA, Benin City',
+        org_address: orgSettings?.org_address || brandContact.address,
         org_phone: orgSettings?.org_phone || brandContact.phoneShort,
         org_email: orgSettings?.org_email || `${brandContact.email}`,
         logo_url: orgSettings?.logo_url || '/logo.png',

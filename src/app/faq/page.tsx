@@ -197,7 +197,7 @@ const faqs: FAQItem[] = [
     id: "support-3",
     category: "Support & Contact",
     question: "What are your operating hours?",
-    answer: "Our office hours are Monday to Friday, 8:00 AM to 6:00 PM. We also offer emergency support for critical technical issues outside regular hours.",
+    get answer() { return `Our office hours are ${brandContact.hours}. We also offer emergency support for critical technical issues outside regular hours.`; },
     tags: ["hours", "schedule", "emergency", "support"],
     popular: true
   }

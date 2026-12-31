@@ -70,7 +70,7 @@ const projects: ProjectItem[] = [
     level: "Secondary Hardware Track",
     category: "Robotics & IoT",
     cohort: "Hardware & Physical Computing Lab",
-    schoolTrack: "Benin City STEM Innovation Centre",
+    schoolTrack: "Rillcod Innovation Hub, Benin City",
     description:
       "Scholars prototype energy-saving classroom lighting and motion alerts on breadboards using light-dependent resistors, buzzers, and microcontrollers.",
     image: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.00 PM.jpeg",
@@ -112,7 +112,7 @@ const projects: ProjectItem[] = [
     level: "Senior Secondary / Bootcamps",
     category: "AI & Vision",
     cohort: "Applied AI & Automation Cohort",
-    schoolTrack: "Weekend & Holiday STEM Academy",
+    schoolTrack: "Weekend & Holiday STEM Classes",
     description:
       "Senior scholars train image-classification experiments and build Python workflows that classify waste sorting and agricultural leaf health examples.",
     image: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.46.29 PM (1).jpeg",

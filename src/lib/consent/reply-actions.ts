@@ -3,6 +3,7 @@ import { logAudit } from '@/lib/audit/log';
 import { attachConsentParentToLead } from '@/lib/consent/attach-parent';
 import { childOnForm, childToday } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
+import { saveForm } from '@/lib/consent/save-form';
 import { waitingChildren, type ReplyChild } from '@/lib/consent/reply-families';
 import { correctChildFromForm, syncStudentIdentityAcrossStores } from '@/lib/sync/student-parent-identity';
 import { joinFormFamily, linesToClose, readForms, type Only } from '@/lib/parents/form-families';
@@ -45,7 +46,7 @@ export async function answerReply(db: any, only: Only, actor: { id: string }, bo
   const said = async (what: string, more = {}) => logAudit(db, { action: `consent_reply_${what}`, actorId: actor.id, resourceType: 'form_lead', resourceId: child.leadId, newValues: { child: child.childName, line: child.childIndex, ...more } });
 
   if (body.action === 'not_coming') {
-    await db.from('form_leads').update({ status: 'lost', updated_at: new Date().toISOString() }).eq('id', child.leadId);
+    await saveForm(db, child.leadId, { status: 'lost' });
     await said('not_coming');
     return { ok: true };
   }
@@ -65,7 +66,6 @@ export async function answerReply(db: any, only: Only, actor: { id: string }, bo
     const { error } = await db.from('form_leads').update({
       // What the parent really sent is kept beside it.
       response_data: { ...rd, submission_snapshot: rd.submission_snapshot ?? rd, children: rows, ...(child.childIndex === 0 ? { child_name: right.name, child_gender: right.gender, child_class: right.class, child_age: right.age } : {}) },
-      updated_at: new Date().toISOString(),
     }).eq('id', child.leadId);
     if (error) throw error;
     await said('corrected', { before, after: right });
@@ -116,7 +116,7 @@ export async function answerReply(db: any, only: Only, actor: { id: string }, bo
       if (!number.ok && number.status === 500) return no(number.error, 500);
     }
     await upsertLeadChildLink(db, { lead_id: child.leadId, child_index: child.childIndex, student_portal_user_id: learner.id, student_name: child.childName, student_class: null, link_status: 'approved', source: 'staff_link', linked_by: actor.id });
-    await db.from('form_leads').update({ match_status: 'approved', status: 'contacted', ...(child.childIndex === 0 ? { matched_student_id: learner.id } : {}), updated_at: new Date().toISOString() }).eq('id', child.leadId);
+    await saveForm(db, child.leadId, { match_status: 'approved', status: 'contacted', ...(child.childIndex === 0 ? { matched_student_id: learner.id } : {}) });
     await correctChildFromForm(db, learner.id, rd, child.childIndex, child.leadId);
     await putRight(learner.id);
     await said('joined', { learner: learner.id });
@@ -140,7 +140,7 @@ export async function answerReply(db: any, only: Only, actor: { id: string }, bo
     if (!('studentPortalId' in made) || !made.studentPortalId) return no('We could not add this child. Please add them from Students.', 500);
     if (!made.created) return no('A learner with this name is already in the school. Choose them from the list instead.');
     await upsertLeadChildLink(db, { lead_id: child.leadId, child_index: child.childIndex, student_portal_user_id: made.studentPortalId, student_name: child.childName, student_class: null, link_status: 'onboarded', source: 'onboarded', linked_by: actor.id });
-    await db.from('form_leads').update({ match_status: 'approved', status: 'enrolled', ...(child.childIndex === 0 ? { matched_student_id: made.studentPortalId } : {}), updated_at: new Date().toISOString() }).eq('id', child.leadId);
+    await saveForm(db, child.leadId, { match_status: 'approved', status: 'enrolled', ...(child.childIndex === 0 ? { matched_student_id: made.studentPortalId } : {}) });
     await correctChildFromForm(db, made.studentPortalId, rd, child.childIndex, child.leadId);
     await said('added', { learner: made.studentPortalId, class: classId });
     return { ok: true, logins: [{ name: child.childName, email: made.studentEmail, password: made.studentPassword ?? '' }] };

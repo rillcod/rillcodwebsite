@@ -106,7 +106,7 @@ export const HELP_ANSWERS: HelpAnswer[] = [
   },
   {
     id: 'reach', ask: 'How do I reach a person?',
-    say: `Call ${brandContact.phoneShort}, write to us on WhatsApp on the same number, or send an email to ${brandContact.email}. Our office is at ${brandContact.addressShort}.`,
+    get say() { return `Call ${brandContact.phoneShort}, write to us on WhatsApp on the same number, or send an email to ${brandContact.email}. Our office is at ${brandContact.addressShort}, open ${brandContact.hours}.`; },
     words: ['call', 'phone', 'phone number', 'address', 'office', 'location', 'where are you', 'email', 'speak to', 'talk to', 'human', 'person', 'contact', 'visit'],
   },
 ];

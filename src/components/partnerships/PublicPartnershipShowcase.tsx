@@ -61,7 +61,7 @@ export function PublicPartnershipShowcase() {
 
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1]">
               Turn Your School Into a Future-Ready{' '}
-              <span className="text-emerald-300">Coding, Robotics &amp; AI</span> Academy
+              <span className="text-emerald-300">Coding, Robotics &amp; AI</span> Innovation Hub
             </h1>
 
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-2xl">

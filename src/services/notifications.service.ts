@@ -834,68 +834,6 @@ export class NotificationsService {
         }
     }
 
-    // Task 29.2: Trigger assignment due date reminders (24 hours before)
-    async checkUpcomingAssignments() {
-        const supabase = createAdminClient();
-
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-
-        const startOfTomorrow = new Date(tomorrow.setHours(0, 0, 0, 0)).toISOString();
-        const endOfTomorrow = new Date(tomorrow.setHours(23, 59, 59, 999)).toISOString();
-
-        // Find live-session assignments due tomorrow (avoid reminding about prior terms)
-        const { resolveAssignmentTermId, matchesAssignmentSession } = await import('@/lib/assignments/session');
-        const liveTermId = await resolveAssignmentTermId(supabase as any, {});
-        const { data: assignmentsRaw } = await supabase
-            .from('assignments')
-            .select('id, title, due_date, course_id, term_id')
-            .gte('due_date', startOfTomorrow)
-            .lte('due_date', endOfTomorrow);
-
-        const assignments = ((assignmentsRaw ?? []) as any[]).filter((a) =>
-            matchesAssignmentSession(a.term_id, liveTermId, true),
-        );
-
-        if (assignments.length) {
-            for (const assignment of assignments) {
-                if (!assignment.course_id) continue;
-                // Find students in the course/program
-                // For simplicity, find all students enrolled in the program of this course
-                const { data: course } = await supabase.from('courses').select('program_id').eq('id', assignment.course_id).single();
-
-                if (course?.program_id) {
-                    // Portal users use `enrollments` with `user_id` (not student_enrollments)
-                    const { data: enrollments } = await allRows(supabase
-                        .from('enrollments')
-                        .select('user_id, portal_users!enrollments_user_id_fkey(email, full_name)')
-                        .eq('program_id', course.program_id)
-                        .eq('status', 'active'));
-
-                    if (enrollments) {
-                        const template = await templatesService.getTemplate('Assignment Reminder', 'email');
-
-                        for (const enrollment of enrollments) {
-                            if (!enrollment.user_id) continue;
-                            const user = enrollment.portal_users as any;
-                            if (user?.email) {
-                                await queueService.queueNotification(enrollment.user_id, 'email', {
-                                    to: user.email,
-                                    subject: templatesService.render(template.subject || 'Assignment Reminder', { assignment_name: assignment.title }),
-                                    html: templatesService.render(template.content, {
-                                        user_name: user.full_name,
-                                        assignment_name: assignment.title,
-                                        due_date: new Date(assignment.due_date || '').toLocaleString()
-                                    })
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     async sendExternalWhatsApp(payload: WhatsAppPayload) {
         const { sendWhatsAppDetailed } = await import('@/lib/whatsapp/send');
         const { getWhatsAppCloudApiMode, manualWhatsAppUrl } = await import('@/lib/whatsapp/approval');

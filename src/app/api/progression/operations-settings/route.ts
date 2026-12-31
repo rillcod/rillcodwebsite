@@ -6,6 +6,7 @@ import {
   clearTrafficControlsCache,
   validateTrafficControls,
 } from '@/lib/operations/traffic-controls';
+import { readOffice } from '@/lib/server/office';
 import { readRules, RULE_SECTIONS, sectionProblem } from '@/lib/config/platform-rules';
 
 function adminClient() {
@@ -81,6 +82,7 @@ export async function PUT(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   clearTrafficControlsCache();
+  if (asked.includes('lms.ops.office')) await readOffice();
   await logAudit(adminClient() as any, {
     action: 'update_platform_operations_settings',
     actorId: caller.id,

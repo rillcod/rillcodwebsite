@@ -4,6 +4,8 @@ import { isEmptySignUp } from '@/lib/auth/empty-sign-up';
 import { generateTempPassword } from '@/lib/utils/password';
 import { preparePortalStructure } from '@/lib/portal/ensure-structure';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
+import { nameWords, phoneKey } from '@/lib/students/learner-match';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { syncExplicitParentStudentLink, resolveOrCreateStudentRowId, isParentLinkConflict } from '@/lib/parents/links';
 
 type AnySupabase = SupabaseClient<any>;
@@ -34,6 +36,40 @@ export type FindOrCreateParentResult = {
   password?: string | null;
 };
 
+/** The inbox behind an address. Gmail drops dots and anything after a plus, so ada+1@ and ada+2@ are one person. */
+export function mailbox(email: string): string {
+  const [name = '', host = ''] = email.trim().toLowerCase().split('@');
+  return /^(gmail|googlemail)\.com$/.test(host) ? `${name.split('+')[0].replace(/\./g, '')}@gmail.com` : `${name}@${host}`;
+}
+
+/**
+ * The email of the account this parent already has, or the one given when they have none.
+ * The same inbox is always the same parent. Staff also pass a number, name and school: the same
+ * number under the same full name in one school is the same parent with a second email.
+ * Never pass those from an open page: a number and a name can be typed by anybody.
+ */
+export async function knownParentEmail(admin: AnySupabase, who: { email: string; staffKnow?: { phone?: string | null; fullName?: string | null; schoolId?: string | null } }): Promise<string> {
+  const email = who.email.trim().toLowerCase();
+  const box = mailbox(email), phone = phoneKey(who.staffKnow?.phone), schoolId = who.staffKnow?.schoolId;
+  const words = (name: string | null | undefined) => [...new Set(nameWords(name))].sort().join(' ');
+  const name = words(who.staffKnow?.fullName);
+  const byNumber = Boolean(phone && schoolId && name.includes(' '));
+  if (!byNumber && !box.endsWith('@gmail.com')) return email;
+  const { data: exact, error } = await admin.from('portal_users').select('id').eq('email', email).neq('is_deleted', true).maybeSingle();
+  if (error || exact) return email;
+
+  const parents = () => admin.from('portal_users').select('id, email, phone, full_name').eq('role', 'parent').eq('is_active', true).neq('is_deleted', true);
+  const only = (rows: Array<{ email: string | null }> | null) => (rows?.length === 1 ? rows[0].email : null);
+  if (box.endsWith('@gmail.com')) {
+    const { data } = await allRows<any>(parents().ilike('email', `${box[0]}%`).order('id'));
+    const same = only((data ?? []).filter((p: any) => p.email && mailbox(p.email) === box));
+    if (same) return same;
+  }
+  if (!byNumber) return email;
+  const { data } = await allRows<any>(parents().eq('school_id', schoolId).order('id'));
+  return only((data ?? []).filter((p: any) => p.email && phoneKey(p.phone) === phone && words(p.full_name) === name)) ?? email;
+}
+
 /**
  * Single entry point for staff/activation/claim flows that need a parent portal.
  * Dedupes by portal_users email (role=parent). Avoids listUsers(1000) pagination traps.
@@ -42,12 +78,15 @@ export async function findOrCreateParentPortal(
   admin: AnySupabase,
   input: FindOrCreateParentInput,
 ): Promise<FindOrCreateParentResult> {
-  const email = input.email.trim().toLowerCase();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const typed = input.email.trim().toLowerCase();
+  if (!typed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) {
     return { ok: false, status: 400, error: 'A valid parent email is required' };
   }
+  const email = await knownParentEmail(admin, { email: typed });
 
   const passwordPolicy: PasswordPolicy = input.passwordPolicy ?? 'set';
+  // An email typed in the phone box is not a number.
+  const phone = phoneKey(input.phone) ? input.phone : null;
   const fullName = (input.fullName || 'Parent/Guardian').trim() || 'Parent/Guardian';
   const preserve = input.preserveExistingProfile !== false;
 
@@ -103,9 +142,9 @@ export async function findOrCreateParentPortal(
     }
     if (!preserve) {
       patch.full_name = fullName;
-      if (input.phone !== undefined) patch.phone = input.phone;
-    } else if (input.phone && !existing.phone) {
-      patch.phone = input.phone;
+      if (input.phone !== undefined) patch.phone = phone;
+    } else if (phone && !existing.phone) {
+      patch.phone = phone;
     }
     await admin.from('portal_users').update(patch).eq('id', parentId);
 
@@ -186,7 +225,7 @@ export async function findOrCreateParentPortal(
         id: parentId,
         email,
         full_name: fullName,
-        phone: input.phone ?? null,
+        phone,
         role: 'parent',
         school_id: schoolId,
         school_name: schoolName,
@@ -225,7 +264,7 @@ export async function findOrCreateParentPortal(
     id: parentId,
     email,
     full_name: fullName,
-    phone: input.phone ?? null,
+    phone,
     role: 'parent',
     school_id: schoolId,
     school_name: schoolName,

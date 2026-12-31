@@ -228,7 +228,7 @@ export default function StudentProgressReportPage() {
                   Coding Today, Innovating Tomorrow
                 </div>
                 <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '2px' }}>
-                  26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City &nbsp;·&nbsp; {brandContact.phoneShort} &nbsp;·&nbsp; {brandContact.email}
+                  {brandContact.address} &nbsp;·&nbsp; {brandContact.phoneShort} &nbsp;·&nbsp; {brandContact.email}
                 </div>
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>

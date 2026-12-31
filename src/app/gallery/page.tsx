@@ -403,7 +403,7 @@ export default function GalleryPage() {
                 <div className="flex items-center gap-2">
                   <a
                     href={`${brandContact.whatsapp}?text=${encodeURIComponent(
-                      `Hello Rillcod — I'm viewing this media "${activeItem.title}" on the Academy gallery and would like to learn more.`
+                      `Hello Rillcod — I'm viewing this media "${activeItem.title}" in the Rillcod gallery and would like to learn more.`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"

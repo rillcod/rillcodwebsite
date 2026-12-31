@@ -38,7 +38,7 @@ const GROUPS: Array<{ title: string; description: string; rows: Array<{ key?: Sw
     rows: [
       { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, home practice and attendance of the last 30 days, by email.' },
       { key: 'week_done_enabled', timing: 'week_done', label: 'Your child finished a week', detail: 'Goes when the teacher marks that week as taught.' },
-      { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment reminders', detail: 'To learners, the day before an assignment is due.' },
+      { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment reminders', detail: 'In the app and on the phone, the day before work is due. Only to learners who have not handed it in.' },
       { timing: 'family_fees', label: 'Fee reminders to families', detail: 'On or off is chosen in Finance.' },
       { timing: 'school_fees', label: 'Fee reminders to schools', detail: 'On or off is chosen in Finance. Up to three weeks.' },
     ],

@@ -46,7 +46,8 @@ export function shouldUpgradeBookRole(current: string | null | undefined, next: 
 export function normalizeCrmPhone(phone: string | null | undefined): string | null {
   if (!phone) return null;
   let digits = String(phone).replace(/\D/g, '');
-  if (!digits) return null;
+  // An email or half a number typed in the phone box is not a number.
+  if (digits.length < 10) return null;
   if (digits.length === 11 && digits.startsWith('0')) {
     digits = `234${digits.slice(1)}`;
   } else if (digits.length === 10) {

@@ -8,7 +8,10 @@ export async function register() {
         const { ensureR2Ready } = await import('@/lib/r2/client');
         await ensureR2Ready();
         const { readTermStarts } = await import('@/lib/server/term-starts');
-        await readTermStarts();
+        const { readOffice } = await import('@/lib/server/office');
+        await Promise.all([readTermStarts(), readOffice()]);
+        // A new address in Settings reaches every running copy within ten minutes.
+        setInterval(() => { void readOffice(); }, 10 * 60_000).unref?.();
         // A date changed in Settings reaches every running copy of the app within the hour.
         setInterval(() => { void readTermStarts(); }, 60 * 60_000).unref?.();
     }

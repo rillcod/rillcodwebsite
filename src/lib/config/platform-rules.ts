@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { OFFICE_DAYS, USUAL_OFFICE } from '@/config/office';
 import { DEFAULT_PROMOTION_RULES } from '@/lib/progression/promotion-intelligence';
 
 /**
@@ -51,6 +52,17 @@ export const PLATFORM_RULES = {
       online_weekend_fee: { kind: 'number', usual: 25_000, min: 500, max: 1_000_000, label: 'Online weekend classes, one term (₦)' },
       online_weekend_times: { kind: 'text', usual: 'Saturday 9:00am to 1:00pm, Sunday 12:00pm to 1:00pm', label: 'Days and times of the weekend classes', help: 'Families read this on the form.' },
       part_payment_percent: { kind: 'number', usual: 50, min: 10, max: 90, label: 'Paid first when a family pays in parts (%)', help: 'Only for programmes that allow paying in parts.' },
+    },
+  },
+  'lms.ops.office': {
+    title: 'Our office',
+    about: 'Shown on the website, in emails and on every paper. Papers already sent keep the address they were sent with.',
+    rules: {
+      office_street: { kind: 'text', usual: USUAL_OFFICE.office_street, label: 'Street' },
+      office_city: { kind: 'text', usual: USUAL_OFFICE.office_city, label: 'Town, state and country', help: 'Put a comma between them.' },
+      office_days: { kind: 'choice', usual: USUAL_OFFICE.office_days, options: OFFICE_DAYS, label: 'Open on' },
+      office_opens: { kind: 'time', usual: USUAL_OFFICE.office_opens, label: 'Opens at' },
+      office_closes: { kind: 'time', usual: USUAL_OFFICE.office_closes, label: 'Closes at' },
     },
   },
   'lms.ops.social': {

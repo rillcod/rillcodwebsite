@@ -9,7 +9,7 @@ vi.mock('@/lib/parents/load-phone-contacts', () => ({
 import { connectGoogle, lock, unlock, updateGoogle } from './google-contacts';
 
 const me = { id: 'office', role: 'admin', school_id: null }, now = new Date('2027-01-10T05:00:00Z');
-const parent = (n: number, extra = {}) => ({ phone: `23480311${String(n).padStart(5, '0')}`, name: `REG Basic4 Child ${n}`, number: 'fine', onWhatsApp: true, quiet: false, classIds: [] as string[], ...extra });
+const parent = (n: number, extra: Record<string, unknown> = {}) => ({ phone: `23480311${String(n).padStart(5, '0')}`, name: `REG Basic4 Child ${n}`, number: 'fine', onWhatsApp: true, quiet: false, classIds: [] as string[], schoolIds: [] as string[], ...extra });
 
 /** A small stand-in for the two tables and for Google. */
 function world(link: any = { owner_id: 'office', locked_key: lock('key-1'), busy_until: null }) {
@@ -96,19 +96,19 @@ describe('parents kept in Google Contacts', () => {
     const { db, google } = world();
     book.schools = [{ id: 's1', name: 'Regila Model School', code: 'REG' }, { id: 's2', name: 'Hilltop School', code: 'HIL' }];
     book.classes = [{ id: 'a', school_id: 's1' }, { id: 'b', school_id: 's2' }];
-    book.contacts = [parent(1, { classIds: ['a'] }), parent(2, { classIds: ['b'] }), parent(3, { classIds: ['a', 'b'] })];
+    book.contacts = [parent(1, { schoolIds: ['s1'] }), parent(2, { schoolIds: ['s2'] }), parent(3, { schoolIds: ['s1', 's2'] })];
     const inside = () => Object.fromEntries(Object.values(google.groups).map((g) => [g.name.split(' ')[1], [...g.in].map((x) => Number(x.slice(7))).sort()]));
     await updateGoogle(db, me, now);
     expect(inside()).toEqual({ parents: [1, 2, 3], REG: [1, 3], HIL: [2, 3] });
     google.calls.length = 0;
     await updateGoogle(db, me, now);
     expect(google.calls.some((c) => /contactGroups/.test(c))).toBe(false);
-    book.contacts[0].classIds = ['b'];
+    book.contacts[0].schoolIds = ['s2'];
     await updateGoogle(db, me, now);
     expect(inside()).toEqual({ parents: [1, 2, 3], REG: [3], HIL: [1, 2, 3] });
     // A label deleted by hand is not made again.
     delete google.groups[Object.keys(google.groups).find((k) => google.groups[k].name.includes('REG'))!];
-    book.contacts[1].classIds = ['a'];
+    book.contacts[1].schoolIds = ['s1'];
     await updateGoogle(db, me, now);
     expect(Object.keys(inside())).toEqual(['parents', 'HIL']);
     book.classes = []; book.schools = [];

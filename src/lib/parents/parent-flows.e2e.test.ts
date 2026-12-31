@@ -44,7 +44,7 @@ import {
   syncExplicitParentStudentLink,
   unlinkExplicitParentStudentLink,
 } from './links';
-import { ensureParentPortalAndLink, findOrCreateParentPortal } from './provision';
+import { ensureParentPortalAndLink, findOrCreateParentPortal, knownParentEmail, mailbox } from './provision';
 import { provisionParentAndLinkChild } from '@/lib/parent-claim/provision';
 
 type Row = Record<string, any>;
@@ -67,7 +67,7 @@ function createMemoryAdmin(seed?: {
       if (f.op === 'eq') return v === f.val;
       if (f.op === 'neq') return v !== f.val;
       if (f.op === 'in') return Array.isArray(f.val) && f.val.includes(v);
-      if (f.op === 'ilike') return String(v ?? '').toLowerCase() === String(f.val ?? '').toLowerCase();
+      if (f.op === 'ilike') { const want = String(f.val ?? '').toLowerCase(), has = String(v ?? '').toLowerCase(); return want.endsWith('%') ? has.startsWith(want.slice(0, -1)) : has === want; }
       return true;
     });
 
@@ -120,6 +120,8 @@ function createMemoryAdmin(seed?: {
         state.filters.push({ col, op: 'ilike', val });
         return api;
       },
+      order: () => api,
+      range: () => api,
       limit: (n: number) => {
         state.limitN = n;
         return api;
@@ -285,6 +287,40 @@ describe('end-to-end parent flows (in-memory)', () => {
       parent_id: result.parentId,
       student_id: 'stu-row-1',
     });
+  });
+
+  it('one inbox is one parent: a second plus address does not make a second account', async () => {
+    const admin = createMemoryAdmin({
+      portal_users: [
+        { id: 'p1', role: 'parent', is_active: true, email: 'testa.parent+1@gmail.com', full_name: 'Testa Parent', school_id: 'school-1' },
+        { id: 'kid', role: 'student', full_name: 'Testa Learner', school_id: 'school-1', school_name: 'Demo', email: 'k@rillcod.com' },
+      ],
+      students: [{ id: 'row', user_id: 'kid', full_name: 'Testa Learner', parent_email: null }],
+    });
+    const result = await provisionParentAndLinkChild(admin, { email: 'testaparent+2@gmail.com', phone: '08031112222', fullName: 'Testa Parent', studentId: 'kid' });
+    expect(result).toMatchObject({ ok: true, parentId: 'p1', accountCreated: false });
+    expect(admin._db.students[0].parent_email).toBe('testa.parent+1@gmail.com');
+    expect(mailbox('A.b+x@googlemail.com')).toBe('ab@gmail.com');
+    expect(mailbox('a.b+x@yahoo.com')).toBe('a.b+x@yahoo.com');
+  });
+
+  it('the same number and name is the same parent only when staff say so, and never by a guess', async () => {
+    const one = { id: 'p1', role: 'parent', is_active: true, email: 'old@x.com', full_name: 'Mrs Testa Parent', phone: '+2348031112222', school_id: 'school-1' };
+    const staffKnow = { phone: '08031112222', fullName: 'Parent Testa', schoolId: 'school-1' };
+    const admin = createMemoryAdmin({ portal_users: [one] });
+    const ask = (know: typeof staffKnow | undefined, db = admin) => knownParentEmail(db, { email: 'new@x.com', staffKnow: know });
+    expect(await ask({ ...staffKnow, fullName: 'Mrs Testa Parent' })).toBe('old@x.com');
+    expect(await ask(undefined)).toBe('new@x.com');
+    expect(await ask({ ...staffKnow, fullName: 'Another Parent' })).toBe('new@x.com');
+    expect(await ask({ ...staffKnow, fullName: 'Testa' })).toBe('new@x.com');
+    expect(await ask({ ...staffKnow, schoolId: 'school-2', fullName: 'Mrs Testa Parent' })).toBe('new@x.com');
+    expect(await ask({ ...staffKnow, fullName: 'Mrs Testa Parent' }, createMemoryAdmin({ portal_users: [one, { ...one, id: 'p2', email: 'two@x.com' }] }))).toBe('new@x.com');
+  });
+
+  it('an email typed in the phone box is not kept as a number', async () => {
+    const admin = createMemoryAdmin();
+    const { parentId } = await findOrCreateParentPortal(admin, { email: 'q@x.com', phone: 'q1@x.com', fullName: 'Testa Parent', schoolId: 'school-1', archiveCredentials: false });
+    expect(admin._db.portal_users.find((p: Row) => p.id === parentId)?.phone).toBeNull();
   });
 
   it('claim conflict: second parent cannot steal an already-linked child', async () => {

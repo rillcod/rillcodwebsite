@@ -289,7 +289,7 @@ export async function refreshMatchedLeadIdentity(
     }
     if (snapshot.parent_whatsapp) rd.parent_whatsapp = snapshot.parent_whatsapp;
     if (snapshot.parent_whatsapp_opt_in != null) rd.parent_whatsapp_opt_in = snapshot.parent_whatsapp_opt_in;
-    await admin.from('form_leads').update({ response_data: rd, updated_at: new Date().toISOString() }).eq('id', lead.id);
+    await admin.from('form_leads').update({ response_data: rd }).eq('id', lead.id);
   }
 }
 

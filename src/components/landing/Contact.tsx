@@ -3,13 +3,13 @@
 import React, { useState } from 'react';
 import { Mail, Phone, MapPin, Send, MessageSquare, ShieldCheck, HelpCircle, Command, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { contactInfo } from '@/config/brand';
+import { brandContact, contactInfo } from '@/config/brand';
 import { fetchWithTimeoutOrThrow } from '@/lib/async-timeout';
 
-const contactCards = [
+const contactCards = () => [
   { icon: Mail, title: 'Email Us', value: contactInfo.email, sub: 'Partnership Inquiries', accent: 'text-primary', bg: 'bg-primary/10' },
-  { icon: Phone, title: 'Call Us', value: contactInfo.phone, sub: 'Mon – Fri, 8am – 5pm', accent: 'text-primary', bg: 'bg-primary/10' },
-  { icon: MapPin, title: 'Our Office', value: 'Benin City, Edo State', sub: 'Nigeria', accent: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10' },
+  { icon: Phone, title: 'Call Us', value: contactInfo.phone, sub: brandContact.hours, accent: 'text-primary', bg: 'bg-primary/10' },
+  { icon: MapPin, title: 'Our Office', value: brandContact.addressStreet, sub: brandContact.addressCity, accent: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10' },
 ];
 
 const Contact: React.FC = () => {
@@ -82,7 +82,7 @@ const Contact: React.FC = () => {
           
           {/* Info Side (4 Cols) */}
           <div className="lg:col-span-4 space-y-4">
-            {contactCards.map((c, i) => (
+            {contactCards().map((c, i) => (
               <div key={i} className="group flex items-center gap-5 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 hover:bg-card transition-all border-l-2 border-l-brand-red-600 shadow-xl">
                  <div className={`w-12 h-12 ${c.bg} ${c.accent} rounded-2xl flex items-center justify-center shrink-0`}>
                     <c.icon className="w-6 h-6" />
@@ -90,7 +90,7 @@ const Contact: React.FC = () => {
                  <div>
                     <h4 className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-1">{c.title}</h4>
                     <p className="text-sm font-black text-foreground tracking-tight">{c.value}</p>
-                    <p className="text-[9px] text-muted-foreground font-bold uppercase tracking-widest mt-0.5">{c.sub}</p>
+                    <p className="text-xs text-muted-foreground font-semibold mt-0.5">{c.sub}</p>
                  </div>
               </div>
             ))}

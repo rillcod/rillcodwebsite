@@ -18,6 +18,12 @@ import { canonicalMeetingSession } from "@/lib/academic/session-identity";
 
 export type ProgrammeStanding = "optional" | "compulsory";
 
+/** The two ways a school's result is made, said with the same words on every screen. */
+export const RESULT_FROM = {
+  rillcod: { title: "Rillcod marks", about: "Classwork, projects and exams marked in Rillcod make the result." },
+  school: { title: "School's own papers", about: "The school's First Test, Second Test and Examination make the result. Rillcod work shows beside them." },
+} as const;
+
 export type WeekCalendarRole =
   | "teach"
   | "school_test"

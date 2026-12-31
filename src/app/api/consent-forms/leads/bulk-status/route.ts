@@ -56,7 +56,7 @@ export async function PATCH(req: NextRequest) {
 
   const { error } = await (sb as any)
     .from('form_leads')
-    .update({ status, updated_at: new Date().toISOString() })
+    .update({ status })
     .in('id', leadIds);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

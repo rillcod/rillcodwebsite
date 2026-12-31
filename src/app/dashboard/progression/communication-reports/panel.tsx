@@ -24,7 +24,7 @@ type ReportRow = {
 
 const LETTERHEAD = {
   company: companyInfo.name,
-  address: contactInfo.address,
+  get address() { return contactInfo.address; },
   supportEmail: contactInfo.email,
   supportPhone: contactInfo.phone,
   logoPath: brandAssets.logo,

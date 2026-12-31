@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/supabase';
-import { findOrCreateParentPortal } from '@/lib/parents/provision';
+import { findOrCreateParentPortal, knownParentEmail } from '@/lib/parents/provision';
 import {
   syncExplicitParentStudentLink,
   resolveOrCreateStudentRowId,
@@ -38,7 +38,8 @@ export interface ProvisionResult {
  * when a NEW account was created, so the caller can deliver the login.
  */
 export async function provisionParentAndLinkChild(admin: Db, input: ProvisionInput): Promise<ProvisionResult> {
-  const { email, phone, fullName, relationship, studentId } = input;
+  const { phone, fullName, relationship, studentId } = input;
+  const email = await knownParentEmail(admin as any, { email: input.email });
 
   const { data: childPU } = await admin
     .from('portal_users').select('full_name, school_id, school_name').eq('id', studentId).maybeSingle();

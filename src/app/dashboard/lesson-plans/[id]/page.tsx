@@ -1639,7 +1639,7 @@ export default function LessonPlanDetailPage() {
               Coding Today, Innovating Tomorrow
             </p>
             <p className="text-[10px] leading-tight mt-1">
-              26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City ·{" "}
+              {brandContact.address} ·{" "}
               {brandContact.phoneShort} · {brandContact.email}
             </p>
           </div>

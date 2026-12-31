@@ -697,7 +697,7 @@ export default function ActivityLogsPage({
               Record
             </div>
             <div style={{ fontSize: 9, color: "#6b7280" }}>
-              26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City ·{" "}
+              {brandContact.address} ·{" "}
               {brandContact.email}
             </div>
           </div>

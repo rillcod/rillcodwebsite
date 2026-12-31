@@ -24,6 +24,7 @@ import {
   prepareLeadForStudentOnboard,
 } from '@/lib/consent/resolve-consent-lead-match';
 import { attachConsentParentToLead } from '@/lib/consent/attach-parent';
+import { knownParentEmail } from '@/lib/parents/provision';
 import { linkParentSiblings, type SiblingLinkResult } from '@/lib/parents/sibling-links';
 import { deliverLeadCredentials } from '@/lib/credentials/lead-credentials';
 import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
@@ -93,9 +94,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ leadId
 
   const rd = (lead.response_data ?? {}) as Record<string, unknown>;
   const str = (k: string) => ((rd[k] as string) ?? '').trim();
-  const parentEmail  = (str('parent_email') || (lead.email as string ?? '')).trim().toLowerCase();
+  const typedEmail   = (str('parent_email') || (lead.email as string ?? '')).trim().toLowerCase();
   const parentName   = str('parent_name') || 'Parent/Guardian';
   const parentPhone  = str('parent_whatsapp') || str('parent_phone');
+  // This parent may already have an account under another email.
+  const parentEmail  = await knownParentEmail(sb as any, { email: typedEmail, staffKnow: { phone: parentPhone, fullName: parentName, schoolId: lead.school_id ?? lead.matched_school_id } });
   const childName    = str('child_name');
   const childClass   = str('child_class') || null;
   const childGender  = str('child_gender') || null;

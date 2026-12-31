@@ -137,7 +137,7 @@ export async function updateGoogle(db: any, me: Me, now = new Date()): Promise<G
     let key = '';
     try { key = unlock(claimed[0].locked_key); } catch { throw new StoppedByGoogle(RECONNECT); }
     const access = (await token({ grant_type: 'refresh_token', refresh_token: key })).access_token as string;
-    const book = await loadPhoneContacts(db, me, {});
+    const book = await loadPhoneContacts(db, me, { everyone: true });
     // The same rule as the phone file: a doubtful number, or somebody who asked for quiet, is not sent.
     const wanted = book.contacts.filter((c) => c.number === 'fine' && c.onWhatsApp && !c.quiet).map(({ phone, name }) => ({ phone, name }));
     const readLinks = async () => must(await allRows<any>(db.from('google_contact_people').select('phone, resource_name, name, labelled, schools, made_at').eq('owner_id', me.id), 1000, 'phone')) as Array<GoogleLink & { labelled: boolean; schools: string[] }>;
@@ -165,8 +165,7 @@ export async function updateGoogle(db: any, me: Me, now = new Date()): Promise<G
     const inGoogle = new Set(people.map((p) => p.resourceName));
     const after = await readLinks(), there = after.filter((l) => inGoogle.has(l.resource_name) || !had.has(l.phone));
     const unlabelled = there.filter((l) => !l.labelled);
-    const homeOf = new Map(book.classes.map((c) => [c.id, c.school_id]));
-    const schoolsOf = new Map(book.contacts.map((c) => [c.phone, [...new Set(c.classIds.map((x) => homeOf.get(x)).filter((x): x is string => !!x))]]));
+    const schoolsOf = new Map(book.contacts.map((c) => [c.phone, c.schoolIds]));
     const moves = planLabels(schoolsOf, there.map((l) => ({ phone: l.phone, schools: l.schools ?? [] })));
     const labels = unlabelled.length || moves.size ? await ownLabels(access) : new Map<string, string>();
     if (unlabelled.length) {

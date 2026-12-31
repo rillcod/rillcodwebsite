@@ -28,7 +28,7 @@ type Me = { id: string; role: string; school_id: string | null };
 const must = <T,>(result: { data: T; error: any }): T => { if (result.error) throw new Error(result.error.message); return result.data; };
 
 /** The parents of the classes this person works with: one class, one school, or all of them. */
-export async function loadPhoneContacts(db: any, me: Me, want: { classId?: string | null; schoolId?: string | null; lines?: boolean }): Promise<PhoneBook> {
+export async function loadPhoneContacts(db: any, me: Me, want: { classId?: string | null; schoolId?: string | null; lines?: boolean; /** The office's own address book: also parents of learners who are in no running class now. */ everyone?: boolean }): Promise<PhoneBook> {
   const [everyClass, everySchool, allowed] = await Promise.all([
     allRows<any>(db.from('classes').select('id, name, school_id, teacher_id').eq('status', 'active').order('id')).then(must) as Promise<any[]>,
     allRows<any>(db.from('schools').select('id, name, short_code, is_deleted').order('id')).then(must) as Promise<any[]>,
@@ -73,7 +73,8 @@ export async function loadPhoneContacts(db: any, me: Me, want: { classId?: strin
     if (!own.some((p) => p.phone)) missing.push({ id: learnerId, learner, classId: c.id });
     return { learnerId, learner, grade: grades.get(learnerId), schoolId: c.school_id as string | null, classId: c.id as string, parents: own };
   }));
-  const contacts = buildContacts(rows, codes, rooms, sharedGrades(everyClass, rooms));
+  const between = want.everyone && me.role === 'admin' ? await betweenClasses(db, new Set(learnerIds)) : [];
+  const contacts = buildContacts([...rows, ...between], codes, rooms, sharedGrades(everyClass, rooms));
 
   const [saves, away, quiet] = await Promise.all([
     allRows<any>(db.from('phone_contact_saves').select('phone, name, class_ids').eq('owner_id', me.id), 1000, 'phone').then(must) as Promise<SavedContact[]>,
@@ -141,11 +142,19 @@ export async function loadPhoneContacts(db: any, me: Me, want: { classId?: strin
     contacts: contacts.map((c) => ({ ...c, ...contactState(c, saved), onWhatsApp: !notThere.has(c.phone), quiet: asked.has(c.phone) })),
     classes: mine.map((c) => ({ id: c.id, name: c.name, code: [codes.get(c.school_id) ?? 'RIL', rooms.get(c.id)].join(' '), school_id: c.school_id, school: schoolName.get(c.school_id) ?? null, learners: members.get(c.id)!.size, group: groupLinkFrom(groups.find((g) => g.class_id === c.id)?.link) }))
       .sort((a, b) => a.code.localeCompare(b.code)),
-    schools: inUse.filter((s) => mine.some((c) => c.school_id === s.id)).map((s) => ({ id: s.id, name: s.name, code: codes.get(s.id)! })),
+    schools: inUse.filter((s) => mine.some((c) => c.school_id === s.id) || between.some((r) => r.schoolId === s.id)).map((s) => ({ id: s.id, name: s.name, code: codes.get(s.id)! })),
     missing: missing.sort((a, b) => a.learner.localeCompare(b.learner)),
     // Saved for one of these classes before, and no longer a parent there.
     gone: saves.filter((s) => !now.has(s.phone) && s.class_ids.length > 0 && s.class_ids.every((id) => wanted.has(id))).map(({ phone, name }) => ({ phone, name })),
   };
+}
+
+/** Learners with an open account whose class has ended, or who were taken off this term's list. Their parents are still our parents. */
+async function betweenClasses(db: any, inClass: ReadonlySet<string>) {
+  const all = must(await allRows<any>(db.from('portal_users').select('id, full_name, grade, school_id').eq('role', 'student').eq('is_active', true).neq('is_deleted', true).order('id'))) as any[];
+  const rest = all.filter((p) => !inClass.has(p.id));
+  const parents = await loadContacts(db, rest.map((p) => p.id));
+  return rest.map((p) => ({ learnerId: p.id as string, learner: (p.full_name as string) || 'Learner', grade: p.grade as string | null, schoolId: p.school_id as string | null, classId: '', parents: parents.get(p.id) ?? [] }));
 }
 
 /** Remember what went onto this person's phone, and keep the school names used so they never change by themselves. */

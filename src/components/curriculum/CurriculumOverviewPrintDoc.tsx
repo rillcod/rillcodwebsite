@@ -206,7 +206,7 @@ export function CurriculumOverviewPrintDoc({ curriculum, programName, isActive, 
           </div>
           <div style={{ borderBottom: '0.5px solid #f3f4f6', paddingBottom: '6px' }}>
             <div style={{ fontSize: '8px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '2px' }}>Authorized School</div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#111827' }}>{school || 'Rillcod Managed Academy'}</div>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#111827' }}>{school || 'Rillcod Technologies'}</div>
           </div>
           <div style={{ borderBottom: '0.5px solid #f3f4f6', paddingBottom: '6px' }}>
             <div style={{ fontSize: '8px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '2px' }}>Academic Year</div>

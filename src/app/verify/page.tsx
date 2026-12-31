@@ -53,7 +53,7 @@ export default function VerifyLandingPage() {
                     </Link>
 
                     <div className="hidden md:flex items-center gap-8 text-[11px] font-black uppercase tracking-[0.2em] text-white/40">
-                        <Link href="/about" className="hover:text-white transition-colors">Academy</Link>
+                        <Link href="/about" className="hover:text-white transition-colors">About us</Link>
                         <Link href="/curriculum" className="hover:text-white transition-colors">Curriculum</Link>
                         <Link href="/contact" className="hover:text-white transition-colors">Support</Link>
                     </div>

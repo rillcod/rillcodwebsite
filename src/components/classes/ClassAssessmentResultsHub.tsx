@@ -19,7 +19,7 @@ import {
   buildResultsHref,
   hostPaperDatasheetHref,
 } from '@/lib/curriculum/href';
-import type { SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
+import { RESULT_FROM, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 
 export interface ClassResultStudent {
   id: string;
@@ -324,7 +324,8 @@ export function ClassAssessmentResultsHub({
         <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold text-foreground">
+              <p className="text-sm font-black text-foreground">Result comes from: {RESULT_FROM.school.title}</p>
+              <h3 className="mt-1 text-xs font-bold text-foreground">
                 Record official school papers ({termLabel} {academicYear})
               </h3>
               <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
@@ -341,7 +342,7 @@ export function ClassAssessmentResultsHub({
                   }}
                   className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-foreground"
                 >
-                  Use the Rillcod marks instead
+                  Change to Rillcod marks
                 </button>
               )}
             </div>
@@ -364,23 +365,21 @@ export function ClassAssessmentResultsHub({
             ))}
           </div>
         </div>
-      ) : !isSchool && isAdmin && schoolId && onToggleHostPapers ? (
+      ) : !isSchool && schoolId && assessmentPolicy ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
           <div className="min-w-0">
-            <p className="text-xs font-bold text-foreground">
-              This school uses the Rillcod marks
-            </p>
+            <p className="text-sm font-black text-foreground">Result comes from: {RESULT_FROM.rillcod.title}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Does {schoolName || 'this school'} mark by First Test, Second Test and Examination?
+              {RESULT_FROM.rillcod.about}{isAdmin ? ` Does ${schoolName || 'this school'} mark by First Test, Second Test and Examination instead?` : ''}
             </p>
           </div>
-          <button
+          {isAdmin && onToggleHostPapers && <button
             type="button"
             onClick={() => { if (confirm('Use First Test, Second Test and Examination for every class in this school?')) void onToggleHostPapers('compulsory'); }}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary hover:bg-primary/20"
           >
-            Use the three school papers
-          </button>
+            Change to school&apos;s own papers
+          </button>}
         </div>
       ) : null}
     </div>

@@ -768,7 +768,7 @@ ${buildSmartAdvisoryBarHtml(layoutPlan)}
   <img src="${cfg.logoUrl}" class="hdr-logo" onerror="this.style.display='none'"/>
   <div class="hdr-org">
     <div class="hdr-school">RILLCOD TECHNOLOGIES</div>
-    <div class="hdr-brand">Coding, Robotics &amp; STEM Academy · Official Examination Paper</div>
+    <div class="hdr-brand">Coding, AI &amp; Robotics Innovation Hub · Official Examination Paper</div>
   </div>
   <div class="hdr-type">${examLabel}</div>
 </div>

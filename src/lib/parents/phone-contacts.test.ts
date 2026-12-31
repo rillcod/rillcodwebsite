@@ -47,7 +47,7 @@ describe('contacts', () => {
   const row = (learnerId: string, learner: string, classId: string, name: string, phone: string | null) => ({ learnerId, learner, schoolId: 's', classId, parents: [{ name, phone }] });
   it('put brothers and sisters under one number', () => {
     const list = buildContacts([row('1', 'Ada Obi', 'a', 'Mrs Obi', '2348031112222'), row('2', 'Musa Obi', 'b', 'Parent/Guardian', '2348031112222'), row('3', 'Efe Ojo', 'a', 'Parent', null)], schools, classes);
-    expect(list).toEqual([{ phone: '2348031112222', name: 'REG Basic4-6 Ada Obi, REG JSS1-3 Musa Obi (Mrs Obi)', parent: 'Mrs Obi', learners: ['Ada Obi', 'Musa Obi'], learnerIds: ['1', '2'], userIds: [], classIds: ['a', 'b'], tags: [{ classId: 'a', tag: 'REG Basic4-6' }, { classId: 'b', tag: 'REG JSS1-3' }], number: 'fine' }]);
+    expect(list).toEqual([{ phone: '2348031112222', name: 'REG Basic4-6 Ada Obi, REG JSS1-3 Musa Obi (Mrs Obi)', parent: 'Mrs Obi', learners: ['Ada Obi', 'Musa Obi'], learnerIds: ['1', '2'], userIds: [], classIds: ['a', 'b'], schoolIds: ['s'], tags: [{ classId: 'a', tag: 'REG Basic4-6' }, { classId: 'b', tag: 'REG JSS1-3' }], number: 'fine' }]);
   });
   it('give each child their own grade', () => {
     const list = buildContacts([{ ...row('1', 'Ada Obi', 'a', 'Mrs Obi', '2348031112222'), grade: 'Basic 4' }, { ...row('2', 'Musa Obi', 'b', '', '2348031112222'), grade: 'JSS3' }], schools, classes);
@@ -61,6 +61,10 @@ describe('contacts', () => {
     expect(name('b', 'Basic 1')).toBe('REG Basic1 Ada Obi (Mrs Obi, class Basic1-6)');
     expect(name('a', 'Basic 1')).toBe('REG Basic1 Ada Obi (Mrs Obi)');
     expect(name('b', 'Basic 4')).toBe('REG Basic4 Ada Obi (Mrs Obi)');
+  });
+  it('keep the parent of a child who is in no class now', () => {
+    const [c] = buildContacts([{ ...row('1', 'Testa Learner', '', 'Mrs Learner', '2348031112222'), grade: 'Basic 6' }], schools, classes);
+    expect(c).toMatchObject({ name: 'REG Basic6 Testa Learner (Mrs Learner)', classIds: [], schoolIds: ['s'], tags: [], number: 'fine' });
   });
   it('know what is new, changed and already saved', () => {
     const saved = new Map([['1', { phone: '1', name: 'REG Basic1-3 Ada', class_ids: [] }]]);

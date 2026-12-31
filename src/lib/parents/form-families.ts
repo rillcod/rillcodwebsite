@@ -2,6 +2,7 @@ import { correctChildFromForm, syncStudentIdentityAcrossStores } from '@/lib/syn
 import { canonicalGrade } from '@/lib/classes/naming';
 import { childOnForm, childToday, gradesAgree, misspeltLearner, parentSpelling, slotsForChildren } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
+import { saveForm } from '@/lib/consent/save-form';
 import { logAudit } from '@/lib/audit/log';
 import { isParentLinkConflict, syncExplicitParentStudentLink } from '@/lib/parents/links';
 import { phoneKey, rankLearners, sharedNames } from '@/lib/students/learner-match';
@@ -186,10 +187,10 @@ export async function joinFormFamily(db: any, family: FormFamily, actorId: strin
     link_status: 'approved', source: actorId ? 'staff_link' : 'match_review', linked_by: actorId,
   });
   const { data: lead } = await db.from('form_leads').select('response_data').eq('id', leadId).maybeSingle();
-  await db.from('form_leads').update({
+  await saveForm(db, leadId, {
     match_status: 'approved', status: 'contacted', matched_parent_id: parent.id,
-    ...(childIndex === 0 ? { matched_student_id: learner.id } : {}), updated_at: new Date().toISOString(),
-  }).eq('id', leadId);
+    ...(childIndex === 0 ? { matched_student_id: learner.id } : {}),
+  });
   // Our spelling first, so the rest of the form is seen to be about the same child.
   const right = parentSpelling(formName, learner.full_name);
   if (right) {
@@ -211,7 +212,7 @@ export async function joinFormFamilies(db: any, only: string | Only = {}): Promi
       lead_id: line.leadId, child_index: line.childIndex, student_portal_user_id: line.learnerId, student_name: line.formName, student_class: null,
       link_status: 'approved', source: 'parent_ownership_sync', linked_by: null,
     });
-    await db.from('form_leads').update({ match_status: 'approved', matched_parent_id: line.parentId, ...(line.childIndex === 0 ? { matched_student_id: line.learnerId } : {}), updated_at: new Date().toISOString() }).eq('id', line.leadId);
+    await saveForm(db, line.leadId, { match_status: 'approved', matched_parent_id: line.parentId, ...(line.childIndex === 0 ? { matched_student_id: line.learnerId } : {}) });
   }
   return { joined, ask: families.filter((f) => !f.sure).length };
 }

@@ -56,7 +56,7 @@ function currency(amount: number, code = 'NGN'): string {
 const BRAND = {
   name:       brandContact.displayName,
   tagline:    brandContact.tagline.replace(/&/g, '&amp;'),
-  address:    brandContact.address,
+  get address() { return brandContact.address; },
   phone:      brandContact.phone,
   primary:    '#f59e0b',   // amber
   primaryDark:'#d97706',

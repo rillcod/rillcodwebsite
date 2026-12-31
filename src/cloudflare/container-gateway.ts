@@ -17,12 +17,14 @@ import {
 import { cronAdmissionIntervalMs } from "../lib/operations/cron-registry";
 import {
   apexRedirectResponse,
+  freshPageScript,
   isCacheableVersionedAsset,
   isHumanBrowserNavigation,
   isPublicMarketingPageRequest,
   isPublicStaticFileRequest,
   isScannerProbeRequest,
   isVersionedAssetRequest,
+  wantsFreshPage,
 } from "../lib/cloudflare/static-asset-cache";
 
 /** Public + secret keys forwarded into the Next.js container process. */
@@ -627,7 +629,7 @@ export default {
           console.warn('[gateway] static cache write failed', error);
         }));
       }
-      return response;
+      return freshPageScript(request, response) ?? response;
     }
 
     if (isPublicStaticFileRequest(request)) {
@@ -654,7 +656,7 @@ export default {
     if (isPublicMarketingPageRequest(request)) {
       const key = new Request(request.url, { method: 'GET', headers: { accept: 'text/html' } });
       try {
-        const cached = await cache.match(key);
+        const cached = wantsFreshPage(request) ? undefined : await cache.match(key);
         if (cached) {
           if (isHumanBrowserNavigation(request)) {
             ctx.waitUntil(

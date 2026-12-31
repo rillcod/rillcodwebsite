@@ -1,3 +1,28 @@
+/** Set by the page itself when it finds it is an old copy. Pages are then read fresh, not from the edge. */
+const FRESH_COOKIE = 'rc_fresh';
+
+export function wantsFreshPage(request: Request): boolean {
+  return /(?:^|;\s*)rc_fresh=1\b/.test(request.headers.get('cookie') ?? '');
+}
+
+/**
+ * After a go-live, a public page kept at the edge or on a phone may ask for a script the new version
+ * no longer has, and the visitor saw "This page couldn't load". The answer to that script is one that
+ * opens the page again, fresh. Once a minute at most, so a file that is truly missing cannot loop.
+ * Only for public pages: a dashboard may hold typed work, and it has its own notice with a button.
+ */
+export function freshPageScript(request: Request, response: Response): Response | null {
+  if (response.status !== 404 || !new URL(request.url).pathname.endsWith('.js')) return null;
+  const from = request.headers.get('referer');
+  if (!from || !URL.canParse(from)) return null;
+  const page = new URL(from);
+  if (page.origin !== new URL(request.url).origin || !PUBLIC_MARKETING_PATHS.has(page.pathname.replace(/(.)\/$/, '$1'))) return null;
+  return new Response(
+    `(function(){if(document.cookie.indexOf('${FRESH_COOKIE}=1')>-1)return;document.cookie='${FRESH_COOKIE}=1;path=/;max-age=60;samesite=lax';if(document.cookie.indexOf('${FRESH_COOKIE}=1')>-1)location.reload()})();`,
+    { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } },
+  );
+}
+
 /** Only Next's versioned build assets are eligible; never HTML, APIs or user uploads. */
 export function isVersionedAssetRequest(request: Request): boolean {
   const url = new URL(request.url);
