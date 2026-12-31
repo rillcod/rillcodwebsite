@@ -65,6 +65,7 @@ import { keepCode } from "@/lib/lessons/notes-parts";
 import { LessonNotes } from "@/components/lessons/LessonNotes";
 import { HappeningNow, StorySource } from "@/components/lessons/HappeningNow";
 import { lessonSpeech } from "@/lib/ai/lesson-speech";
+import { SimplerWords } from "@/components/lessons/SimplerWords";
 import { lessonForWriter, lessonToRead, writtenBySystem } from "@/lib/lessons/lesson-writing";
 import { lessonSteps, stepsProgress } from "@/lib/learning/lesson-steps";
 import MobileScrollStrip from "@/components/mobile/MobileScrollStrip";
@@ -3817,6 +3818,7 @@ export default function LessonDetailPage() {
   const [deckProgress, setDeckProgress] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [ttsOpen, setTtsOpen] = useState(false);
+  const [simpleOpen, setSimpleOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
 
   const [completed, setCompleted] = useState(false);
@@ -4944,6 +4946,7 @@ export default function LessonDetailPage() {
                   {lesson.title}
                 </h1>
                 {lesson.description && <p className="max-w-3xl text-base text-muted-foreground">{lesson.description}</p>}
+                {speech.length > 0 && <button type="button" onClick={() => setSimpleOpen(true)} className="min-h-11 rounded-xl border border-primary/40 bg-primary/5 px-4 text-sm font-semibold text-primary hover:bg-primary/10">Read it in simpler words</button>}
               </div>
             </header>
             {/* Nav Tabs — mobile strip + desktop glass tabs */}
@@ -5892,6 +5895,9 @@ export default function LessonDetailPage() {
               </div>
             </div>
           </div>
+        )}
+        {lesson && simpleOpen && (
+          <SimplerWords lessonId={id} title={lesson.title} onClose={() => setSimpleOpen(false)} />
         )}
         {lesson && speech.length > 0 && (
           <NeuralVoiceReader

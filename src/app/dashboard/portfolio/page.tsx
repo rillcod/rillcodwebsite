@@ -208,7 +208,7 @@ function AutoTransferSection({ userId, onTransfer }: { userId: string; onTransfe
             <SparklesIcon className="w-4 h-4 text-primary" />
             <h3 className="text-[10px] font-black text-brand-red-600 uppercase tracking-[0.2em]">Ready for Archive</h3>
           </div>
-          <p className="text-muted-foreground text-[11px]">Deploy your achievements to your public showcase.</p>
+          <p className="text-muted-foreground text-[11px]">Add your finished work to your portfolio. Only you, your parent and your school can see it.</p>
         </div>
         <div className="bg-primary/10 border border-primary/20 px-3 py-1">
           <span className="text-[10px] font-black text-primary uppercase tracking-widest">{completedWork.length} Available</span>

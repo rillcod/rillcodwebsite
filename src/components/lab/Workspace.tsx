@@ -4,11 +4,12 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BuildWithAI } from '@/components/lab/BuildWithAI';
+import { CodeHelp } from '@/components/lab/CodeHelp';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
 import IntegratedCodeRunner from '@/components/studio/IntegratedCodeRunner';
 import { ScratchBuilder } from '@/components/studio/ScratchBuilder';
 import { useAuth } from '@/contexts/auth-context';
-import { isBuildLanguage } from '@/lib/lab/build-with-ai';
+import { isBuildLanguage, questionsFor } from '@/lib/lab/build-with-ai';
 import { handInText, languageName, PLAY_LANGUAGES, type PlayLanguage } from '@/lib/lab/work';
 import { createClient } from '@/lib/supabase/client';
 import type { Saved } from './PlaygroundHome';
@@ -60,6 +61,9 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
   const [state, setState] = useState<State>(open.id ? 'saved' : 'new');
   const [blocks, setBlocks] = useState(!!open.xml);
   const [ai, setAi] = useState(false);
+  const [help, setHelp] = useState<'hint' | 'hand-in' | null>(null);
+  // The code whose questions were answered, so the same work is never asked about twice.
+  const read = useRef<{ code: string; says: string } | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [handed, setHanded] = useState(task?.work ?? null);
@@ -152,10 +156,12 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
   };
   const handIn = async () => {
     if (!task) return;
+    const code = latest.current.code;
+    if (read.current?.code !== code && isBuildLanguage(work.language) && questionsFor(code, work.language, task.id).length) { setHelp('hand-in'); return; }
     setBusy(true); setNote('');
     try {
       await save();
-      const res = await fetch(`/api/assignments/${task.id}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portal_user_id: profile?.id, submission_text: handInText(work.code, output.current) }) });
+      const res = await fetch(`/api/assignments/${task.id}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portal_user_id: profile?.id, submission_text: handInText(code, output.current, read.current?.code === code ? read.current.says : '') }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error);
       setHanded(json.data ?? { status: 'submitted' });
@@ -174,6 +180,7 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
           : <p className="min-w-0 flex-1 break-words px-2 text-base font-bold">{work.title}<span className="block text-sm font-normal text-muted-foreground">Made by {work.owner}. What you try here is not saved.</span></p>}
         <span role="status" className={`text-sm ${state === 'problem' ? 'font-semibold text-destructive' : 'text-muted-foreground'}`}>{mayEdit ? says : ''}{state === 'problem' && <button type="button" onClick={() => void save()} className="ml-2 min-h-11 text-primary">Try again</button>}</span>
         <div className="flex w-full items-center gap-2 sm:w-auto">
+          {typing && isBuildLanguage(work.language) && (staff || profile?.role === 'student') && mayEdit && work.code.trim() && <button type="button" onClick={() => setHelp('hint')} className={PLAIN}>Hint</button>}
           {typing && isBuildLanguage(work.language) && !task && !blocks && (staff || profile?.role === 'student') && mayEdit && <button type="button" onClick={() => setAi(true)} className={PLAIN}>Build with AI</button>}
           {(work.language === 'python' || work.language === 'javascript') && mayEdit && <button type="button" onClick={() => { if (!blocks && !work.xml && work.code.trim() && work.code !== work.start && !confirm('Blocks begin empty. Your typed code will be replaced when you add a block. Go on?')) return; if (blocks) change({ xml: null }); setBlocks(!blocks); }} className={PLAIN}>{blocks ? 'Type the code' : 'Use blocks'}</button>}
           {(work.language === 'html' || work.language === 'robotics') && mayEdit && (
@@ -209,6 +216,10 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
             editor={blocks ? <BlocklyEditor xml={work.xml ?? undefined} language={work.language} onChange={(xml: string, code: string) => { if (code.trim() || latest.current.xml) change({ xml, code }); }} /> : undefined} />
         ) : <ScratchBuilder code={work.code} onChange={(code) => change({ code })} />}
       </div>
+      {help && isBuildLanguage(work.language) && (
+        <CodeHelp why={help} language={work.language} code={latest.current.code} output={output.current} about={[task?.title ?? work.title, task?.instructions ?? task?.description].filter(Boolean).join('. ')} seed={task?.id ?? work.key} staff={staff}
+          onRead={(says) => { read.current = { code: latest.current.code, says }; if (help === 'hand-in') { setHelp(null); void handIn(); } }} onClose={() => setHelp(null)} />
+      )}
       {ai && isBuildLanguage(work.language) && <BuildWithAI language={work.language} code={work.code} started={!!work.code.trim() && work.code !== work.start} onUse={(code) => { change({ code }); setNote(staff ? 'The code is in the editor.' : 'It is in your editor. Now change one thing yourself.'); }} onClose={() => setAi(false)} />}
     </div>
   );

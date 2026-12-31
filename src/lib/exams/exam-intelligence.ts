@@ -105,7 +105,8 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
   } else if (writtenOnPaper(exam)) {
     lifecycle = 'paper';
   } else if (!exam?.is_active) {
-    lifecycle = 'draft';
+    // Closed after learners wrote it is not the same as never opened.
+    lifecycle = submittedCount > 0 ? 'expired' : 'draft';
   } else if (isPastEnd) {
     lifecycle = 'expired';
   } else if (isFutureStart) {

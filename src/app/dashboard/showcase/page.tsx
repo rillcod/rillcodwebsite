@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AddToShowcase, ask, problemOf, type Adding } from '@/components/showcase/AddToShowcase';
 import { FilmPlayer, type Clip, type Showing } from '@/components/showcase/Films';
+import { MakePost } from '@/components/showcase/MakePost';
 import { useAuth } from '@/contexts/auth-context';
 import { sitePath } from '@/lib/lab/site';
 
@@ -18,6 +19,9 @@ export default function ShowcasePage() {
   const [adding, setAdding] = useState<Adding | null>(null);
   const [startClass, setStartClass] = useState('');
   const [playing, setPlaying] = useState<Showing | null>(null);
+  // The work a post is being made about. "results" is about a term's results.
+  const [posting, setPosting] = useState<string | null>(null);
+  const office = profile?.role === 'admin';
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
 
@@ -51,6 +55,7 @@ export default function ShowcasePage() {
               <p className="text-sm text-muted-foreground">{[item.school, item.room, item.learner, canAdd && (item.online ? 'Online' : item.inClass ? 'Only the class and the school' : 'Hidden'), item.first && 'Shown first'].filter(Boolean).join(' · ')}</p>
               <div className="flex flex-wrap gap-x-5">
                 {item.film || item.clip ? <button type="button" onClick={() => setPlaying(item)} className={LINK}>{item.clip?.kind === 'image' ? 'See photo' : 'Watch'}</button> : item.online && <a href={sitePath(item.id)} target="_blank" rel="noopener" className={LINK}>Open</a>}
+                {office && item.online && <button type="button" onClick={() => setPosting(item.id)} className={LINK}>Make a post</button>}
                 {canAdd && item.online && <button type="button" disabled={!!busy} onClick={() => void change(item, { first: !item.first })} className={LINK}>{item.first ? 'Stop showing first' : 'Show first'}</button>}
                 {canAdd && <button type="button" disabled={!!busy} onClick={() => void change(item, { online: !item.online })} className={LINK}>{item.online ? (item.inClass ? 'Take off the website' : 'Take down') : 'Put online'}</button>}
                 {canAdd && item.inClass && <button type="button" disabled={!!busy} onClick={() => void remove(item)} className={LINK}>Delete</button>}
@@ -67,6 +72,7 @@ export default function ShowcasePage() {
         <h1 className="text-2xl font-bold text-foreground">Showcase</h1>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
           {canAdd && !adding && ([['class', 'Add a class photo or video'], ['film', 'Add a film']] as const).map(([kind, words]) => <button key={kind} type="button" onClick={() => { setAdding(kind); setNote(''); }} className="min-h-11 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground">{words}</button>)}
+          {office && !adding && <button type="button" onClick={() => setPosting('results')} className={LINK}>Make a post about results</button>}
           <Link href="/student-projects#made" target="_blank" className={LINK}>See the public page</Link>
         </div>
       </header>
@@ -75,6 +81,7 @@ export default function ShowcasePage() {
       {group('In class', items.filter((item) => item.inClass), canAdd ? 'Nothing yet. Film or photograph your class at work, then press “Add a class photo or video”.' : 'Nothing yet. Photos and videos of your class will be here.')}
       {group('Films', items.filter((item) => item.film && !item.inClass), canAdd ? 'No film yet. Teams make them in the AI Film Studio course. When one is ready, press “Add a film”.' : 'No film yet. Your team’s film can be the first.')}
       {group('Websites', items.filter((item) => !item.film && !item.inClass), canAdd ? 'No website yet. A learner builds one in the Playground. Open their saved work there and press “Put online”.' : 'No website yet. Build one in the Playground and ask your teacher to put it online.')}
+      {posting && <MakePost key={posting} item={posting === 'results' ? null : posting} onClose={() => setPosting(null)} />}
       <FilmPlayer film={playing?.film} clip={playing?.clip} onClose={() => setPlaying(null)} />
     </div>
   );

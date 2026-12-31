@@ -36,6 +36,8 @@ import { saveExam } from '@/lib/cbt/save-exam';
 import { writtenOnPaper } from '@/lib/exams/exam-intelligence';
 import { analyzeCbtExamQuestions } from '@/lib/cbt/key-audit';
 import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
+import { answersAreOut, missedQuestions, mostMissed } from '@/lib/cbt/practice';
+import { PractiseMissed } from '@/components/cbt/PractiseMissed';
 import {
   formatHostMark,
   hostAssessmentKindFromExam,
@@ -66,6 +68,7 @@ export default function ExamDetailPage() {
   const [pollWarning, setPollWarning] = useState<string | null>(null);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [practising, setPractising] = useState(false);
   const [view, setView] = useState<ExamView>(searchParams?.get('fix') === '1' || searchParams?.get('view') === 'questions' ? 'questions' : 'learners');
   const [typingMarks, setTypingMarks] = useState<boolean | null>(null);
   const [examNotice, setExamNotice] = useState<string | null>(null);
@@ -571,6 +574,11 @@ export default function ExamDetailPage() {
   const newTotal = typing && sessions.some((one: any) => isPaperCaptureAnswers(one.answers)) && hallMax !== derivedHallMax;
   const askedToCorrect = () => { setView('questions'); setRegradeMode(true); setShowFlaggedOnly(examAudit.flaggedCount > 0); setRegradeNotice(null); };
   const takenCount = sessions.filter((one: any) => one.status !== 'in_progress').length;
+  const answersOut = answersAreOut(exam);
+  const missed = !isStaff && answersOut && mySession && mySession.status !== 'in_progress' ? missedQuestions(questions, mySession.answers ?? {}, profile?.id ?? '') : [];
+  const classMissed = isStaff && answersOut && !onPaper ? mostMissed(questions, examAudit) : [];
+  const notYet = roster.filter((one) => !sessions.some((sat: any) => sat.user_id === one.id && sat.status !== 'in_progress')).length;
+  const closingSays = `Close this test? Learners who wrote it will see the right answers.${notYet ? ` ${notYet} in the class ${notYet === 1 ? 'has' : 'have'} not finished it yet.` : ''}`;
   const markBox = (student: { id: string; full_name?: string | null }) => (
     <label className="flex shrink-0 items-center gap-2">
       <input
@@ -714,7 +722,7 @@ export default function ExamDetailPage() {
                 </span>
               )}
               <span className={`ml-auto sm:ml-0 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold border ${exam.is_active ? 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30' : 'bg-slate-200 text-slate-900 border-slate-300 dark:bg-muted dark:text-muted-foreground dark:border-border'}`}>
-                {onPaper ? 'Marks typed in' : exam.is_active ? 'Open' : 'Not open'}
+                {onPaper ? 'Marks typed in' : exam.is_active ? 'Open' : takenCount > 0 ? 'Closed' : 'Not open'}
               </span>
             </div>
 
@@ -764,6 +772,7 @@ export default function ExamDetailPage() {
                   type="button"
                   disabled={togglingActive}
                   onClick={async () => {
+                    if (exam.is_active && takenCount > 0 && !confirm(closingSays)) return;
                     setTogglingActive(true);
                     setExamNotice(null);
                     try {
@@ -1058,13 +1067,19 @@ export default function ExamDetailPage() {
             </div>
           )}
           {!isStaff && mySession && mySession.status !== 'in_progress' && mySession.answers && !isPaperCaptureAnswers(mySession.answers) && questions.length > 0 && (
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              {missed.length > 0 && (
+                <button type="button" onClick={() => setPractising(true)} className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
+                  {missed.length === 1 ? 'Try again the 1 you missed' : `Try again the ${missed.length} you missed`}
+                </button>
+              )}
               <button
                 onClick={() => setShowReview(v => !v)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-border text-xs font-bold text-foreground rounded-xl transition-colors"
+                className="inline-flex min-h-11 items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-border text-sm font-bold text-foreground rounded-xl transition-colors"
               >
                 {showReview ? 'Hide my answers' : 'See my answers'}
               </button>
+              {!answersOut && <p className="text-sm text-muted-foreground">You can see the right answers when your teacher closes this test.</p>}
             </div>
           )}
         </div>
@@ -1080,12 +1095,13 @@ export default function ExamDetailPage() {
             pts: number;
             earnedPts: number | null;
           };
+          const waiting = !answersOut;
           const reviewed: ReviewQ[] = questions.map((q: any) => {
             const studentAnswer = answers[q.id] ?? '';
             const isManual = isManualCbtQuestion(q);
             const pts = q.points ?? 0;
-            if (isManual) {
-              return { q, studentAnswer, isManual: true, isCorrect: null, pts, earnedPts: null };
+            if (isManual || waiting) {
+              return { q, studentAnswer, isManual, isCorrect: null, pts, earnedPts: null };
             }
             const isCorrect = isCbtAnswerCorrect(q, studentAnswer);
             return { q, studentAnswer, isManual: false, isCorrect, pts, earnedPts: isCorrect ? pts : 0 };
@@ -1102,16 +1118,16 @@ export default function ExamDetailPage() {
             <div className="space-y-4">
               {/* Summary stats bar */}
               <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl flex flex-wrap gap-4 items-center">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mr-auto">Answer Review</p>
-                <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <p className="text-sm font-bold text-foreground mr-auto">My answers</p>
+                {!waiting && <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                   <CheckIcon className="w-3.5 h-3.5" />
                   Correct: {correctCount}/{autoTotal}
-                </span>
-                <span className="flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
+                </span>}
+                {!waiting && <span className="flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
                   <XMarkIcon className="w-3.5 h-3.5" />
                   Incorrect: {incorrectCount}
-                </span>
-                {pendingCount > 0 && (
+                </span>}
+                {!waiting && pendingCount > 0 && (
                   <span className="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
                     Pending Review: {pendingCount}
                   </span>
@@ -1126,12 +1142,12 @@ export default function ExamDetailPage() {
                 {reviewed.map((r, i) => {
                   const { q, studentAnswer, isManual, isCorrect, pts, earnedPts } = r;
                   const policy = getCbtQuestionKeyPolicy(q);
-                  const isExcluded = policy.mode === 'exclude';
-                  const isAwardAll = policy.mode === 'award_all';
+                  const isExcluded = !waiting && policy.mode === 'exclude';
+                  const isAwardAll = !waiting && policy.mode === 'award_all';
                   const isMCQ = q.options && Array.isArray(q.options) && q.options.length > 0;
                   const isFillOrCode = !isMCQ && !isManual;
 
-                  const badgeCls = isExcluded
+                  const badgeCls = isExcluded || waiting
                     ? 'bg-muted border-border text-muted-foreground'
                     : isAwardAll
                       ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
@@ -1149,8 +1165,9 @@ export default function ExamDetailPage() {
                         : isCorrect
                           ? 'Correct'
                           : 'Incorrect';
+                  const noAnswer = !String(studentAnswer ?? '').trim();
 
-                  const ptsCls = isExcluded
+                  const ptsCls = isExcluded || waiting
                     ? 'text-muted-foreground'
                     : isAwardAll
                       ? 'text-emerald-600 dark:text-emerald-400'
@@ -1175,9 +1192,9 @@ export default function ExamDetailPage() {
                         </div>
                         <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
                           <span className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-widest border rounded-xl ${badgeCls}`}>
-                            {badgeLabel}
+                            {waiting ? (noAnswer ? 'Left empty' : 'Answered') : badgeLabel}
                           </span>
-                          <span className={`text-[10px] font-bold ${ptsCls}`}>{ptsLabel}</span>
+                          {!waiting && <span className={`text-[10px] font-bold ${ptsCls}`}>{ptsLabel}</span>}
                         </div>
                       </div>
 
@@ -1185,11 +1202,11 @@ export default function ExamDetailPage() {
                       {isMCQ && (
                         <div className="space-y-1.5 pl-8">
                           {(q.options as string[]).map((opt: string, oi: number) => {
-                            const isAnswer = !isExcluded && (isAwardAll || cbtKeyPlaces(q, q.options as string[]).includes(oi));
+                            const isAnswer = !waiting && !isExcluded && (isAwardAll || cbtKeyPlaces(q, q.options as string[]).includes(oi));
                             const isSelected = cbtOptionPlaces(q.options as string[], studentAnswer).includes(oi);
-                            const isWrong = isSelected && !isAnswer && !isExcluded && !isAwardAll;
+                            const isWrong = !waiting && isSelected && !isAnswer && !isExcluded && !isAwardAll;
 
-                            let optCls = 'border-border text-muted-foreground';
+                            let optCls = waiting && isSelected ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground';
                             if (isAnswer) optCls = 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400';
                             if (isWrong)  optCls = 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
 
@@ -1212,16 +1229,16 @@ export default function ExamDetailPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pl-8">
                           <div>
                             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Your Answer</p>
-                            <div className={`px-3 py-2.5 border rounded-xl text-xs font-mono ${isCorrect ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'}`}>
+                            <div className={`px-3 py-2.5 border rounded-xl text-xs font-mono ${waiting ? 'border-border text-foreground' : isCorrect ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'}`}>
                               {studentAnswer || <span className="italic opacity-60">No answer</span>}
                             </div>
                           </div>
-                          <div>
+                          {!waiting && <div>
                             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Correct Answer</p>
                             <div className="px-3 py-2.5 border rounded-xl text-xs font-mono bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
                               {q.correct_answer || <span className="italic opacity-60">N/A</span>}
                             </div>
-                          </div>
+                          </div>}
                         </div>
                       )}
 
@@ -2023,6 +2040,11 @@ export default function ExamDetailPage() {
           <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-bold text-foreground">Questions and answers</h2>
+              {classMissed.length > 0 && !regradeMode && (
+                <button type="button" onClick={() => setPractising(true)} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
+                  Go through the {classMissed.length === 1 ? 'question' : `${classMissed.length} questions`} the class missed most
+                </button>
+              )}
               {canManageExam && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -2485,6 +2507,13 @@ export default function ExamDetailPage() {
           );
         })()}
       </div>
+      {practising && (missed.length > 0 || classMissed.length > 0) && (
+        <PractiseMissed
+          board={isStaff}
+          items={isStaff ? classMissed.map((row) => ({ question: row.question, note: `${row.missed} of ${row.of} missed it` })) : missed.map((question) => ({ question }))}
+          onClose={() => setPractising(false)}
+        />
+      )}
       <CopyExamModal
         exam={copyOpen && exam ? { id: exam.id, title: exam.title, class_id: exam.class_id, school_id: exam.school_id, questionCount: questions.length } : null}
         onClose={() => setCopyOpen(false)}

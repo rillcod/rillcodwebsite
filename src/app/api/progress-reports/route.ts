@@ -111,7 +111,8 @@ export async function POST(request: NextRequest) {
   delete body.class_id;
 
   const updatePayload: TablesUpdate<'student_progress_reports'> = {};
-  const insertPayload: TablesInsert<'student_progress_reports'> = {
+  // The class may be unknown here: the database then puts the class the learner was in that term.
+  const insertPayload: Omit<TablesInsert<'student_progress_reports'>, 'class_id'> & { class_id?: string } = {
     student_id: '',
   };
   for (const field of ALLOWED_FIELDS) {
@@ -589,7 +590,7 @@ export async function POST(request: NextRequest) {
     insertPayload.verification_code = await generateProgressReportVerificationCode(admin);
     const { data, error } = await admin
       .from('student_progress_reports')
-      .insert(insertPayload)
+      .insert(insertPayload as TablesInsert<'student_progress_reports'>)
       .select('id, verification_code, updated_at')
       .single();
     if (error) {
@@ -597,6 +598,9 @@ export async function POST(request: NextRequest) {
       // or a course-name normalisation edge). Return a clear conflict, not a 500.
       if ((error as { code?: string }).code === '23505') {
         return NextResponse.json({ error: 'A progress report for this student already exists for this term and course.' }, { status: 409 });
+      }
+      if ((error as { code?: string }).code === '23502' && /class_id/.test(error.message)) {
+        return NextResponse.json({ error: 'This learner is not in a class yet. Add them to a class first, then save the result.' }, { status: 422 });
       }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }

@@ -42,7 +42,7 @@ echo "Y" | npx supabase db push --password "rillcod12345." --include-all
 Run this after any schema change so `src/types/supabase.ts` stays accurate:
 
 ```bash
-npx supabase gen types typescript --project-id akaorqukdoawacvxsdij > src/types/supabase.ts
+npm run db:types:linked
 ```
 
 ---

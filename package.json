@@ -48,7 +48,7 @@
     "db:reset": "npx supabase db reset",
     "db:diff": "npx supabase db diff",
     "db:types:local": "npx supabase gen types typescript --local > src/types/supabase.ts",
-    "db:types:linked": "npx supabase gen types typescript --linked > src/types/supabase.ts",
+    "db:types:linked": "node scripts/generate-supabase-types.mjs",
     "supabase:deploy:paystack-webhook": "node scripts/deploy-paystack-webhook.mjs",
     "cap:sync": "npx cap sync",
     "cap:android": "npx cap open android",

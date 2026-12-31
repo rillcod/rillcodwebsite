@@ -638,7 +638,7 @@ export default function QuestionAuthoringStudio({
         setSourceName(summaryLabel);
         setIsWeekDerivedSource(false);
 
-        if (!aiTopic.trim()) {
+        if (!aiTopic.trim() && !added[0].name.startsWith('Page photo')) {
           const baseName = added[0].name
             .replace(/\.(pdf|pptx?|docx?|txt|md|csv|rtf|png|jpe?g|webp)$/i, '')
             .replace(/[_-]+/g, ' ')
@@ -647,7 +647,9 @@ export default function QuestionAuthoringStudio({
         }
 
         setAiSuccessMsg(
-          added.length === 1
+          added.every((doc) => doc.name.startsWith('Page photo'))
+            ? `${added.length === 1 ? 'The page is' : `${added.length} pages are`} read. Take the next page, or make the questions.`
+            : added.length === 1
             ? `Extracted "${added[0].name}" (${added[0].wordCount.toLocaleString()} words) — running fast AI analysis…`
             : `Extracted ${added.length} files (${added.reduce((s, d) => s + d.wordCount, 0).toLocaleString()} words) — running fast AI analysis…`,
         );
@@ -663,13 +665,22 @@ export default function QuestionAuthoringStudio({
 
       if (failedNames.length > 0) {
         setAiError(
-          `Could not read readable text from: ${failedNames.join(', ')}. Make sure slides/docs contain text (or try .pptx, .docx, .pdf, or .txt).`,
+          failedNames.every((name) => name.startsWith('Page photo'))
+            ? `${failedNames.length === 1 ? 'That photo was' : 'Those photos were'} not clear enough to read. Hold the phone straight above the page, in good light, and take it again.`
+            : `Could not read readable text from: ${failedNames.join(', ')}. Make sure slides/docs contain text (or try .pptx, .docx, .pdf, or .txt).`,
         );
       }
     } finally {
       setExtractingFile(false);
       setExtractMsg('');
     }
+  };
+
+  // A phone calls every photo "image.jpg", so each page gets its own number and none replaces another.
+  const addPagePhotos = (photos: File[]) => {
+    const taken = uploadedDocs.map((doc) => Number(/^Page photo (\d+)/.exec(doc.name)?.[1] ?? 0));
+    const from = Math.max(0, ...taken);
+    return handleFilesUpload(photos.map((photo, at) => new File([photo], `Page photo ${from + at + 1}.jpg`, { type: photo.type || 'image/jpeg' })));
   };
 
   const handlePullStudyMaterial = async (
@@ -1922,7 +1933,7 @@ export default function QuestionAuthoringStudio({
                   Upload Slides, Docs, Images or Import Article URL
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Upload PDF, PPTX, DOCX, TXT, or photos/screenshots — or paste any web article URL below.
+                  Take a photo of a textbook page, or upload PDF, PPTX, DOCX or TXT. Then make the questions and check them before you open the test.
                 </p>
                 {availableLessons.length > 0 && (
                   <label className="mt-1 inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
@@ -2008,6 +2019,21 @@ export default function QuestionAuthoringStudio({
                     Clear All
                   </button>
                 )}
+                <label className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-800 focus-within:ring-2 focus-within:ring-emerald-500/60 ${extractingFile ? 'opacity-60' : 'cursor-pointer'}`}>
+                  <span>{extractingFile ? 'Reading the page…' : uploadedDocs.some((doc) => doc.name.startsWith('Page photo')) ? 'Take the next page' : 'Take a photo of a page'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    capture="environment"
+                    className="sr-only"
+                    disabled={extractingFile}
+                    onChange={async (e) => {
+                      const photos = Array.from(e.currentTarget.files ?? []);
+                      e.currentTarget.value = '';
+                      if (photos.length) await addPagePhotos(photos);
+                    }}
+                  />
+                </label>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer text-xs font-black shadow-sm transition-colors">
                   <PlusIcon className="w-3.5 h-3.5" />
                   <span>{extractingFile ? extractMsg || 'Reading…' : uploadedDocs.length > 0 ? 'Add More' : 'Upload Files'}</span>
@@ -2229,6 +2255,17 @@ export default function QuestionAuthoringStudio({
                   );
                 })()}
               </div>
+            )}
+
+            {uploadedDocs.some((doc) => doc.selected && doc.name.startsWith('Page photo')) && (
+              <button
+                type="button"
+                onClick={() => void handleAiGenerate()}
+                disabled={aiGenerating || extractingFile || disabled}
+                className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {aiGenerating ? 'Making the questions…' : `Make ${(parseInt(mcqCount, 10) || 0) + (parseInt(theoryCount, 10) || 0)} ${(parseInt(mcqCount, 10) || 0) + (parseInt(theoryCount, 10) || 0) === 1 ? 'question' : 'questions'} from ${selectedUploadedDocs.length === 1 ? 'this page' : `these ${selectedUploadedDocs.length} pages`}`}
+              </button>
             )}
 
             {/* Paste Article URL Importer */}

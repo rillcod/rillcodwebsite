@@ -8,6 +8,7 @@ import {
 } from '@/lib/cbt/visibility';
 import { hasCbtAttemptEvidence } from '@/lib/academic/record-retention';
 import { hasMixedOrder, mixForLearner } from '@/lib/cbt/mixed-order';
+import { answersAreOut } from '@/lib/cbt/practice';
 import { logAudit } from '@/lib/audit/log';
 import { openProblem, questionProblem } from '@/lib/cbt/question-check';
 import { askBeforeOpening } from '@/lib/cbt/second-opinion';
@@ -119,6 +120,17 @@ export async function GET(
   if (!examMeta) return NextResponse.json({ error: 'Exam not found' }, { status: 404 });
 
   if (!isStaff) {
+    const { data: ownSitting } = await admin
+      .from('cbt_sessions')
+      .select('id, status')
+      .eq('exam_id', id)
+      .eq('user_id', caller.id)
+      .maybeSingle();
+    studentHasSubmitted = FINAL_CBT_STATUSES.has(String(ownSitting?.status ?? '').toLowerCase());
+  }
+
+  // A learner who has finished may always look back at their own test. Everyone else needs it to be open to them.
+  if (!isStaff && !studentHasSubmitted) {
     // ── Student access: exam must be active and within date window ───────────
     const now = new Date().toISOString();
     if (!examMeta.is_active) {
@@ -144,14 +156,6 @@ export async function GET(
     ) {
       return NextResponse.json({ error: 'You do not have access to this exam' }, { status: 403 });
     }
-
-    const { data: existingSession } = await admin
-      .from('cbt_sessions')
-      .select('id, status')
-      .eq('exam_id', id)
-      .eq('user_id', caller.id)
-      .maybeSingle();
-    studentHasSubmitted = FINAL_CBT_STATUSES.has(String(existingSession?.status ?? '').toLowerCase());
   }
 
   // Staff school-boundary check
@@ -165,10 +169,7 @@ export async function GET(
     }
   }
 
-  const answerReviewReleased = !!(
-    (examMeta.metadata as any)?.release_answers === true
-    || (examMeta.end_date && examMeta.end_date <= new Date().toISOString())
-  );
+  const answerReviewReleased = answersAreOut(examMeta);
 
   // Students only receive correct answers after submission and after the release point.
   const questionsSelect = isStaff || (studentHasSubmitted && answerReviewReleased)

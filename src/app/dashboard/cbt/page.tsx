@@ -13,6 +13,7 @@ import {
   ArrowPathIcon, LockOpenIcon, LockClosedIcon,
 } from '@/lib/icons';
 import { isFinalCbtScore } from '@/lib/cbt/final-score';
+import { answersAreOut } from '@/lib/cbt/practice';
 import { saveExam } from '@/lib/cbt/save-exam';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
@@ -133,6 +134,7 @@ export default function CBTPage() {
   };
 
   const handleToggleActive = async (exam: any) => {
+    if (exam.is_active && (exam.cbt_sessions ?? []).some((sat: any) => sat.status !== 'in_progress') && !confirm('Close this test? Learners who wrote it will see the right answers.')) return;
     setTogglingId(exam.id);
     try {
       const nextActive = !exam.is_active;
@@ -274,8 +276,9 @@ export default function CBTPage() {
   const getStudentSession = (examId: string) => sessions.find((s) => s.exam_id === examId);
 
   const renderExamCard = (exam: any, intel: CbtExamIntelligence) => {
-    const badge = LIFECYCLE_BADGE[intel.lifecycle];
     const studentSession = !isStaff ? getStudentSession(exam.id) : null;
+    // A learner only sees a closed test they have written, so it is never "not open yet" to them.
+    const badge = LIFECYCLE_BADGE[studentSession && !exam.is_active ? 'expired' : intel.lifecycle];
     const available = intel.lifecycle === 'active' || intel.lifecycle === 'live_now';
     const checkAnswers = intel.alerts.some((a) => a.code === 'low_avg_check_keys' || a.code === 'wrong_answers');
     const onPaper = intel.lifecycle === 'paper';
@@ -503,7 +506,7 @@ export default function CBTPage() {
                   href={`/dashboard/cbt/${exam.id}`}
                   className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-card hover:bg-muted text-foreground font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 border border-border transition-colors"
                 >
-                  <EyeIcon className="w-4 h-4" /> View Results
+                  <EyeIcon className="w-4 h-4" /> {answersAreOut(exam) ? 'See answers and practise' : 'See my score'}
                 </Link>
               ) : available ? (
                 <Link

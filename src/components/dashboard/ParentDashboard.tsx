@@ -10,6 +10,7 @@ import {
   ChevronDownIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
+import { ChildWork } from '@/components/parents/ChildWork';
 import { createClient } from '@/lib/supabase/client';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { parentEnrollmentIsGood, parentEnrollmentLabel } from '@/lib/parents/enrollment-label';
@@ -132,14 +133,13 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
           const childSubs = scopedSubsAll.filter((s: any) => s.portal_user_id === childId);
           const childBadges = badgeRes.data?.filter((b: any) => b.student_id === childId) || [];
           
-          // Calculate total lessons count
+          // The lessons there are. When that is not known, only what was done is shown.
           const childEnr = lessonsRes.data?.find((e: any) => e.user_id === childId);
           let totalLessonsCount = 0;
           const courses = (childEnr as any)?.programs?.courses || [];
           courses.forEach((c: any) => {
             totalLessonsCount += c.lessons?.length || 0;
           });
-          if (totalLessonsCount === 0) totalLessonsCount = 24; // fallback standard curriculum depth
 
           const avgScore = childSubs.length 
             ? Math.round(childSubs.reduce((sum: number, sub: any) => sum + (sub.grade / (sub.assignments?.max_points || 100)) * 100, 0) / childSubs.length)
@@ -441,6 +441,8 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
         </div>
       )}
 
+      {selectedChild?.user_id && <ChildWork key={selectedChild.user_id} child={selectedChild.user_id} name={selectedChild.full_name.trim().split(' ')[0]} />}
+
       {/* ── More for this child (cockpit behind disclosure) ── */}
       {children.length > 0 && selectedChildId && (
         <div className="rounded-3xl border border-border/80 bg-card/90 backdrop-blur-2xl overflow-hidden shadow-xl">
@@ -467,20 +469,20 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="rounded-2xl border border-border bg-muted/20 p-4 text-center">
-                      <p className="text-2xl font-black tabular-nums text-foreground">{selectedCockpit.avgScore}%</p>
+                      <p className="text-2xl font-black tabular-nums text-foreground">{selectedCockpit.avgScore > 0 ? `${selectedCockpit.avgScore}%` : 'No marks yet'}</p>
                       <p className="mt-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Avg score</p>
                     </div>
                     <div className="rounded-2xl border border-border bg-muted/20 p-4">
                       <p className="text-2xl font-black tabular-nums text-foreground">
-                        {selectedCockpit.lessonsDone}/{selectedCockpit.totalLessons}
+                        {selectedCockpit.lessonsDone}{selectedCockpit.totalLessons > 0 && ` of ${selectedCockpit.totalLessons}`}
                       </p>
                       <p className="mt-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Lessons done</p>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+                      {selectedCockpit.totalLessons > 0 && <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
                         <div
                           className="h-full rounded-full bg-emerald-500 transition-all"
                           style={{ width: `${Math.min(100, (selectedCockpit.lessonsDone / selectedCockpit.totalLessons) * 100)}%` }}
                         />
-                      </div>
+                      </div>}
                     </div>
                     <div className="space-y-2 rounded-2xl border border-border bg-muted/20 p-4">
                       <div>

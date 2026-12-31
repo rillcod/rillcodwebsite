@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
 import { countDoubtfulAnswers } from '@/lib/cbt/doubtful-answers';
+import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
 import { openProblem, questionProblem } from '@/lib/cbt/question-check';
 import { askBeforeOpening } from '@/lib/cbt/second-opinion';
 
@@ -42,6 +43,8 @@ async function getCaller(): Promise<Caller | null> {
 //   school:  exams scoped to their school
 //   student: active exams scoped to their enrolled programs (no correct_answer)
 // ─────────────────────────────────────────────────────────────────────────────
+const LEARNER_LIST = 'id, title, description, duration_minutes, passing_score, total_questions, is_active, start_date, end_date, created_at, class_id, term_id, program_id, course_id, school_id, metadata, programs(name), courses(title)';
+
 export async function GET(_request: NextRequest) {
   try {
     const { searchParams } = new URL(_request.url);
@@ -128,7 +131,7 @@ export async function GET(_request: NextRequest) {
     const now = new Date().toISOString();
     let examQuery = admin
       .from('cbt_exams')
-      .select('id, title, description, duration_minutes, passing_score, total_questions, is_active, start_date, end_date, created_at, class_id, term_id, program_id, course_id, school_id, metadata, programs(name), courses(title)')
+      .select(LEARNER_LIST)
       .eq('is_active', true)
       .or(`start_date.is.null,start_date.lte.${now}`)
       .or(`end_date.is.null,end_date.gte.${now}`)
@@ -153,12 +156,28 @@ export async function GET(_request: NextRequest) {
     });
     const bounds = await loadAcademicTermBounds(admin as any, liveTermId);
     const sessionStartMs = getSessionBoundary().sessionStartMs;
+    const open = ((rawExams ?? []) as any[]).filter(
+      (exam) =>
+        !isPriorSessionUntaggedCbtExam(exam, sessionStartMs)
+        && cbtExamOpenTo(exam, views),
+    );
+    // A test this learner finished stays in their list after it closes, so they can look back and practise.
+    const { data: sat, error: satError } = await admin
+      .from('cbt_sessions')
+      .select('exam_id, answers')
+      .eq('user_id', caller.id)
+      .in('status', ['completed', 'passed', 'failed', 'pending_grading']);
+    if (satError) return NextResponse.json({ error: satError.message }, { status: 500 });
+    const listed = new Set(open.map((exam) => exam.id));
+    const finished = (sat ?? []).filter((row: any) => !isPaperCaptureAnswers(row.answers) && !listed.has(row.exam_id)).map((row: any) => row.exam_id);
+    let closed: any[] = [];
+    if (finished.length) {
+      const { data: closedRows, error: closedError } = await admin.from('cbt_exams').select(LEARNER_LIST).in('id', finished).order('start_date');
+      if (closedError) return NextResponse.json({ error: closedError.message }, { status: 500 });
+      closed = ((closedRows ?? []) as any[]).filter((exam) => !isPriorSessionUntaggedCbtExam(exam, sessionStartMs));
+    }
     const data = filterCbtExamsByAcademicTerm(
-      ((rawExams ?? []) as any[]).filter(
-        (exam) =>
-          !isPriorSessionUntaggedCbtExam(exam, sessionStartMs)
-          && cbtExamOpenTo(exam, views),
-      ),
+      [...open, ...closed],
       liveTermId,
       bounds,
       { includeUntagged: true },

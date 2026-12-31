@@ -11,7 +11,7 @@ type Build = { id: string; ask: string; code: string; questions: Question[] };
 type Recent = { id: string; name: string; ask: string; language: string; words: string | null; checked: string | null; understood: boolean; at: string };
 type Start = { staff: boolean; closed: string | null; left: number | null; waiting: Build | null; recent: Recent[] };
 
-async function call<T>(url: string, body?: unknown): Promise<T> {
+export async function call<T>(url: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
@@ -93,6 +93,18 @@ export function BuildWithAI({ language, code, started, onUse, onClose }: { langu
   );
 }
 
+/** One line of code and what it could mean. */
+export function LineQuestion({ question, at, of, staff, busy = false, wrong, onPick }: { question: Question; at: number; of: number; staff: boolean; busy?: boolean; wrong: number | null; onPick: (option: number) => void }) {
+  return (
+    <fieldset disabled={busy} className="space-y-2">
+      <legend className="text-base font-semibold">{staff && 'Ask your class. '}What does this line do? <span className="font-normal text-muted-foreground">{at + 1} of {of}</span></legend>
+      <code className="block overflow-x-auto rounded-lg bg-primary/10 px-3 py-2 text-sm font-bold">{question.line}</code>
+      <div className="grid gap-2">{question.options.map((option, i) => <button key={option} type="button" onClick={() => onPick(i)} className={`${CHOICE} ${wrong === i ? 'border-destructive' : 'border-border hover:border-primary'}`}>{option}</button>)}</div>
+      {wrong != null && <p role="alert" className="text-sm font-semibold">Not that one. Read the line again.</p>}
+    </fieldset>
+  );
+}
+
 /** The code, three questions about it, and what the learner found when they tried it. */
 function ReadIt({ build, language, staff, onUse, onAgain }: { build: Build; language: BuildLanguage; staff: boolean; onUse: (code: string) => void; onAgain: () => void }) {
   const [picks, setPicks] = useState<number[]>([]);
@@ -131,12 +143,7 @@ function ReadIt({ build, language, staff, onUse, onAgain }: { build: Build; lang
       {language === 'html' && <iframe title="What AI made" srcDoc={build.code} sandbox="allow-scripts" className="h-72 w-full rounded-lg border border-border bg-white" />}
       <pre tabIndex={0} aria-label="The code AI wrote" className="max-h-56 overflow-auto rounded-lg border border-border bg-muted/40 py-2 text-xs leading-5">{lines.map((line, i) => <span key={i} ref={i === marked ? shown : undefined} className={`block px-3 ${i === marked ? 'bg-primary/20 font-bold' : ''}`}>{line || ' '}</span>)}</pre>
       {question ? (
-        <fieldset disabled={busy} className="space-y-2">
-          <legend className="text-base font-semibold">{staff && 'Ask your class. '}What does this line do? <span className="font-normal text-muted-foreground">{at + 1} of {build.questions.length}</span></legend>
-          <code className="block overflow-x-auto rounded-lg bg-primary/10 px-3 py-2 text-sm font-bold">{question.line}</code>
-          <div className="grid gap-2">{question.options.map((option, i) => <button key={option} type="button" onClick={() => void pick(i)} className={`${CHOICE} ${wrong === i ? 'border-destructive' : 'border-border hover:border-primary'}`}>{option}</button>)}</div>
-          {wrong != null && <p role="alert" className="text-sm font-semibold">Not that one. Read the line again.</p>}
-        </fieldset>
+        <LineQuestion question={question} at={at} of={build.questions.length} staff={staff} busy={busy} wrong={wrong} onPick={(option) => void pick(option)} />
       ) : (
         <form onSubmit={(event) => void finish(event)} className="space-y-4">
           <p className="text-base font-semibold">{staff ? 'Your class can read it. Now look for a mistake together.' : 'Well read! Now check it.'}</p>

@@ -1594,6 +1594,72 @@ export type Database = {
           },
         ]
       }
+      ai_builds: {
+        Row: {
+          ask: string
+          checked: string | null
+          code: string
+          created_at: string
+          id: string
+          language: string
+          understood_at: string | null
+          user_id: string
+          words: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ask: string
+          checked?: string | null
+          code: string
+          created_at?: string
+          id?: string
+          language: string
+          understood_at?: string | null
+          user_id: string
+          words?: string | null
+        }
+        Update: {
+          ask?: string
+          checked?: string | null
+          code?: string
+          created_at?: string
+          id?: string
+          language?: string
+          understood_at?: string | null
+          user_id?: string
+          words?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_builds_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "ai_builds_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_builds_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_builds_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       announcement_reads: {
         Row: {
           announcement_id: string
@@ -7754,6 +7820,33 @@ export type Database = {
         }
         Relationships: []
       }
+      email_copies: {
+        Row: {
+          created_at: string
+          delivery_id: string
+          html: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          delivery_id: string
+          html: string
+        }
+        Update: {
+          created_at?: string
+          delivery_id?: string
+          html?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_copies_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: true
+            referencedRelation: "communication_delivery_log"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       email_events: {
         Row: {
           email: string | null
@@ -10021,6 +10114,111 @@ export type Database = {
           },
         ]
       }
+      google_contact_links: {
+        Row: {
+          busy_until: string | null
+          checked_at: string | null
+          connected_at: string
+          email: string | null
+          labels: Json
+          last_result: Json | null
+          locked_key: string
+          owner_id: string
+          problem: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          busy_until?: string | null
+          checked_at?: string | null
+          connected_at?: string
+          email?: string | null
+          labels?: Json
+          last_result?: Json | null
+          locked_key: string
+          owner_id: string
+          problem?: string | null
+        }
+        Update: {
+          busy_until?: string | null
+          checked_at?: string | null
+          connected_at?: string
+          email?: string | null
+          labels?: Json
+          last_result?: Json | null
+          locked_key?: string
+          owner_id?: string
+          problem?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_contact_links_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: true
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "google_contact_links_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: true
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "google_contact_links_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: true
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "google_contact_links_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: true
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      google_contact_people: {
+        Row: {
+          labelled: boolean
+          made_at: string
+          name: string
+          owner_id: string
+          phone: string
+          resource_name: string
+          schools: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          labelled?: boolean
+          made_at?: string
+          name: string
+          owner_id: string
+          phone: string
+          resource_name: string
+          schools?: string[]
+        }
+        Update: {
+          labelled?: boolean
+          made_at?: string
+          name?: string
+          owner_id?: string
+          phone?: string
+          resource_name?: string
+          schools?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_contact_people_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "google_contact_links"
+            referencedColumns: ["owner_id"]
+          },
+        ]
+      }
       grade_reports: {
         Row: {
           average_score: number | null
@@ -10676,6 +10874,184 @@ export type Database = {
           },
         ]
       }
+      join_answers: {
+        Row: {
+          child_name: string
+          code: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          email: string | null
+          id: string
+          learner_id: string | null
+          parent_name: string
+          phone: string
+          status: string
+          tapped_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          child_name: string
+          code: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          email?: string | null
+          id?: string
+          learner_id?: string | null
+          parent_name: string
+          phone: string
+          status?: string
+          tapped_at?: string | null
+        }
+        Update: {
+          child_name?: string
+          code?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          email?: string | null
+          id?: string
+          learner_id?: string | null
+          parent_name?: string
+          phone?: string
+          status?: string
+          tapped_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "join_answers_code_fkey"
+            columns: ["code"]
+            isOneToOne: false
+            referencedRelation: "join_links"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "join_answers_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "join_answers_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_answers_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_answers_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "join_answers_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "join_answers_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_answers_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_answers_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      join_links: {
+        Row: {
+          class_id: string | null
+          code: string
+          created_at: string
+          created_by: string | null
+          school_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          class_id?: string | null
+          code: string
+          created_at?: string
+          created_by?: string | null
+          school_id?: string | null
+        }
+        Update: {
+          class_id?: string | null
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          school_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "join_links_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: true
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_links_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "join_links_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_links_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "join_links_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "join_links_school_id_fkey"
+            columns: ["school_id"]
+            isOneToOne: true
+            referencedRelation: "schools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lab_projects: {
         Row: {
           assignment_id: string | null
@@ -10832,6 +11208,137 @@ export type Database = {
           {
             foreignKeyName: "leaderboards_portal_user_id_fkey"
             columns: ["portal_user_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      learner_change_requests: {
+        Row: {
+          asked_by: string | null
+          asked_by_name: string | null
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          field: string
+          id: string
+          learner_id: string
+          new_value: string
+          old_value: string | null
+          source: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          asked_by?: string | null
+          asked_by_name?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          field: string
+          id?: string
+          learner_id: string
+          new_value: string
+          old_value?: string | null
+          source: string
+          status?: string
+        }
+        Update: {
+          asked_by?: string | null
+          asked_by_name?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          field?: string
+          id?: string
+          learner_id?: string
+          new_value?: string
+          old_value?: string | null
+          source?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "learner_change_requests_asked_by_fkey"
+            columns: ["asked_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_asked_by_fkey"
+            columns: ["asked_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_asked_by_fkey"
+            columns: ["asked_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_asked_by_fkey"
+            columns: ["asked_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_learner_id_fkey"
+            columns: ["learner_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "learner_change_requests_learner_id_fkey"
+            columns: ["learner_id"]
             isOneToOne: false
             referencedRelation: "student_performance_summary"
             referencedColumns: ["student_id"]
@@ -13155,6 +13662,54 @@ export type Database = {
           },
         ]
       }
+      numbers_not_on_whatsapp: {
+        Row: {
+          phone: string
+          said_at: string
+          said_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          phone: string
+          said_at?: string
+          said_by?: string | null
+        }
+        Update: {
+          phone?: string
+          said_at?: string
+          said_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "numbers_not_on_whatsapp_said_by_fkey"
+            columns: ["said_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "numbers_not_on_whatsapp_said_by_fkey"
+            columns: ["said_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "numbers_not_on_whatsapp_said_by_fkey"
+            columns: ["said_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "numbers_not_on_whatsapp_said_by_fkey"
+            columns: ["said_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       operations_duty_rota: {
         Row: {
           created_at: string
@@ -14541,6 +15096,60 @@ export type Database = {
           },
         ]
       }
+      phone_contact_saves: {
+        Row: {
+          class_ids: string[]
+          name: string
+          owner_id: string
+          phone: string
+          saved_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          class_ids?: string[]
+          name: string
+          owner_id: string
+          phone: string
+          saved_at?: string
+        }
+        Update: {
+          class_ids?: string[]
+          name?: string
+          owner_id?: string
+          phone?: string
+          saved_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "phone_contact_saves_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "phone_contact_saves_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "phone_contact_saves_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "phone_contact_saves_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       platform_syllabus_week_template: {
         Row: {
           catalog_version: string
@@ -14969,6 +15578,88 @@ export type Database = {
           },
         ]
       }
+      portfolio_shares: {
+        Row: {
+          agreed_at: string
+          agreed_by: string
+          expires_at: string
+          student_id: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          agreed_at?: string
+          agreed_by: string
+          expires_at: string
+          student_id: string
+          token?: string
+        }
+        Update: {
+          agreed_at?: string
+          agreed_by?: string
+          expires_at?: string
+          student_id?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "portfolio_shares_agreed_by_fkey"
+            columns: ["agreed_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_agreed_by_fkey"
+            columns: ["agreed_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_agreed_by_fkey"
+            columns: ["agreed_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_agreed_by_fkey"
+            columns: ["agreed_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: true
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: true
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: true
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portfolio_shares_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: true
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       practice_results: {
         Row: {
           created_at: string
@@ -14983,6 +15674,7 @@ export type Database = {
           updated_at: string
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -15014,7 +15706,35 @@ export type Database = {
             foreignKeyName: "practice_results_lesson_plan_id_fkey"
             columns: ["lesson_plan_id"]
             isOneToOne: false
+            referencedRelation: "academic_lesson_plan_source_issues"
+            referencedColumns: ["lesson_plan_id"]
+          },
+          {
+            foreignKeyName: "practice_results_lesson_plan_id_fkey"
+            columns: ["lesson_plan_id"]
+            isOneToOne: false
+            referencedRelation: "class_term_teaching_progress"
+            referencedColumns: ["lesson_plan_id"]
+          },
+          {
+            foreignKeyName: "practice_results_lesson_plan_id_fkey"
+            columns: ["lesson_plan_id"]
+            isOneToOne: false
             referencedRelation: "lesson_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_results_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "practice_results_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
             referencedColumns: ["id"]
           },
           {
@@ -15025,11 +15745,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "practice_results_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "practice_results_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "practice_results_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "practice_results_student_id_fkey"
             columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "portal_users"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_results_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
           },
         ]
       }
@@ -15568,6 +16316,13 @@ export type Database = {
             columns: ["school_id"]
             isOneToOne: false
             referencedRelation: "schools"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_groups_term_id_fkey"
+            columns: ["term_id"]
+            isOneToOne: false
+            referencedRelation: "academic_terms"
             referencedColumns: ["id"]
           },
         ]
@@ -17033,6 +17788,7 @@ export type Database = {
           rillcod_quota_percent: number | null
           school_type: string | null
           sessions_per_week: number
+          short_code: string | null
           state: string | null
           status: string | null
           student_count: number | null
@@ -17063,6 +17819,7 @@ export type Database = {
           rillcod_quota_percent?: number | null
           school_type?: string | null
           sessions_per_week?: number
+          short_code?: string | null
           state?: string | null
           status?: string | null
           student_count?: number | null
@@ -17092,6 +17849,7 @@ export type Database = {
           rillcod_quota_percent?: number | null
           school_type?: string | null
           sessions_per_week?: number
+          short_code?: string | null
           state?: string | null
           status?: string | null
           student_count?: number | null
@@ -17474,6 +18232,63 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "programs"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      staff_messages: {
+        Row: {
+          body: string
+          created_at: string
+          for_all: boolean
+          id: string
+          owner_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          for_all?: boolean
+          id?: string
+          owner_id: string
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          for_all?: boolean
+          id?: string
+          owner_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_messages_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "staff_messages_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "staff_messages_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "staff_messages_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
           },
         ]
       }
@@ -18046,7 +18861,7 @@ export type Database = {
           calculation_mode: string
           calculation_snapshot: Json
           certificate_text: string | null
-          class_id: string | null
+          class_id: string
           course_completed: string | null
           course_duration: string | null
           course_id: string | null
@@ -18114,7 +18929,7 @@ export type Database = {
           calculation_mode?: string
           calculation_snapshot?: Json
           certificate_text?: string | null
-          class_id?: string | null
+          class_id: string
           course_completed?: string | null
           course_duration?: string | null
           course_id?: string | null
@@ -18181,7 +18996,7 @@ export type Database = {
           calculation_mode?: string
           calculation_snapshot?: Json
           certificate_text?: string | null
-          class_id?: string | null
+          class_id?: string
           course_completed?: string | null
           course_duration?: string | null
           course_id?: string | null
@@ -20795,6 +21610,57 @@ export type Database = {
           },
         ]
       }
+      whatsapp_group_people: {
+        Row: {
+          phone: string
+          place_id: string
+          put_at: string
+          put_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          phone: string
+          place_id: string
+          put_at?: string
+          put_by?: string | null
+        }
+        Update: {
+          phone?: string
+          place_id?: string
+          put_at?: string
+          put_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_group_people_put_by_fkey"
+            columns: ["put_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "whatsapp_group_people_put_by_fkey"
+            columns: ["put_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_group_people_put_by_fkey"
+            columns: ["put_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_group_people_put_by_fkey"
+            columns: ["put_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       whatsapp_groups: {
         Row: {
           class_id: string | null
@@ -21381,8 +22247,8 @@ export type Database = {
       }
     }
     Functions: {
-      academic_term_id_for_ts: { Args: { p_ts: string }; Returns: string }
       academic_term_finished: { Args: { p_term_id: string }; Returns: boolean }
+      academic_term_id_for_ts: { Args: { p_ts: string }; Returns: string }
       active_class_student_count: {
         Args: { p_class_id: string }
         Returns: number
@@ -21493,10 +22359,29 @@ export type Database = {
         Args: { p_class_term_id: string; p_term_id: string }
         Returns: boolean
       }
+      class_in_term: {
+        Args: { p_student: string; p_term: string }
+        Returns: string
+      }
+      class_plans_for_learner: {
+        Args: { p_class: string }
+        Returns: {
+          class_id: string
+          course_id: string
+          courses: Json
+          curriculum_release_id: string
+          id: string
+          offering_period_id: string
+          status: string
+          term_id: string
+          term_start: string
+        }[]
+      }
       class_qa_path_offset: {
         Args: { p_class_id: string; p_school_id: string }
         Returns: number
       }
+      close_school: { Args: { p_school: string }; Returns: Json }
       consume_communication_rate_limit: {
         Args: {
           p_day_bucket: string
@@ -21507,6 +22392,17 @@ export type Database = {
           daily_count: number
           last_message_at: string
         }[]
+      }
+      correct_term_register: {
+        Args: {
+          p_action: string
+          p_actor_id: string
+          p_class_id: string
+          p_move_from?: string[]
+          p_student_ids: string[]
+          p_term_id: string
+        }
+        Returns: number
       }
       create_billing_cycle_with_invoice: {
         Args: {
@@ -21614,17 +22510,6 @@ export type Database = {
       curriculum_release_quality_report: {
         Args: { p_content: Json }
         Returns: Json
-      }
-      correct_term_register: {
-        Args: {
-          p_action: string
-          p_actor_id: string
-          p_class_id: string
-          p_move_from?: string[]
-          p_student_ids: string[]
-          p_term_id: string
-        }
-        Returns: number
       }
       decide_student_transfer_request: {
         Args: {
@@ -21750,6 +22635,14 @@ export type Database = {
           name_key: string
         }[]
       }
+      finish_special_programme: {
+        Args: { p_actor: string; p_check?: boolean; p_page: string }
+        Returns: Json
+      }
+      freshen_accountability_cache: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       get_academic_coverage: { Args: Record<PropertyKey, never>; Returns: Json }
       get_admin_session_graded_counts: {
         Args: { term_uuid?: string }
@@ -21872,7 +22765,6 @@ export type Database = {
       }
       hard_delete_portal_user: { Args: { p_id: string }; Returns: Json }
       hard_delete_school: { Args: { p_school: string }; Returns: Json }
-      wipe_school: { Args: { p_copy?: boolean; p_really?: boolean; p_school: string }; Returns: Json }
       hold_prepared_week_atomic: {
         Args: {
           p_held_at?: string
@@ -21907,6 +22799,23 @@ export type Database = {
         }
         Returns: Json
       }
+      keep_parent_in_contacts: {
+        Args: {
+          p_child: string
+          p_class: string
+          p_email: string
+          p_learner: string
+          p_name: string
+          p_phone: string
+          p_school: string
+        }
+        Returns: string
+      }
+      learner_class_ids: { Args: { p_learner: string }; Returns: string[] }
+      learner_is_here: {
+        Args: { p_learner: string; p_when?: string }
+        Returns: boolean
+      }
       live_academic_session_label: {
         Args: { p_now?: string }
         Returns: {
@@ -21932,6 +22841,11 @@ export type Database = {
         Args: { increment_keys?: string[]; patch?: Json; stamp_login?: boolean }
         Returns: Json
       }
+      move_results_to_term: {
+        Args: { p_ids: string[]; p_term: string }
+        Returns: Json
+      }
+      my_class_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       normalize_contact_book_phone: { Args: { raw: string }; Returns: string }
       process_payment_atomic: {
         Args: { p_amount: number; p_invoice_id: string; p_reference: string }
@@ -22111,6 +23025,11 @@ export type Database = {
         }
         Returns: Json
       }
+      reopen_school: { Args: { p_school: string }; Returns: undefined }
+      reopen_special_programme: {
+        Args: { p_actor: string; p_page: string }
+        Returns: Json
+      }
       replace_live_partnership_documents: {
         Args: { p_keep_id: string; p_kind: string; p_school_id: string }
         Returns: number
@@ -22122,6 +23041,10 @@ export type Database = {
       resolve_academic_term: {
         Args: { p_term: string; p_year: string }
         Returns: string
+      }
+      result_means_here: {
+        Args: { p_learner: string; p_term: string; p_when: string }
+        Returns: boolean
       }
       rewrite_curriculum_project_shape: {
         Args: {
@@ -22231,6 +23154,10 @@ export type Database = {
       valid_academic_assessment_components: {
         Args: { p_components: Json }
         Returns: boolean
+      }
+      wipe_school: {
+        Args: { p_copy?: boolean; p_really?: boolean; p_school: string }
+        Returns: Json
       }
       withdraw_receipt_atomic: {
         Args: { p_actor_id: string; p_reason: string; p_receipt_id: string }

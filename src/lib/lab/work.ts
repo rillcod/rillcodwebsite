@@ -66,6 +66,6 @@ export function codeIn(lesson: { content_layout?: unknown; lesson_notes?: string
 }
 
 /** How coding work is handed in. The hand-in page reads the same shape back. */
-export const handInText = (code: string, output: string) => `\`\`\`\n${code.trim()}\n\`\`\`\n\n${output.trim() ? `Output:\n${output.trim()}\n\n` : ''}`;
+export const handInText = (code: string, output: string, understood = '') => `\`\`\`\n${code.trim()}\n\`\`\`\n\n${output.trim() ? `Output:\n${output.trim()}\n\n` : ''}${understood}`;
 /** The code inside handed-in work. Older work named the language after the marks. */
 export const codeHandedIn = (text: string | null | undefined): string | null => /```[a-z]*\n([\s\S]*?)\n```/.exec(String(text ?? ''))?.[1] ?? null;

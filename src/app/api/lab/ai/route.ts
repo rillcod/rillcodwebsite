@@ -3,6 +3,8 @@ import { isId } from '@/lib/academic/own-plan';
 import { CF_CODE_MODELS, cloudflareGenerateText, cloudflareIsSafe } from '@/lib/ai/cloudflare-ai';
 import { parseGrade } from '@/lib/classes/naming';
 import { ALL_ASKS_A_DAY, ASKS_A_DAY, CHANGE_LIMIT, codeIn, isBuildLanguage, markAnswers, privateWords, promptFor, questionsFor, sameCode, unsafeCode, type BuildLanguage } from '@/lib/lab/build-with-ai';
+import { checkExamMaterialLock } from '@/lib/cbt/exam-material-lock';
+import { ALL_HINTS_A_DAY, goodHint, HINTS_A_DAY, hintPrompt, plainHint } from '@/lib/lab/hints';
 import { classLevel, playLevel } from '@/lib/practice/steps';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -78,7 +80,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** POST { step: 'ask', language, make, who, must, change?, code? } or { step: 'read', id, answers, words, checked } */
+/** POST { step: 'ask', language, make, who, must, change?, code? } or { step: 'read', id, answers, words, checked } or { step: 'hint', language, code, output?, about?, stuck? } */
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -87,6 +89,7 @@ export async function POST(req: NextRequest) {
     if (!me) return reply({ error: 'Please sign in.' }, 401);
     if (body.step === 'read') return await read(db, me, body);
     if (body.step === 'ask') return await ask(db, me, body);
+    if (body.step === 'hint') return await hint(db, me, body);
     return reply({ error: 'Choose what to do first.' }, 400);
   } catch (error) {
     console.error('[build with ai]', error);
@@ -110,6 +113,43 @@ async function read(db: any, me: Me, body: any) {
   const { error: saveError } = await db.from('ai_builds').update({ words, checked, understood_at: build.understood_at ?? new Date().toISOString() }).eq('id', build.id);
   if (saveError) throw saveError;
   return reply({ data: { marks, code: build.code } });
+}
+
+/** One small hint about the learner's own code. When AI is resting they still get a plain one. */
+async function hint(db: any, me: Me, body: any) {
+  const language = body.language;
+  if (!isBuildLanguage(language)) return reply({ error: 'Hints are for Python, JavaScript, web pages and robots.' }, 400);
+  const code = typeof body.code === 'string' ? body.code.trim().slice(0, 6000) : '';
+  if (!code) return reply({ error: 'Write a little code first.' }, 400);
+  if (!me.staff) {
+    const lock = await checkExamMaterialLock(db, { userRole: 'student' });
+    if (lock.locked) return reply({ error: 'Hints are off while an exam is open.' }, 423);
+  }
+  const output = typeof body.output === 'string' ? body.output.trim().slice(-600) : '';
+  const about = text(body.about, 500), stuck = text(body.stuck, 200);
+  const problem = privateWords(`${stuck}\n${code}\n${output}`);
+  if (problem) return reply({ error: problem }, 400);
+
+  const day = today().slice(0, 10);
+  // Counted here, so each learner and the whole academy stay inside the free amount.
+  try {
+    await checkCustomRateLimit({ key: `lab-hint:${me.id}:${day}`, max: me.staff ? 20 : HINTS_A_DAY, window: 86_400 });
+  } catch {
+    return reply({ data: { hint: plainHint(output, code), left: 0 } });
+  }
+  const open = await checkCustomRateLimit({ key: `lab-hint-all:${day}`, max: ALL_HINTS_A_DAY, window: 86_400 }).then(() => true, () => false);
+  if (open) {
+    const { system, user } = hintPrompt(language, { code, output, about, stuck });
+    for (const model of CF_CODE_MODELS) {
+      const answer = await cloudflareGenerateText(system, user, { models: [model], maxTokens: 400, temperature: 0.2, signal: AbortSignal.timeout(20_000) });
+      const words = answer ? goodHint(answer.text) : '';
+      if (!words) continue;
+      const safe = await cloudflareIsSafe([stuck || about || 'Help me with my code', code.slice(0, 1500)].join('\n'), words);
+      if (safe === true) return reply({ data: { hint: words, left: null } });
+      break;
+    }
+  }
+  return reply({ data: { hint: plainHint(output, code), left: null } });
 }
 
 async function ask(db: any, me: Me, body: any) {
