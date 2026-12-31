@@ -8,13 +8,10 @@ import { checkCustomRateLimit } from '@/proxies/rateLimit.proxy';
 import { RateLimitError } from '@/lib/errors';
 import { createPendingPayment, removePendingPayment } from '@/lib/payments/pending-transaction';
 import { cleanGrade, parseBandLabel } from '@/lib/classes/naming';
-import { PARTNER_SCHOOL_TERM_FEE } from '@/lib/registration/programme-map';
 import { isSpecialEnrollment, SPECIAL_LEGACY_PUBLIC_PATH, STUDENT_REGISTRATION_PATH } from '@/lib/registration/enrollment-types';
 import { resolveOnlineSchool } from '@/lib/schools/resolve-online-school';
-import {
-  NON_SCHOOL_SCHEDULE_FEES,
-  ONLINE_LIVE_FEE,
-} from '@/lib/registration/schedules';
+import { termOffers, type TermOffers } from '@/lib/registration/schedules';
+import { loadRules } from '@/lib/config/platform-rules';
 import { parseBankTransferReference } from '@/lib/summer-school/receipt-upload';
 import { notifySpecialProgramAdminOps } from '@/lib/summer-school/admin-ops-notify';
 import { supersedePendingAttempts } from '@/lib/finance/supersede-pending';
@@ -42,54 +39,22 @@ function registrationSaveError(message: string | undefined, fallback: string): s
     return message || fallback;
 }
 
-// Partner school: Young Innovators / Teen Developers — flat subsidised term fee
-const SCHOOL_SCHEDULE_FEES: Record<string, number> = {
-    'Weekday Afternoons': PARTNER_SCHOOL_TERM_FEE,
-    'Weekend In-Person':  PARTNER_SCHOOL_TERM_FEE,
-    'Termly Programme':   PARTNER_SCHOOL_TERM_FEE,
-    'Holiday Programme':  PARTNER_SCHOOL_TERM_FEE,
-};
-
-// Online retail schedules (in-person centre seats are Summer /special only)
-const NON_SCHOOL_FEES: Record<string, number> = { ...NON_SCHOOL_SCHEDULE_FEES };
-
-const TYPE_FEES: Record<string, number> = {
-    school:    PARTNER_SCHOOL_TERM_FEE,
-    online:    ONLINE_LIVE_FEE,
-};
-
 const PARENT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
-function getFee(enrollment_type: string, preferred_schedule: string, _course_interest?: string): number {
-    if (enrollment_type === 'school') {
-        if (preferred_schedule && SCHOOL_SCHEDULE_FEES[preferred_schedule] != null) {
-            return SCHOOL_SCHEDULE_FEES[preferred_schedule];
-        }
-        return TYPE_FEES.school;
-    }
-    if (preferred_schedule && NON_SCHOOL_FEES[preferred_schedule] != null) {
-        return NON_SCHOOL_FEES[preferred_schedule];
-    }
-    if (enrollment_type === 'online') {
-        return TYPE_FEES.online;
-    }
-    return TYPE_FEES[enrollment_type] ?? 30000;
-}
-
-/** Primary: programs.price via program_id. Fallback: hardcoded fee tables. */
+/** Primary: programs.price via program_id. Otherwise the fee set under Settings. */
 async function resolveRegistrationPrice(
     supabase: any,
+    offers: TermOffers,
     program_id: string | undefined,
     enrollment_type: string,
     preferred_schedule: string,
-    course_interest?: string,
 ): Promise<{ amount: number; programName: string | null; resolvedProgramId: string | null }> {
     // Partner-school registrations are a flat, subsidised per-term fee — NEVER the
     // full programme catalogue price (₦45k–₦180k). Short-circuit so an attached
     // program_id can't override the agreed in-school rate.
     if (enrollment_type === 'school') {
         return {
-            amount: getFee(enrollment_type, preferred_schedule, course_interest),
+            amount: offers.fees[preferred_schedule] ?? 0,
             programName: null,
             resolvedProgramId: null,
         };
@@ -116,11 +81,9 @@ async function resolveRegistrationPrice(
         if (fromId) return fromId;
     }
 
-    // Schedule tables are the source of truth for the public registration form.
-    // Do NOT let a silent app_settings default override the fee the parent saw.
 
     return {
-        amount: getFee(enrollment_type, preferred_schedule, course_interest),
+        amount: offers.fees[preferred_schedule] ?? 0,
         programName: null,
         resolvedProgramId: program_id || null,
     };
@@ -156,6 +119,7 @@ export async function POST(req: Request) {
             payment_reference,
             transfer_amount,
             terms_agreement,
+            shown_total, // the fee the family saw on the form
         } = body;
 
         const paymentMethod = String(payment_method || 'paystack').trim().toLowerCase();
@@ -180,9 +144,10 @@ export async function POST(req: Request) {
                 { status: 400 },
             );
         }
-        if (!enrollment_type || !TYPE_FEES[enrollment_type]) {
+        if (enrollment_type !== 'school' && enrollment_type !== 'online') {
             return NextResponse.json({ error: 'Invalid enrollment type' }, { status: 400 });
         }
+        const offers = termOffers(await loadRules(createSupabaseAdmin(env.NEXT_PUBLIC_SUPABASE_URL!, env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } }), 'lms.ops.registration'));
         const intakeValidationError = validateTermRegistrationIntake({
             enrollmentType: enrollment_type,
             fullName: full_name,
@@ -206,19 +171,19 @@ export async function POST(req: Request) {
             }
         }
         if (!parent_email) {
-            return NextResponse.json({ error: 'Parent email is required to process payment' }, { status: 400 });
+            return NextResponse.json({ error: 'Type an email address. The receipt and login details are sent there.' }, { status: 400 });
         }
         if (!PARENT_EMAIL_RE.test(String(parent_email).trim())) {
             return NextResponse.json({ error: 'Invalid parent email address' }, { status: 400 });
         }
 
-        // Req 7.2 — 3 req / 5 min per email
+        // Enough for a family with several children, or a parent putting right a mistake.
         try {
-            await checkCustomRateLimit({ key: String(parent_email).trim().toLowerCase(), max: 3, window: 300 });
+            await checkCustomRateLimit({ key: String(parent_email).trim().toLowerCase(), max: 10, window: 300 });
         } catch (err) {
             if (err instanceof RateLimitError) {
                 return NextResponse.json(
-                    { error: 'Too many requests. Please wait before trying again.', retryAfter: (err as any).retryAfter ?? 300 },
+                    { error: 'That was many tries in a short time. Please wait five minutes, then try again.', retryAfter: (err as any).retryAfter ?? 300 },
                     { status: 429 },
                 );
             }
@@ -363,11 +328,15 @@ export async function POST(req: Request) {
 
         const { amount, programName, resolvedProgramId } = await resolveRegistrationPrice(
             supabase,
+            offers,
             program_id,
             enrollment_type,
             preferred_schedule,
-            course_interest,
         );
+        // Nobody is charged a fee they did not see: the office may have changed it while the form was open.
+        if (Number(shown_total) > 0 && Number(shown_total) !== amount) {
+            return NextResponse.json({ code: 'FEE_CHANGED', error: `The fee is now ₦${amount.toLocaleString('en-NG')}. Please look at the payment part again, then send.` }, { status: 409 });
+        }
 
         if (payment_plan === 'instalment') {
             let instalmentsEnabled: boolean | null | undefined;
@@ -390,13 +359,14 @@ export async function POST(req: Request) {
             }
         }
 
-        // Instalment = pay 50% deposit now; the remaining balance is tracked on the
+        // Instalment = pay the first part now; the remaining balance is tracked on the
         // transaction so it can be collected later. Full plan charges the whole fee.
         const chargeResult = resolveTermRegistrationCharge({
             paymentMethod,
             paymentPlan: normalizedPaymentPlan,
             totalTuition: amount,
             transferAmount: transfer_amount,
+            partPercent: offers.partPercent,
         });
         if (!chargeResult.ok) {
             return NextResponse.json({ error: chargeResult.error }, { status: 400 });

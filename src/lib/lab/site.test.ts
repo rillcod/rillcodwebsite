@@ -31,9 +31,9 @@ describe('a learner’s website', () => {
   });
   it('keeps the page as written and adds a helper that is valid code', () => {
     const page = pageToShow('<h1>Hi</h1>');
-    expect(page.startsWith('<h1>Hi</h1>')).toBe(true);
-    const code = page.match(/<script>([\s\S]*)<\/script>/)![1];
-    expect(code).not.toContain('</script');
-    expect(() => new Function(code)).not.toThrow();
+    expect(page).toContain('<h1>Hi</h1>');
+    const codes = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((one) => one[1]);
+    expect(codes).toHaveLength(2);
+    for (const code of codes) expect(() => new Function(code)).not.toThrow();
   });
 });

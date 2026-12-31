@@ -11,6 +11,9 @@ import {
   fetchActiveSchoolNames,
 } from "@/lib/form-helpers";
 import { tuitionLabels, getSummerTotalTuition, getSummerDepositAmount } from "@/lib/summer-school/pricing";
+import { isAdultOrIndividualGrade } from "@/lib/registration/programme-map";
+import { validateEmail } from "@/lib/validation";
+import { useKeptForm } from "@/hooks/useKeptForm";
 import { isAllowedReceiptFile, receiptAcceptAttribute } from "@/lib/summer-school/receipt-upload";
 import { resolveBankTransferSettlement } from "@/lib/summer-school/bank-transfer-amount";
 import { getSpecialTotalTuition, getSpecialDepositAmount, specialTuitionLabels } from "@/lib/special-programs/types";
@@ -115,7 +118,6 @@ export function useSummerSchoolRegistration({
   const [focusedSchoolIdx, setFocusedSchoolIdx] = useState<number | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [submitLocked, setSubmitLocked] = useState(false);
-  const [restored, setRestored] = useState(false);
   const [whatsappGroupLink, setWhatsappGroupLink] = useState<string | null>(null);
 
   const tuition = pricingPage
@@ -149,26 +151,37 @@ export function useSummerSchoolRegistration({
   const bankTransferAmountOk =
     form.paymentMethod !== "bank_transfer" || bankTransferSettlement?.ok === true;
 
-  const canSubmit =
-    form.studentName.trim() &&
-    form.parentName.trim() &&
-    form.phone.trim() &&
-    isValidWhatsApp(form.phone) &&
-    (!form.studentPhone.trim() || isValidWhatsApp(form.studentPhone)) &&
-    form.email.trim() &&
-    form.currentClass &&
-    form.age &&
-    parseInt(form.age, 10) >= ageMin &&
-    parseInt(form.age, 10) <= ageMax &&
-    form.gender &&
-    form.preferredMode &&
-    form.parentConsent === true &&
-    !uploadingReceipt &&
-    bankTransferAmountOk &&
-    (isNativeApp || form.paymentMethod !== "bank_transfer" || form.paymentReference.trim());
+  // A grown-up registers for themselves, so their own name is the contact name.
+  const isAdult = isAdultOrIndividualGrade(form.currentClass);
+  const contactName = (isAdult ? form.studentName : form.parentName).trim();
+
+  /** What still needs an answer, each beside its own box. */
+  const problems = useMemo(() => {
+    const p: Partial<Record<keyof SummerFormState, string>> = {};
+    const age = parseInt(form.age, 10);
+    if (!form.studentName.trim()) p.studentName = "Type the learner's full name.";
+    if (!form.currentClass) p.currentClass = "Choose the class.";
+    if (!form.age) p.age = "Type the learner's age.";
+    else if (!(age >= ageMin && age <= ageMax)) p.age = `This programme is for ages ${ageMin} to ${ageMax}.`;
+    if (!form.gender) p.gender = "Choose one.";
+    if (!isAdult && !form.parentName.trim()) p.parentName = "Type the parent's or guardian's name.";
+    if (!form.phone.trim()) p.phone = "Type a phone number.";
+    else if (!isValidWhatsApp(formatWhatsApp(form.phone))) p.phone = "Check this number. A Nigerian number has 11 digits, such as 08012345678.";
+    if (form.studentPhone.trim() && !isValidWhatsApp(formatWhatsApp(form.studentPhone))) p.studentPhone = "Check this number, or leave it empty.";
+    if (!form.email.trim()) p.email = "Type an email. The login details are sent there.";
+    else if (!validateEmail(form.email)) p.email = "This email does not look complete.";
+    if (!form.preferredMode) p.preferredMode = "Choose how the learner will attend.";
+    if (!form.parentConsent) p.parentConsent = "Please tick this to go on.";
+    if (!isNativeApp && form.paymentMethod === "bank_transfer") {
+      if (!bankTransferAmountOk) p.transferAmount = "Type the amount you sent.";
+      if (!form.paymentReference.trim()) p.paymentReference = "Add your receipt, or type the transfer reference.";
+    }
+    return p;
+  }, [form, isAdult, ageMin, ageMax, isNativeApp, bankTransferAmountOk]);
+  const canSubmit = Object.keys(problems).length === 0 && !uploadingReceipt;
 
   const getCapturePayload = useCallback(() => ({
-    parentName: form.parentName,
+    parentName: contactName,
     email: form.email,
     phone: form.phone,
     studentName: form.studentName,
@@ -181,7 +194,7 @@ export function useSummerSchoolRegistration({
     studentPhone: form.studentPhone,
     paymentMethod: form.paymentMethod,
     paymentPlan: form.paymentPlan,
-  }), [form]);
+  }), [form, contactName]);
 
   const { scheduleCapture, captureOnBlur, captureSubmitted, capturePaymentStarted } = useContactCapture({
     formType: 'special_program',
@@ -190,26 +203,12 @@ export function useSummerSchoolRegistration({
     enabled: !isSuccess,
   });
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(lsKey);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        setForm((prev) => ({ ...prev, ...saved }));
-        setRestored(true);
-      }
-    } catch { /* ignore */ }
-  }, [lsKey]);
-
-  useEffect(() => {
-    if (isSuccess) return;
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(lsKey, JSON.stringify(form));
-      } catch { /* ignore */ }
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [form, isSuccess, lsKey]);
+  const { kept: restored, forget } = useKeptForm(lsKey, form, {
+    restore: (old) => setForm((prev) => ({ ...prev, ...old, parentConsent: false })),
+    typed: (f) => Boolean(f.studentName?.trim() || f.phone?.trim() || f.email?.trim()),
+    leaveOut: ["parentConsent"],
+    off: isSuccess,
+  });
 
   useEffect(() => {
     if (profile) {
@@ -250,11 +249,15 @@ export function useSummerSchoolRegistration({
         );
       });
     fetchActiveSchoolNames(supabase).then(setSchoolsList);
-    fetch("/api/summer-school/whatsapp-group")
+  }, []);
+
+  useEffect(() => {
+    if (!isSuccess || !specialProgramSlug) return;
+    fetch(`/api/summer-school/whatsapp-group?programme=${encodeURIComponent(specialProgramSlug)}`)
       .then((r) => r.json())
       .then((d) => { if (d.link) setWhatsappGroupLink(d.link); })
-      .catch(() => { /* fallback handled in UI */ });
-  }, []);
+      .catch(() => { /* The button is simply not shown. */ });
+  }, [isSuccess, specialProgramSlug]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target as HTMLInputElement;
@@ -284,9 +287,7 @@ export function useSummerSchoolRegistration({
     captureOnBlur();
   };
 
-  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleReceiptUpload = async (file: File) => {
     if (!file.type.startsWith("image/") && !isAllowedReceiptFile(file)) {
       toast.error("Please upload a receipt image (PNG, JPG, HEIC) or PDF.");
       return;
@@ -347,13 +348,29 @@ export function useSummerSchoolRegistration({
     setForm(EMPTY_SUMMER_FORM);
     setAttempted(false);
     setEmailHint(null);
-    setRestored(false);
   }, []);
 
   const clearDraft = useCallback(() => {
-    try { localStorage.removeItem(lsKey); } catch { /* ignore */ }
+    forget();
     resetForm();
-  }, [lsKey, resetForm]);
+  }, [forget, resetForm]);
+
+  /** A brother or sister next: the parent's details stay, only the child's are asked again. */
+  const nextLearner = useCallback(() => {
+    forget();
+    setForm((prev) => ({
+      ...EMPTY_SUMMER_FORM,
+      parentName: prev.parentName,
+      phone: prev.phone,
+      email: prev.email,
+      preferredMode: prev.preferredMode,
+      whatsappConsent: prev.whatsappConsent,
+    }));
+    setAttempted(false);
+    setEmailHint(null);
+    setSuccessInfo(null);
+    setIsSuccess(false);
+  }, [forget]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,7 +382,6 @@ export function useSummerSchoolRegistration({
     }
     if (!canSubmit) {
       setAttempted(true);
-      toast.error("Please fill in all required fields correctly.");
       return;
     }
     setLoading(true);
@@ -391,10 +407,10 @@ export function useSummerSchoolRegistration({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           student_name: form.studentName,
-          parent_name: form.parentName,
-          parent_phone: form.phone,
-          parent_email: form.email,
-          student_phone: form.studentPhone,
+          parent_name: contactName,
+          parent_phone: formatWhatsApp(form.phone),
+          parent_email: form.email.trim(),
+          student_phone: form.studentPhone.trim() ? formatWhatsApp(form.studentPhone) : "",
           school: form.school || undefined,
           current_class: form.currentClass || undefined,
           age: parseInt(form.age, 10),
@@ -421,8 +437,6 @@ export function useSummerSchoolRegistration({
         return;
       }
 
-      try { localStorage.removeItem(lsKey); } catch { /* ignore */ }
-
       const paymentEmailFailed = data.paymentEmailSent !== true;
       if (paymentEmailFailed && data.paymentEmailError) {
         console.warn("Registration payment email was not delivered", data.paymentEmailError);
@@ -445,11 +459,13 @@ export function useSummerSchoolRegistration({
       };
 
       if (data.paymentUrl && !isNativeApp) {
+        // What was typed stays on this device until the payment is confirmed, in case they come back.
         capturePaymentStarted();
-        toast.message("Redirecting to secure checkout…");
+        toast.message("Opening the payment page…");
         window.location.href = data.paymentUrl;
         return;
       }
+      forget();
 
       if (effectivePaymentMethod === "paystack" && !isNativeApp) {
         setSuccessInfo(savedRegistration);
@@ -521,20 +537,11 @@ export function useSummerSchoolRegistration({
     handleSubmit,
     resetForm,
     clearDraft,
+    nextLearner,
+    isAdult,
+    isNativeApp,
+    problems,
     receiptInputId,
     receiptAccept: receiptAcceptAttribute(),
-  };
-}
-
-export function summerFormStyles(variant: "page" | "popup") {
-  const compact = variant === "popup";
-  return {
-    inputCls: (err?: boolean) =>
-      compact
-        ? `w-full bg-card border ${err ? "border-rose-500 ring-1 ring-rose-500/30" : "border-border"} px-4 py-3 text-foreground text-sm font-medium focus:outline-none focus:border-primary transition-all placeholder:text-muted-foreground/40 rounded-xl`
-        : `w-full bg-card border ${err ? "border-rose-500 ring-1 ring-rose-500/30" : "border-border"} px-5 py-4 text-foreground text-sm font-medium focus:outline-none focus:border-primary transition-all placeholder:text-muted-foreground/40 rounded-xl`,
-    labelCls: (err?: boolean) =>
-      `block ${compact ? "text-[9px]" : "text-[10px]"} font-black ${err ? "text-rose-500" : "text-muted-foreground"} uppercase tracking-widest ${compact ? "mb-1.5" : "mb-2"}`,
-    errText: compact ? "text-rose-500 text-[9px] font-bold mt-1" : "text-rose-500 text-[10px] font-bold mt-1",
   };
 }

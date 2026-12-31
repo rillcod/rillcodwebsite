@@ -40,7 +40,7 @@ const BADGE: Record<CourseChoice['status'], string> = {
 
 function StatusBadge({ status }: { status: CourseChoice['status'] }) {
   return (
-    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${BADGE[status]}`}>
+    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${BADGE[status]}`}>
       {curriculumStatusLabel(status)}
     </span>
   );
@@ -126,7 +126,7 @@ export function SmartCourseSelect({
       <div>
         <label className={labelClass}>{label}</label>
         <div className="rounded-xl border border-dashed border-border px-4 py-3 text-xs text-muted-foreground">
-          Choose a programme first — the course is worked out from it.
+          Choose the programme first. The course follows from it.
         </div>
       </div>
     );
@@ -140,7 +140,7 @@ export function SmartCourseSelect({
       </div>
 
       {failed && (
-        <div className="mb-2 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-600 dark:text-amber-400">
+        <div className="mb-2 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
           <ExclamationTriangleIcon className="h-3.5 w-3.5 flex-shrink-0" />
           <span>{failed}</span>
         </div>
@@ -156,9 +156,9 @@ export function SmartCourseSelect({
                 <p className="text-sm font-bold text-foreground">{selected.title}</p>
                 <StatusBadge status={selected.status} />
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">{result?.reason}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{result?.reason}</p>
               {!selected.teachable && (
-                <p className="mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                <p className="mt-1.5 flex items-start gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
                   <ExclamationTriangleIcon className="mt-0.5 h-3 w-3 flex-shrink-0" />
                   <span>No published curriculum for this course yet — the content engine has nothing official to build lessons from.</span>
                 </p>
@@ -169,7 +169,7 @@ export function SmartCourseSelect({
                 type="button"
                 onClick={() => setBrowsing(true)}
                 disabled={disabled}
-                className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[10px] font-bold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
               >
                 <PencilSquareIcon className="h-3 w-3" /> Change
               </button>
@@ -182,7 +182,7 @@ export function SmartCourseSelect({
       {showList && (
         <div className="space-y-2">
           {result?.reason && !selected && (
-            <p className="text-[11px] text-muted-foreground">{result.reason}</p>
+            <p className="text-xs text-muted-foreground">{result.reason}</p>
           )}
           {options.map((option) => {
             const active = option.id === value;
@@ -207,12 +207,12 @@ export function SmartCourseSelect({
                       <span className="text-sm font-bold text-foreground">{option.title}</span>
                       <StatusBadge status={option.status} />
                       {option.id === result?.recommended?.id && (
-                        <span className="rounded-full border border-primary/25 bg-primary/15 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-primary">
+                        <span className="rounded-full border border-primary/25 bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
                           Suggested
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">{option.reasons.join(' · ')}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{option.reasons.join(' · ')}</p>
                   </div>
                 </div>
               </button>
@@ -222,7 +222,7 @@ export function SmartCourseSelect({
             <button
               type="button"
               onClick={() => setBrowsing(false)}
-              className="text-[11px] font-bold text-muted-foreground hover:text-foreground"
+              className="text-xs font-bold text-muted-foreground hover:text-foreground"
             >
               Done
             </button>
@@ -237,7 +237,7 @@ export function SmartCourseSelect({
       )}
 
       {result && result.withoutCurriculum.length > 0 && (browsing || !selected) && (
-        <p className="mt-2 text-[10px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {result.withoutCurriculum.length} course{result.withoutCurriculum.length === 1 ? ' in' : 's in'} this programme
           {result.withoutCurriculum.length === 1 ? ' has' : ' have'} no curriculum yet
           {' '}({result.withoutCurriculum.map((option) => option.title).join(', ')}).

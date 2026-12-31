@@ -83,7 +83,7 @@ describe('term-registration-intake', () => {
       ...validIntake,
       enrollmentType: 'online',
       preferredSchedule: 'Termly Programme',
-    })).toContain('available for this enrollment pathway');
+    })).toContain('no longer open');
   });
 
   it('rejects invalid phone numbers and future birth dates', () => {

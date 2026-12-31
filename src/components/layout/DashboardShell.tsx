@@ -8,6 +8,7 @@ import NewsletterPopup from '@/components/dashboard/NewsletterPopup';
 import StaffQRScanner from '@/components/qr/StaffQRScanner';
 import PartnerSchoolScopeBanner from '@/components/layout/PartnerSchoolScopeBanner';
 import PullToRefreshContainer from '@/components/mobile/PullToRefreshContainer';
+import PhoneSheets from '@/components/mobile/PhoneSheets';
 import DesktopTopNavbar from '@/components/layout/DesktopTopNavbar';
 
 // Pages where the QR scanner should NOT appear (overlaps fixed action bars).
@@ -102,6 +103,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <Suspense fallback={<DashboardLoadingScreen variant="skeleton" message="Loading page…" />}>
+      <PhoneSheets />
       <ShellInner>{children}</ShellInner>
     </Suspense>
   );

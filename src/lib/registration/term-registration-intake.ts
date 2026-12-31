@@ -1,7 +1,7 @@
 import { resolveBankTransferSettlement, resolveBalanceTransferSettlement } from '@/lib/summer-school/bank-transfer-amount';
 import { bankTransferProofMatches } from '@/lib/summer-school/registration-intake';
 import { TERM_REGISTRATION_BALANCE_PAYMENT_TYPE } from '@/lib/registration/enrollment-types';
-import { ONLINE_SCHEDULES, SCHOOL_SCHEDULES } from '@/lib/registration/schedules';
+import { USUAL_OFFERS, type TermOffers } from '@/lib/registration/schedules';
 
 export { TERM_REGISTRATION_BALANCE_PAYMENT_TYPE };
 
@@ -17,12 +17,15 @@ export function resolveTermRegistrationCharge(params: {
   paymentPlan: string;
   totalTuition: number;
   transferAmount?: unknown;
+  /** How much of the fee is paid first, from Settings. */
+  partPercent?: number;
 }): { ok: true; charge: TermRegistrationCharge } | { ok: false; error: string } {
   const totalTuition = Math.round(Number(params.totalTuition) || 0);
   if (totalTuition <= 0) {
     return { ok: false, error: 'Programme fee is not configured. Please contact support.' };
   }
 
+  const partPercent = params.partPercent ?? USUAL_OFFERS.partPercent;
   const isInstalment = params.paymentPlan === 'instalment' || params.paymentPlan === 'installment';
 
   if (params.paymentMethod === 'bank_transfer') {
@@ -30,7 +33,7 @@ export function resolveTermRegistrationCharge(params: {
       totalTuition,
       declaredAmount: params.transferAmount,
       selectedPlan: params.paymentPlan,
-      depositPercent: isInstalment ? 50 : 100,
+      depositPercent: isInstalment ? partPercent : 100,
     });
     if (!settlement.ok) return settlement;
     return {
@@ -44,7 +47,7 @@ export function resolveTermRegistrationCharge(params: {
     };
   }
 
-  const chargeAmount = isInstalment ? Math.round(totalTuition * 0.5) : totalTuition;
+  const chargeAmount = isInstalment ? Math.round((totalTuition * partPercent) / 100) : totalTuition;
   const balanceDue = isInstalment ? totalTuition - chargeAmount : 0;
   return {
     ok: true,
@@ -173,7 +176,7 @@ export type TermRegistrationValidationInput = {
 };
 
 /** Server-side mirror of the public form gates; browser validation is never authoritative. */
-export function validateTermRegistrationIntake(input: TermRegistrationValidationInput): string | null {
+export function validateTermRegistrationIntake(input: TermRegistrationValidationInput, offers: TermOffers = USUAL_OFFERS): string | null {
   const required: Array<[unknown, string]> = [
     [input.fullName, 'Learner name'],
     [input.dateOfBirth, 'Date of birth'],
@@ -197,9 +200,9 @@ export function validateTermRegistrationIntake(input: TermRegistrationValidation
   const birthDate = new Date(String(input.dateOfBirth));
   if (Number.isNaN(birthDate.getTime()) || birthDate.getTime() > Date.now()) return 'Enter a valid date of birth.';
 
-  const schedules = input.enrollmentType === 'school' ? SCHOOL_SCHEDULES : ONLINE_SCHEDULES;
+  const schedules = input.enrollmentType === 'school' ? offers.school : offers.online;
   if (!schedules.some((schedule) => schedule.value === String(input.preferredSchedule).trim())) {
-    return 'Choose a schedule available for this enrollment pathway.';
+    return 'This class time is no longer open. Choose another one.';
   }
   return null;
 }

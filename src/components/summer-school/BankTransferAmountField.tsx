@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import {
   bankTransferBalanceMessage,
   formatNairaAmount,
@@ -40,13 +41,17 @@ export function BankTransferAmountField({
   const hasError = attempted && settlement != null && !settlement.ok;
   const resolved = settlement?.ok ? settlement.settlement : null;
   const isBalanceMode = Boolean(balanceMode);
+  const id = useId();
+  const small = compact ? "text-xs" : "text-sm";
 
   return (
     <div className="space-y-2">
-      <label className={labelCls(hasError)}>
-        Amount you transferred (₦) *
+      <label htmlFor={id} className={labelCls(hasError)}>
+        How much did you send? (₦)
       </label>
       <input
+        id={id}
+        aria-invalid={hasError ? true : undefined}
         type="text"
         inputMode="numeric"
         name="transferAmount"
@@ -54,24 +59,19 @@ export function BankTransferAmountField({
         onChange={(e) => onChange(e.target.value.replace(/[^\d,]/g, ""))}
         className={inputCls(hasError)}
         placeholder={`e.g. ${suggestedAmount.toLocaleString("en-NG")}`}
-        required
       />
-      <p className={`${compact ? "text-[9px]" : "text-[10px]"} text-muted-foreground leading-relaxed`}>
+      <p className={`${small} text-muted-foreground leading-relaxed`}>
         {isBalanceMode ? (
           <>
             Outstanding balance: <strong className="text-foreground">{formatNairaAmount(balanceMode!.outstandingBalance)}</strong>.
             {" "}You may send <strong className="text-foreground">any amount up to the full balance</strong>.
           </>
         ) : (
-          <>
-            Total tuition: <strong className="text-foreground">{formatNairaAmount(totalTuition)}</strong>.
-            {" "}Suggested {depositPercent}% deposit: <strong className="text-foreground">{formatNairaAmount(suggestedAmount)}</strong>.
-            {" "}You may send <strong className="text-foreground">any amount up to the full tuition</strong> (including more than the deposit).
-          </>
+          <>The full fee is <strong className="text-foreground">{formatNairaAmount(totalTuition)}</strong>. If you sent only part of it, type that amount.</>
         )}
       </p>
       {hasError && settlement && !settlement.ok && (
-        <p className={`${compact ? "text-[9px]" : "text-[10px]"} font-bold text-destructive`}>{settlement.error}</p>
+        <p className={`${small} font-bold text-destructive`}>{settlement.error}</p>
       )}
       {resolved && (
         <div className={`rounded-xl border p-3.5 ${
@@ -79,7 +79,7 @@ export function BankTransferAmountField({
             ? "bg-amber-500/10 border-amber-500/30 dark:bg-amber-500/15"
             : "bg-emerald-500/10 border-emerald-500/30 dark:bg-emerald-500/15"
         }`}>
-          <p className={`${compact ? "text-[9px]" : "text-[10px]"} font-black uppercase tracking-widest ${
+          <p className={`${small} font-bold ${
             resolved.balanceDue > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
           }`}>
             {resolved.balanceDue > 0 ? "Balance after verification" : "Full payment"}
@@ -89,7 +89,7 @@ export function BankTransferAmountField({
               ? formatNairaAmount(resolved.balanceDue)
               : formatNairaAmount(resolved.totalTuition)}
           </p>
-          <p className={`${compact ? "text-[9px]" : "text-[10px]"} text-muted-foreground mt-1 leading-relaxed`}>
+          <p className={`${small} text-muted-foreground mt-1 leading-relaxed`}>
             {bankTransferBalanceMessage(resolved)}
           </p>
         </div>

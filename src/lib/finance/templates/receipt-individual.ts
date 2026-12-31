@@ -155,7 +155,7 @@ export function buildIndividualReceiptDocDef(input: ReceiptTemplateInput) {
               },
               input.meta?.isPartPayment
                 ? {
-                    text: 'This is a 50% deposit payment. The remaining balance is due by week 3.',
+                    text: 'This is a part payment. The remaining balance is due by week 3.',
                     color: '#b45309',
                     italics: true,
                     fontSize: 8.5,

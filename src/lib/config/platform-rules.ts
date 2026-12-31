@@ -37,6 +37,22 @@ export const PLATFORM_RULES = {
       require_staff_assignment_for_external_wa: { kind: 'switch', usual: false, label: 'Give an outside WhatsApp chat to a staff member before replying' },
     },
   },
+  'lms.ops.registration': {
+    title: 'Registration and fees',
+    about: 'What families can join on the website, and what it costs. Special programmes keep their own fees and dates.',
+    rules: {
+      school_term_fee: { kind: 'number', usual: 30_000, min: 500, max: 1_000_000, label: 'Partner school, one term (₦)' },
+      school_holiday_open: { kind: 'switch', usual: true, label: 'Partner school holiday classes are open' },
+      school_holiday_fee: { kind: 'number', usual: 30_000, min: 500, max: 1_000_000, label: 'Partner school, one holiday (₦)' },
+      online_live_open: { kind: 'switch', usual: true, label: 'Online evening classes are open' },
+      online_live_fee: { kind: 'number', usual: 35_000, min: 500, max: 1_000_000, label: 'Online evening classes, one term (₦)' },
+      online_live_times: { kind: 'text', usual: 'Wednesday and Friday, 8:00pm to 9:00pm', label: 'Days and times of the evening classes', help: 'Families read this on the form.' },
+      online_weekend_open: { kind: 'switch', usual: true, label: 'Online weekend classes are open' },
+      online_weekend_fee: { kind: 'number', usual: 25_000, min: 500, max: 1_000_000, label: 'Online weekend classes, one term (₦)' },
+      online_weekend_times: { kind: 'text', usual: 'Saturday 9:00am to 1:00pm, Sunday 12:00pm to 1:00pm', label: 'Days and times of the weekend classes', help: 'Families read this on the form.' },
+      part_payment_percent: { kind: 'number', usual: 50, min: 10, max: 90, label: 'Paid first when a family pays in parts (%)', help: 'Only for programmes that allow paying in parts.' },
+    },
+  },
   'lms.ops.approvals': {
     title: 'Who can publish',
     about: 'When a switch is on, teachers prepare the work and an admin publishes it.',

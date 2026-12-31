@@ -1542,9 +1542,7 @@ export default function LessonPlanDetailPage() {
   const builderQuickLinks = [
     {
       label: "Analytics",
-      href: `/dashboard/learner-progress?view=insights&year_number=${statusYear}&term_number=${statusTerm}&course_id=${
-        plan.course_id ?? ""
-      }&class_id=${plan.class_id ?? ""}`,
+      href: "/dashboard/learner-progress?view=insights",
     },
     {
       label: "Audit",

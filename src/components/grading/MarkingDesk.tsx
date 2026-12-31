@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { assignmentKindLabel } from '@/lib/assignments/kinds';
 import { useAuth } from '@/contexts/auth-context';
 import { ArrowLeftIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon } from '@/lib/icons';
 import { ClassPaperMarking } from '@/components/grading/ClassPaperMarking';
@@ -132,18 +133,6 @@ async function fetchAllOffsetQueue<T>(url: string, label: string, timeoutMessage
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function formatAssignmentKind(kind?: string | null): string {
-  if (!kind) return 'Assignment';
-  const k = kind.toLowerCase();
-  if (k === 'homework') return 'Home practice';
-  if (k === 'project') return 'Project';
-  if (k === 'quiz') return 'Quiz';
-  if (k === 'coding') return 'Coding';
-  if (k === 'exam') return 'Exam';
-  if (k === 'presentation') return 'Presentation';
-  return kind.charAt(0).toUpperCase() + kind.slice(1);
-}
-
 function QueueUnavailable({ label, onRetry }: { label: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-5 py-16 text-center">
@@ -231,7 +220,7 @@ export function MarkingDesk({ classId = '', assignmentId = '', submissionId = ''
   const here = (id?: string | null) => !room || id === room;
   const piles = pilesOf([
     ...submissions.filter((s) => waits(s) && here(s.assignments?.class_id)).map((s) => ({
-      key: s.assignment_id, assignmentId: s.assignment_id, kind: formatAssignmentKind(s.assignments?.assignment_type), title: s.assignments?.title ?? 'Assignment',
+      key: s.assignment_id, assignmentId: s.assignment_id, kind: assignmentKindLabel(s.assignments?.assignment_type), title: s.assignments?.title ?? 'Assignment',
       where: classNameFromJoin(s.assignments?.classes) ?? s.assignments?.school_name ?? '', at: s.submitted_at,
     })),
     ...cbtSessions.filter((s) => here(s.cbt_exams?.class_id)).map((s) => ({
@@ -349,7 +338,7 @@ export function MarkingDesk({ classId = '', assignmentId = '', submissionId = ''
         {work && (
           <div>
             <h2 className="break-words text-xl font-bold">{work.title}</h2>
-            <p className="text-sm text-muted-foreground">{[formatAssignmentKind(work.assignment_type), classNameFromJoin(work.classes) ?? work.school_name, waiting.length ? `${waiting.length} to mark` : 'all marked'].filter(Boolean).join(' · ')}</p>
+            <p className="text-sm text-muted-foreground">{[assignmentKindLabel(work.assignment_type), classNameFromJoin(work.classes) ?? work.school_name, waiting.length ? `${waiting.length} to mark` : 'all marked'].filter(Boolean).join(' · ')}</p>
           </div>
         )}
         {problem}

@@ -33,8 +33,16 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { title, lesson_id, course_id } = await req.json();
-  if (!title?.trim()) return NextResponse.json({ error: 'Title is required' }, { status: 400 });
+  const { title, lesson_id, course_id, is_public } = await req.json();
+  if (title !== undefined && !String(title ?? '').trim()) return NextResponse.json({ error: 'Give it a name.' }, { status: 400 });
+  // Only what was sent changes. A new name must not cut the set from its lesson and course.
+  const patch = {
+    ...(title !== undefined ? { title: String(title).trim() } : {}),
+    ...(lesson_id !== undefined ? { lesson_id: lesson_id || null } : {}),
+    ...(course_id !== undefined ? { course_id: course_id || null } : {}),
+    ...(typeof is_public === 'boolean' ? { is_public } : {}),
+  };
+  if (!Object.keys(patch).length) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
 
   const db = createAdminClient();
   const caller = await getFlashcardCaller(db as any, user.id);
@@ -44,11 +52,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
   const { data, error } = await db
     .from('flashcard_decks')
-    .update({ 
-      title: title.trim(), 
-      lesson_id: lesson_id || null, 
-      course_id: course_id || null 
-    })
+    .update(patch)
     .eq('id', id)
     .select()
     .single();

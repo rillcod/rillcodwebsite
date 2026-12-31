@@ -243,15 +243,15 @@ export default function PayBalancePage() {
         <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[10px] font-black uppercase tracking-widest">
             <Sun className="w-3.5 h-3.5" />
-            <span>Summer School 2026</span>
+            <span>Special programme</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-foreground">
-            {isNativeApp ? "Tuition Status" : "Pay Remaining Tuition"}
+            {isNativeApp ? "Your payment" : "Pay the balance"}
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
             {isNativeApp
-              ? "Review the current tuition status for your registration."
-              : "Deposit registrants can complete remaining summer school tuition here via online card payment or bank transfer."}
+              ? "See what has been paid for your registration."
+              : "If you paid a part of the fee, pay the rest here: online, or by bank transfer."}
           </p>
         </div>
 
@@ -297,7 +297,7 @@ export default function PayBalancePage() {
             <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wide">Tuition Paid</p>
-              <p className="text-xs text-muted-foreground mt-1">Your summer school tuition is fully paid. Thank you!</p>
+              <p className="text-xs text-muted-foreground mt-1">The fee is fully paid. Thank you!</p>
             </div>
           </div>
         )}

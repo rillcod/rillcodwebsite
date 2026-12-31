@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Register a Learner — Kids, Teens, Adults & Individuals | Rillcod Technologies",
   description:
-    "Enrol a learner at Rillcod — partner school, online, or in-person term classes. Seasonal programmes like AI Summer School stay available from the same page when live.",
+    "Register a learner with Rillcod: at a partner school or online. Special programmes are on the same page when they are open.",
   keywords: [
     "enroll coding Nigeria",
     "student registration STEM",
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     "coding classes for kids Benin City",
     "online school registration Nigeria",
     "special programme Rillcod",
-    "AI summer school enrollment",
+    "special programme registration",
     "Python classes Nigeria",
   ],
   alternates: {

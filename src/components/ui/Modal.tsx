@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import BodyPortal, { useOverlayScrollLock } from '@/components/ui/BodyPortal';
+import { useBackCloses } from '@/hooks/useBackCloses';
+import { followFinger, useSheetDrag } from '@/hooks/useSheetDrag';
 
 interface ModalProps {
   isOpen: boolean;
@@ -37,15 +39,16 @@ const Modal: React.FC<ModalProps> = ({
   };
 
   useOverlayScrollLock(isOpen);
+  const onLinkPress = useBackCloses(isOpen, onClose);
+  const [shown, setShown] = useState(false);
+  // The box is drawn a moment after it opens, so the finger is followed from then on.
+  useEffect(() => { setShown(isOpen); }, [isOpen]);
+  useSheetDrag(modalRef, shown && closeOnBackdrop, followFinger(modalRef, onClose));
 
   useEffect(() => {
     if (!isOpen) return;
 
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const handleCloseRequest = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -73,12 +76,10 @@ const Modal: React.FC<ModalProps> = ({
     };
 
     document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('rillcod:native-back', handleCloseRequest);
     requestAnimationFrame(() => modalRef.current?.focus());
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('rillcod:native-back', handleCloseRequest);
       previouslyFocused?.focus();
     };
   }, [isOpen, onClose]);
@@ -97,6 +98,7 @@ const Modal: React.FC<ModalProps> = ({
           <div
             ref={modalRef}
             className={`relative flex max-h-[min(92dvh,calc(100dvh-var(--safe-area-top)))] w-full flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl sm:max-h-[calc(100dvh-2rem)] sm:rounded-lg ${sizeClasses[size]}`}
+            onClickCapture={onLinkPress}
             onClick={(e) => e.stopPropagation()}
             tabIndex={-1}
             role="dialog"
@@ -117,7 +119,7 @@ const Modal: React.FC<ModalProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="rounded-md p-2 text-muted-foreground/70 hover:bg-muted hover:text-muted-foreground"
+                    className="grid h-11 w-11 place-items-center rounded-md text-muted-foreground/70 hover:bg-muted hover:text-muted-foreground"
                     aria-label="Close modal"
                   >
                     <X className="h-5 w-5" />

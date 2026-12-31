@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
   // (or null) school_id than the student isn't hidden by RLS/school mismatch.
   let query = db
     .from('flashcard_decks')
-    .select('*, flashcard_cards(count), courses(program_id), lesson_plans(class_id)')
+    .select('*, flashcard_cards(count), courses(program_id), lesson_plans(class_id), classes!flashcard_decks_class_id_fkey(name)')
     .order('created_at', { ascending: false });
 
   if (role === 'admin') {

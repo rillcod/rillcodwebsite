@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { PyRun } from '@/lib/lab/python-runner';
+import { plainError, type PyRun } from '@/lib/lab/python-runner';
 import { scratchSteps } from '@/lib/lab/scratch-steps';
 import { functionJobs } from '@/lib/lab/function-jobs';
-import { lineMeaning } from '@/lib/workbook/guided';
+import { plainJsError } from '@/lib/lab/js-runner';
+import { whyStep } from '@/lib/lab/step-why';
+import { RobotStage } from './RobotStage';
 
 const BUTTON = 'min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground disabled:opacity-40';
 
@@ -19,8 +21,9 @@ function Player({ total, at, onAt, pace = 1100, children }: { total: number; at:
     return () => clearTimeout(timer);
   }, [playing, at, last, onAt, pace]);
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" onKeyDown={(event) => { if ((event.target as HTMLElement).tagName === 'INPUT') return; const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0; if (!by || at + by < 0 || at + by > last) return; event.preventDefault(); setPlaying(false); onAt(at + by); }}>
       {children}
+      <div className="sticky bottom-0 z-10 -mx-1 space-y-1 bg-card/95 px-1 py-2 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={BUTTON} disabled={at <= 0} onClick={() => { setPlaying(false); onAt(at - 1); }}>Back</button>
         <button type="button" className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-40" disabled={at >= last} onClick={() => { setPlaying(false); onAt(at + 1); }}>Next step</button>
@@ -28,6 +31,7 @@ function Player({ total, at, onAt, pace = 1100, children }: { total: number; at:
         <span className="ml-auto text-sm tabular-nums text-muted-foreground">Step {at + 1} of {total}</span>
       </div>
       <input type="range" min={0} max={last} value={at} aria-label="Go to a step" onChange={(event) => { setPlaying(false); onAt(Number(event.target.value)); }} className="h-6 w-full accent-primary" />
+      </div>
     </div>
   );
 }
@@ -79,8 +83,8 @@ function Remembered({ now, before }: { now: Array<[string, string]>; before?: Ar
   );
 }
 
-/** The learner's own program, one line at a time: the line, what is remembered, what is on the screen. */
-export function PythonSteps({ code, run }: { code: string; run: PyRun }) {
+/** The learner's own program, one line at a time: the line, why it did that, what is remembered, what is on the screen. */
+export function CodeSteps({ code, run, language = 'python', goals }: { code: string; run: PyRun; language?: string; goals?: ReadonlyArray<readonly [number, number]> }) {
   const [at, setAt] = useState(0);
   const here = useRef<HTMLLIElement>(null);
   const box = useRef<HTMLOListElement>(null);
@@ -91,13 +95,13 @@ export function PythonSteps({ code, run }: { code: string; run: PyRun }) {
   }, [at]);
   if (!step) return null;
   const lines = code.replace(/\n+$/, '').split('\n');
-  const meaning = lineMeaning(lines[step.line - 1] ?? '');
-  const jobs = functionJobs(lines[step.line - 1] ?? '', code);
+  const why = whyStep(run, Math.min(at, run.steps.length - 1), code, language);
+  const jobs = language === 'javascript' ? [] : functionJobs(lines[step.line - 1] ?? '', code);
   // A line that only prints is already explained.
   const tellJobs = jobs.length > 1 || (jobs.length === 1 && jobs[0].name !== 'print');
   const failed = at === run.steps.length - 1 && run.error && run.error.line === step.line;
   return (
-    <Player total={run.steps.length} at={at} onAt={setAt}>
+    <Player total={run.steps.length} at={at} onAt={setAt} pace={1800}>
       <div className="grid gap-3 lg:grid-cols-2">
         <ol ref={box} className="relative max-h-72 overflow-auto rounded-xl border border-border bg-muted/50 py-2 font-mono text-[13px] leading-6">
           {lines.map((line, index) => (
@@ -108,10 +112,11 @@ export function PythonSteps({ code, run }: { code: string; run: PyRun }) {
           ))}
         </ol>
         <div className="space-y-3">
-          <p aria-live="polite" className="text-sm text-foreground"><strong>Line {step.line}.</strong> {meaning || 'It does this line.'}</p>
+          <div aria-live="polite" className={`rounded-xl border-l-4 px-3 py-2 text-base text-foreground ${failed ? 'border-rose-600 bg-rose-500/10' : 'border-primary bg-primary/5'}`}><p className="text-sm font-bold">Line {step.line}</p>{why.map((words) => <p key={words} className="break-words">{words}</p>)}{failed && run.error && <p>{(language === 'javascript' ? plainJsError : plainError)(run.error).replace(/^Line \d+\. /, '')}</p>}</div>
           {tellJobs && <ol className="space-y-1 text-sm text-foreground">{jobs.map((one, order) => <li key={one.name}>{jobs.length > 1 && `${order + 1}. `}<code className="rounded bg-primary/10 px-1.5 py-0.5 font-mono font-semibold">{one.name}()</code> {one.job}.</li>)}</ol>}
+          {!!run.robot?.length && <RobotStage orders={run.robot} goals={goals} upTo={step.did ?? 0} />}
           <div className="space-y-1.5"><p className="text-sm font-semibold text-foreground">It remembers</p><Remembered now={step.vars} before={at > 0 ? run.steps[at - 1].vars : []} /></div>
-          <div className="space-y-1.5"><p className="text-sm font-semibold text-foreground">On the screen</p><pre className="max-h-40 min-h-11 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 px-3 py-2 font-mono text-[13px] leading-6 text-slate-100">{step.out || ' '}</pre></div>
+          {(!run.robot?.length || !!run.out) && <div className="space-y-1.5"><p className="text-sm font-semibold text-foreground">On the screen</p><pre className="max-h-40 min-h-11 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 px-3 py-2 font-mono text-[13px] leading-6 text-slate-100">{step.out || ' '}</pre></div>}
         </div>
       </div>
       {run.more && at === run.steps.length - 1 && <p className="text-sm text-muted-foreground">These are the first {run.steps.length} steps. The program went on after this.</p>}

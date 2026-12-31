@@ -46,21 +46,16 @@ export function resolveProspectProofDisplay(
   const refMatch = String(notes || '').match(/\[Ref:\s*([^\]]+)\]/);
   const legacyRef = refMatch?.[1]?.trim() || null;
   if (!legacyRef) {
-    return { receiptUrl: null, transferReference: null, transactionReference: fromMeta.transactionReference };
+    return fromMeta;
   }
   if (legacyRef.startsWith('http')) {
     const url = normalizeReceiptPublicUrl(legacyRef);
     return {
+      ...fromMeta,
       receiptUrl: url && isAllowedReceiptStorageUrl(url) ? url : null,
-      transferReference: null,
-      transactionReference: fromMeta.transactionReference,
     };
   }
-  return {
-    receiptUrl: null,
-    transferReference: legacyRef,
-    transactionReference: fromMeta.transactionReference,
-  };
+  return { ...fromMeta, transferReference: legacyRef };
 }
 
 export function isPdfProofUrl(url: string): boolean {

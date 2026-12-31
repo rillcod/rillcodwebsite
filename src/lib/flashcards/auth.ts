@@ -105,16 +105,14 @@ export async function canManageFlashcardDeck(db: any, caller: FlashcardCaller, d
     const scopedIds = await getTeacherSchoolIds(caller.id, caller.school_id);
     return scopedIds.includes(deck.school_id);
   }
-  if (caller.role === 'school') {
-    return !!caller.school_id && !!deck.school_id && deck.school_id === caller.school_id;
-  }
+  // A school reads its cards; the office and teachers change them.
   return false;
 }
 
 export async function loadFlashcardDeckForRead(db: any, caller: FlashcardCaller, deckId: string) {
   const { data: deck, error } = await db
     .from('flashcard_decks')
-    .select('*, courses(program_id), lesson_plans(class_id)')
+    .select('*, courses(program_id), lesson_plans(class_id), classes!flashcard_decks_class_id_fkey(name)')
     .eq('id', deckId)
     .maybeSingle();
   if (error || !deck) return { deck: null, error };

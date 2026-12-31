@@ -7,30 +7,15 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { isClosedClass } from '@/lib/classes/naming';
-import {
-  ArrowLeftIcon, ClipboardDocumentListIcon, CalendarIcon,
-  CheckIcon, ExclamationTriangleIcon, ArrowPathIcon, PlusIcon, TrashIcon,
-  ChevronUpIcon, ChevronDownIcon, AcademicCapIcon,
-  CodeBracketIcon, CommandLineIcon, SparklesIcon as SparklesIconOutline
-} from '@/lib/icons';
+import { ArrowLeft, Loader2, Sparkles, Upload } from 'lucide-react';
+import { Choices, Field, FormPart, boxLook, goToFirstProblem } from '@/components/forms/FormKit';
+import { QuestionsEditor, questionsToSave, type AssignmentQuestion as Question } from '@/components/assignments/QuestionsEditor';
+import { ASSIGNMENT_KINDS } from '@/lib/assignments/kinds';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
 import { ACCEPTED_DOCUMENT_EXTENSIONS, extractDocumentText } from '@/lib/files/extract-document-text';
 import { dedupeCbtQuestions, resolveMcqAnswerToOption, stripOptionPrefix } from '@/lib/cbt/question-bank-catalog';
 import type { AiDocumentAnalysis } from '@/app/api/ai/analyze-document/route';
 import { assignmentGradingAlignment, buildAssignmentEntrySuggestion } from '@/lib/assignments/predictive-entry';
-
-interface Question {
-  question_text: string;
-  question_type: string;
-  options: string[];
-  correct_answer: string;
-  points: number;
-  metadata?: {
-    logic_sentence?: string; // e.g. "When [BLANK] click, move [BLANK] steps"
-    logic_blocks?: string[];  // e.g. ["Green Flag", "10", "Space Key"]
-    blocks?: string[];        // e.g. block_sequence available blocks (one per line)
-  };
-}
 
 interface AssignmentClassOption {
   id: string;
@@ -43,15 +28,6 @@ interface AssignmentClassOption {
   status: string | null;
 }
 
-const emptyQuestion = (): Question => ({
-  question_text: '',
-  question_type: 'multiple_choice',
-  options: ['', '', '', ''],
-  correct_answer: '',
-  points: 5,
-  metadata: { logic_sentence: '', logic_blocks: ['', '', ''] }
-});
-
 function lessonWeekLabel(
   lesson: { curriculum_week_number: number | null; session_number: number | null } | null,
   preWeek: string | null,
@@ -59,7 +35,7 @@ function lessonWeekLabel(
 ): string {
   const week = preWeek || (lesson?.curriculum_week_number ? String(lesson.curriculum_week_number) : '');
   const session = preSession || (lesson?.session_number ? String(lesson.session_number) : '');
-  return week ? `Week ${week}${session ? ` · Class ${session}` : ''} · ` : '';
+  return week ? `Week ${week}${session ? `, class ${session}` : ''}. ` : '';
 }
 
 export default function NewAssignmentPage() {
@@ -91,6 +67,7 @@ export default function NewAssignmentPage() {
   const planContextId = preLessonPlanId || linkedLesson?.lesson_plan_id || null;
   const isMinimal = searchParams?.get('minimal') === 'true';
   const [saving, setSaving] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -131,7 +108,6 @@ export default function NewAssignmentPage() {
   const [analyzingDoc, setAnalyzingDoc] = useState(false);
   const [extractingPdf, setExtractingPdf] = useState(false);
   const [extractMsg, setExtractMsg] = useState('');
-  const [aiLastModel, setAiLastModel] = useState<string | null>(null);
   const [aiJustGenerated, setAiJustGenerated] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const smartDefaults = useRef({ dueDateEdited: false, maxPointsEdited: false, multiStepEdited: false });
@@ -148,10 +124,9 @@ export default function NewAssignmentPage() {
   }, []); // Initial smart draft only; later changes are handled explicitly below.
 
   const handleAiGenerate = async () => {
-    if (!aiTopic.trim() && !sourceText.trim()) { setAiError('Enter a topic or upload a document first.'); return; }
+    if (!aiTopic.trim() && !sourceText.trim()) { setAiError('Type the topic, or add a paper first.'); return; }
     setAiGenerating(true);
     setAiError(null);
-    setAiLastModel(null);
     try {
       const selCourse: any = courses.find((c: any) => c.id === form.course_id);
       const selProgramName = selCourse?.programs?.name || '';
@@ -180,7 +155,6 @@ export default function NewAssignmentPage() {
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Generation failed');
       const data = result.data ?? {};
-      setAiLastModel(result.model?.split('/')?.pop() ?? '5-Tier Free AI');
 
       setForm(prev => {
         const assignmentType = data.assignment_type || prev.assignment_type;
@@ -248,11 +222,10 @@ export default function NewAssignmentPage() {
         setQuestions(deduped.unique as Question[]);
       }
       setAiJustGenerated(true);
-      setTimeout(() => setAiJustGenerated(false), 3000);
       setAiOpen(false);
       setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (e: any) {
-      setAiError(e.message || 'AI generation failed');
+      setAiError(e.message || 'The AI could not write it. Try again.');
     } finally {
       setAiGenerating(false);
     }
@@ -357,22 +330,6 @@ export default function NewAssignmentPage() {
     });
   }, [profile?.id, authLoading, preProgramId, preCourseId, preLessonId, preLessonPlanId, profile?.school_id]);
 
-  const addQuestion = () => setQuestions(q => [...q, emptyQuestion()]);
-  const removeQuestion = (i: number) => setQuestions(q => q.filter((_, idx) => idx !== i));
-  const updateQuestion = (i: number, patch: Partial<Question>) =>
-    setQuestions(q => q.map((item, idx) => idx === i ? { ...item, ...patch } : item));
-  const updateOption = (qi: number, oi: number, val: string) =>
-    setQuestions(q => q.map((item, idx) => idx === qi ? { ...item, options: item.options.map((o, j) => j === oi ? val : o) } : item));
-  const moveQuestion = (i: number, dir: -1 | 1) => {
-    setQuestions(prev => {
-      const next = [...prev];
-      const target = i + dir;
-      if (target < 0 || target >= next.length) return prev;
-      [next[i], next[target]] = [next[target], next[i]];
-      return next;
-    });
-  };
-
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher';
   const selectAssignmentClass = (nextClassId: string) => {
     setClassId(nextClassId);
@@ -397,317 +354,8 @@ export default function NewAssignmentPage() {
     }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.title.trim() || !form.course_id) {
-      setError('Title and course are required.');
-      return;
-    }
-    if (assessmentScope === 'class_result' && !classId) {
-      setError('Choose the class receiving this result, or select Practice only.');
-      return;
-    }
-    const selectedClass = classId ? availableClasses.find(item => item.id === classId) : null;
-    if (assessmentScope === 'class_result' && selectedClass
-      && (!selectedClass.academic_offering_id || !selectedClass.offering_period_id)) {
-      setError('Repair this class academic offering and period before publishing result-bearing work.');
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      // A lesson link is enough context to re-enter the same class plan. Do
-      // not make teachers pick the plan a second time or create an orphan task.
-      const lessonPlanId = preLessonPlanId || linkedLesson?.lesson_plan_id || null;
-      const lessonWeek = preWeek && Number.isInteger(Number(preWeek))
-        ? Number(preWeek)
-        : linkedLesson?.curriculum_week_number ?? null;
-      const lessonSession = preSession && Number.isInteger(Number(preSession))
-        ? Number(preSession)
-        : linkedLesson?.session_number ?? 1;
-      const payload: any = {
-        title: form.title.trim(),
-        description: form.description.trim() || null,
-        instructions: form.instructions.trim() || null,
-        course_id: form.course_id,
-        program_id: selectedProgramId || null,
-        lesson_id: linkedLesson?.id ?? null,
-        class_id: classId || null,
-        lesson_plan_id: lessonPlanId,
-        curriculum_week_number: lessonWeek,
-        session_number: lessonSession,
-        max_points: parseInt(form.max_points) || 100,
-        assignment_type: form.assignment_type,
-        // Plan-linked work is reviewed and released with its complete week.
-        // Stand-alone work retains the familiar publish-on-create behaviour.
-        is_active: !lessonPlanId,
-        created_by: profile?.id || '',
-        questions: questions.length > 0 ? questions.filter(q => q.question_text.trim()) : null,
-        metadata: (() => {
-          const base: Record<string, unknown> = {};
-          base.assessment_scope = assessmentScope;
-          base.result_eligible = assessmentScope === 'class_result';
-          if (classId) base.target_class_id = classId;
-          if (lessonWeek) base.week_number = lessonWeek;
-          if (lessonSession) {
-            base.session = lessonSession;
-            base.session_number = lessonSession;
-          }
-          if (form.assignment_type === 'project') {
-            base.deliverables = projectMeta.deliverables.filter(d => d.trim());
-            base.rubric = projectMeta.rubric.filter(r => r.criterion.trim());
-          }
-          if (form.multi_step) base.multi_step = true;
-          return Object.keys(base).length > 0 ? base : null;
-        })(),
-      };
-      if (form.due_date) payload.due_date = new Date(form.due_date).toISOString();
-
-      const res = await fetch('/api/assignments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to create assignment'); }
-      if (classId) {
-        router.push(`/dashboard/classes/${classId}?operation=assessment`);
-      } else if (lessonPlanId) {
-        router.push(`/dashboard/lesson-plans/${lessonPlanId}`);
-      } else if (linkedLesson?.id) {
-        router.push(`/dashboard/lessons/${linkedLesson.id}`);
-      } else {
-        router.push('/dashboard/assignments');
-      }
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to create assignment');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (authLoading || profileLoading) return (
-    <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
-      <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-    </div>
-  );
-
-  if (!isStaff) return (
-    <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
-      <p className="text-muted-foreground">Staff access required.</p>
-    </div>
-  );
-
-  return (
-    <div className={`min-h-screen bg-background text-foreground ${isMinimal ? 'p-0' : 'p-4 sm:p-8'}`}>
-      <div className={`${isMinimal ? 'w-full' : 'max-w-4xl mx-auto'} space-y-6`}>
-
-        {!isMinimal && (
-          <Link href="/dashboard/assignments"
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeftIcon className="w-4 h-4" /> Back to Assignments
-          </Link>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <ClipboardDocumentListIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-[0.2em]">{isMinimal ? 'Add Context' : 'New Assignment'}</span>
-            </div>
-            <h1 className="text-3xl font-black italic tracking-tight">Create Assignment</h1>
-            {!isMinimal && <p className="text-muted-foreground text-sm mt-1 font-medium italic">Define challenges for applied learning</p>}
-          </div>
-          <button onClick={handleSubmit} disabled={saving} className="flex items-center gap-2 px-8 py-3 bg-amber-600 hover:bg-amber-500 text-foreground font-black text-xs uppercase tracking-[0.2em] rounded-xl shadow-xl shadow-amber-900/40 transition-all disabled:opacity-50">
-            {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-            {saving
-              ? 'Saving...'
-              : planContextId
-                ? 'SAVE TO PLAN'
-                : (isMinimal ? 'CREATE' : 'PUBLISH TASK')}
-          </button>
-        </div>
-
-        {planContextId && (
-          <div className="flex items-center gap-3 rounded-2xl bg-primary/10 border border-primary/20 p-4">
-            <span className="text-primary flex-shrink-0">📋</span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary">Linked to Class Plan</p>
-              <p className="text-sm font-bold text-foreground">
-                {lessonWeekLabel(linkedLesson, preWeek ?? null, preSession ?? null)}
-                Saved for review, then released with the complete teaching package
-              </p>
-            </div>
-            <Link href={`/dashboard/lesson-plans/${planContextId}`} className="text-[10px] font-bold text-muted-foreground hover:text-foreground transition-colors uppercase tracking-widest">
-              ← Back to Plan
-            </Link>
-          </div>
-        )}
-
-        {linkedLesson && (
-          <div className="flex items-center gap-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 p-4">
-            <AcademicCapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">Linked to Lesson</p>
-              <p className="text-sm font-bold text-foreground truncate">{linkedLesson.title}</p>
-            </div>
-            <Link href={`/dashboard/lessons/${linkedLesson.id}`} className="text-[10px] font-bold text-muted-foreground hover:text-foreground transition-colors uppercase tracking-widest">
-              ← Back to Lesson
-            </Link>
-          </div>
-        )}
-
-        {error && (
-          <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-            <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-            <p className="text-rose-600 dark:text-rose-400 text-sm">{error}</p>
-          </div>
-        )}
-
-        {/* ── Premium AI Assignment Engine ── */}
-        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-card group">
-          {/* Ambient glow */}
-          <div className="absolute -right-20 -top-20 w-64 h-64 bg-primary/10 rounded-full blur-[100px] group-hover:bg-primary/20 transition-all duration-1000 pointer-events-none" />
-
-          <div className="flex items-center justify-between relative px-6 py-5">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-xl bg-primary flex items-center justify-center shadow-2xl shadow-primary/40 border border-primary/30 flex-shrink-0">
-                <SparklesIconOutline className="w-7 h-7 text-white" />
-              </div>
-              <div>
-                <h3 className="text-lg font-black text-foreground">AI assignment assistant</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {aiLastModel
-                    ? <span>Last draft generated with <span className="font-bold text-foreground">{aiLastModel}</span></span>
-                    : 'Create a reviewable draft from the course, topic, and optional source.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 flex-shrink-0">
-              <span className="rounded-full px-2.5 py-1 bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[8px] font-black uppercase tracking-widest">5-TIER AI</span>
-              <button
-                type="button"
-                onClick={() => setAiOpen(o => !o)}
-                className="rounded-xl px-4 py-2 bg-white/5 hover:bg-white/10 text-[10px] font-black text-foreground uppercase tracking-widest transition-all border border-white/10"
-              >
-                {aiOpen ? 'Close assistant' : 'Create with AI'}
-              </button>
-            </div>
-          </div>
-
-          {aiOpen && (
-            <div className="space-y-4 px-6 pb-6 pt-2 relative animate-in slide-in-from-top-4 duration-500">
-              <div className="border-t border-white/10 pt-4 space-y-4">
-                {/* Topic field */}
-                <div className="space-y-1">
-                  <label htmlFor="ai-assignment-topic" className="text-[10px] font-black uppercase tracking-widest text-primary">Topic</label>
-                  <input
-                    id="ai-assignment-topic"
-                    value={aiTopic}
-                    onChange={e => { aiTopicEdited.current = true; setAiTopic(e.target.value); }}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAiGenerate(); } }}
-                    placeholder="e.g. Introduction to Python Functions & Loops"
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-5 py-3.5 text-sm text-foreground placeholder:text-white/20 outline-none focus:border-primary/50 transition-all"
-                  />
-                </div>
-
-                {/* Question Setting Controls: Count, Mix, Difficulty */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div className="space-y-1">
-                    <label htmlFor="ai-q-count" className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Questions</label>
-                    <select
-                      id="ai-q-count"
-                      value={aiQuestionCount}
-                      onChange={(e) => setAiQuestionCount(e.target.value)}
-                      className="w-full min-h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
-                    >
-                      <option value="5">5 questions (Quick)</option>
-                      <option value="8">8 questions (Standard)</option>
-                      <option value="10">10 questions (Thorough)</option>
-                      <option value="15">15 questions (Deep Practice)</option>
-                      <option value="20">20 questions (Comprehensive)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="ai-q-mix" className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Question Style</label>
-                    <select
-                      id="ai-q-mix"
-                      value={aiQuestionMix}
-                      onChange={(e) => setAiQuestionMix(e.target.value as any)}
-                      className="w-full min-h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
-                    >
-                      <option value="balanced">Balanced (MCQ + Theory)</option>
-                      <option value="mcq_only">Objective MCQ Only</option>
-                      <option value="theory_only">Theory &amp; Practical Only</option>
-                      <option value="coding_logic">Coding &amp; Logic Focus</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="ai-q-diff" className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Difficulty</label>
-                    <select
-                      id="ai-q-diff"
-                      value={aiDifficulty}
-                      onChange={(e) => setAiDifficulty(e.target.value as any)}
-                      className="w-full min-h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
-                    >
-                      <option value="beginner">Beginner (Recall &amp; Basics)</option>
-                      <option value="intermediate">Intermediate (Apply &amp; Trace)</option>
-                      <option value="advanced">Advanced (Debug &amp; Evaluate)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Universal Attachment Upload (PDF, PPTX, DOCX, CSV, TXT, Images) + Deep AI Analysis */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Base on Attachment — PDF, Slides, Word, or Photo (optional)
-                  </label>
-                  {sourceName ? (
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 rounded-xl px-4 py-2.5 bg-violet-500/10 border border-violet-500/25">
-                        <span className="text-sm">📄</span>
-                        <span className="text-xs text-violet-700 dark:text-violet-300 font-bold truncate flex-1">{sourceName}</span>
-                        <button
-                          type="button"
-                          onClick={() => { setSourceText(''); setSourceName(''); setAiDocAnalysis(null); }}
-                          className="text-[10px] font-black uppercase text-muted-foreground hover:text-foreground"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      {(analyzingDoc || aiDocAnalysis) && (
-                        <div className="rounded-xl border border-primary/30 bg-primary/[0.04] p-3 text-xs space-y-1.5">
-                          {analyzingDoc ? (
-                            <p className="font-bold text-primary">✨ Analyzing uploaded attachment with AI…</p>
-                          ) : aiDocAnalysis ? (
-                            <>
-                              <p className="font-bold text-foreground">{aiDocAnalysis.summary}</p>
-                              {aiDocAnalysis.keyConcepts.length > 0 && (
-                                <div className="flex flex-wrap gap-1 pt-0.5">
-                                  {aiDocAnalysis.keyConcepts.slice(0, 6).map((c) => (
-                                    <span key={c} className="rounded-md bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
-                                      {c}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          ) : null}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <label className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 border-2 border-dashed cursor-pointer transition-all ${extractingPdf ? 'border-violet-500/30 bg-violet-500/5' : 'border-border hover:border-primary/40'}`}>
-                      <span className="text-sm">📎</span>
-                      <span className="text-xs font-bold text-muted-foreground">
-                        {extractingPdf ? (extractMsg || 'Extracting text…') : 'Upload PDF, PPTX, Word, CSV, or Photo/Screenshot'}
-                      </span>
-                      <input
-                        type="file"
-                        aria-label="Upload attachment for AI assignment generation"
-                        className="hidden"
-                        accept={ACCEPTED_DOCUMENT_EXTENSIONS}
-                        disabled={extractingPdf}
-                        onChange={async e => {
+  /** A photo, slide or paper becomes the source of the work. */
+  const readPaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
                           const input = e.currentTarget; const file = input.files?.[0] ?? null; input.value = '';
                           if (!file) return;
                           setExtractingPdf(true); setAiError(null); setExtractMsg(`Reading ${file.name}…`);
@@ -748,510 +396,263 @@ export default function NewAssignmentPage() {
                           } finally {
                             setExtractingPdf(false);
                           }
-                        }}
-                      />
-                    </label>
-                  )}
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAttempted(true);
+    if (!form.title.trim() || !form.course_id || (assessmentScope === 'class_result' && !classId)) {
+      setError(form.course_id ? '' : 'Choose the course.');
+      goToFirstProblem(formRef.current);
+      return;
+    }
+    const selectedClass = classId ? availableClasses.find(item => item.id === classId) : null;
+    if (assessmentScope === 'class_result' && selectedClass
+      && (!selectedClass.academic_offering_id || !selectedClass.offering_period_id)) {
+      setError('This class is not set up for this term yet. Open the class and finish its setup, or choose "Practice only".');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      // A lesson link is enough context to re-enter the same class plan. Do
+      // not make teachers pick the plan a second time or create an orphan task.
+      const lessonPlanId = preLessonPlanId || linkedLesson?.lesson_plan_id || null;
+      const lessonWeek = preWeek && Number.isInteger(Number(preWeek))
+        ? Number(preWeek)
+        : linkedLesson?.curriculum_week_number ?? null;
+      const lessonSession = preSession && Number.isInteger(Number(preSession))
+        ? Number(preSession)
+        : linkedLesson?.session_number ?? 1;
+      const payload: any = {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        instructions: form.instructions.trim() || null,
+        course_id: form.course_id,
+        program_id: selectedProgramId || null,
+        lesson_id: linkedLesson?.id ?? null,
+        class_id: classId || null,
+        lesson_plan_id: lessonPlanId,
+        curriculum_week_number: lessonWeek,
+        session_number: lessonSession,
+        max_points: parseInt(form.max_points) || 100,
+        assignment_type: form.assignment_type,
+        // Plan-linked work is reviewed and released with its complete week.
+        // Stand-alone work retains the familiar publish-on-create behaviour.
+        is_active: !lessonPlanId,
+        created_by: profile?.id || '',
+        questions: questionsToSave(questions),
+        metadata: (() => {
+          const base: Record<string, unknown> = {};
+          base.assessment_scope = assessmentScope;
+          base.result_eligible = assessmentScope === 'class_result';
+          if (classId) base.target_class_id = classId;
+          if (lessonWeek) base.week_number = lessonWeek;
+          if (lessonSession) {
+            base.session = lessonSession;
+            base.session_number = lessonSession;
+          }
+          if (form.assignment_type === 'project') {
+            base.deliverables = projectMeta.deliverables.filter(d => d.trim());
+            base.rubric = projectMeta.rubric.filter(r => r.criterion.trim());
+          }
+          if (form.multi_step) base.multi_step = true;
+          return Object.keys(base).length > 0 ? base : null;
+        })(),
+      };
+      if (form.due_date) payload.due_date = new Date(form.due_date).toISOString();
+
+      const res = await fetch('/api/assignments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to create assignment'); }
+      if (classId) {
+        router.push(`/dashboard/classes/${classId}?operation=assessment`);
+      } else if (lessonPlanId) {
+        router.push(`/dashboard/lesson-plans/${lessonPlanId}`);
+      } else if (linkedLesson?.id) {
+        router.push(`/dashboard/lessons/${linkedLesson.id}`);
+      } else {
+        router.push('/dashboard/assignments');
+      }
+    } catch (e: any) {
+      setError(e.message ?? 'It was not saved. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (authLoading || profileLoading) return <div aria-busy="true" className="mx-auto max-w-2xl space-y-4 p-6">{[1, 2, 3].map((i) => <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />)}</div>;
+  if (!isStaff) return <p className="p-8 text-center text-muted-foreground">Only teachers and the office make work.</p>;
+
+  const wait = extractingPdf || aiGenerating;
+  const send = saving ? 'Saving…' : planContextId ? 'Save to the class plan' : 'Give it to the class';
+  const plain = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50';
+  const project = form.assignment_type === 'project';
+  const setRubric = (at: number, patch: Partial<{ criterion: string; description: string; maxPoints: number }>) => setProjectMeta((p) => ({ ...p, rubric: p.rubric.map((r, i) => (i === at ? { ...r, ...patch } : r)) }));
+
+  return (
+    <div className={`bg-background text-foreground ${isMinimal ? '' : 'min-h-screen px-4 py-6 mobile-page-root'}`}>
+      <div className={isMinimal ? 'w-full' : 'mx-auto max-w-2xl'}>
+        {!isMinimal && (
+          <Link href={planContextId ? `/dashboard/lesson-plans/${planContextId}` : linkedLesson ? `/dashboard/lessons/${linkedLesson.id}` : '/dashboard/assignments'} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" /> {planContextId ? 'Class plan' : linkedLesson ? 'Lesson' : 'Work for learners'}
+          </Link>
+        )}
+        <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Make new work</h1>
+        {(planContextId || linkedLesson) && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {lessonWeekLabel(linkedLesson, preWeek ?? null, preSession ?? null)}{linkedLesson ? `For the lesson "${linkedLesson.title}". ` : ''}{planContextId ? 'It is kept in the class plan and goes out with the rest of that week.' : ''}
+          </p>
+        )}
+
+        <section className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
+          <button type="button" onClick={() => setAiOpen((o) => !o)} aria-expanded={aiOpen} className="flex min-h-11 w-full items-center gap-3 text-left">
+            <Sparkles className="h-5 w-5 shrink-0 text-primary" />
+            <span><span className="block text-base font-bold">Let the AI write a first draft</span><span className="block text-sm text-muted-foreground">Give a topic or a photo of a page. You read it and change it before it goes out.</span></span>
+          </button>
+          {aiOpen && (
+            <div className="mt-4 space-y-4">
+              <Field label="Topic">
+                <input value={aiTopic} onChange={(e) => { aiTopicEdited.current = true; setAiTopic(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAiGenerate(); } }} placeholder="Python loops" className={boxLook()} />
+              </Field>
+              {sourceName ? (
+                <div className="rounded-xl border border-border bg-card p-3 text-sm">
+                  <p className="flex items-center justify-between gap-3"><span className="min-w-0 break-words font-semibold">{sourceName}</span>
+                    <button type="button" onClick={() => { setSourceText(''); setSourceName(''); setAiDocAnalysis(null); }} className="min-h-11 shrink-0 font-semibold text-primary underline underline-offset-2">Remove</button></p>
+                  {(analyzingDoc || aiDocAnalysis) && <p className="text-muted-foreground">{analyzingDoc ? 'Reading it…' : aiDocAnalysis?.summary}</p>}
                 </div>
-
-                {/* Generate button row */}
-                <div className="flex items-center gap-4">
-                  <button
-                    type="button"
-                    onClick={handleAiGenerate}
-                    disabled={aiGenerating}
-                    className="flex flex-col items-center justify-center gap-1 rounded-xl px-8 py-4 bg-primary hover:bg-primary transition-all shadow-xl shadow-primary/40 disabled:opacity-50"
-                  >
-                    <div className="text-[10px] font-black text-foreground uppercase tracking-widest">
-                      {aiGenerating ? 'Creating draft...' : 'Generate draft'}
-                    </div>
-                  </button>
-                  {aiGenerating && (
-                    <div className="flex items-center gap-3 text-primary animate-pulse border-l-2 border-primary pl-4">
-                      <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                      <span className="text-[10px] font-black uppercase tracking-widest">Building a reviewable draft...</span>
-                    </div>
-                  )}
-                </div>
-
-                {aiError && (
-                  <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold uppercase tracking-widest mt-3 pl-1">Error: {aiError}</p>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <form ref={formRef} onSubmit={handleSubmit} className={`bg-card shadow-sm border rounded-xl p-6 space-y-5 transition-all duration-700 ${aiJustGenerated ? 'border-amber-500/60 shadow-amber-500/10 shadow-lg' : 'border-border'}`}>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-violet-500/20 bg-violet-500/10 px-4 py-3 text-xs text-violet-700 dark:text-violet-300">
-            <span className="inline-flex items-center gap-1.5 font-black uppercase tracking-widest">
-              <SparklesIconOutline className="h-3.5 w-3.5" /> Smart draft
-            </span>
-            <span>{form.max_points} suggested points</span>
-            {form.due_date && <span>Due {new Date(form.due_date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>}
-            <span>Central report weighting</span>
-            <span className="text-muted-foreground">All suggestions remain editable until publishing.</span>
-          </div>
-
-          {aiJustGenerated && (
-            <div className="flex items-center gap-2 rounded-xl px-3 py-2 bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold animate-in fade-in duration-300">
-              <CheckIcon className="w-4 h-4" /> AI filled the form below — review and adjust as needed
-            </div>
-          )}
-
-          <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-4">
-            <div>
-              <p className="text-sm font-bold text-foreground">Where should this work be used?</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Official class work can contribute to Auto-fill. Practice remains available for feedback without changing reports.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => setAssessmentScope('class_result')}
-                className={`rounded-xl border p-4 text-left ${assessmentScope === 'class_result' ? 'border-amber-500/60 bg-amber-500/10' : 'border-border bg-card'}`}>
-                <p className="text-sm font-bold text-foreground">Class result</p>
-                <p className="mt-1 text-xs text-muted-foreground">Uses the central grading weights after the teacher grades it.</p>
-              </button>
-              <button type="button" onClick={() => setAssessmentScope('practice')}
-                className={`rounded-xl border p-4 text-left ${assessmentScope === 'practice' ? 'border-sky-500/60 bg-sky-500/10' : 'border-border bg-card'}`}>
-                <p className="text-sm font-bold text-foreground">Practice only</p>
-                <p className="mt-1 text-xs text-muted-foreground">Learners submit normally, but scores stay outside official reports.</p>
-              </button>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                {assessmentScope === 'class_result' ? 'Result class *' : 'Limit practice to a class'}
-              </label>
-              <select value={classId} onChange={event => selectAssignmentClass(event.target.value)}
-                disabled={!!preClassId || !!planContextId || !!linkedLesson?.class_id}
-                className="mt-2 w-full rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground focus:outline-none focus:border-amber-500 disabled:cursor-not-allowed disabled:opacity-60">
-                <option value="">{assessmentScope === 'class_result' ? 'Choose the class receiving this work…' : 'Programme/school-wide practice'}</option>
-                {availableClasses.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}{item.academic_offering_id && item.offering_period_id ? '' : ' — setup required'}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Title */}
-          <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-              Title <span className="text-rose-600 dark:text-rose-400">*</span>
-            </label>
-            <input type="text" required value={form.title}
-              onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-              placeholder="e.g. Python Functions Exercise"
-              className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-          </div>
-
-          {/* Coming from a class, the programme and course are already decided — the class
-              knows both. Asking for them again was two clicks to re-state a known fact. */}
-          {classId ? (
-            <SmartCourseSelect
-              label="Course"
-              labelClass="block text-xs font-semibold text-muted-foreground uppercase tracking-widest"
-              classId={classId}
-              value={form.course_id}
-              onChange={(courseId, course) => {
-                setForm(f => ({ ...f, course_id: courseId }));
-                if (course?.programId) setSelectedProgramId(course.programId);
-                if (course?.title && !aiTopicEdited.current) setAiTopic(course.title);
-              }}
-            />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                  Programme <span className="text-rose-600 dark:text-rose-400">*</span>
+              ) : (
+                <label className={`${plain} w-full cursor-pointer border-dashed focus-within:ring-2 focus-within:ring-primary/40`}>
+                  {extractingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} {extractingPdf ? extractMsg || 'Reading…' : 'Add a photo, PDF, slides or Word file'}
+                  <input type="file" className="sr-only" accept={ACCEPTED_DOCUMENT_EXTENSIONS} disabled={extractingPdf} onChange={readPaper} />
                 </label>
-                <select value={selectedProgramId}
-                  onChange={e => {
-                    const pid = e.target.value;
-                    setSelectedProgramId(pid);
-                    const currentCourse = courses.find((c: any) => c.id === form.course_id);
-                    if (currentCourse?.program_id !== pid) {
-                      setForm(f => ({ ...f, course_id: '' }));
-                    }
-                  }}
-                  className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 cursor-pointer">
-                  <option value="">Select a programme…</option>
+              )}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="How many questions">
+                  <select value={aiQuestionCount} onChange={(e) => setAiQuestionCount(e.target.value)} className={boxLook()}>{['5', '8', '10', '15', '20'].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+                </Field>
+                <Field label="What kind">
+                  <select value={aiQuestionMix} onChange={(e) => setAiQuestionMix(e.target.value as typeof aiQuestionMix)} className={boxLook()}>
+                    <option value="balanced">A mix</option><option value="mcq_only">Choose an answer</option><option value="theory_only">Write and do</option><option value="coding_logic">Code and thinking</option>
+                  </select>
+                </Field>
+                <Field label="How hard">
+                  <select value={aiDifficulty} onChange={(e) => setAiDifficulty(e.target.value as typeof aiDifficulty)} className={boxLook()}>
+                    <option value="beginner">Easy</option><option value="intermediate">Middle</option><option value="advanced">Hard</option>
+                  </select>
+                </Field>
+              </div>
+              {aiError && <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">{aiError}</p>}
+              <button type="button" onClick={() => void handleAiGenerate()} disabled={wait} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-60">
+                {aiGenerating && <Loader2 className="h-4 w-4 animate-spin" />} {aiGenerating ? 'Writing…' : 'Write the draft'}
+              </button>
+            </div>
+          )}
+        </section>
+
+        <form ref={formRef} noValidate onSubmit={handleSubmit} className="mt-5 space-y-7 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
+          {aiJustGenerated && <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm font-medium">The draft is below. Read every question and check the answers.</p>}
+
+          <FormPart title="Who is it for?">
+            <Field label={assessmentScope === 'class_result' ? 'Class' : 'Class (leave empty for everyone on the course)'} problem={attempted && assessmentScope === 'class_result' && !classId ? 'Choose the class.' : undefined}>
+              <select value={classId} onChange={(e) => selectAssignmentClass(e.target.value)} disabled={!!preClassId || !!planContextId || !!linkedLesson?.class_id} className={boxLook(attempted && assessmentScope === 'class_result' && !classId)}>
+                <option value="">{assessmentScope === 'class_result' ? 'Choose' : 'Everyone on the course'}</option>
+                {availableClasses.map((c) => <option key={c.id} value={c.id}>{c.name}{c.academic_offering_id && c.offering_period_id ? '' : ' (setup not finished)'}</option>)}
+              </select>
+            </Field>
+            <Choices label="Where should this work be used?" name="scope" columns={1} value={assessmentScope} onChange={(v) => setAssessmentScope(v as typeof assessmentScope)}
+              options={[{ value: 'class_result', label: 'It counts in the result' }, { value: 'practice', label: 'Practice only', note: 'You mark it, but it does not touch the result.' }]} />
+            {!classId && assessmentScope === 'practice' && (
+              <Field label="Programme">
+                <select value={selectedProgramId} onChange={(e) => {
+                  const pid = e.target.value;
+                  setSelectedProgramId(pid);
+                  if (courses.find((c: any) => c.id === form.course_id)?.program_id !== pid) setForm((f) => ({ ...f, course_id: '' }));
+                }} className={boxLook()}>
+                  <option value="">Choose</option>
                   {programs.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
-              </div>
-              <div>
-                <SmartCourseSelect
-                  label="Course"
-                  labelClass="block text-xs font-semibold text-muted-foreground uppercase tracking-widest"
-                  programId={selectedProgramId}
-                  schoolId={profile?.school_id}
-                  value={form.course_id}
-                  onChange={(courseId, course) => {
-                    setForm(f => ({ ...f, course_id: courseId }));
-                    if (course?.title && !aiTopicEdited.current) setAiTopic(course.title);
-                  }}
-                />
-              </div>
-            </div>
-          )}
+              </Field>
+            )}
+            {/* A class already knows its course. It is asked only when there is a real choice. */}
+            {(classId || selectedProgramId || assessmentScope === 'practice') && <SmartCourseSelect label="Course" labelClass="block text-sm font-semibold text-foreground" classId={classId || undefined} programId={classId ? undefined : selectedProgramId} schoolId={classId ? undefined : profile?.school_id} value={form.course_id}
+              onChange={(courseId, course) => {
+                setForm((f) => ({ ...f, course_id: courseId }));
+                if (classId && course?.programId) setSelectedProgramId(course.programId);
+                if (course?.title && !aiTopicEdited.current) setAiTopic(course.title);
+              }} />}
+          </FormPart>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* Type */}
-            <div>
-              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Type</label>
-              <select value={form.assignment_type}
-                onChange={e => handleAssignmentTypeChange(e.target.value)}
-                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 cursor-pointer">
-                <option value="classwork">✏️ Classwork (In-Class)</option>
-                <option value="homework">📚 Homework / Assignment</option>
-                <option value="project">🛠 Project / Practical</option>
-                <option value="coding">💻 Coding Challenge</option>
-                <option value="quiz">📝 Quiz / Test (CA)</option>
-                <option value="exam">🎯 Examination</option>
-                <option value="presentation">🎤 Presentation</option>
-                <option value="essay">📄 Essay</option>
-                <option value="research">🔬 Research Assignment</option>
-                <option value="lab">🧪 Lab Practical</option>
-                <option value="discussion">💬 Class Discussion</option>
+          <FormPart title="The work">
+            <Field label="Name of the work" problem={attempted && !form.title.trim() ? 'Give it a name.' : undefined}>
+              <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} className={boxLook(attempted && !form.title.trim())} />
+            </Field>
+            <Field label="Kind of work" hint={`In the result it goes under ${assignmentGradingAlignment(form.assignment_type).reportBucketLabel}.`}>
+              <select value={form.assignment_type} onChange={(e) => handleAssignmentTypeChange(e.target.value)} className={boxLook()}>
+                {ASSIGNMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select>
+            </Field>
+            <Field label="What learners should do">
+              <textarea rows={5} value={form.instructions} onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))} className={boxLook()} />
+            </Field>
+            <Field label="A short line about it" optional>
+              <textarea rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className={boxLook()} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+              <Field label="Hand in by">
+                <input type="datetime-local" value={form.due_date} onChange={(e) => { smartDefaults.current.dueDateEdited = true; setForm((f) => ({ ...f, due_date: e.target.value })); }} className={boxLook()} />
+              </Field>
+              <Field label="Marks">
+                <input type="number" inputMode="numeric" min={1} max={1000} value={form.max_points} onChange={(e) => { smartDefaults.current.maxPointsEdited = true; setForm((f) => ({ ...f, max_points: e.target.value })); }} className={boxLook()} />
+              </Field>
             </div>
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+              <input type="checkbox" checked={form.multi_step} onChange={(e) => { smartDefaults.current.multiStepEdited = true; setForm((f) => ({ ...f, multi_step: e.target.checked })); }} className="mt-0.5 h-6 w-6 shrink-0 accent-primary" />
+              <span><span className="block font-semibold">Learners may add several pictures</span><span className="block text-muted-foreground">One for each step of their work.</span></span>
+            </label>
+          </FormPart>
 
-            {/* Max points are local; official report weighting comes from the central scheme. */}
-            <div>
-              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Max Points</label>
-              <input type="number" min="1" max="1000" value={form.max_points}
-                onChange={e => {
-                  smartDefaults.current.maxPointsEdited = true;
-                  setForm(f => ({ ...f, max_points: e.target.value }));
-                }}
-                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-            </div>
-
-            {/* Due Date */}
-            <div>
-              <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                <span className="flex items-center gap-1"><CalendarIcon className="w-3.5 h-3.5" /> Due Date</span>
-              </label>
-              <input type="datetime-local" value={form.due_date}
-                onChange={e => {
-                  smartDefaults.current.dueDateEdited = true;
-                  setForm(f => ({ ...f, due_date: e.target.value }));
-                }}
-                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-            </div>
-          </div>
-
-          {/* Live Grading System Alignment Strip */}
-          {(() => {
-            const alignment = assignmentGradingAlignment(form.assignment_type);
-            return (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-4 py-2.5 text-xs">
-                <span className="font-bold text-foreground">
-                  Report Card Bucket: <span className="text-primary">{alignment.reportBucketLabel}</span>
-                </span>
-                <span className="text-muted-foreground">
-                  {alignment.parentNote} · Suggested max {alignment.maxPoints} pts
-                </span>
+          {project && (
+            <FormPart title="The project">
+              <div className="space-y-2">
+                <p className="text-sm font-semibold">What learners hand in</p>
+                {projectMeta.deliverables.map((d, i) => (
+                  <div key={i} className="flex gap-2">
+                    <input aria-label={`Thing ${i + 1} to hand in`} value={d} onChange={(e) => setProjectMeta((p) => ({ ...p, deliverables: p.deliverables.map((x, at) => (at === i ? e.target.value : x)) }))} className={boxLook()} />
+                    {projectMeta.deliverables.length > 1 && <button type="button" onClick={() => setProjectMeta((p) => ({ ...p, deliverables: p.deliverables.filter((_, at) => at !== i) }))} className={plain}>Remove</button>}
+                  </div>
+                ))}
+                <button type="button" onClick={() => setProjectMeta((p) => ({ ...p, deliverables: [...p.deliverables, ''] }))} className={plain}>Add one more</button>
               </div>
-            );
-          })()}
-
-          {/* Multi-step submission toggle — lets students attach multiple work snapshots */}
-          <label className="flex items-start gap-3 p-4 bg-card shadow-sm border border-border rounded-xl cursor-pointer hover:border-amber-500/40 transition-colors">
-            <input type="checkbox" checked={form.multi_step}
-              onChange={e => {
-                smartDefaults.current.multiStepEdited = true;
-                setForm(f => ({ ...f, multi_step: e.target.checked }));
-              }}
-              className="mt-0.5 w-5 h-5 rounded border-border text-amber-600 dark:text-amber-400 focus:ring-amber-500 cursor-pointer" />
-            <div>
-              <p className="text-sm font-bold text-foreground">Multi-step submission</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Let students attach multiple work snapshots (with captions) to capture each stage of their progress, not just one final file.</p>
-            </div>
-          </label>
-
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Description</label>
-            <textarea rows={3} value={form.description}
-              onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-              placeholder="Brief overview of the assignment…"
-              className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors resize-none" />
-          </div>
-
-          {/* Instructions */}
-          <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Instructions</label>
-            <textarea rows={4} value={form.instructions}
-              onChange={e => setForm(f => ({ ...f, instructions: e.target.value }))}
-              placeholder="Step-by-step instructions for students…"
-              className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors resize-none" />
-          </div>
-
-          {/* ── Project Metadata (shown when assignment type = project) ── */}
-          {form.assignment_type === 'project' && (
-            <div className="border border-amber-500/20 bg-amber-500/5 p-6 space-y-6">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">🛠 Project Configuration</span>
-              </div>
-
-              {/* Deliverables */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Deliverables (what students must submit)</label>
-                  <button type="button"
-                    onClick={() => setProjectMeta(p => ({ ...p, deliverables: [...p.deliverables, ''] }))}
-                    className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors">
-                    + Add
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {projectMeta.deliverables.map((d, di) => (
-                    <div key={di} className="flex gap-2">
-                      <span className="mt-2.5 text-xs text-muted-foreground font-bold w-5 text-right flex-shrink-0">{di + 1}.</span>
-                      <input type="text" value={d}
-                        onChange={e => setProjectMeta(p => ({ ...p, deliverables: p.deliverables.map((x, i) => i === di ? e.target.value : x) }))}
-                        placeholder={`e.g. Working Python script with comments`}
-                        className="flex-1 px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-                      {projectMeta.deliverables.length > 1 && (
-                        <button type="button"
-                          onClick={() => setProjectMeta(p => ({ ...p, deliverables: p.deliverables.filter((_, i) => i !== di) }))}
-                          className="px-2 py-2 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors text-xs font-bold">✕</button>
-                      )}
+              <div className="space-y-3">
+                <p className="text-sm font-semibold">How the marks are shared{projectMeta.rubric.length > 0 && <span className="font-normal text-muted-foreground"> ({projectMeta.rubric.reduce((sum, r) => sum + r.maxPoints, 0)} in all)</span>}</p>
+                {projectMeta.rubric.map((r, i) => (
+                  <div key={i} className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+                    <div className="grid grid-cols-[1fr_6rem] gap-2">
+                      <input aria-label={`Part ${i + 1}`} placeholder="It works" value={r.criterion} onChange={(e) => setRubric(i, { criterion: e.target.value })} className={boxLook()} />
+                      <input aria-label={`Marks for part ${i + 1}`} type="number" inputMode="numeric" min={1} max={100} value={r.maxPoints} onChange={(e) => setRubric(i, { maxPoints: parseInt(e.target.value) || 10 })} className={boxLook()} />
                     </div>
-                  ))}
-                </div>
+                    <input aria-label={`What part ${i + 1} means`} placeholder="What good work looks like" value={r.description} onChange={(e) => setRubric(i, { description: e.target.value })} className={boxLook()} />
+                    <button type="button" onClick={() => setProjectMeta((p) => ({ ...p, rubric: p.rubric.filter((_, at) => at !== i) }))} className="min-h-11 text-sm font-semibold text-rose-700 underline underline-offset-2 dark:text-rose-400">Remove this part</button>
+                  </div>
+                ))}
+                <button type="button" onClick={() => setProjectMeta((p) => ({ ...p, rubric: [...p.rubric, { criterion: '', description: '', maxPoints: 10 }] }))} className={plain}>Add a part</button>
               </div>
-
-              {/* Rubric */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Grading Rubric (optional)</label>
-                  <button type="button"
-                    onClick={() => setProjectMeta(p => ({ ...p, rubric: [...p.rubric, { criterion: '', description: '', maxPoints: 10 }] }))}
-                    className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors">
-                    + Add Criterion
-                  </button>
-                </div>
-                {projectMeta.rubric.length === 0 && (
-                  <p className="text-xs text-muted-foreground italic">No rubric added. Students will be graded by total score only.</p>
-                )}
-                <div className="space-y-2">
-                  {projectMeta.rubric.map((r, ri) => (
-                    <div key={ri} className="grid grid-cols-1 sm:grid-cols-[1fr_2fr_80px_32px] gap-2 items-start">
-                      <input type="text" value={r.criterion}
-                        onChange={e => setProjectMeta(p => ({ ...p, rubric: p.rubric.map((x, i) => i === ri ? { ...x, criterion: e.target.value } : x) }))}
-                        placeholder="Criterion (e.g. Code Quality)"
-                        className="px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-                      <input type="text" value={r.description}
-                        onChange={e => setProjectMeta(p => ({ ...p, rubric: p.rubric.map((x, i) => i === ri ? { ...x, description: e.target.value } : x) }))}
-                        placeholder="Description (e.g. Code is clean, commented, and follows best practices)"
-                        className="px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-                      <input type="number" min="1" max="100" value={r.maxPoints}
-                        onChange={e => setProjectMeta(p => ({ ...p, rubric: p.rubric.map((x, i) => i === ri ? { ...x, maxPoints: parseInt(e.target.value) || 10 } : x) }))}
-                        className="px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-amber-500 transition-colors text-center" />
-                      <button type="button"
-                        onClick={() => setProjectMeta(p => ({ ...p, rubric: p.rubric.filter((_, i) => i !== ri) }))}
-                        className="px-2 py-2 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors text-xs font-bold">✕</button>
-                    </div>
-                  ))}
-                </div>
-                {projectMeta.rubric.length > 0 && (
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Total rubric points: <span className="text-amber-600 dark:text-amber-400 font-bold">{projectMeta.rubric.reduce((a, r) => a + r.maxPoints, 0)}</span>
-                  </p>
-                )}
-              </div>
-            </div>
+            </FormPart>
           )}
 
-          {/* ── Question Canvas ── */}
-          <div className="space-y-4 pt-4 border-t border-border">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                  <AcademicCapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  Questions ({questions.length})
-                </h2>
-                <p className="text-[10px] text-muted-foreground mt-0.5">Optional: Add questions for an interactive homework experience</p>
-              </div>
-              <button type="button" onClick={addQuestion}
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 rounded-xl transition-colors">
-                <PlusIcon className="w-3.5 h-3.5" /> Add Question
-              </button>
-            </div>
+          <FormPart title={questions.length ? `Questions (${questions.length})` : 'Questions, if you want them'}>
+            <QuestionsEditor questions={questions} onChange={setQuestions} />
+          </FormPart>
 
-            {questions.map((q, qi) => (
-              <div key={qi} className="bg-white/3 border border-border rounded-xl overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-2 bg-card shadow-sm border-b border-border">
-                  <span className="text-[10px] font-black text-muted-foreground uppercase tracking-tighter">Q{qi + 1}</span>
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => moveQuestion(qi, -1)} disabled={qi === 0}
-                      className="p-1 text-muted-foreground hover:text-muted-foreground disabled:opacity-0 transition-colors">
-                      <ChevronUpIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" onClick={() => moveQuestion(qi, 1)} disabled={qi === questions.length - 1}
-                      className="p-1 text-muted-foreground hover:text-muted-foreground disabled:opacity-0 transition-colors">
-                      <ChevronDownIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" onClick={() => removeQuestion(qi)}
-                      className="p-1 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors">
-                      <TrashIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="p-4 space-y-4">
-                  <textarea rows={2} value={q.question_text}
-                    onChange={e => updateQuestion(qi, { question_text: e.target.value })}
-                    placeholder="Enter question text…"
-                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 transition-colors resize-none" />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Type</label>
-                      <select value={q.question_type}
-                        onChange={e => updateQuestion(qi, { question_type: e.target.value, options: ['', '', '', ''], correct_answer: '' })}
-                        className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground focus:outline-none cursor-pointer">
-                        <option value="multiple_choice">Multiple Choice</option>
-                        <option value="true_false">True / False</option>
-                        <option value="fill_blank">Fill in Blank</option>
-                        <option value="essay">Essay / Free Text</option>
-                        <option value="coding_blocks">Visual Logic Block</option>
-                        <option value="block_sequence">🧩 Block Sequence</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Points</label>
-                      <input type="number" min="1" value={q.points}
-                        onChange={e => updateQuestion(qi, { points: parseInt(e.target.value) || 1 })}
-                        className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground focus:outline-none" />
-                    </div>
-                    {(q.question_type === 'fill_blank' || q.question_type === 'essay') && (
-                      <div className="sm:col-span-1">
-                        <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Correct Answer / Reference</label>
-                        <input type="text" value={q.correct_answer}
-                          onChange={e => updateQuestion(qi, { correct_answer: e.target.value })}
-                          placeholder={q.question_type === 'fill_blank' ? "Exact answer..." : "Grading guide..."}
-                          className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                      </div>
-                    )}
-
-                    {q.question_type === 'coding_blocks' && (
-                      <div className="sm:col-span-1">
-                         <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Correct Blocks (ordered, comma separated)</label>
-                         <input type="text" value={q.correct_answer}
-                            onChange={e => updateQuestion(qi, { correct_answer: e.target.value })}
-                            placeholder="e.g. Green Flag, 10"
-                            className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                      </div>
-                    )}
-                  </div>
-
-                  {q.question_type === 'coding_blocks' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Logic Sentence ([BLANK] = placeholder)</label>
-                          <input type="text" value={q.metadata?.logic_sentence}
-                             onChange={e => updateQuestion(qi, { metadata: { ...q.metadata, logic_sentence: e.target.value } })}
-                             placeholder="e.g. When [BLANK] clicked, move [BLANK] steps"
-                             className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Draggable Options (comma separated)</label>
-                          <input type="text" value={q.metadata?.logic_blocks?.join(', ')}
-                            onChange={e => updateQuestion(qi, { metadata: { ...q.metadata, logic_blocks: e.target.value.split(',').map(s=>s.trim()) } })}
-                            placeholder="e.g. Green Flag, 10, Space Key"
-                            className="w-full px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                        </div>
-                    </div>
-                  )}
-
-                  {q.question_type === 'block_sequence' && (
-                    <div className="space-y-3 sm:col-span-3">
-                      <div>
-                        <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Available Blocks (one per line — first group are correct answer in order)</label>
-                        <textarea rows={4}
-                          value={(q.metadata?.blocks ?? []).join('\n')}
-                          onChange={e => {
-                            const blocks = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
-                            updateQuestion(qi, { metadata: { ...q.metadata, blocks } });
-                          }}
-                          placeholder={"When green flag clicked\nmove 10 steps\nturn 90 degrees\nplay sound Pop (distractor)"}
-                          className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-amber-500 resize-none" />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Correct Sequence (comma-separated, in order)</label>
-                        <input type="text" value={q.correct_answer}
-                          onChange={e => updateQuestion(qi, { correct_answer: e.target.value })}
-                          placeholder="When green flag clicked, move 10 steps, turn 90 degrees"
-                          className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                      </div>
-                    </div>
-                  )}
-
-                  {q.question_type === 'true_false' && (
-                    <div className="flex gap-4 pt-2">
-                      {['True', 'False'].map(opt => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => updateQuestion(qi, { correct_answer: opt })}
-                          className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border font-bold transition-all ${q.correct_answer === opt ? 'bg-amber-600 border-amber-500 text-foreground' : 'bg-card shadow-sm border-border text-muted-foreground hover:bg-muted'}`}
-                        >
-                          {q.correct_answer === opt && <CheckIcon className="w-4 h-4" />}
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {q.question_type === 'multiple_choice' && (
-                    <div className="space-y-3">
-                      <label className="block text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Options (Select correct one)</label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {q.options.map((opt, oi) => (
-                          <div key={oi} className={`flex items-center gap-2 p-1 rounded-xl border transition-all ${q.correct_answer === opt && opt !== '' ? 'bg-amber-500/10 border-amber-500/50' : 'bg-card shadow-sm border-border'}`}>
-                            <button
-                              type="button"
-                              onClick={() => updateQuestion(qi, { correct_answer: opt })}
-                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${q.correct_answer === opt && opt !== '' ? 'bg-amber-500 border-amber-500 text-foreground' : 'border-border hover:border-amber-500/50'}`}
-                            >
-                              {q.correct_answer === opt && opt !== '' && <CheckIcon className="w-3 h-3 font-black" />}
-                            </button>
-                            <input type="text" value={opt}
-                              onChange={e => {
-                                const newVal = e.target.value;
-                                const isCorrect = q.correct_answer === opt;
-                                updateOption(qi, oi, newVal);
-                                if (isCorrect) updateQuestion(qi, { correct_answer: newVal });
-                              }}
-                              placeholder={`Option ${String.fromCharCode(65 + oi)}`}
-                              className="flex-1 bg-transparent border-none px-1 py-1 text-xs text-foreground placeholder-muted-foreground focus:outline-none" />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 pt-2">
-            <Link href="/dashboard/assignments"
-              className="px-5 py-2.5 bg-card shadow-sm hover:bg-muted text-muted-foreground text-sm font-bold rounded-xl transition-colors">
-              Cancel
-            </Link>
-            <button type="submit" disabled={saving}
-              className="flex items-center gap-2 px-6 py-2.5 bg-amber-600 hover:bg-amber-500 text-foreground text-sm font-bold rounded-xl transition-all disabled:opacity-50 shadow-lg shadow-amber-900/20">
-              {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-              {saving ? 'Saving…' : planContextId ? 'Save to Plan' : 'Create Assignment'}
-            </button>
-          </div>
+          {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm font-medium text-rose-700 dark:text-rose-300">{error}</p>}
+          <button type="submit" disabled={saving} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground hover:opacity-90 disabled:opacity-60">
+            {saving && <Loader2 className="h-5 w-5 animate-spin" />} {send}
+          </button>
         </form>
-
       </div>
     </div>
   );

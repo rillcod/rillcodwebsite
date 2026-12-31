@@ -1,75 +1,49 @@
 /**
- * Public learner schedule + retail fee tables (NGN).
- * Partner-school schedules stay in programme-map; special/summer fees live in
- * summer-school/pricing + special_program_pages rows.
+ * What a family can join for a term, and what it costs.
  *
- * Policy (2026):
- *   - Online term: Live (Wed/Fri evenings) or Weekend (Sat+Sun). No self-paced.
- *   - In-person centre term path is retired — face-to-face seats are Summer / special only.
+ * The fees, class days and what is open are set by the office under Settings, Rules, "Registration and fees".
+ * Special programmes are not here: each one keeps its own fees and dates on its own page record.
  */
 
-import { PARTNER_SCHOOL_TERM_FEE, PARTNER_SCHOOL_TERM_FEE_LABEL } from '@/lib/registration/programme-map';
-import { PARTNER_PUBLIC_SCHEDULES } from '@/lib/registration/partner-enrollment';
+import { readRules, type RuleValues } from '@/lib/config/platform-rules';
+import { PARTNER_HOLIDAY_SCHEDULE_VALUE, PARTNER_LEGACY_TERM_SCHEDULE_VALUES, PARTNER_TERM_SCHEDULE_VALUE } from '@/lib/registration/partner-enrollment';
 
-export type RegistrationScheduleOption = {
-  value: string;
-  label: string;
-  fee: number;
-  feeLabel: string;
-};
+export type RegistrationScheduleOption = { value: string; label: string; fee: number };
 
+/** These names are saved on each learner, so they never change. What families read is the label. */
 export const ONLINE_LIVE_SCHEDULE = 'Online Live Classes';
 export const ONLINE_WEEKEND_SCHEDULE = 'Online Weekend';
 
-/** Live online — Wed & Fri 8:00–9:00pm */
-export const ONLINE_LIVE_FEE = 35_000;
-export const ONLINE_LIVE_FEE_LABEL = '₦35,000 / term';
-
-/** Weekend online — Sat 9:00am–1:00pm · Sun 12:00–1:00pm */
-export const ONLINE_WEEKEND_FEE = 25_000;
-export const ONLINE_WEEKEND_FEE_LABEL = '₦25,000 / term';
-
-/** Summer / special onsite (full cohort duration — not a term fee). */
-export const SUMMER_ONSITE_FEE = 40_000;
-
-/** Partner door: term vs holiday only (both ₦30k; tracked separately). */
-export const SCHOOL_SCHEDULES: RegistrationScheduleOption[] = [...PARTNER_PUBLIC_SCHEDULES];
-
-export const ONLINE_SCHEDULES: RegistrationScheduleOption[] = [
-  {
-    value: ONLINE_LIVE_SCHEDULE,
-    label: 'Online Live — Wed & Fri (8:00pm–9:00pm)',
-    fee: ONLINE_LIVE_FEE,
-    feeLabel: ONLINE_LIVE_FEE_LABEL,
-  },
-  {
-    value: ONLINE_WEEKEND_SCHEDULE,
-    label: 'Online Weekend — Sat (9:00am–1:00pm) & Sun (12:00–1:00pm)',
-    fee: ONLINE_WEEKEND_FEE,
-    feeLabel: ONLINE_WEEKEND_FEE_LABEL,
-  },
-];
-
-/** Fee lookup for Paystack / API (includes legacy aliases that still appear on old drafts). */
-export const NON_SCHOOL_SCHEDULE_FEES: Record<string, number> = {
-  [ONLINE_LIVE_SCHEDULE]: ONLINE_LIVE_FEE,
-  'Online Live Sessions': ONLINE_LIVE_FEE,
-  [ONLINE_WEEKEND_SCHEDULE]: ONLINE_WEEKEND_FEE,
-  // Retired self-paced — keep keyed so stale drafts still resolve a fee if someone pays
-  'Online Self-Paced': ONLINE_WEEKEND_FEE,
+export type TermOffers = {
+  school: RegistrationScheduleOption[];
+  online: RegistrationScheduleOption[];
+  /** The fee of every class time, open or closed, so an older registration can still be paid. */
+  fees: Record<string, number>;
+  /** How much of the fee is paid first when a family pays in parts. */
+  partPercent: number;
 };
 
-export function schedulesForEnrollmentType(
-  enrollmentType: string,
-): RegistrationScheduleOption[] {
-  if (enrollmentType === 'school') return SCHOOL_SCHEDULES;
-  if (enrollmentType === 'online') return ONLINE_SCHEDULES;
-  // in_person is not offered on the term door anymore
-  return [];
+export function termOffers(rules: RuleValues<'lms.ops.registration'>): TermOffers {
+  const live: RegistrationScheduleOption = { value: ONLINE_LIVE_SCHEDULE, label: rules.online_live_times, fee: rules.online_live_fee };
+  const weekend: RegistrationScheduleOption = { value: ONLINE_WEEKEND_SCHEDULE, label: rules.online_weekend_times, fee: rules.online_weekend_fee };
+  return {
+    school: [
+      { value: PARTNER_TERM_SCHEDULE_VALUE, label: 'During the school term', fee: rules.school_term_fee },
+      ...(rules.school_holiday_open ? [{ value: PARTNER_HOLIDAY_SCHEDULE_VALUE, label: 'In the holidays', fee: rules.school_holiday_fee }] : []),
+    ],
+    online: [...(rules.online_live_open ? [live] : []), ...(rules.online_weekend_open ? [weekend] : [])],
+    fees: {
+      [PARTNER_TERM_SCHEDULE_VALUE]: rules.school_term_fee,
+      ...Object.fromEntries(PARTNER_LEGACY_TERM_SCHEDULE_VALUES.map((v) => [v, rules.school_term_fee])),
+      [PARTNER_HOLIDAY_SCHEDULE_VALUE]: rules.school_holiday_fee,
+      [ONLINE_LIVE_SCHEDULE]: rules.online_live_fee,
+      'Online Live Sessions': rules.online_live_fee,
+      [ONLINE_WEEKEND_SCHEDULE]: rules.online_weekend_fee,
+      'Online Self-Paced': rules.online_weekend_fee,
+    },
+    partPercent: rules.part_payment_percent,
+  };
 }
 
-export function typeFeeLabel(enrollmentType: string): string {
-  if (enrollmentType === 'school') return PARTNER_SCHOOL_TERM_FEE_LABEL;
-  if (enrollmentType === 'online') return `From ${ONLINE_WEEKEND_FEE_LABEL}`;
-  return '';
-}
+/** What is offered when the office has changed nothing. */
+export const USUAL_OFFERS = termOffers(readRules('lms.ops.registration', null));

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 import { RateLimitError } from '@/lib/errors';
+import { validateEmail } from '@/lib/validation';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 
 
@@ -23,8 +24,11 @@ export async function GET(request: Request) {
     const { data, error } = await adminClient()
       .from('schools')
       .select('name, status, created_at')
-      .eq('email', email)
-      .single();
+      .ilike('email', email.trim().replace(/[\\%_]/g, '\\$&'))
+      .not('is_deleted', 'is', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
     if (error || !data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ school: data });
   }
@@ -130,7 +134,7 @@ export async function POST(request: Request) {
       city: body.city || null,
       state: body.state || null,
       phone: body.phone || body.schoolPhone || null,
-      email: body.email || body.schoolEmail || null,
+      email: String(body.email || body.schoolEmail || '').trim().toLowerCase() || null,
       student_count: body.student_count ?? (body.studentCount ? parseInt(body.studentCount, 10) : null),
       program_interest: body.program_interest || (body.programInterest ? [body.programInterest] : []),
       enrollment_types: body.enrollment_types || ['school'],
@@ -142,8 +146,16 @@ export async function POST(request: Request) {
       is_active: true,
     };
 
+    // A school we cannot reach is no use to anyone, so the public form must give both.
+    if (!isAdminRequest) {
+      if (!String(payload.name || '').trim()) return NextResponse.json({ error: 'Type the name of the school.' }, { status: 400 });
+      if (!validateEmail(payload.email || '')) return NextResponse.json({ error: 'Type an email we can reach the school on.' }, { status: 400 });
+      const digits = String(payload.phone || '').replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) return NextResponse.json({ error: 'Check the phone number. A Nigerian number has 11 digits.' }, { status: 400 });
+    }
+
     if (!isAdminRequest && payload.email) {
-      const normalizedEmail = String(payload.email).trim().toLowerCase();
+      const normalizedEmail = payload.email;
       const { data: existingPending } = await supabase
         .from('schools')
         .select('id, status')
@@ -153,7 +165,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (existingPending) {
         return NextResponse.json(
-          { error: 'An application for this email is already on file. Check your inbox or contact support.' },
+          { error: 'We already have a request from this email. Open “Already sent a request?” below to see where it has reached.' },
           { status: 409 },
         );
       }
@@ -203,7 +215,7 @@ export async function POST(request: Request) {
       console.error('[schools] intake capture failed (non-fatal):', crmErr);
     }
 
-    return NextResponse.json({ message: 'School registration successful', school: data }, { status: 201 });
+    return NextResponse.json({ message: 'School registration successful', school: isAdminRequest ? data : { name: data.name } }, { status: 201 });
   } catch (error) {
     console.error('Unexpected error in school registration:', error);
     return NextResponse.json({ error: 'An unexpected error occurred' }, { status: 500 });

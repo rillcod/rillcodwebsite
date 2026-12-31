@@ -1,3 +1,5 @@
+import { pageInFrame } from './page-edit';
+
 /**
  * A learner's own website, put online by their teacher.
  *
@@ -36,4 +38,4 @@ export const titleIn = (html: string): string => (html.match(/<title[^>]*>([^<]{
  * a locked-down frame, and any other link to another site opens in a new tab.
  */
 const HELPER = `<script>document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');var m=h.match(${FILM.toString()});if(m){e.preventDefault();parent.postMessage({film:m[1]},'*')}else if(/^https?:/i.test(h)){a.target='_blank';a.rel='noopener noreferrer'}})</script>`;
-export const pageToShow = (html: string) => `${html}\n${HELPER}`;
+export const pageToShow = (html: string) => `${pageInFrame(html, false)}\n${HELPER}`;

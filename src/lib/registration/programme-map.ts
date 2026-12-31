@@ -8,30 +8,22 @@ export type RegistrationEnrollmentType = 'school' | 'online' | 'in_person' | 'sp
 /** @deprecated Use RegistrationEnrollmentType; bootcamp was UI-only legacy for special handoff. */
 export type LegacyRegistrationEnrollmentType = RegistrationEnrollmentType | 'bootcamp';
 
-/** Partner-school Young Innovators / Teen Developers flat term fee (NGN). */
-export const PARTNER_SCHOOL_TERM_FEE = 30_000;
-export const PARTNER_SCHOOL_TERM_FEE_LABEL = '₦30,000 / term';
-export const PARTNER_SCHOOL_HOLIDAY_FEE_LABEL = '₦30,000 / holiday';
-/** Parent-facing: school settlement + online platform in the flat fee. */
-export const PARTNER_SCHOOL_FEE_PITCH =
-  'Flat ₦30,000 — we settle your partner school; online platform access is included.';
-
 /** Canonical programme picks shown on the public form (labels must stay stable). */
 export const SCHOOL_PROGRAMME_OPTIONS = [
-  { value: 'Young Innovators', label: 'Young Innovators Track (Ages 6–12: Logic & AI Awareness)', match: ['young innovator'] },
-  { value: 'Teen Developers', label: 'Teen Developers Flagship Path (Ages 12–18: Python & Full-Stack)', match: ['teen developer'] },
+  { value: 'Young Innovators', label: 'Young Innovators (ages 6 to 12): Scratch, games and first steps in AI', match: ['young innovator'] },
+  { value: 'Teen Developers', label: 'Teen Developers (ages 12 to 18): Python, websites and AI', match: ['teen developer'] },
 ] as const;
 
 export const SPECIALIST_PROGRAMME_OPTIONS = [
-  { value: 'Python Programming', label: 'Python & Machine Learning Engineering', match: ['python'] },
-  { value: 'Web Development', label: 'Full-Stack Web Engineering (React, Node & Cloud)', match: ['web development', 'web dev', 'full-stack', 'full stack'] },
-  { value: 'AI & Data Science', label: 'Applied Artificial Intelligence & Data Analytics', match: ['ai engineering', 'data analysis', 'ai &', 'machine learning'] },
-  { value: 'Robotics & IoT', label: 'Robotics, Smart Systems & Physical Computing (IoT)', match: ['robotics', 'iot'] },
-  { value: 'Scratch & Game Design', label: 'Creative Coding & Interactive Media (Young Innovators)', match: ['young innovator', 'scratch'] },
-  { value: 'UI/UX Design', label: 'Digital Product Design & UI/UX Systems (Figma)', match: ['ui/ux', 'ui ux', 'design mastery'] },
-  { value: 'Full-Stack Development', label: 'Advanced Cloud & Microservices Engineering', match: ['full-stack', 'full stack'] },
-  { value: 'Digital Skills & Entrepreneurship', label: 'Tech Leadership & Startup Accelerator', match: ['entrepreneur', 'digital skills'] },
-  { value: 'Teen Developers', label: 'Teen Developers Flagship Path', match: ['teen developer'] },
+  { value: 'Python Programming', label: 'Python programming', match: ['python'] },
+  { value: 'Web Development', label: 'Making websites', match: ['web development', 'web dev', 'full-stack', 'full stack'] },
+  { value: 'AI & Data Science', label: 'AI and data', match: ['ai engineering', 'data analysis', 'ai &', 'machine learning'] },
+  { value: 'Robotics & IoT', label: 'Robotics and smart devices', match: ['robotics', 'iot'] },
+  { value: 'Scratch & Game Design', label: 'Scratch and making games', match: ['young innovator', 'scratch'] },
+  { value: 'UI/UX Design', label: 'Designing apps and screens (UI/UX)', match: ['ui/ux', 'ui ux', 'design mastery'] },
+  { value: 'Full-Stack Development', label: 'Full-stack development (advanced)', match: ['full-stack', 'full stack'] },
+  { value: 'Digital Skills & Entrepreneurship', label: 'Digital skills and business', match: ['entrepreneur', 'digital skills'] },
+  { value: 'Teen Developers', label: 'Teen Developers', match: ['teen developer'] },
 ] as const;
 
 /** Substrings to find an active `programs.name` from a form course_interest value. */
@@ -75,6 +67,14 @@ export function resolveProgramFromInterest(
   return null;
 }
 
+/** The programme a school class belongs to, so a parent is not asked something the class already answers. */
+export function programmeForClass(grade?: string | null): 'Young Innovators' | 'Teen Developers' | '' {
+  const g = (grade || '').trim();
+  if (/^(nursery|basic|primary)\b/i.test(g)) return 'Young Innovators';
+  if (/^(jss|sss?)\b/i.test(g)) return 'Teen Developers';
+  return '';
+}
+
 export function isAdultOrIndividualGrade(grade?: string | null): boolean {
   const g = (grade || '').toLowerCase();
   return /\b(adult|individual|professional|university|nysc|working)\b/.test(g);
@@ -86,15 +86,6 @@ export function isAllowedSchoolCourseInterest(courseInterest?: string | null): b
   return SCHOOL_PROGRAMME_OPTIONS.some((o) => o.value === v);
 }
 
-export const REGISTRATION_GRADE_OPTIONS = [
-  { value: 'Basic 1-3', label: 'Basic 1–3' },
-  { value: 'Basic 4-6', label: 'Basic 4–6' },
-  { value: 'JSS 1-3', label: 'JSS 1–3' },
-  { value: 'SS 1-3', label: 'SS 1–3' },
-  { value: 'Adult', label: 'Adult Learner' },
-  { value: 'Individual', label: 'Individual / Professional' },
-] as const;
-
 export const REGISTRATION_HEAR_ABOUT_OPTIONS = [
   { value: 'Social Media', label: 'Social Media' },
   { value: 'School Announcement', label: 'School / Teacher' },
@@ -103,16 +94,3 @@ export const REGISTRATION_HEAR_ABOUT_OPTIONS = [
   { value: 'Flyer/Poster', label: 'Flyer or Poster' },
   { value: 'Other', label: 'Other' },
 ] as const;
-
-export const REGISTRATION_TRUST_POINTS = [
-  { title: 'Not sure?', body: 'Start with how you want to learn term-to-term. If a seasonal cohort is live, you can still open it from this page.' },
-  { title: 'Term classes', body: 'Partner school or live online — ongoing learning in the same Rillcod portal. In-person centre seats run on our Summer / special programmes.' },
-  { title: 'Kids → adults', body: 'School-age, teens, adults, and individual learners are all welcome.' },
-] as const;
-
-export const RETENTION_PITCH = {
-  heading: 'Stay with Rillcod after this term',
-  body: 'Learners who continue term-on-term keep portal access, progress, certificates, and WhatsApp community — the AI era rewards consistency.',
-  ctaTerm: 'Continue with term enrolment',
-  ctaSpecial: 'Join the active special programme',
-};

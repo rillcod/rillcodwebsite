@@ -7,14 +7,17 @@ export function formatWhatsApp(raw: string): string {
   const digits = raw.replace(/\D/g, "");
   if (!digits) return "";
   if (digits.startsWith("234") && digits.length >= 4) return "+" + digits;
+  // A family outside Nigeria types its own country code; it must not get ours in front.
+  if (raw.trim().startsWith("+")) return "+" + digits;
   if (digits.startsWith("0") && digits.length >= 2) return "+234" + digits.slice(1);
   return "+234" + digits;
 }
 
-/** True when value is a valid Nigerian WhatsApp number (+234 + 10 digits). */
+/** True for a full Nigerian number (+234 and 10 digits), or another country's number typed with its + code. */
 export function isValidWhatsApp(v: string): boolean {
   const digits = v.replace(/\D/g, "");
-  return digits.startsWith("234") && digits.length === 13;
+  if (digits.startsWith("234")) return digits.length === 13;
+  return v.trim().startsWith("+") && digits.length >= 10 && digits.length <= 15;
 }
 
 const EMAIL_TYPOS: Record<string, string> = {
@@ -94,15 +97,15 @@ export function validateSummerSchoolPayload(body: SummerSchoolPayload): string |
     return "Please provide a valid parent email address";
   }
   if (!isValidWhatsApp(parentPhone)) {
-    return "Parent phone must be a valid Nigerian WhatsApp number";
+    return "Check the parent's phone number. A Nigerian number has 11 digits, such as 08012345678.";
   }
   if (studentPhone && !isValidWhatsApp(studentPhone)) {
-    return "Student phone must be a valid Nigerian WhatsApp number";
+    return "Check the learner's phone number. A Nigerian number has 11 digits, such as 08012345678.";
   }
 
   const age = typeof body.age === "number" ? body.age : parseInt(String(body.age ?? ""), 10);
-  if (!Number.isFinite(age) || age < 8 || age > 99) {
-    return "Learner age must be between 8 and 99 (kids, teens, adults, and individuals are welcome)";
+  if (!Number.isFinite(age) || age < 3 || age > 99) {
+    return "Check the learner's age.";
   }
 
   if (!body.preferred_mode || !SUMMER_MODES.has(body.preferred_mode)) {

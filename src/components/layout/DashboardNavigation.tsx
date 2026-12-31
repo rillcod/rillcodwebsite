@@ -1,7 +1,7 @@
 // @refresh reset
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/contexts/auth-context";
 import Link from "next/link";
 import Image from "next/image";
@@ -113,6 +113,16 @@ export default function DashboardNavigation() {
       document.body.style.overflow = "";
     };
   }, [mobileOpen, isMinimal]);
+
+  // A pull up on the bottom bar opens the menu, on every phone.
+  const barTouch = useRef<{ x: number; y: number } | null>(null);
+  const onBarStart = (event: React.TouchEvent) => { const touch = event.touches[0]; barTouch.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null; };
+  const onBarMove = (event: React.TouchEvent) => {
+    const from = barTouch.current, touch = event.touches[0];
+    if (!from || from.y - touch.clientY < 28 || Math.abs(touch.clientX - from.x) > from.y - touch.clientY) return;
+    barTouch.current = null;
+    setMobileOpen(true);
+  };
 
   // Edge swipe opens the menu on Android-style layouts.
   // Disabled on iOS Safari — the leading edge is reserved for system Back (HIG).
@@ -1118,7 +1128,9 @@ export default function DashboardNavigation() {
           role="navigation"
           aria-label="Primary app navigation"
           className="app-mobile-bottom-nav md:hidden fixed bottom-0 left-0 right-0 z-50 flex items-start justify-around border-t border-border bg-card/95 px-1 pt-1.5 shadow-[0_-8px_32px_rgba(15,23,42,0.12)] backdrop-blur-2xl"
-          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))', touchAction: 'pan-x' }}
+          onTouchStart={onBarStart}
+          onTouchMove={onBarMove}
         >
           {bottomNavItems.map(({ name, href, icon: Icon }) => {
             const active = isNavActive(pathname, href, profile?.role === "admin");

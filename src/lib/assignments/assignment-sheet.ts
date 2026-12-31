@@ -1,3 +1,4 @@
+import { assignmentKindLabel } from '@/lib/assignments/kinds';
 import { escapeHtml } from '@/lib/email/rillcod-transactional-email';
 
 /** Questions about code hold real tags such as <h1>, so everything typed is made safe before it is printed. */
@@ -6,9 +7,7 @@ const lines = (value: unknown) => safe(String(value ?? '').replace(/\*\*|^#{1,6}
 
 /** What this work is called for families and learners. */
 export function kindOf(assignment: { assignment_type?: string | null }): string {
-  const kind = String(assignment.assignment_type || 'assignment').toLowerCase();
-  if (kind === 'homework') return 'Home practice';
-  return kind.charAt(0).toUpperCase() + kind.slice(1).replace(/_/g, ' ');
+  return assignmentKindLabel(assignment.assignment_type);
 }
 
 export const longDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });

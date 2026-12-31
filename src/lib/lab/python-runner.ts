@@ -5,7 +5,12 @@
  */
 import type { RobotOrder } from './robot';
 
-export type PyStep = { line: number; vars: Array<[string, string]>; out: string };
+export type PyStep = {
+  line: number; vars: Array<[string, string]>; out: string;
+  /** What "return" sent back. */ gives?: string;
+  /** How many robot orders were given by then. */ did?: number;
+  /** Whether the question on this line was true, when the run itself says so. */ yes?: boolean;
+};
 export type PyRun = {
   out: string;
   /** The program is waiting for an answer to this. Run it again with one more answer. */
@@ -14,7 +19,7 @@ export type PyRun = {
   steps: PyStep[];
   /** It ran for longer than we show. */
   more: boolean;
-  /** What the program told the robot to do, in the Robot part of the Playground. */
+  /** What the program told the robot, or a turtle, to do. */
   robot?: RobotOrder[];
 };
 
@@ -36,8 +41,60 @@ class _Robot:
     def penDown(self): self._add('pen', True)
     def penUp(self): self._add('pen', False)
     def setColor(self, color): self._add('color', str(color))
+    def setWidth(self, width): self._add('width', float(width))
+    def dot(self, size=8): self._add('dot', float(size))
+    def say(self, words): self._add('say', str(words)[:60])
+    def goTo(self, x, y): self._add('go', [float(x), -float(y)])
+    def home(self): self._add('go', [0, 0]); self._add('face', 0)
+def _rillcod_turtle(robot):
+    # The turtle module, drawn by the same robot. It faces right and up is up, as on a computer.
+    made = types.ModuleType('turtle')
+    class Turtle:
+        def __init__(self, *a, **k): self._x, self._y, self._way, self._down, self._ink = 0.0, 0.0, 0.0, True, 'black'; robot.setColor('black')
+        def forward(self, far):
+            import math
+            self._x += far * math.cos(math.radians(self._way)); self._y += far * math.sin(math.radians(self._way)); robot.forward(far)
+        def backward(self, far): self.forward(-far)
+        def right(self, turn): self._way = (self._way - turn) % 360; robot.turnRight(turn)
+        def left(self, turn): self._way = (self._way + turn) % 360; robot.turnLeft(turn)
+        def penup(self): self._down = False; robot.penUp()
+        def pendown(self): self._down = True; robot.penDown()
+        def isdown(self): return self._down
+        def color(self, *names): self._ink = names[0] if len(names) else self._ink; robot.setColor(self._ink if isinstance(self._ink, str) else 'rgb' + str(tuple(int(v * 255) if v <= 1 else int(v) for v in self._ink)))
+        def pensize(self, width=1): robot.setWidth(width)
+        def dot(self, size=8, *a): robot.dot(size)
+        def goto(self, x, y=None):
+            if y is None: x, y = x
+            self._x, self._y = float(x), float(y); robot.goTo(x, y)
+        def setx(self, x): self.goto(x, self._y)
+        def sety(self, y): self.goto(self._x, y)
+        def setheading(self, way): self._way = way % 360; robot._add('face', -float(way))
+        def home(self): self._x = self._y = self._way = 0.0; robot.home()
+        def heading(self): return self._way
+        def xcor(self): return round(self._x, 2)
+        def ycor(self): return round(self._y, 2)
+        def pos(self): return (self.xcor(), self.ycor())
+        def write(self, words, *a, **k): robot.say(words)
+        def circle(self, radius, extent=360, steps=None):
+            import math
+            parts = steps or max(8, min(36, int(abs(extent) / 10))); turn = extent / parts; far = 2 * abs(radius) * math.sin(math.radians(abs(turn) / 2)); side = self.left if radius >= 0 else self.right
+            side(turn / 2)
+            for part in range(parts):
+                self.forward(far); side(turn if part < parts - 1 else turn / 2)
+        def __getattr__(self, name):
+            # Things that only change speed, windows or filling do nothing here.
+            if name in ('speed', 'hideturtle', 'showturtle', 'ht', 'st', 'shape', 'shapesize', 'begin_fill', 'end_fill', 'fillcolor', 'title', 'bgcolor', 'setup', 'mainloop', 'done', 'exitonclick', 'tracer', 'update', 'screensize', 'bye', 'stamp', 'colormode', 'clear', 'reset', 'getscreen'): return lambda *a, **k: None
+            raise AttributeError("'Turtle' has no order called '" + name + "'")
+    for short, full in (('fd', 'forward'), ('bk', 'backward'), ('back', 'backward'), ('rt', 'right'), ('lt', 'left'), ('pu', 'penup'), ('up', 'penup'), ('pd', 'pendown'), ('down', 'pendown'), ('width', 'pensize'), ('setpos', 'goto'), ('setposition', 'goto'), ('seth', 'setheading'), ('pencolor', 'color'), ('position', 'pos')): setattr(Turtle, short, getattr(Turtle, full))
+    first = []
+    def plain(name):
+        if name.startswith('__'): raise AttributeError(name)
+        if not first: first.append(Turtle())
+        return getattr(first[0], name)
+    made.Turtle = made.Pen = Turtle; made.Screen = lambda: object.__new__(Turtle); made.__getattr__ = plain
+    return made
 def _rillcod_run(code, answers, seed):
-    left, out, events = list(answers), [], []
+    left, out, events, gave = list(answers), [], [], {}
     state = {'asks': None, 'count': 0, 'size': 0, 'more': False}
     class Screen:
         def write(self, words):
@@ -58,7 +115,7 @@ def _rillcod_run(code, answers, seed):
         if frame.f_locals is not frame.f_globals: found.update(frame.f_locals)
         seen = []
         for name, value in found.items():
-            if name.startswith('_') or name == 'input' or isinstance(value, (_Robot,) + skip): continue
+            if name.startswith('_') or name == 'input' or isinstance(value, (_Robot,) + skip) or type(value).__name__ == 'Turtle': continue
             try: words = repr(value)
             except Exception: words = '...'
             seen.append([name, words if len(words) <= 90 else words[:87] + '...'])
@@ -68,11 +125,15 @@ def _rillcod_run(code, answers, seed):
         if event == 'line':
             state['count'] += 1
             if state['count'] > 200000: raise _Endless()
-            if len(events) < 300: events.append((frame.f_lineno, known(frame), ''.join(out)))
+            if len(events) < 300: events.append((frame.f_lineno, known(frame), ''.join(out), len(robot._did)))
             else: state['more'] = True
+        elif event == 'return' and events and not state['more']:
+            try: gave[len(events) - 1] = repr(arg)[:60]
+            except Exception: pass
         return watch
     world, robot = {'__name__': '__main__', 'input': ask}, _Robot()
     if 'robot.' in code: world['robot'] = robot
+    sys.modules['turtle'] = _rillcod_turtle(robot)
     random.seed(seed)
     error, before, sleep = None, (sys.stdout, sys.stderr), time.sleep
     time.sleep = lambda seconds: None
@@ -95,10 +156,10 @@ def _rillcod_run(code, answers, seed):
     finally:
         sys.settrace(None); sys.stdout, sys.stderr = before; time.sleep = sleep
     class Last: f_globals = world; f_locals = world
-    end = (0, known(Last), ''.join(out))
+    end = (0, known(Last), ''.join(out), len(robot._did))
     # A line event comes just before the line runs, so what it did is in the next event.
     after = events[1:] + [end]
-    steps = [{'line': at[0], 'vars': then[1], 'out': then[2]} for at, then in zip(events, after)]
+    steps = [{'line': at[0], 'vars': then[1], 'out': then[2], 'did': then[3], **({'gives': gave[i]} if i in gave else {})} for i, (at, then) in enumerate(zip(events, after))]
     return json.dumps({'out': ''.join(out), 'asks': state['asks'], 'error': error, 'steps': steps, 'more': state['more'], 'robot': robot._did})
 `;
 

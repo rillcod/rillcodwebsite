@@ -153,7 +153,7 @@ export const ROOT_TABS_BY_ROLE: Record<string, string[]> = {
   student: ['/dashboard', '/dashboard/learning', '/dashboard/assignments', '/dashboard/grades'],
   school: ['/dashboard', '/dashboard/classes', '/dashboard/finance', '/dashboard/inbox'],
   admin: ['/dashboard', '/dashboard/office', '/dashboard/students', '/dashboard/reports/builder'],
-  teacher: ['/dashboard', '/dashboard/classes', '/dashboard/grades', '/dashboard/progress'],
+  teacher: ['/dashboard', '/dashboard/classes', '/dashboard/grades'],
   parent: ['/dashboard', '/dashboard/my-children', '/dashboard/parent-results', '/dashboard/parent-invoices'],
 };
 

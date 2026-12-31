@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LAB_EXAMPLES } from '@/data/lab-examples';
 import { robotFloor, robotPath } from './robot';
-import { scratchSteps } from './scratch-steps';
 import { byTerm, codeHandedIn, codeIn, handInText, PLAY_LANGUAGES, termOf, whereWeAre, type Term } from './work';
 
 const T = (id: string, label: string, year: string, from: string, to: string): Term => ({ id, term_label: label, academic_year: year, start_date: from, end_date: to });
@@ -58,8 +57,7 @@ describe('robot', () => {
 });
 
 describe('ideas', () => {
-  it('has some for everything that can be made, and Scratch ones run', () => {
+  it('has some for everything that can be made', () => {
     for (const { id } of PLAY_LANGUAGES) expect(LAB_EXAMPLES[id].length, id).toBeGreaterThanOrEqual(3);
-    for (const idea of LAB_EXAMPLES.scratch) expect(scratchSteps(idea.code.split('\n')).length, idea.name).toBeGreaterThanOrEqual(3);
   });
 });

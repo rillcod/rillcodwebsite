@@ -20,6 +20,8 @@ import {
   type PanInfo,
 } from 'framer-motion';
 import { useOverlayScrollLock } from '@/components/ui/BodyPortal';
+import { useBackCloses } from '@/hooks/useBackCloses';
+import { useSheetDrag } from '@/hooks/useSheetDrag';
 
 type MobileBottomSheetProps = {
   isOpen: boolean;
@@ -49,7 +51,8 @@ function lightTap() {
  * Bottom sheet aligned with Material Design 3 + iOS sheet conventions:
  * - Scrim without heavy blur
  * - Large top corner radius (~28dp)
- * - Drag handle only (content scrolls freely)
+ * - Pull down from anywhere; a list inside scrolls until it is at its top
+ * - The phone's Back key or Back swipe closes it
  * - Velocity / distance dismiss with immediate snap-back
  * - prefers-reduced-motion support
  * - Safe-area padding
@@ -143,6 +146,15 @@ export default function MobileBottomSheet({
   const finishCloseRef = useRef(finishClose);
   finishCloseRef.current = finishClose;
 
+  const onLinkPress = useBackCloses(isOpen, () => void finishCloseRef.current());
+  useSheetDrag(sheetRef, rendered && dismissible, {
+    onMove: (down) => { if (!closingRef.current) y.set(down); },
+    onLetGo: (close) => {
+      if (close) void finishCloseRef.current();
+      else void animate(y, 0, { type: 'tween', duration: 0.16, ease: [0.2, 0, 0, 1] });
+    },
+  });
+
   // Parent closed the sheet (route change, X, native back) — animate out only.
   useEffect(() => {
     if (isOpen || !rendered || closingRef.current) return;
@@ -194,11 +206,11 @@ export default function MobileBottomSheet({
 
   const startDrag = useCallback(
     (event: ReactPointerEvent) => {
-      if (!dismissible || closingRef.current || reduceMotion) return;
-      if (event.button !== 0) return;
+      // A finger is followed on the whole sheet; this is for a mouse.
+      if (!dismissible || closingRef.current || event.pointerType !== 'mouse' || event.button !== 0) return;
       dragControls.start(event);
     },
-    [dismissible, dragControls, reduceMotion],
+    [dismissible, dragControls],
   );
 
   if (!mounted || !rendered) return null;
@@ -222,14 +234,15 @@ export default function MobileBottomSheet({
         aria-label={label}
         tabIndex={-1}
         style={{ y }}
-        drag={dismissible && !reduceMotion ? 'y' : false}
+        drag={dismissible ? 'y' : false}
         dragControls={dragControls}
         dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.06 }}
         dragMomentum={false}
         onDragEnd={onDragEnd}
-        className={`absolute bottom-0 left-0 right-0 flex max-h-[min(92dvh,100%)] flex-col overflow-hidden rounded-t-[1.75rem] border-t border-border bg-card shadow-[0_-8px_32px_rgba(15,23,42,0.12)] outline-none ${interactive ? '' : 'pointer-events-none'} ${className}`}
+        onClickCapture={onLinkPress}
+        className={`absolute bottom-0 left-0 right-0 flex max-h-[86dvh] flex-col overflow-hidden rounded-t-[1.75rem] border-t border-border bg-card shadow-[0_-8px_32px_rgba(15,23,42,0.12)] outline-none ${interactive ? '' : 'pointer-events-none'} ${className}`}
       >
         <div
           className="flex shrink-0 flex-col items-center"
@@ -239,7 +252,7 @@ export default function MobileBottomSheet({
         >
           {/* Material 3 drag handle: 32×4dp visual, 44pt hit target */}
           <div className="flex min-h-11 w-full items-center justify-center pt-2">
-            <div className="h-1 w-8 rounded-full bg-muted-foreground/35" />
+            <div className="h-1.5 w-10 rounded-full bg-muted-foreground/40" />
           </div>
         </div>
 

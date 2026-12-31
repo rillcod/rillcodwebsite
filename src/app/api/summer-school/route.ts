@@ -145,11 +145,11 @@ export async function POST(req: NextRequest) {
     const emailNorm = parent_email!.trim().toLowerCase();
 
     try {
-      await checkCustomRateLimit({ key: emailNorm, max: 3, window: 300 });
+      await checkCustomRateLimit({ key: emailNorm, max: 10, window: 300 });
     } catch (err) {
       if (err instanceof RateLimitError) {
         return NextResponse.json(
-          { error: 'Too many registration attempts. Please wait before trying again.' },
+          { error: 'That was many tries in a short time. Please wait five minutes, then try again.' },
           { status: 429 }
         );
       }

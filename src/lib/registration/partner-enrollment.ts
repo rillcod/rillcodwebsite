@@ -3,23 +3,9 @@
  *
  * Policy:
  *   - Only schools with `public_enrollment_open` (or listed below) appear on the form.
- *   - Term: ₦30,000 — school delivery settlement + Rillcod online platform access.
- *   - Holiday: ₦30,000 subsidised — tracked separately from term (same fee).
+ *   - Term and holiday are recorded apart. Their fees are set under Settings, Rules (see schedules.ts).
  *   - Summer / special centre seats stay on the special-program funnel (different fees).
  */
-
-import {
-  PARTNER_SCHOOL_HOLIDAY_FEE_LABEL,
-  PARTNER_SCHOOL_TERM_FEE,
-  PARTNER_SCHOOL_TERM_FEE_LABEL,
-} from '@/lib/registration/programme-map';
-
-type PartnerScheduleOption = {
-  value: string;
-  label: string;
-  fee: number;
-  feeLabel: string;
-};
 
 /** Term classes at the partner school (academic session). */
 export const PARTNER_TERM_SCHEDULE_VALUE = 'Termly Programme';
@@ -33,35 +19,6 @@ export const PARTNER_LEGACY_TERM_SCHEDULE_VALUES = [
 ] as const;
 
 export type PartnerProgramTrack = 'term' | 'holiday';
-
-export const PARTNER_TERM_SCHEDULE: PartnerScheduleOption = {
-  value: PARTNER_TERM_SCHEDULE_VALUE,
-  label: 'During school term (at your partner school)',
-  fee: PARTNER_SCHOOL_TERM_FEE,
-  feeLabel: PARTNER_SCHOOL_TERM_FEE_LABEL,
-};
-
-export const PARTNER_HOLIDAY_SCHEDULE: PartnerScheduleOption = {
-  value: PARTNER_HOLIDAY_SCHEDULE_VALUE,
-  label: 'Holiday / vacation programme (subsidised)',
-  fee: PARTNER_SCHOOL_TERM_FEE,
-  feeLabel: PARTNER_SCHOOL_HOLIDAY_FEE_LABEL,
-};
-
-/** Public form schedules — exactly two partner tracks. */
-export const PARTNER_PUBLIC_SCHEDULES: PartnerScheduleOption[] = [
-  PARTNER_TERM_SCHEDULE,
-  PARTNER_HOLIDAY_SCHEDULE,
-];
-
-export const PARTNER_FEE_EXPLAINER = {
-  term:
-    '₦30,000 per term: we settle your partner school for in-school delivery; the remainder funds Rillcod online platform access for your child.',
-  holiday:
-    '₦30,000 subsidised holiday fee for current partner-school families — tracked separately from the school-term programme.',
-  shortTerm: 'School settled · online platform included',
-  shortHoliday: 'Holiday cohort · subsidised partner rate',
-} as const;
 
 /**
  * Optional hard allowlist by exact `schools.name` (case-insensitive).
@@ -112,9 +69,4 @@ export function partnerTrackLabel(track: PartnerProgramTrack | null | undefined)
   if (track === 'holiday') return 'Partner holiday';
   if (track === 'term') return 'Partner term';
   return 'Partner school';
-}
-
-export function partnerFeeExplainer(track: PartnerProgramTrack | null | undefined): string {
-  if (track === 'holiday') return PARTNER_FEE_EXPLAINER.holiday;
-  return PARTNER_FEE_EXPLAINER.term;
 }

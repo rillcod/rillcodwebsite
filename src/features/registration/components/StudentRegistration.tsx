@@ -1,22 +1,22 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { fetchActionJson } from '@/lib/async-timeout';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import {
-  User, Check, ArrowRight, ArrowLeft, Loader2,
-  Phone, Mail, School, BookOpen, Calendar, ChevronDown, MapPin,
-  Heart, Globe, Sun, Building2, ShieldCheck, CreditCard, Upload,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Clock, Loader2 } from 'lucide-react';
+import { fetchActionJson } from '@/lib/async-timeout';
 import { createClient } from '@/lib/supabase/client';
+import { Agree, Choices, Field, FormPart, KeptNote, MoreQuestions, boxLook, goToFirstProblem } from '@/components/forms/FormKit';
+import { PaymentBox, type BankAccount } from '@/components/forms/PaymentBox';
+import { SchoolClassOptions } from '@/components/classes/GradeSelect';
+import { useKeptForm } from '@/hooks/useKeptForm';
+import { validateEmail } from '@/lib/validation';
+import { formatWhatsApp, isValidWhatsApp, suggestEmail } from '@/lib/form-helpers';
 import {
   SCHOOL_PROGRAMME_OPTIONS,
-  SPECIALIST_PROGRAMME_OPTIONS,
-  RETENTION_PITCH,
-  REGISTRATION_GRADE_OPTIONS,
+  resolveProgramFromInterest,
   REGISTRATION_HEAR_ABOUT_OPTIONS,
-  PARTNER_SCHOOL_TERM_FEE_LABEL,
+  programmeForClass,
 } from '@/lib/registration/programme-map';
 import {
   STUDENT_REGISTRATION_PATH,
@@ -24,46 +24,13 @@ import {
   TERM_ENROLLMENT_TYPES,
   type TermEnrollmentType,
 } from '@/lib/registration/enrollment-types';
-import { isAllowedReceiptFile, receiptAcceptAttribute } from '@/lib/summer-school/receipt-upload';
+import { isAllowedReceiptFile } from '@/lib/summer-school/receipt-upload';
 import { resolveBankTransferSettlement } from '@/lib/summer-school/bank-transfer-amount';
-import { BankTransferAmountField } from '@/components/summer-school/BankTransferAmountField';
 import { useFeaturedSpecialProgram } from '@/hooks/useFeaturedSpecialProgram';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { useContactCapture } from '@/hooks/useContactCapture';
 import { consumeStudentPrefill } from '@/lib/whatsapp/mini-intake';
-import {
-  ONLINE_SCHEDULES,
-  SCHOOL_SCHEDULES,
-  ONLINE_LIVE_SCHEDULE,
-  ONLINE_WEEKEND_SCHEDULE,
-  typeFeeLabel,
-} from '@/lib/registration/schedules';
-
-// ─── Term chooser (special / Summer onsite is a separate door) ───
-const ENROLLMENT_TYPES = [
-  {
-    id: 'school' as const,
-    icon: Building2,
-    title: 'Partner School',
-    desc: 'Term classes at your child’s Rillcod partner school',
-    help: 'Best if your school already runs Young Innovators or Teen Developers.',
-    fee: PARTNER_SCHOOL_TERM_FEE_LABEL,
-    accent: 'from-sky-500/20 via-transparent to-transparent border-sky-500/35 hover:border-sky-400/60',
-    iconWrap: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/25',
-    cta: 'Enrol at school',
-  },
-  {
-    id: 'online' as const,
-    icon: Globe,
-    title: 'Online School',
-    desc: 'Live term classes from home on a fixed weekly timetable',
-    help: 'Kids, teens, adults & individuals — Wed/Fri evenings or weekend slots.',
-    fee: 'From ₦25,000 / term',
-    accent: 'from-emerald-500/20 via-transparent to-transparent border-emerald-500/35 hover:border-emerald-400/60',
-    iconWrap: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25',
-    cta: 'Enrol online',
-  },
-] as const;
+import { USUAL_OFFERS, type TermOffers } from '@/lib/registration/schedules';
 
 type EnrollmentType = TermEnrollmentType | '';
 
@@ -92,40 +59,6 @@ const NIGERIAN_STATES = [
   'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara',
 ];
 
-// ─── Shared helpers ────────────────────────────────────────────────
-/**
- * The caption sat next to the control with nothing joining them, so every field on
- * the enrolment form announced as an unlabelled edit box and the caption was not a
- * click target. The control is passed in as children, so the id is generated here
- * and injected into it rather than repeated at eighteen call sites — a call site
- * that already sets its own id keeps it.
- */
-function Field({ label, icon: Icon, children }: { label: string; icon?: any; children: React.ReactNode }) {
-  const generatedId = React.useId();
-  const child = React.isValidElement(children) ? children : null;
-  const childId = (child?.props as { id?: string } | undefined)?.id;
-  const fieldId = childId ?? generatedId;
-  const labelled = child && !childId
-    ? React.cloneElement(child as React.ReactElement<{ id?: string }>, { id: fieldId })
-    : children;
-
-  return (
-    <div className="space-y-2">
-      <label htmlFor={fieldId} className="block text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">{label}</label>
-      <div className="relative group">
-        {Icon && <Icon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors pointer-events-none z-10" />}
-        {labelled}
-      </div>
-    </div>
-  );
-}
-
-const inputCls = (hasIcon = true) =>
-  `w-full ${hasIcon ? 'pl-14' : 'pl-6'} pr-6 py-4 sm:py-5 bg-background/80 border border-border rounded-xl text-sm font-bold text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all`;
-
-const selectCls = (hasIcon = false) =>
-  `w-full ${hasIcon ? 'pl-14' : 'pl-6'} pr-10 py-4 sm:py-5 bg-background/80 border border-border rounded-xl text-sm font-bold text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all appearance-none cursor-pointer`;
-
 // ─── Default form state ────────────────────────────────────────────
 const defaultForm = {
   enrollmentType: '' as EnrollmentType,
@@ -136,17 +69,18 @@ const defaultForm = {
   termsAgreement: false,
   rcCode: '',
 };
-
-// ─── Schedule options per type ────────────────────────────────────
-function getSchoolSchedules(_courseInterest: string) {
-  return SCHOOL_SCHEDULES;
-}
+const DRAFT = 'rillcod-registration-draft';
+type Form = typeof defaultForm;
 
 // ─── Main component ───────────────────────────────────────────────
 export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollmentType?: EnrollmentType }) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const formAnchorRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [attempted, setAttempted] = useState(false);
+  const [emailHint, setEmailHint] = useState<string | null>(null);
+  /** True once the parent chose a programme themselves; until then it follows the class. */
+  const [ownProgramme, setOwnProgramme] = useState(false);
   const { cta: specialCta, loaded: specialLoaded, open: specialOpen } = useFeaturedSpecialProgram();
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -162,7 +96,6 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
   const [schoolsLoading, setSchoolsLoading] = useState(true);
   const [schoolsError, setSchoolsError] = useState('');
   const [rcVerified, setRcVerified] = useState<'idle' | 'verifying' | 'valid' | 'invalid'>('idle');
-  const [rcCardName, setRcCardName] = useState('');
   const [rcError, setRcError] = useState('');
   const [registrationReference, setRegistrationReference] = useState('');
   const [paymentEmailSent, setPaymentEmailSent] = useState(false);
@@ -173,21 +106,49 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
   const [transferAmount, setTransferAmount] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
-  const [bankAccounts, setBankAccounts] = useState<Array<{ bank_name: string; account_number: string; account_name: string; label?: string }>>([]);
-  const [bankAccountsResolved, setBankAccountsResolved] = useState(false);
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[] | null>(null);
   const [bankTransferSubmitted, setBankTransferSubmitted] = useState(false);
   const [submittedBalanceDue, setSubmittedBalanceDue] = useState<number | null>(null);
   const [submittedAmountPaid, setSubmittedAmountPaid] = useState<number | null>(null);
-  const [instalmentsEnabled, setInstalmentsEnabled] = useState<boolean | null>(null);
-  const receiptInputRef = useRef<HTMLInputElement>(null);
+
+  const isAdult = form.grade === 'Adult' || form.grade === 'Individual';
+  const contactName = (isAdult ? form.fullName : form.parentName).trim();
+  const programme = ownProgramme ? form.courseInterest : programmeForClass(form.grade) || form.courseInterest;
+
+  const { kept, forget } = useKeptForm<Form>(DRAFT, form, {
+    restore: (old) => {
+      if (old.courseInterest) setOwnProgramme(true);
+      setForm((p) => ({ ...p, ...old, enrollmentType: p.enrollmentType || old.enrollmentType || '', termsAgreement: false }));
+    },
+    typed: (f) => Boolean(f.fullName?.trim() || f.parentPhone?.trim() || f.parentEmail?.trim()),
+    leaveOut: ['termsAgreement'],
+    off: submitted || paymentVerified,
+  });
+
+  // What is open now, the fees and the courses, as the office set them.
+  const [offers, setOffers] = useState<(TermOffers & { programmes: Array<{ id: string; name: string; price: number; parts: boolean }> }) | null>(null);
+  const [offersFailed, setOffersFailed] = useState(false);
+  const loadOffers = useCallback(async () => {
+    setOffersFailed(false);
+    try {
+      const { response, data } = await fetchActionJson<TermOffers & { programmes: Array<{ id: string; name: string; price: number; parts: boolean }> }>('/api/registration/options', { cache: 'no-store' }, 'The classes and fees could not be loaded.');
+      if (!response.ok || !data.fees) throw new Error('The classes and fees could not be loaded.');
+      setOffers(data as TermOffers & { programmes: Array<{ id: string; name: string; price: number; parts: boolean }> });
+    } catch {
+      setOffersFailed(true);
+    }
+  }, []);
+  useEffect(() => { void loadOffers(); }, [loadOffers]);
 
   const programIdParam = searchParams?.get('program_id') || null;
+  /** The course whose page they came from, while it is still the one chosen. It has a price of its own. */
+  const fromCourse = form.enrollmentType === 'online' ? offers?.programmes.find((p) => p.id === programIdParam && p.name === programme) ?? null : null;
 
   const getCapturePayload = useCallback(() => {
     const partnerSchool = schools.find(s => s.id === form.partnerSchoolId);
     return {
-      fullName: form.parentName || form.fullName,
-      parentName: form.parentName,
+      fullName: contactName || form.fullName,
+      parentName: contactName,
       email: form.parentEmail,
       phone: form.parentPhone,
       studentName: form.fullName,
@@ -195,11 +156,11 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       grade: form.grade,
       schoolName: form.enrollmentType === 'school' ? partnerSchool?.name : form.currentSchool,
       enrollmentType: form.enrollmentType,
-      courseInterest: form.courseInterest,
+      courseInterest: programme,
       preferredSchedule: form.preferredSchedule,
       hearAboutUs: form.hearAboutUs,
     };
-  }, [form, schools]);
+  }, [form, schools, contactName, programme]);
 
   const { scheduleCapture, captureOnBlur, captureSubmitted, capturePaymentStarted } = useContactCapture({
     formType: 'portal_registration',
@@ -207,29 +168,22 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     enabled: !submitted && !paymentVerified,
   });
 
+  /** Where the learner joins. It can be changed at any time; everything already typed stays. */
   const selectPath = (id: TermEnrollmentType) => {
+    const onlySchool = SCHOOL_PROGRAMME_OPTIONS.some((o) => o.value === form.courseInterest);
+    if (id === 'school' && !onlySchool) setOwnProgramme(false);
     setForm((p) => ({
       ...p,
       enrollmentType: id,
-      preferredSchedule: '',
+      grade: id === 'school' && (p.grade === 'Adult' || p.grade === 'Individual') ? '' : p.grade,
+      courseInterest: id === 'school' && !onlySchool ? '' : p.courseInterest,
+      preferredSchedule: id === 'school' ? 'Termly Programme' : '',
     }));
+    setTransferAmount('');
     setErr('');
     const qs = new URLSearchParams(searchParams?.toString() || '');
     qs.set('type', id);
     router.replace(`${STUDENT_REGISTRATION_PATH}?${qs.toString()}`, { scroll: false });
-  };
-
-  const clearPath = () => {
-    setForm((p) => ({
-      ...p,
-      enrollmentType: '',
-      preferredSchedule: '',
-      courseInterest: '',
-    }));
-    setErr('');
-    const qs = new URLSearchParams(searchParams?.toString() || '');
-    qs.delete('type');
-    router.replace(qs.toString() ? `${STUDENT_REGISTRATION_PATH}?${qs.toString()}` : STUDENT_REGISTRATION_PATH, { scroll: false });
   };
 
   useEffect(() => {
@@ -243,34 +197,29 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       if (!active) return;
       if (!res.ok) {
         setSchools([]);
-        setSchoolsError('Partner schools could not be loaded. Please refresh and try again.');
+        setSchoolsError('We could not load the list of schools. Check your internet, then open this page again.');
       } else {
         setSchools(data.schools ?? []);
         setSchoolsError('');
       }
       setSchoolsLoading(false);
     };
-    void loadPartnerSchools();
+    loadPartnerSchools().catch(() => {
+      if (!active) return;
+      setSchoolsError('We could not load the list of schools. Check your internet, then open this page again.');
+      setSchoolsLoading(false);
+    });
     return () => { active = false; };
   }, []);
 
   // Dynamic program resolution from URL query parameters (?program=..., ?course=..., ?track=..., ?program_id=...)
   useEffect(() => {
-    const rawProgram = searchParams?.get('program') || searchParams?.get('course') || searchParams?.get('track') || searchParams?.get('title') || searchParams?.get('program_id') || null;
-    if (!rawProgram) return;
-
-    const trimmed = rawProgram.trim();
-    const lower = trimmed.toLowerCase();
-    const allOptions = [...SCHOOL_PROGRAMME_OPTIONS, ...SPECIALIST_PROGRAMME_OPTIONS];
-
-    // Find best match in canonical options
-    const matched = allOptions.find(o => 
-      o.value.toLowerCase() === lower || 
-      o.label.toLowerCase() === lower || 
-      (o as any).match?.some((m: string) => lower.includes(m))
-    );
-
-    const resolvedValue = matched ? matched.value : trimmed;
+    const asked = (searchParams?.get('program') || searchParams?.get('course') || searchParams?.get('track') || searchParams?.get('title') || '').trim();
+    if (!offers || (!asked && !programIdParam)) return;
+    // An id or a name we do not offer here is left for the parent to choose, not shown to them.
+    const resolvedValue = offers.programmes.find((p) => p.id === programIdParam)?.name ?? resolveProgramFromInterest(offers.programmes, asked)?.name;
+    if (!resolvedValue) return;
+    setOwnProgramme(true);
 
     setForm((prev) => {
       if (prev.courseInterest) return prev; // Keep if user manually modified
@@ -278,32 +227,13 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       return {
         ...prev,
         courseInterest: resolvedValue,
-        enrollmentType: prev.enrollmentType || (isSchoolOption ? 'school' : 'online'),
+        enrollmentType: prev.enrollmentType || (isSchoolOption ? '' : 'online'),
       };
     });
-  }, [searchParams]);
+  }, [searchParams, offers, programIdParam]);
 
-  useEffect(() => {
-    if (isNativeApp || !form.enrollmentType) {
-      setInstalmentsEnabled(false);
-      return;
-    }
-    let active = true;
-    const qs = programIdParam ? `?program_id=${encodeURIComponent(programIdParam)}` : '';
-    fetchActionJson<{ instalmentsEnabled: boolean }>(
-      `/api/payments/registration/instalment-options${qs}`,
-      {},
-      'Could not load payment options.',
-    ).then(({ data }) => {
-      if (!active) return;
-      const enabled = data.instalmentsEnabled === true;
-      setInstalmentsEnabled(enabled);
-      if (!enabled) setPaymentPlan('full');
-    }).catch(() => {
-      if (active) setInstalmentsEnabled(false);
-    });
-    return () => { active = false; };
-  }, [programIdParam, form.enrollmentType, isNativeApp]);
+  const canSplit = !isNativeApp && fromCourse?.parts === true;
+  useEffect(() => { if (!canSplit) setPaymentPlan('full'); }, [canSplit]);
 
   useEffect(() => {
     const prefill = consumeStudentPrefill();
@@ -326,53 +256,31 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     window.location.replace(specialCta.registerHref);
   }, [specialLoaded, specialOpen, specialCta.registerHref, searchParams]);
 
+  // Only a new address decides this. The parent's own choice is never overwritten by the old one.
   useEffect(() => {
-    const urlType = parseTermEnrollmentTypeParam(searchParams?.get('type'));
-    const propType = parseTermEnrollmentTypeParam(defaultEnrollmentType);
-    const nextType = (propType || urlType || '') as EnrollmentType;
-    if (nextType && form.enrollmentType !== nextType) {
-      setForm(p => ({
-        ...p,
-        enrollmentType: nextType,
-      }));
-    }
-  }, [defaultEnrollmentType, searchParams, form.enrollmentType]);
+    const type = parseTermEnrollmentTypeParam(searchParams?.get('type')) || parseTermEnrollmentTypeParam(defaultEnrollmentType);
+    if (!type) return;
+    setForm((p) => p.enrollmentType === type ? p : { ...p, enrollmentType: type, preferredSchedule: type === 'school' ? 'Termly Programme' : '' });
+  }, [defaultEnrollmentType, searchParams]);
 
-  useEffect(() => {
-    if (!form.enrollmentType) return;
-    const t = window.setTimeout(() => {
-      formAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
-    return () => window.clearTimeout(t);
-  }, [form.enrollmentType]);
+  const put = <K extends keyof Form>(name: K, value: Form[K]) => setForm((p) => ({ ...p, [name]: value }));
 
   const set = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target;
-    if (name === 'courseInterest' && form.enrollmentType === 'school') {
-      setForm(p => ({ ...p, courseInterest: value, preferredSchedule: '' }));
-    } else {
-      setForm(p => ({ ...p, [name]: type === 'checkbox' ? (e.target as HTMLInputElement).checked : value }));
-    }
+    const { name, value } = e.target;
+    if (name === 'parentEmail') setEmailHint(null);
+    setForm((p) => ({ ...p, [name]: value }));
     scheduleCapture(name);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.termsAgreement) { setErr('Please accept the terms to continue.'); return; }
-    if (form.enrollmentType === 'school' && !form.partnerSchoolId) {
-      setErr("Please select the learner's partner school.");
-      return;
-    }
+    setAttempted(true);
+    if (Object.keys(problems).length) { setErr(''); goToFirstProblem(formRef.current); return; }
     setLoading(true); setErr('');
     setExistingLearnerNext('');
     captureSubmitted();
 
     if (form.enrollmentType === 'school' && form.preferredSchedule === 'Holiday Programme') {
-      if (!form.rcCode.trim()) {
-        setErr('Registration Code (RC) is required for the Holiday Programme.');
-        setLoading(false);
-        return;
-      }
       if (rcVerified !== 'valid') {
         setLoading(true);
         setErr('');
@@ -384,14 +292,12 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           }>(`/api/cards/verify-public?code=${encodeURIComponent(form.rcCode.trim())}`);
           if (response.ok && data.valid && data.result === 'ok') {
             setRcVerified('valid');
-            setRcCardName(data.card?.holder_name || 'Active Partner Student');
           } else {
             setRcVerified('invalid');
             const errorMsg = (typeof data.error === 'string' && data.error)
               ? data.error
-              : 'Invalid or inactive Registration Code (RC). Only active partner students qualify for the subsidy.';
+              : 'We could not find this number. Check it on the learner’s ID card.';
             setRcError(errorMsg);
-            setErr(errorMsg);
             setLoading(false);
             return;
           }
@@ -399,22 +305,19 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           console.error('RC code verification request failed', err);
           const msg = err instanceof Error && err.message.includes('taking longer')
             ? err.message
-            : 'Could not verify your Registration Code. Please check your connection and try again.';
+            : 'We could not check the number. Check your internet, then try again.';
           setRcVerified('invalid');
           setRcError(msg);
-          setErr(msg);
           setLoading(false);
           return;
         }
       }
     }
 
-    const programId = searchParams?.get('program_id') || null;
-    const isSelf = form.parentRelationship === 'Self';
     const contactEmail = form.parentEmail.trim().toLowerCase();
     const studentEmail =
       form.studentEmail?.trim() ||
-      (isSelf && contactEmail ? contactEmail : null);
+      (isAdult && contactEmail ? contactEmail : null);
 
     try {
       const { response, data } = await fetchActionJson<{
@@ -435,11 +338,11 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           city: form.city,
           state: form.state,
           student_email: studentEmail,
-          parent_name: form.parentName,
-          parent_phone: form.parentPhone,
+          parent_name: contactName,
+          parent_phone: formatWhatsApp(form.parentPhone),
           parent_email: contactEmail,
-          parent_relationship: form.parentRelationship,
-          course_interest: form.courseInterest,
+          parent_relationship: isAdult ? 'Self' : form.parentRelationship || null,
+          course_interest: programme,
           preferred_schedule: form.preferredSchedule,
           heard_about_us: form.hearAboutUs,
           rc_code: form.rcCode,
@@ -449,7 +352,8 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           payment_reference: paymentMethod === 'bank_transfer' ? paymentReference.trim() : undefined,
           transfer_amount: paymentMethod === 'bank_transfer' ? transferAmount : undefined,
           terms_agreement: form.termsAgreement,
-          ...(programId ? { program_id: programId } : {}),
+          shown_total: isNativeApp ? undefined : tuitionTotal,
+          ...(fromCourse ? { program_id: fromCourse.id } : {}),
           return_path: STUDENT_REGISTRATION_PATH,
         }),
         // Generous timeout — registration writes take longer than reads.
@@ -457,6 +361,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       if (!response.ok && data.code === 'EXISTING_LEARNER' && typeof data.next === 'string') {
         setExistingLearnerNext(data.next);
       }
+      if (data.code === 'FEE_CHANGED') void loadOffers();
       if (!response.ok) {
         if (response.status >= 500) console.error('Registration submission failed', { status: response.status, data });
         throw new Error(typeof data.error === 'string' && data.error ? data.error : 'Submission failed. Please try again.');
@@ -474,9 +379,12 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               ? ''
               : 'The payment email was not delivered. You can resend it below.',
         );
+        forget();
         setSubmitted(true);
         setLoading(false);
+        window.scrollTo({ top: 0 });
       } else {
+        // What was typed stays on this device until the payment is confirmed, in case they come back.
         capturePaymentStarted();
         window.location.href = data.paymentUrl as string;
       }
@@ -527,19 +435,25 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     }
   };
 
+  /** A brother or sister next: the parent's details stay, only the child's are asked again. */
+  const nextLearner = () => {
+    setForm((p) => ({ ...p, fullName: '', dateOfBirth: '', grade: '', gender: '', studentEmail: '', courseInterest: '', rcCode: '', termsAgreement: false }));
+    setOwnProgramme(false); setAttempted(false); setErr(''); setRcVerified('idle');
+    setPaymentReference(''); setTransferAmount(''); setSubmitted(false); setPaymentVerified(false);
+    router.replace(form.enrollmentType ? `${STUDENT_REGISTRATION_PATH}?type=${form.enrollmentType}` : STUDENT_REGISTRATION_PATH);
+    window.scrollTo({ top: 0 });
+  };
+
   const paymentStatus = searchParams?.get('payment');
   const paymentRef = searchParams?.get('reference');
   const et = form.enrollmentType;
 
-  const schedules = useMemo(() => {
-    if (et === 'school') return getSchoolSchedules(form.courseInterest);
-    if (et === 'online') return ONLINE_SCHEDULES;
-    return [];
-  }, [et, form.courseInterest]);
-
+  const schedules = et ? offers?.[et] ?? [] : [];
+  const partPercent = offers?.partPercent ?? USUAL_OFFERS.partPercent;
   const selectedSchedule = schedules.find(s => s.value === form.preferredSchedule);
-  const tuitionTotal = selectedSchedule?.fee ?? 0;
-  const suggestedDeposit = paymentPlan === 'instalment' ? Math.round(tuitionTotal * 0.5) : tuitionTotal;
+  const tuitionTotal = selectedSchedule ? fromCourse?.price || selectedSchedule.fee : 0;
+  const firstPart = Math.round((tuitionTotal * partPercent) / 100);
+  const suggestedDeposit = paymentPlan === 'instalment' ? firstPart : tuitionTotal;
 
   const bankTransferSettlement = useMemo(() => {
     if (paymentMethod !== 'bank_transfer' || !tuitionTotal) return null;
@@ -547,16 +461,35 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       totalTuition: tuitionTotal,
       declaredAmount: transferAmount,
       selectedPlan: paymentPlan,
-      depositPercent: 50,
+      depositPercent: partPercent,
     });
-  }, [paymentMethod, transferAmount, paymentPlan, tuitionTotal]);
+  }, [paymentMethod, transferAmount, paymentPlan, tuitionTotal, partPercent]);
 
-  const bankTransferReady =
-    paymentMethod !== 'bank_transfer' ||
-    (bankTransferSettlement?.ok === true && paymentReference.trim().length > 0 && !uploadingReceipt);
+  /** What still needs an answer, each beside its own box. */
+  const problems = useMemo(() => {
+    const p: Partial<Record<keyof Form | 'payment', string>> = {};
+    if (!form.enrollmentType) p.enrollmentType = 'Choose one.';
+    if (!form.fullName.trim()) p.fullName = "Type the learner's full name.";
+    if (!form.grade) p.grade = 'Choose the class.';
+    if (!form.dateOfBirth) p.dateOfBirth = 'Choose the date of birth.';
+    else if (new Date(form.dateOfBirth).getTime() > Date.now()) p.dateOfBirth = 'This date has not come yet.';
+    if (!form.gender) p.gender = 'Choose one.';
+    if (et === 'school' && !form.partnerSchoolId) p.partnerSchoolId = 'Choose the school.';
+    if (!isAdult && !form.parentName.trim()) p.parentName = "Type the parent's or guardian's name.";
+    if (!form.parentPhone.trim()) p.parentPhone = 'Type a phone number.';
+    else if (!isValidWhatsApp(formatWhatsApp(form.parentPhone))) p.parentPhone = 'Check this number. A Nigerian number has 11 digits, such as 08012345678.';
+    if (!form.parentEmail.trim()) p.parentEmail = 'Type an email. The login details are sent there.';
+    else if (!validateEmail(form.parentEmail)) p.parentEmail = 'This email does not look complete.';
+    if (!programme) p.courseInterest = 'Choose what to learn.';
+    if (!selectedSchedule) p.preferredSchedule = 'Choose the class time.';
+    if (form.preferredSchedule === 'Holiday Programme' && !form.rcCode.trim()) p.rcCode = "Type the number on the learner's ID card.";
+    if (!isNativeApp && paymentMethod === 'bank_transfer' && (bankTransferSettlement?.ok !== true || !paymentReference.trim() || uploadingReceipt)) p.payment = 'Finish the payment part.';
+    if (!form.termsAgreement) p.termsAgreement = 'Please tick this to go on.';
+    return p;
+  }, [form, et, isAdult, programme, selectedSchedule, isNativeApp, paymentMethod, bankTransferSettlement, paymentReference, uploadingReceipt]);
 
   useEffect(() => {
-    if (isNativeApp || bankAccounts.length) return;
+    if (isNativeApp || bankAccounts) return;
     createClient()
       .from('payment_accounts')
       .select('bank_name, account_number, account_name, label')
@@ -570,9 +503,8 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
         // lookup resolved with nothing so the panel can say so out loud.
         if (error) console.warn('[registration] bank account lookup failed:', error.message);
         setBankAccounts(data ?? []);
-        setBankAccountsResolved(true);
       });
-  }, [isNativeApp, bankAccounts.length]);
+  }, [isNativeApp, bankAccounts]);
 
   useEffect(() => {
     if (paymentMethod !== 'bank_transfer' || !tuitionTotal) return;
@@ -581,7 +513,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
 
   const handleReceiptUpload = async (file: File) => {
     if (!isAllowedReceiptFile(file)) {
-      setErr('Please upload a receipt image (PNG, JPG, HEIC) or PDF.');
+      setErr('Please add a photo or a PDF of the receipt.');
       return;
     }
     setUploadingReceipt(true);
@@ -641,6 +573,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           return;
         }
         setPaymentVerified(true);
+        forget();
         setAutoOnboarded(!!data.autoOnboarded);
       } catch (e: unknown) {
         if (cancelled) return;
@@ -656,745 +589,261 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     })();
 
     return () => { cancelled = true; };
-  }, [paymentStatus, paymentRef]);
+  }, [paymentStatus, paymentRef, forget]);
 
-  const selectedProgramObj = useMemo(() => {
-    if (!form.courseInterest) return null;
-    const allOptions = [...SCHOOL_PROGRAMME_OPTIONS, ...SPECIALIST_PROGRAMME_OPTIONS];
-    const opt = allOptions.find(o => o.value === form.courseInterest || o.label === form.courseInterest);
-    return {
-      name: form.courseInterest,
-      label: opt?.label || form.courseInterest,
-    };
-  }, [form.courseInterest]);
+  const bigButton = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-6 text-base font-bold transition-opacity hover:opacity-90 disabled:opacity-60 sm:text-sm';
+  const again = <button type="button" onClick={nextLearner} className={`${bigButton} bg-primary text-primary-foreground`}>Register another child</button>;
 
   if (submitted) {
     return (
-      <div className="bg-card border border-border/80 p-8 sm:p-12 text-center shadow-2xl rounded-2xl border-t-4 border-t-emerald-500 max-w-md mx-auto relative overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="relative z-10">
-          <div className="w-16 h-16 bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-6 rounded-full ring-8 ring-emerald-500/5 animate-pulse">
-            <Check className="w-8 h-8 text-emerald-500" />
-          </div>
-          
-          <h2 className="text-xl sm:text-2xl font-black text-foreground uppercase tracking-tight leading-tight">
-            Welcome to the Future of STEM! 🚀
-          </h2>
-          
-          <p className="text-xs sm:text-sm text-muted-foreground mt-4 leading-relaxed font-medium">
-            {bankTransferSubmitted
-              ? 'Your registration and bank transfer proof are with our team for verification.'
-              : "Your learner's coding adventure is about to begin. We are setting up their digital lab!"}
-          </p>
-          
-          <div className={`mt-6 p-4 rounded-xl text-left space-y-2 border ${paymentEmailSent ? 'bg-muted/40 border-border/60' : 'bg-amber-500/10 border-amber-500/30'}`}>
-            <p className={`text-[11px] leading-relaxed ${paymentEmailSent ? 'text-muted-foreground' : 'font-bold text-amber-600 dark:text-amber-300'}`}>
-              {paymentEmailSent
-                ? bankTransferSubmitted
-                  ? 'Verification in progress — confirmation sent to:'
-                  : isNativeApp
-                  ? 'Enrolment request confirmation sent to:'
-                  : 'Secure payment instructions were sent to:'
-                : isNativeApp
-                  ? 'Your enrolment request is saved, but the confirmation email was not delivered.'
-                  : 'Your registration is saved, but the payment email was not delivered.'}
+      <div className="mx-auto w-full max-w-lg space-y-5 rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+        <div className="flex items-start gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"><Check className="h-6 w-6" /></span>
+          <div>
+            <h2 className="text-xl font-bold text-foreground">{form.fullName}&rsquo;s registration is saved</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {bankTransferSubmitted ? 'We check your transfer first. Then the login details are sent to your email.' : 'The next step is in your email. The login details come after the payment is confirmed.'}
             </p>
-            <p className="text-xs font-black text-primary truncate pl-1">
-              {form.parentEmail}
-            </p>
-            {paymentEmailSent ? (
-              <p className="text-[10px] text-muted-foreground/60 leading-normal pt-1 border-t border-border/30">
-                Check Inbox, Promotions and Spam. Use your registration reference if you contact support.
-              </p>
-            ) : (
-              <>
-                <p className="text-[10px] text-muted-foreground leading-normal">{emailDeliveryError}</p>
-                <button
-                  type="button"
-                  onClick={resendPaymentEmail}
-                  disabled={resendingPaymentEmail}
-                  className="mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black disabled:opacity-50"
-                >
-                  {resendingPaymentEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
-                  {resendingPaymentEmail ? 'Resending...' : isNativeApp ? 'Resend enrolment email' : 'Resend payment email'}
-                </button>
-              </>
-            )}
-          </div>
-
-          {submittedBalanceDue != null && submittedBalanceDue > 0 && (
-            <div className="mt-6 bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 text-left">
-              <p className="text-xs font-black text-amber-500 uppercase tracking-wide">Balance remaining after verification</p>
-              <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                {submittedAmountPaid != null && submittedAmountPaid > 0 ? (
-                  <>
-                    Once your transfer of <strong className="text-foreground">₦{submittedAmountPaid.toLocaleString()}</strong> is verified,
-                    the remaining balance is <strong className="text-foreground">₦{submittedBalanceDue.toLocaleString()}</strong>.
-                  </>
-                ) : (
-                  <>
-                    Your remaining balance is <strong className="text-foreground">₦{submittedBalanceDue.toLocaleString()}</strong>.
-                  </>
-                )}{' '}
-                Pay before week 3 on the{' '}
-                <Link
-                  href={`${TERM_BALANCE_PATH}?email=${encodeURIComponent(form.parentEmail.trim().toLowerCase())}`}
-                  className="text-primary font-bold hover:underline"
-                >
-                  balance payment page
-                </Link>.
-              </p>
-            </div>
-          )}
-          
-          <div className="mt-8">
-            <Link href="/login" className="flex items-center justify-center gap-2 w-full py-4 bg-primary hover:bg-primary/95 text-white font-black text-xs uppercase tracking-widest rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-primary/20">
-              Go to Portal Home
-            </Link>
           </div>
         </div>
+        {registrationReference && !registrationReference.startsWith('http') && (
+          <p className="text-sm text-muted-foreground">Reference: <span className="select-all break-all font-semibold text-foreground">{registrationReference}</span></p>
+        )}
+        {paymentEmailSent ? (
+          <p className="rounded-xl bg-muted/40 p-4 text-sm text-foreground">We wrote to <strong className="break-all">{form.parentEmail}</strong>. If you do not see it, look in Spam.</p>
+        ) : (
+          <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <p className="text-sm text-foreground">Our email to <strong className="break-all">{form.parentEmail}</strong> did not go. {emailDeliveryError && !/email/i.test(emailDeliveryError) ? emailDeliveryError : 'Your registration is safe.'}</p>
+            <button type="button" onClick={resendPaymentEmail} disabled={resendingPaymentEmail} className={`${bigButton} bg-amber-700 text-white`}>
+              {resendingPaymentEmail && <Loader2 className="h-4 w-4 animate-spin" />} Send the email again
+            </button>
+          </div>
+        )}
+        {submittedBalanceDue != null && submittedBalanceDue > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {submittedAmountPaid ? <>You sent ₦{submittedAmountPaid.toLocaleString()}. </> : null}
+            <strong className="text-foreground">₦{submittedBalanceDue.toLocaleString()}</strong> is left to pay before week 3.{' '}
+            <Link href={`${TERM_BALANCE_PATH}?email=${encodeURIComponent(form.parentEmail.trim().toLowerCase())}`} className="font-semibold text-primary underline underline-offset-2">Pay the balance</Link>
+          </p>
+        )}
+        {again}
+        <Link href={isNativeApp ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp ? 'Go to sign in' : 'Back to the home page'}</Link>
       </div>
     );
   }
 
   if (paymentStatus === 'success') {
     return (
-      <div className="bg-card border border-border p-12 text-center shadow-2xl rounded-none border-t-4 border-t-emerald-500">
-         <div className="w-20 h-20 bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-8 rounded-none">
-            {verifyingPayment ? <Loader2 className="w-10 h-10 text-emerald-500 animate-spin" /> : <Check className="w-10 h-10 text-emerald-500" />}
-         </div>
-         <h2 className="text-3xl font-black text-foreground uppercase tracking-tight mb-4">
-           {verifyingPayment ? 'Verifying Payment' : paymentVerified ? 'Confirmed' : 'Verification Needed'}
-         </h2>
-         <p className="text-muted-foreground font-medium mb-6 max-w-lg mx-auto">
-           {verifyingPayment
-             ? 'Please wait while we confirm your payment with Paystack.'
-             : paymentVerified
-               ? autoOnboarded
-                 ? 'Payment confirmed. Your portal login has been emailed — you can start learning in the Rillcod system right away.'
-                 : 'Payment confirmed. Our team will activate portal access shortly — then you keep learning term after term in the same Rillcod system.'
-               : paymentError || 'We could not verify this payment yet. Please contact support if you were charged.'}
-         </p>
-         {paymentVerified && (
-           <div className="mb-8 max-w-lg mx-auto border border-primary/20 bg-primary/5 p-5 text-left">
-             <p className="text-[10px] font-black uppercase tracking-widest text-primary">{RETENTION_PITCH.heading}</p>
-             <p className="text-xs text-muted-foreground mt-2 leading-relaxed">{RETENTION_PITCH.body}</p>
-             <div className="flex flex-col sm:flex-row gap-2 mt-4">
-               {specialOpen && specialCta.slug ? (
-                 <a href={specialCta.registerHref} className="px-4 py-3 bg-primary text-white text-[10px] font-black uppercase tracking-widest text-center">
-                   {RETENTION_PITCH.ctaSpecial}
-                 </a>
-               ) : null}
-               <Link href="/programs" className="px-4 py-3 border border-border text-[10px] font-black uppercase tracking-widest text-center hover:bg-muted">
-                 Explore programmes
-               </Link>
-             </div>
-           </div>
-         )}
-         {paymentRef ? (
-           <p className="text-[11px] font-mono text-muted-foreground/80 mb-8 break-all">Payment reference: <span className="text-foreground">{paymentRef}</span></p>
-         ) : null}
-         <button onClick={() => { window.location.href = isNativeApp ? '/login' : '/'; }} className="px-10 py-5 bg-emerald-700 text-white font-black text-xs uppercase tracking-[0.4em] rounded-none hover:bg-emerald-800 transition-all">{isNativeApp ? 'Continue to sign in' : 'Return to Home'}</button>
+      <div className="mx-auto w-full max-w-lg space-y-5 rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+        <div className="flex items-start gap-3">
+          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${paymentVerified ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'}`}>
+            {verifyingPayment ? <Loader2 className="h-6 w-6 animate-spin" /> : paymentVerified ? <Check className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
+          </span>
+          <div>
+            <h2 className="text-xl font-bold text-foreground">{verifyingPayment ? 'Checking your payment' : paymentVerified ? 'Payment received. Thank you' : 'We could not confirm the payment yet'}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {verifyingPayment
+                ? 'This takes a few seconds.'
+                : paymentVerified
+                  ? autoOnboarded
+                    ? 'The login details have been sent to your email. The learner can start now.'
+                    : 'Our team will open the learner’s account, then the login details are sent to your email.'
+                  : paymentError || 'If money left your account, do not pay again. Send us the reference below.'}
+            </p>
+          </div>
+        </div>
+        {paymentRef && <p className="text-sm text-muted-foreground">Reference: <span className="select-all break-all font-semibold text-foreground">{paymentRef}</span></p>}
+        {!verifyingPayment && !paymentVerified && (
+          <button type="button" onClick={() => window.location.reload()} className={`${bigButton} bg-primary text-primary-foreground`}>Check again</button>
+        )}
+        {paymentVerified && again}
+        {!verifyingPayment && <Link href={isNativeApp || autoOnboarded ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp || autoOnboarded ? 'Go to sign in' : 'Back to the home page'}</Link>}
       </div>
     );
   }
 
-  const isAdultLearner = form.grade === 'Adult' || form.grade === 'Individual';
-  const feeAmount = selectedSchedule ? `₦${selectedSchedule.fee.toLocaleString()}` : '';
+  const bad = attempted ? problems : {};
+  const programmes: Array<{ value: string; label: string }> = et === 'school' ? [...SCHOOL_PROGRAMME_OPTIONS] : (offers?.programmes ?? []).map((p) => ({ value: p.name, label: SCHOOL_PROGRAMME_OPTIONS.find((o) => o.value === p.name)?.label ?? p.name }));
+  /** The lowest fee, told before anything is chosen. The phone app shows no prices. */
+  const feeNote = (list?: Array<{ fee: number }>) => {
+    if (isNativeApp || !list?.length) return '';
+    const fees = list.map((s) => s.fee);
+    const least = Math.min(...fees);
+    return ` ${least < Math.max(...fees) ? 'From ' : ''}₦${least.toLocaleString('en-NG')} for a term.`;
+  };
+  const followsClass = !ownProgramme && Boolean(programmeForClass(form.grade));
 
   return (
-    <div className="w-full relative py-4 sm:py-8">
-        {/* Exit control */}
-        <div className="sticky top-0 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 mb-6 sm:mb-8">
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3 py-3 bg-background/80 backdrop-blur-xl border-b border-border/80 sm:rounded-2xl sm:border sm:px-4">
-            {isNativeApp ? (
-              <span className="w-[5.5rem]" aria-hidden />
-            ) : (
-              <Link
-                href="/"
-                className="inline-flex items-center gap-2 min-h-11 px-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors touch-manipulation"
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                Back to home
-              </Link>
-            )}
-            <p className="text-[10px] font-black uppercase tracking-[0.35em] text-foreground/80 hidden sm:block">
-              RILLCOD<span className="text-brand-red-600">.</span>
-            </p>
-            {et ? (
-              <button
-                type="button"
-                onClick={clearPath}
-                className="inline-flex items-center gap-2 min-h-11 px-3 text-[10px] font-black uppercase tracking-widest text-primary hover:opacity-80 transition-opacity touch-manipulation"
-              >
-                Change path
-              </button>
-            ) : (
-              <span className="w-[5.5rem] sm:hidden" aria-hidden />
-            )}
-          </div>
-        </div>
+    <div className="mx-auto w-full max-w-2xl py-2 sm:py-6">
+      {!isNativeApp && (
+        <Link href="/" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> Home
+        </Link>
+      )}
+      <header className="mb-6">
+        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Register a learner</h1>
+        <p className="mt-2 text-base text-muted-foreground">It takes about two minutes. What you type is kept on this device until you finish.</p>
+      </header>
 
-        {/* Header */}
-        {!et && (
-        <header className="text-center mb-10 sm:mb-12 max-w-3xl mx-auto bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-8 sm:p-12 shadow-xl relative overflow-hidden">
-          <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-          <div className="relative z-10">
-            <span className="inline-block px-4 py-1.5 bg-brand-red-accent text-white text-[10px] font-black uppercase tracking-widest rounded-full shadow-sm mb-4">
-              Official STEM Admission
-            </span>
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-foreground leading-[1.05] tracking-tight uppercase mb-4">
-              Enrol a <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-brand-red-600">learner</span>
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto font-medium leading-relaxed italic">
-              {isNativeApp ? 'Choose a learning path and submit the learner details. Enrolment updates will be sent to your email.' : 'Select your enrollment path to complete your registration in one straightforward form.'}
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-              {(isNativeApp ? ['Simple enrolment', 'Kids → adults', 'Term-on-term portal'] : ['Secure payment', 'Kids → adults', 'Term-on-term portal']).map((chip) => (
-                <span
-                  key={chip}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border/80 bg-background/80 text-[10px] font-black uppercase tracking-widest text-muted-foreground shadow-sm"
-                >
-                  <Check className="w-3 h-3 text-emerald-500 shrink-0" />
-                  {chip}
-                </span>
-              ))}
-            </div>
-          </div>
-        </header>
-        )}
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
+        {kept && <KeptNote onClear={() => { forget(); setForm({ ...defaultForm, enrollmentType: et, preferredSchedule: et === 'school' ? 'Termly Programme' : '' }); setOwnProgramme(false); setAttempted(false); }} />}
 
-        {/* Term path chooser */}
-        {!et && (
-        <section className="mb-8 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 delay-100">
-          <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.35em] mb-5 text-center">
-            How will you attend?
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 max-w-3xl mx-auto">
-            {ENROLLMENT_TYPES.map((t, idx) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => selectPath(t.id)}
-                  style={{ animationDelay: `${idx * 80}ms` }}
-                  className={`group relative flex flex-col items-start gap-4 p-6 sm:p-7 text-left rounded-2xl border bg-gradient-to-br ${t.accent} bg-card/90 backdrop-blur-sm shadow-lg shadow-black/5 hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 touch-manipulation min-h-[220px]`}
-                >
-                  <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${t.iconWrap} group-hover:scale-105 transition-transform`}>
-                    <t.icon className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-2 flex-1">
-                    <p className="text-sm font-black uppercase tracking-widest text-foreground">
-                      {t.title}
-                    </p>
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {t.desc}
-                    </p>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground/80">
-                      {t.help}
-                    </p>
-                  </div>
-                  <div className="w-full flex items-center justify-between gap-3 pt-3 border-t border-border/60">
-                    <span className="text-[11px] font-black text-foreground tracking-tight">{t.fee}</span>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-primary inline-flex items-center gap-1.5 group-hover:gap-2.5 transition-all">
-                      {t.cta} <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </button>
-            ))}
-          </div>
-          {err && (
-            <p className="text-rose-500 text-[10px] font-black uppercase tracking-widest mt-4 text-center">{err}</p>
+        <FormPart title="Where will the learner join?">
+          <Choices label="Where will the learner join?" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
+            options={[
+              { value: 'school', label: 'At their own school', note: `For schools that already work with Rillcod.${feeNote(offers?.school.slice(0, 1))}` },
+              ...(offers && !offers.online.length ? [] : [{ value: 'online', label: 'Online, from home', note: `Live classes on fixed days. Children, teenagers and grown-ups.${feeNote(offers?.online)}` }]),
+            ]} />
+          {specialOpen && specialCta.slug && (
+            <p className="text-sm text-muted-foreground">
+              Or join our special programme, <Link href={specialCta.registerHref} className="font-semibold text-primary underline underline-offset-2">{specialCta.title}</Link>, online or at our centre.
+            </p>
           )}
-        </section>
-        )}
+        </FormPart>
 
-        {/* Soft special suggestion — only while those seats actually exist */}
-        {!et && specialOpen && specialCta.slug && (
-          <aside className="mb-10 max-w-5xl mx-auto rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4 justify-between animate-in fade-in duration-700 delay-200">
-            <div className="flex items-start gap-3 text-left min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
-                <Sun className="w-5 h-5 text-amber-500" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                  Also available · {specialCta.title || 'Special programme'}
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground mt-1.5 leading-relaxed">
-                  Want in-person centre classes? {specialCta.title} has them for {specialCta.onsiteFeeLabel} (online {specialCta.onlineFeeLabel}).
-                </p>
-              </div>
-            </div>
-            <Link
-              href={specialCta.registerHref}
-              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-amber-700 text-white text-[10px] font-black uppercase tracking-widest hover:bg-amber-800 shadow-lg shadow-amber-500/20 transition-colors"
-            >
-              {specialCta.button_label || 'View special programme'} <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </aside>
-        )}
-
-        {et && specialOpen && specialCta.slug && (
-          <p className="text-center text-[11px] text-muted-foreground mb-6 max-w-2xl mx-auto">
-            Continuing with <span className="font-bold text-foreground">{ENROLLMENT_TYPES.find((t) => t.id === et)?.title}</span>.
-            {' '}Changed your mind?{' '}
-            <Link href={specialCta.registerHref} className="font-bold text-primary underline-offset-2 hover:underline">
-              Open {specialCta.title || 'special programme'} instead
-            </Link>
-            .
-          </p>
-        )}
-
-        {/* ─── SINGLE STRAIGHT FORM (No multi-step wizard) ─── */}
         {et && (
-        <div ref={formAnchorRef} id="enrol-form" className="bg-card/95 backdrop-blur-sm border border-border rounded-2xl p-6 sm:p-10 md:p-12 shadow-2xl shadow-black/10 border-t-4 border-t-primary scroll-mt-24 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-4xl mx-auto">
-          
-          {selectedProgramObj && (
-            <div className="mb-8 p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/15 via-primary/5 to-transparent border border-primary/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in duration-300">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-primary text-white flex items-center justify-center font-black shrink-0 shadow-lg shadow-primary/20">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/20 text-primary text-[9px] font-black uppercase tracking-widest mb-1">
-                    Specialist Track Direct Enrolment
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-foreground uppercase tracking-tight">
-                    {selectedProgramObj.label}
-                  </h3>
-                  <p className="text-xs text-muted-foreground font-medium">
-                    You are completing the dedicated enrolment form for the <span className="font-bold text-foreground">{selectedProgramObj.name}</span> track.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-6">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-                {ENROLLMENT_TYPES.find((t) => t.id === et)?.title} Registration
-              </p>
-              <h2 className="text-xl sm:text-2xl font-black text-foreground mt-1">Complete Learner Registration</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">{typeFeeLabel(et)}</p>
-            </div>
-            <button
-              type="button"
-              onClick={clearPath}
-              className="text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground rounded-lg px-3 py-2 hover:bg-muted transition-colors border border-border/60"
-            >
-              ← Change path
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-12">
-            
-            {/* Dynamic Selected Programme Banner if prefilled from URL or chosen */}
-            {selectedProgramObj && (
-              <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/15 via-primary/10 to-transparent border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-primary text-white flex items-center justify-center font-black text-xl shrink-0 shadow-md shadow-primary/20">
-                    <BookOpen className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">
-                        Selected Programme
-                      </span>
-                    </div>
-                    <h4 className="text-base sm:text-lg font-black text-foreground mt-1">
-                      {selectedProgramObj.label}
-                    </h4>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Enrolling for live instruction, project-based assignments, and portal access.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 self-end sm:self-center">
-                  <button
-                    type="button"
-                    onClick={() => setForm(p => ({ ...p, courseInterest: '' }))}
-                    className="text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground underline underline-offset-4"
-                  >
-                    Change programme
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ─── SECTION 01: Learner Details ─── */}
-            <div className="space-y-6">
-              <div className="pb-3 border-b border-border/80 flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs">01</div>
-                <h3 className="text-xs font-black text-foreground uppercase tracking-[0.25em]">Learner Details</h3>
-              </div>
-
-              <Field label="Full Name *" icon={User}>
-                <input type="text" name="fullName" value={form.fullName} onChange={set} onBlur={captureOnBlur} required placeholder="Legal Full Name" className={inputCls()} />
+          <>
+            <FormPart title="The learner">
+              <Field label="Full name" problem={bad.fullName}>
+                <input name="fullName" value={form.fullName} onChange={set} onBlur={captureOnBlur} autoComplete="off" className={boxLook(!!bad.fullName)} />
               </Field>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <Field label="Birth Date *" icon={Calendar}>
-                  <input type="date" name="dateOfBirth" value={form.dateOfBirth} onChange={set} required className={inputCls() + ' cursor-pointer'} />
-                </Field>
-                <Field label="Gender *">
-                  <select name="gender" value={form.gender} onChange={set} required className={selectCls()}>
-                    <option value="">Select Gender</option>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Class in school" problem={bad.grade}>
+                  <select name="grade" value={form.grade} onChange={set} className={boxLook(!!bad.grade)}>
+                    <option value="">Choose</option>
+                    <SchoolClassOptions />
+                    {et === 'online' && (
+                      <optgroup label="Not in school">
+                        <option value="Adult">Grown-up learner</option>
+                      </optgroup>
+                    )}
                   </select>
-                  <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                </Field>
+                <Field label="Date of birth" problem={bad.dateOfBirth}>
+                  <input type="date" name="dateOfBirth" value={form.dateOfBirth} onChange={set} className={boxLook(!!bad.dateOfBirth)} />
                 </Field>
               </div>
-
-              <Field label={isAdultLearner ? 'What describes you *' : 'Class in school *'}>
-                <select name="grade" value={form.grade} onChange={set} required className={selectCls()}>
-                  <option value="">Choose</option>
-                  {REGISTRATION_GRADE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-              </Field>
-
-              <Field label={et === 'school' ? 'Partner School *' : isAdultLearner ? 'Organisation / workplace (Optional)' : 'Origin School (Optional)'} icon={School}>
-                {et === 'school' ? (
-                  <select
-                    name="partnerSchoolId"
-                    value={form.partnerSchoolId}
-                    onChange={set}
-                    required
-                    disabled={schoolsLoading || Boolean(schoolsError) || schools.length === 0}
-                    className={selectCls(true)}
-                  >
-                    <option value="">
-                      {schoolsLoading ? 'Loading partner schools...' : schools.length ? 'Select Partner School' : 'No partner schools available'}
-                    </option>
-                    {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                ) : (
-                  <input type="text" name="currentSchool" value={form.currentSchool} onChange={set} placeholder={isAdultLearner ? 'Company or organisation (optional)' : 'Current Institution'} className={inputCls()} />
-                )}
-                {et === 'school' && <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />}
-              </Field>
-
+              <Choices label="Male or female" name="gender" value={form.gender} onChange={(v) => put('gender', v)} problem={bad.gender}
+                options={[{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }]} />
               {et === 'school' && (
-                <p className={`-mt-3 ml-1 text-xs leading-relaxed ${schoolsError ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
-                  {schoolsError || (schools.length === 0 && !schoolsLoading
-                    ? 'Your school must first be added as a Rillcod partner school. Choose Online School if the learner is joining independently.'
-                    : 'Choose the registered partner school from the list; no school name needs to be typed.')}
-                </p>
+                <Field label="School" problem={schoolsError || bad.partnerSchoolId}
+                  hint={!schoolsLoading ? <>School not in the list? Choose <button type="button" onClick={() => selectPath('online')} className="font-semibold text-primary underline underline-offset-2">Online, from home</button>, or <Link href="/school-registration" className="font-semibold text-primary underline underline-offset-2">tell us about the school</Link>.</> : undefined}>
+                  <select name="partnerSchoolId" value={form.partnerSchoolId} onChange={set} disabled={schoolsLoading} className={boxLook(!!bad.partnerSchoolId)}>
+                    <option value="">{schoolsLoading ? 'Loading the schools…' : 'Choose'}</option>
+                    {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </Field>
               )}
+            </FormPart>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <Field label="City" icon={MapPin}>
-                   <input type="text" name="city" value={form.city} onChange={set} placeholder="e.g. Benin City" className={inputCls()} />
-                </Field>
-                <Field label="State *">
-                   <select name="state" value={form.state} onChange={set} required className={selectCls()}>
-                      <option value="">Select State</option>
-                      {NIGERIAN_STATES.map(st => <option key={st} value={st}>{st}</option>)}
-                   </select>
-                   <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                </Field>
-              </div>
-            </div>
-
-            {/* ─── SECTION 02: Contact Details ─── */}
-            <div className="space-y-6 pt-4">
-              <div className="pb-3 border-b border-border/80 flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs">02</div>
-                <h3 className="text-xs font-black text-foreground uppercase tracking-[0.25em]">
-                  {isAdultLearner ? 'Contact / Self Details' : 'Parent / Guardian Details'}
-                </h3>
-              </div>
-
-              <Field label={isAdultLearner ? 'Full name (self or emergency contact) *' : 'Full Guardian Name *'} icon={User}>
-                 <input type="text" name="parentName" value={form.parentName} onChange={set} onBlur={captureOnBlur} required placeholder="Full Legal Name" className={inputCls()} />
-              </Field>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <Field label="Relationship *" icon={Heart}>
-                   <select name="parentRelationship" value={form.parentRelationship} onChange={set} required className={selectCls(true)}>
-                      <option value="">Select Relation</option>
-                      {isAdultLearner && <option value="Self">Self (Adult / Individual)</option>}
-                      <option value="Father">Father</option>
-                      <option value="Mother">Mother</option>
-                      <option value="Guardian">Guardian</option>
-                      <option value="Spouse">Spouse / Partner</option>
-                      <option value="Other">Other</option>
-                   </select>
-                   <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                </Field>
-
-                <Field label="WhatsApp / Phone *" icon={Phone}>
-                   <input type="tel" name="parentPhone" value={form.parentPhone} onChange={set} onBlur={captureOnBlur} required placeholder="+234..." className={inputCls()} />
-                </Field>
-              </div>
-
-              <Field label={isAdultLearner ? 'Email Address *' : 'Parent Email Address *'} icon={Mail}>
-                 <input type="email" name="parentEmail" value={form.parentEmail} onChange={set} onBlur={captureOnBlur} required placeholder="you@example.com" className={inputCls()} />
-              </Field>
-            </div>
-
-            {/* ─── SECTION 03: Programme & Payment ─── */}
-            <div className="space-y-6 pt-4">
-              <div className="pb-3 border-b border-border/80 flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs">03</div>
-                <h3 className="text-xs font-black text-foreground uppercase tracking-[0.25em]">Programme & Payment</h3>
-              </div>
-
-              <Field label="Programme Interest *" icon={BookOpen}>
-                 <select name="courseInterest" value={form.courseInterest} onChange={set} required className={selectCls(true)}>
-                    <option value="">Select Programme</option>
-                    {et === 'school' && (
-                      <optgroup label="School Programmes (Subsidised)">
-                        {SCHOOL_PROGRAMME_OPTIONS.map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {et !== 'school' && isAdultLearner && (
-                      <optgroup label="Adult / Individual tracks">
-                        {SPECIALIST_PROGRAMME_OPTIONS.map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {et !== 'school' && !isAdultLearner && (
-                      <optgroup label="Flagship & specialised">
-                        {SCHOOL_PROGRAMME_OPTIONS.map((o) => (
-                          <option key={`f-${o.value}`} value={o.value}>{o.label}</option>
-                        ))}
-                        {SPECIALIST_PROGRAMME_OPTIONS.filter((o) => o.value !== 'Teen Developers').map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                 </select>
-                 <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-              </Field>
-
-              {et === 'school' && (form.courseInterest === 'Young Innovators' || form.courseInterest === 'Teen Developers') && (
-                <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest -mt-3 ml-1">
-                  ✓ Partner school pricing — {PARTNER_SCHOOL_TERM_FEE_LABEL}
-                </p>
-              )}
-
-              <Field label="Preferred Schedule *" icon={Calendar}>
-                 <select name="preferredSchedule" value={form.preferredSchedule} onChange={set} required className={selectCls(true)}>
-                    <option value="">Select Schedule</option>
-                    {schedules.map(s => <option key={s.value} value={s.value}>{s.label} — {s.feeLabel}</option>)}
-                 </select>
-                 <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-              </Field>
-
-              {et === 'school' && form.preferredSchedule && (
-                <div className="p-5 sm:p-6 rounded-xl bg-card border border-border/80 text-left space-y-3">
-                  {form.preferredSchedule === 'Termly Programme' ? (
-                    <>
-                      <h4 className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-primary" /> Regular School Term Programme
-                      </h4>
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        Partner students pay a subsidized ₦30,000. Under this regular school term track, the fee is collected primarily on behalf of the partner school for in-school instruction.
-                      </p>
-                    </>
-                  ) : form.preferredSchedule === 'Holiday Programme' ? (
-                    <>
-                      <h4 className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                        <Sun className="w-4 h-4 text-amber-500" /> Partner Holiday Special Programme
-                      </h4>
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        A subsidized flat ₦30,000 holiday learning programme. Access card validation is required to qualify.
-                      </p>
-                    </>
-                  ) : null}
-                </div>
-              )}
-
-              {et === 'school' && form.preferredSchedule === 'Holiday Programme' && (
-                <div className="space-y-2 mt-4 text-left">
-                  <Field label="Access Card Registration Code (RC) *" icon={ShieldCheck}>
-                    <input
-                      type="text"
-                      name="rcCode"
-                      value={form.rcCode}
-                      onChange={(e) => {
-                        set(e);
-                        setRcVerified('idle');
-                        setRcError('');
-                        setErr('');
-                      }}
-                      required
-                      placeholder="e.g. RC-123456"
-                      className={inputCls()}
-                    />
+            <FormPart title={isAdult ? 'How we reach you' : 'Parent or guardian'}>
+              {!isAdult && (
+                <>
+                  <Field label="Full name" problem={bad.parentName}>
+                    <input name="parentName" value={form.parentName} onChange={set} onBlur={captureOnBlur} autoComplete="name" className={boxLook(!!bad.parentName)} />
                   </Field>
-                  {rcVerified === 'verifying' && (
-                    <p className="text-xs text-muted-foreground/80 flex items-center gap-1.5 mt-1 ml-1 animate-pulse">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Verifying RC Code...
-                    </p>
-                  )}
-                  {rcVerified === 'valid' && (
-                    <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mt-1 ml-1 flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5 text-emerald-500" /> ✓ Active Partner Card: {rcCardName}
-                    </p>
-                  )}
-                  {rcVerified === 'invalid' && (
-                    <p className="text-xs font-semibold text-rose-500 mt-1 ml-1">
-                      ✗ {rcError || 'Invalid RC Code. Only active partner students qualify.'}
-                    </p>
-                  )}
-                </div>
+                  <Choices label="You are the learner's" name="relation" columns={3} value={form.parentRelationship} onChange={(v) => put('parentRelationship', v)}
+                    options={[{ value: 'Mother', label: 'Mother' }, { value: 'Father', label: 'Father' }, { value: 'Guardian', label: 'Guardian' }]} />
+                </>
               )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="WhatsApp number" problem={bad.parentPhone}>
+                  <input type="tel" inputMode="tel" name="parentPhone" value={form.parentPhone} onChange={set} onBlur={captureOnBlur} autoComplete="tel" placeholder="08012345678" className={boxLook(!!bad.parentPhone)} />
+                </Field>
+                <Field label="Email" problem={bad.parentEmail} hint="The receipt and login details go here.">
+                  <input type="email" inputMode="email" name="parentEmail" value={form.parentEmail} onChange={set} onBlur={() => { setEmailHint(suggestEmail(form.parentEmail)); captureOnBlur(); }} autoComplete="email" className={boxLook(!!bad.parentEmail)} />
+                  {emailHint && (
+                    <button type="button" onClick={() => { put('parentEmail', emailHint); setEmailHint(null); }} className="min-h-11 text-left text-sm font-semibold text-primary">Did you mean {emailHint}? Tap to use it.</button>
+                  )}
+                </Field>
+              </div>
+            </FormPart>
 
+            <FormPart title={isNativeApp ? 'Classes' : 'Classes and payment'}>
+              {followsClass ? (
+                <p className="text-sm text-foreground">
+                  {form.grade} learners join <strong>{programme}</strong>.{' '}
+                  <button type="button" onClick={() => { put('courseInterest', programme); setOwnProgramme(true); }} className="min-h-11 font-semibold text-primary underline underline-offset-2">Choose another</button>
+                </p>
+              ) : (
+                <Field label="What to learn" problem={bad.courseInterest}>
+                  <select name="courseInterest" value={form.courseInterest} onChange={(e) => { setOwnProgramme(true); set(e); }} className={boxLook(!!bad.courseInterest)}>
+                    <option value="">Choose</option>
+                    {programmes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </Field>
+              )}
+              <Choices label={et === 'school' ? 'When?' : 'Class time'} name="time" columns={1} value={form.preferredSchedule} onChange={(v) => { put('preferredSchedule', v); setTransferAmount(''); }} problem={bad.preferredSchedule}
+                options={schedules.map((s) => {
+                  const price = isNativeApp ? '' : `₦${(fromCourse?.price || s.fee).toLocaleString('en-NG')}`;
+                  const covers = s.value === 'Termly Programme' ? 'It covers the lessons at school and the learner’s online account.' : s.value === 'Holiday Programme' ? 'Only for learners who already have a Rillcod ID card.' : '';
+                  return { value: s.value, label: s.label, note: [price && (covers ? `${price}.` : `${price} for a term`), covers].filter(Boolean).join(' ') || undefined };
+                })} />
+              {offersFailed && !offers && (
+                <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">
+                  The class times and fees did not load. <button type="button" onClick={() => void loadOffers()} className="min-h-11 font-bold underline underline-offset-2">Try again</button>
+                </p>
+              )}
+              {et === 'school' && form.preferredSchedule === 'Holiday Programme' && (
+                <Field label="Number on the learner's ID card" problem={rcError || bad.rcCode} hint={rcVerified === 'verifying' ? 'Checking…' : rcVerified === 'valid' ? 'Found. Thank you.' : 'It starts with RC-'}>
+                  <input name="rcCode" value={form.rcCode} onChange={(e) => { set(e); setRcVerified('idle'); setRcError(''); setErr(''); }} autoCapitalize="characters" autoComplete="off" placeholder="RC-7K2M9QXA" className={boxLook(!!(rcError || bad.rcCode))} />
+                </Field>
+              )}
+              {!isNativeApp && tuitionTotal > 0 && (
+                <PaymentBox total={tuitionTotal} deposit={firstPart} depositPercent={partPercent} canSplit={canSplit}
+                  plan={paymentPlan === 'instalment' ? 'part' : 'full'} onPlan={(plan) => { setPaymentPlan(plan === 'part' ? 'instalment' : 'full'); setTransferAmount(''); }}
+                  method={paymentMethod} onMethod={setPaymentMethod} accounts={bankAccounts} amount={transferAmount} onAmount={setTransferAmount} settlement={bankTransferSettlement}
+                  reference={paymentReference} onReference={setPaymentReference} uploading={uploadingReceipt} onReceipt={(f) => void handleReceiptUpload(f)} attempted={attempted} />
+              )}
+            </FormPart>
+
+            <MoreQuestions>
+              {et === 'online' && (
+                <Field label={isAdult ? 'Where you work or study' : 'Present school'}>
+                  <input name="currentSchool" value={form.currentSchool} onChange={set} className={boxLook()} />
+                </Field>
+              )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Town or city">
+                  <input name="city" value={form.city} onChange={set} className={boxLook()} />
+                </Field>
+                <Field label="State">
+                  <select name="state" value={form.state} onChange={set} className={boxLook()}>
+                    <option value="">Choose</option>
+                    {NIGERIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </Field>
+              </div>
               <Field label="How did you hear about us?">
-                 <select name="hearAboutUs" value={form.hearAboutUs} onChange={set} className={selectCls()}>
-                    <option value="">Select option (optional)</option>
-                    {REGISTRATION_HEAR_ABOUT_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                 </select>
-                 <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                <select name="hearAboutUs" value={form.hearAboutUs} onChange={set} className={boxLook()}>
+                  <option value="">Choose</option>
+                  {REGISTRATION_HEAR_ABOUT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
               </Field>
+            </MoreQuestions>
 
-              {et && !isNativeApp && (
-                <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border border-primary/20 space-y-4">
-                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Programme fee</p>
-                   <p className="text-2xl sm:text-3xl font-black text-primary mt-1 tracking-tight">{feeAmount || typeFeeLabel(et)}</p>
-
-                   <div className={`grid gap-2 ${instalmentsEnabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                     <button type="button" onClick={() => setPaymentPlan('full')}
-                       className={`py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border ${paymentPlan === 'full' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background border-border'}`}>
-                       Pay full
-                     </button>
-                     {instalmentsEnabled && (
-                       <button type="button" onClick={() => setPaymentPlan('instalment')}
-                         className={`py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border ${paymentPlan === 'instalment' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background border-border'}`}>
-                         50% deposit
-                       </button>
-                     )}
-                   </div>
-
-                   <div className="grid grid-cols-2 gap-2">
-                     <button type="button" onClick={() => setPaymentMethod('paystack')}
-                       className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border ${paymentMethod === 'paystack' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background border-border'}`}>
-                       <CreditCard className="w-3.5 h-3.5" /> Paystack
-                     </button>
-                     <button type="button" onClick={() => setPaymentMethod('bank_transfer')}
-                       className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border ${paymentMethod === 'bank_transfer' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background border-border'}`}>
-                       <Building2 className="w-3.5 h-3.5" /> Bank transfer
-                     </button>
-                   </div>
-
-                   {paymentMethod === 'bank_transfer' && tuitionTotal > 0 && (
-                     <div className="space-y-3 border-t border-primary/20 pt-4">
-                       {bankAccounts.length > 0 ? (
-                         <div className="text-[10px] text-muted-foreground space-y-1">
-                           {bankAccounts.map((acct, i) => (
-                             <p key={i}><strong>{acct.bank_name}</strong> — {acct.account_number} ({acct.account_name})</p>
-                           ))}
-                         </div>
-                       ) : bankAccountsResolved && (
-                         /* Asking someone to transfer money without telling them
-                            where is worse than saying we cannot show it yet. */
-                         <p className="text-[10px] text-amber-500">
-                           Account details could not be loaded. Please contact us for the
-                           transfer details before sending any payment.
-                         </p>
-                       )}
-                       <BankTransferAmountField
-                         value={transferAmount}
-                         onChange={setTransferAmount}
-                         attempted={loading}
-                         totalTuition={tuitionTotal}
-                         suggestedAmount={suggestedDeposit}
-                         depositPercent={50}
-                         settlement={bankTransferSettlement}
-                         labelCls={(err) => `text-[10px] font-black uppercase tracking-widest ${err ? 'text-rose-500' : 'text-muted-foreground'}`}
-                         inputCls={(err) => `w-full px-4 py-3 bg-background border rounded-xl text-sm font-medium ${err ? 'border-rose-500' : 'border-border'}`}
-                         compact
-                       />
-                       <div>
-                         <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Receipt or transfer reference *</label>
-                         <input ref={receiptInputRef} type="file" accept={receiptAcceptAttribute()} className="hidden"
-                           onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleReceiptUpload(f); e.target.value = ''; }} />
-                         <div className="flex gap-2 mt-1.5">
-                           <input type="text" value={paymentReference.startsWith('http') ? 'Receipt uploaded ✓' : paymentReference}
-                             onChange={(e) => setPaymentReference(e.target.value)} placeholder="Reference or upload receipt"
-                             className="flex-1 px-4 py-3 bg-background border border-border rounded-xl text-sm" readOnly={paymentReference.startsWith('http')} />
-                           <button type="button" onClick={() => receiptInputRef.current?.click()} disabled={uploadingReceipt}
-                             className="px-3 py-3 bg-muted border border-border rounded-xl">
-                             {uploadingReceipt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                           </button>
-                         </div>
-                       </div>
-                     </div>
-                   )}
-
-                   {paymentPlan === 'instalment' && (
-                     <p className="text-[10px] text-muted-foreground">
-                       Pay the remaining balance later at{' '}
-                       <Link href={TERM_BALANCE_PATH} className="text-primary font-bold hover:underline">student-registration/pay-balance</Link>.
-                     </p>
-                   )}
-                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">
-                     {paymentMethod === 'bank_transfer' ? 'Submit proof for staff verification' : 'Secure checkout via Paystack'}
-                   </p>
-                </div>
-              )}
-
-              <div className="flex items-start gap-4 p-5 sm:p-6 bg-muted/30 border border-border rounded-xl">
-                 <input type="checkbox" id="terms" name="termsAgreement" checked={form.termsAgreement} onChange={set} className="mt-1 w-5 h-5 accent-primary cursor-pointer flex-shrink-0" />
-                 <label htmlFor="terms" className="text-[11px] font-bold text-muted-foreground leading-relaxed cursor-pointer">
-                            I confirm all details provided are accurate and agree to the <Link href="/terms-of-service" className="text-primary underline underline-offset-2">Terms & Conditions</Link>.
-                 </label>
-              </div>
-            </div>
-
-            {/* Submit Action */}
-            <div className="pt-6 border-t border-border space-y-4">
+            <div className="space-y-4 border-t border-border pt-6">
+              <Agree name="termsAgreement" checked={form.termsAgreement} onChange={(on) => put('termsAgreement', on)} problem={bad.termsAgreement}>
+                These details are correct and I agree to the <Link href="/terms-of-service" target="_blank" className="font-semibold text-primary underline underline-offset-2">terms</Link>.
+              </Agree>
               {err && (
-                <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-                  {err}
+                <div role="alert" className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm font-medium text-rose-700 dark:text-rose-300">
+                  <p>{err}</p>
+                  {existingLearnerNext && <Link href={existingLearnerNext} className={`${bigButton} bg-primary text-primary-foreground`}>Sign in</Link>}
                 </div>
               )}
-
-              {existingLearnerNext && (
-                <Link href={existingLearnerNext} className="flex min-h-11 items-center justify-center rounded-xl border border-primary/30 bg-primary/5 px-5 py-3 text-xs font-black text-primary hover:bg-primary/10">
-                  Continue with the existing learner record
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                <button 
-                  type="button" 
-                  onClick={clearPath}
-                  className="flex items-center gap-2 min-h-11 px-4 py-3.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors rounded-xl hover:bg-muted"
-                >
-                   <ArrowLeft className="w-4 h-4 shrink-0" />
-                   Change path
-                </button>
-                
-                <button 
-                  type="submit" 
-                  disabled={loading || uploadingReceipt || (!isNativeApp && paymentMethod === 'bank_transfer' && !bankTransferReady) || (et === 'school' && (schoolsLoading || Boolean(schoolsError) || schools.length === 0))} 
-                  className="w-full sm:w-auto group flex items-center justify-center gap-3 px-10 py-5 bg-primary text-white text-[10px] font-black uppercase tracking-[0.3em] rounded-xl hover:bg-primary/90 transition-all shadow-xl shadow-primary/25 disabled:opacity-50 border-b-2 border-b-brand-red-600/50"
-                >
-                   {loading ? (
-                      <><Loader2 className="w-4 h-4 animate-spin" /> Processing enrolment...</>
-                   ) : (
-                      <>{isNativeApp ? 'Submit Enrolment' : paymentMethod === 'bank_transfer' ? 'Submit Registration' : 'Proceed to Payment'} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" /></>
-                   )}
-                </button>
-              </div>
+              <button type="submit" disabled={loading || uploadingReceipt} className={`${bigButton} min-h-14 bg-primary text-primary-foreground sm:text-base`}>
+                {loading
+                  ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</>
+                  : <>{isNativeApp || paymentMethod === 'bank_transfer' ? 'Send registration' : tuitionTotal ? `Continue to pay ₦${suggestedDeposit.toLocaleString('en-NG')}` : 'Continue to payment'} <ArrowRight className="h-5 w-5" /></>}
+              </button>
             </div>
-          </form>
-        </div>
+          </>
         )}
+      </form>
+      <p className="mt-5 text-sm text-muted-foreground">
+        Registered before? <Link href="/login" className="font-semibold text-primary underline underline-offset-2">Sign in</Link> or <Link href={TERM_BALANCE_PATH} className="font-semibold text-primary underline underline-offset-2">pay a balance</Link>.
+      </p>
     </div>
   );
 }

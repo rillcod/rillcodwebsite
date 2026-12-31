@@ -9,7 +9,7 @@ link or redirect to that owner, but must not render a second copy of its editor.
 | Concern | Canonical route | Authoritative data / logic |
 | --- | --- | --- |
 | Staff learner outcomes | `/dashboard/learner-progress` | submissions, enrollments, reports and scoped analytics |
-| Student learning progress | `/dashboard/progress` | learner-owned submissions and reports |
+| Student learning progress | `/dashboard/grades` | learner-owned submissions and reports |
 | Curriculum in full | `/dashboard/academic/build` | administration and teachers only |
 | Learner and parent view of the term | `/dashboard/scheme-of-work` | the class's own published plan, with progress on top |
 | Class teaching | class → Teaching | `buildTeachingWeekRows` and the five-asset week package |

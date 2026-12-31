@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 const classPage = read('src/app/dashboard/classes/[id]/page.tsx');
 const academicOffice = read('src/app/dashboard/academic/page.tsx');
-const flashcards = read('src/app/dashboard/flashcards/page.tsx');
+const flashcards = read('src/components/flashcards/StaffDecks.tsx');
 const teachingTools = read('src/components/pipeline/PipelineStepper.tsx');
 const teachingWorkspace = read('src/components/classes/ClassTeachingWorkspace.tsx');
 const laneChrome = read('src/components/academic/LaneChrome.tsx');
@@ -34,7 +34,7 @@ describe('central teacher workspace UX', () => {
 
   it('treats flashcards as a teaching tool instead of a separate numbered pipeline', () => {
     expect(flashcards).not.toContain('<PipelineStepper');
-    expect(flashcards).toContain('Back to Classes');
+    expect(flashcards).toContain('Back to classes');
     expect(teachingTools).toContain('Teaching preparation tools');
     expect(teachingTools).not.toContain('Step {step.number}');
   });

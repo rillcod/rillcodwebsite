@@ -1464,9 +1464,9 @@ function StudentSelfView() {
                 student
               </span>
               <div className="mt-4 pt-4 border-t border-border space-y-2">
-                <Link href="/dashboard/progress"
+                <Link href="/dashboard/grades"
                   className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                  <AcademicCapIcon className="w-4 h-4" /> My Progress
+                  <AcademicCapIcon className="w-4 h-4" /> My grades
                 </Link>
                 <Link href="/dashboard/settings"
                   className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
@@ -1481,7 +1481,7 @@ function StudentSelfView() {
                 {[
                   { label: 'My Courses', href: '/dashboard/courses', icon: BookOpenIcon },
                   { label: 'Lessons', href: '/dashboard/lessons', icon: AcademicCapIcon },
-                  { label: 'Progress', href: '/dashboard/progress', icon: ClockIcon },
+                  { label: 'Grades', href: '/dashboard/grades', icon: ClockIcon },
                   { label: 'Profile', href: '/dashboard/profile', icon: UserIcon },
                 ].map(({ label, href, icon: Icon }) => (
                   <Link key={label} href={href}

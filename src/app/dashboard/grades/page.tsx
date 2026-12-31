@@ -24,6 +24,7 @@ import {
 } from '@/lib/reports/session-scope';
 import { learnerSubmissionLabel, learnerSubmissionState, staffSubmissionLabel } from '@/lib/assignments/learner-state';
 import { getWAECGrade } from '@/lib/grading';
+import { MyScoresByTerm } from '@/components/analytics/MyScoresByTerm';
 import { openOfficialOfficePrintable } from '@/lib/reports/office-printables';
 import { SubmissionAttachmentCard } from '@/components/submissions/SubmissionAttachmentCard';
 
@@ -720,6 +721,7 @@ export default function GradesPage() {
 
                 {/* ── Achievement badges (student) ───────────────── */}
                 {!isStaff && items.length > 0 && <AchievementBadges items={items} />}
+                {!isStaff && profile && <MyScoresByTerm learnerId={profile.id} />}
 
                 {/* ── Filters + Sort ────────────────────────────── */}
                 <div className="flex flex-col gap-3">

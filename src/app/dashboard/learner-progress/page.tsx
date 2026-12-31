@@ -17,10 +17,6 @@ import {
   RocketLaunchIcon,
 } from "@/lib/icons";
 
-const LearnerOverview = dynamic<{ embedded?: boolean }>(
-  () => import("../progress/panel"),
-  { ssr: false }
-);
 const TeachingCoverage = dynamic<{ embedded?: boolean }>(
   () => import("../academic/build/progress/panel"),
   { ssr: false }
@@ -47,7 +43,6 @@ const AcademicSettings = dynamic<{ embedded?: boolean; forcedTab?: string }>(
 );
 
 type ViewId =
-  | "overview"
   | "delivery"
   | "curriculum"
   | "decisions"
@@ -62,13 +57,6 @@ const VIEWS = [
     label: "Class progress",
     purpose: "Weeks taught, work marked and results out, class by class",
     icon: PresentationChartLineIcon,
-    roles: ["admin", "teacher", "school"],
-  },
-  {
-    id: "overview" as const,
-    label: "Review learner work",
-    purpose: "Submissions needing grading and recent outcomes",
-    icon: ChartBarIcon,
     roles: ["admin", "teacher", "school"],
   },
   {
@@ -88,9 +76,9 @@ const VIEWS = [
   {
     id: "insights" as const,
     label: "Learning insights",
-    purpose: "Patterns and topics needing attention",
+    purpose: "The questions learners missed most, and scores by term",
     icon: ArrowTrendingUpIcon,
-    roles: ["admin", "teacher"],
+    roles: ["admin", "teacher", "school"],
   },
   {
     id: "history" as const,
@@ -122,7 +110,6 @@ const PRIMARY_VIEW_IDS = new Set<ViewId>([
 ]);
 
 const PANELS: Record<ViewId, ComponentType<{ embedded?: boolean }>> = {
-  overview: LearnerOverview,
   delivery: TeachingCoverage,
   curriculum: OfficialCurriculum,
   decisions: PromotionDecisions,
@@ -145,7 +132,7 @@ function LearnerProgressOfficePageContent() {
   const requested = searchParams.get("view") as ViewId | null;
   const active = available.some((view) => view.id === requested)
     ? requested!
-    : available[0]?.id ?? "overview";
+    : available[0]?.id ?? "delivery";
   const ActivePanel = PANELS[active];
 
   if (loading)
@@ -157,6 +144,8 @@ function LearnerProgressOfficePageContent() {
   if (!profile || available.length === 0) return null;
   // Projects have one page. An old link or bookmark still arrives there.
   if (searchParams.get("view") === "projects") redirect("/dashboard/projects");
+  // Work is marked in one place. A school reads results instead.
+  if (searchParams.get("view") === "overview") redirect(role === "school" ? "/dashboard/results" : "/dashboard/grades");
 
   function choose(view: ViewId) {
     const params = new URLSearchParams(searchParams.toString());

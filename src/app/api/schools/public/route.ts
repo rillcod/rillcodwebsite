@@ -14,11 +14,13 @@ export async function GET() {
     .from('schools')
     .select('id, name')
     .eq('status', 'approved')
+    .not('is_deleted', 'is', true)
     .order('name');
 
   if (error) {
     console.error('Public school list query failed', error);
     return NextResponse.json({ error: 'The school list is temporarily unavailable.' }, { status: 500 });
   }
-  return NextResponse.json({ schools: data ?? [] });
+  // Our own online school is not a partner school: a family joins it by choosing "Online".
+  return NextResponse.json({ schools: (data ?? []).filter((s) => !/^(rillcod )?online school$/i.test(s.name.trim())) });
 }

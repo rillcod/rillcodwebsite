@@ -2,13 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { parseJsonResponse } from '@/lib/async-timeout';
-import {
-  formatNaira,
-  getSummerDepositAmount,
-  getSummerTotalTuition,
-  SUMMER_ONSITE_FEE,
-  SUMMER_ONLINE_FEE,
-} from '@/lib/summer-school/pricing';
+import { formatNaira } from '@/lib/summer-school/pricing';
 
 type FeaturedProgramPayload = {
   data?: {
@@ -62,18 +56,19 @@ export type FeaturedSpecialCta = {
   ageMax: number;
 };
 
-const FALLBACK_HREF = '/special/ai-summer-school-2026';
+/** This address always leads to the special programme that is open now. */
+const FALLBACK_HREF = '/summer-school';
 
 const FALLBACK: FeaturedSpecialCta = {
   href: FALLBACK_HREF,
   registerHref: `${FALLBACK_HREF}#register`,
-  button_label: '☀️ AI Summer School',
-  title: 'AI Summer School 2026',
+  button_label: 'Special programme',
+  title: 'Special programme',
   banner: null,
-  slug: 'ai-summer-school-2026',
-  onlineFeeLabel: formatNaira(SUMMER_ONLINE_FEE),
-  onsiteFeeLabel: formatNaira(SUMMER_ONSITE_FEE),
-  depositLabel: formatNaira(getSummerDepositAmount('Online')),
+  slug: null,
+  onlineFeeLabel: '',
+  onsiteFeeLabel: '',
+  depositLabel: '',
   deadlineLabel: null,
   startsLabel: null,
   endsLabel: null,
@@ -135,14 +130,10 @@ export function useFeaturedSpecialProgram() {
         const onlineFee = Number(j.data.online_fee);
         const onsiteFee = Number(j.data.onsite_fee);
         const depositPct = Number(j.data.deposit_percent) || 50;
-        const totalOnline =
-          Number.isFinite(onlineFee) && onlineFee > 0
-            ? onlineFee
-            : getSummerTotalTuition('Online');
-        const totalOnsite =
-          Number.isFinite(onsiteFee) && onsiteFee > 0
-            ? onsiteFee
-            : getSummerTotalTuition('Onsite');
+        // A fee that was not set stays empty; another programme's price is never shown in its place.
+        const totalOnline = onlineFee > 0 ? onlineFee : 0;
+        const totalOnsite = onsiteFee > 0 ? onsiteFee : 0;
+        const label = (n: number) => (n > 0 ? formatNaira(n) : '');
         const deposit = Math.round((totalOnline * depositPct) / 100);
         setCta({
           href,
@@ -151,9 +142,9 @@ export function useFeaturedSpecialProgram() {
           title: j.data.title || FALLBACK.title,
           banner: j.data.banner ?? null,
           slug: j.data.slug ?? FALLBACK.slug,
-          onlineFeeLabel: formatNaira(totalOnline),
-          onsiteFeeLabel: formatNaira(totalOnsite),
-          depositLabel: formatNaira(deposit),
+          onlineFeeLabel: label(totalOnline),
+          onsiteFeeLabel: label(totalOnsite),
+          depositLabel: label(deposit),
           deadlineLabel: shortDeadline(j.data.registration_deadline),
           startsLabel: shortDeadline(j.data.starts_on),
           endsLabel: shortDeadline(j.data.ends_on),

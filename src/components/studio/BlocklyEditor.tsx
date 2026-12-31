@@ -2,12 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { pythonGenerator } from 'blockly/python';
 import { javascriptGenerator } from 'blockly/javascript';
+import { BOARD_LOOK } from './scratch/boardLook';
 
 interface BlocklyEditorProps {
   xml?: string;
   onChange: (xml: string, code: string) => void;
   language?: string;
 }
+
+/** The robot's own orders as blocks. Each one writes the line a learner would type. */
+const ROBOT_ORDERS: Array<[string, string, string, number | null]> = [
+  ['forward', 'drive forward %1', 'forward', 100], ['backward', 'drive back %1', 'backward', 50], ['right', 'turn right %1', 'turnRight', 90], ['left', 'turn left %1', 'turnLeft', 90],
+  ['pendown', 'pen down', 'penDown', null], ['penup', 'pen up', 'penUp', null], ['width', 'line thickness %1', 'setWidth', 8], ['dot', 'draw a dot, size %1', 'dot', 20],
+];
+let robotReady = false;
+function robotBlocks() {
+  if (robotReady) return;
+  robotReady = true;
+  const put = (type: string, json: object, words: (block: Blockly.Block) => string) => { Blockly.Blocks[type] = { init(this: Blockly.Block) { this.jsonInit({ previousStatement: null, nextStatement: null, inputsInline: true, colour: '#0e7490', ...json }); } }; pythonGenerator.forBlock[type] = words; };
+  for (const [name, text, order, first] of ROBOT_ORDERS) put(`robot_${name}`, { message0: text, args0: first == null ? [] : [{ type: 'input_value', name: 'N', check: 'Number' }] }, (block) => `robot.${order}(${first == null ? '' : pythonGenerator.valueToCode(block, 'N', 99) || first})\n`);
+  put('robot_color', { message0: 'use a %1 pen', args0: [{ type: 'field_dropdown', name: 'C', options: ['red', 'orange', 'green', 'blue', 'purple', 'pink', 'brown', 'black'].map((one) => [one, one]) }] }, (block) => `robot.setColor("${block.getFieldValue('C')}")\n`);
+  put('robot_say', { message0: 'say %1', args0: [{ type: 'input_value', name: 'N' }] }, (block) => `robot.say(${pythonGenerator.valueToCode(block, 'N', 99) || '"Hello"'})\n`);
+}
+const ROBOT_GROUP = {
+  kind: 'category', name: 'Robot', colour: '#0e7490',
+  contents: [...ROBOT_ORDERS.map(([name, , , first]) => ({ kind: 'block', type: `robot_${name}`, ...(first != null && { inputs: { N: { shadow: { type: 'math_number', fields: { NUM: first } } } } }) })), { kind: 'block', type: 'robot_color' }, { kind: 'block', type: 'robot_say', inputs: { N: { shadow: { type: 'text', fields: { TEXT: 'Hello' } } } } }],
+};
 
 export default function BlocklyEditor({ xml, onChange, language = 'python' }: BlocklyEditorProps) {
   const blocklyDiv = useRef<HTMLDivElement>(null);
@@ -23,8 +43,8 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
       contents: [
         {
           kind: 'category',
-          name: 'Logic',
-          colour: '#5b80a5',
+          name: 'Decide',
+          colour: '#1f86a8',
           contents: [
             { kind: 'block', type: 'controls_if' },
             { kind: 'block', type: 'logic_compare' },
@@ -36,19 +56,19 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
         {
           kind: 'category',
           name: 'Loops',
-          colour: '#5ba55b',
+          colour: '#c96f0c',
           contents: [
-            { kind: 'block', type: 'controls_repeat_ext' },
+            { kind: 'block', type: 'controls_repeat_ext', inputs: { TIMES: { shadow: { type: 'math_number', fields: { NUM: 4 } } } } },
             { kind: 'block', type: 'controls_whileUntil' },
-            { kind: 'block', type: 'controls_for' },
+            { kind: 'block', type: 'controls_for', inputs: { FROM: { shadow: { type: 'math_number', fields: { NUM: 1 } } }, TO: { shadow: { type: 'math_number', fields: { NUM: 10 } } }, BY: { shadow: { type: 'math_number', fields: { NUM: 1 } } } } },
             { kind: 'block', type: 'controls_forEach' },
             { kind: 'block', type: 'controls_flow_statements' },
           ],
         },
         {
           kind: 'category',
-          name: 'Math',
-          colour: '#5b67a5',
+          name: 'Maths',
+          colour: '#2f8a3a',
           contents: [
             { kind: 'block', type: 'math_number' },
             { kind: 'block', type: 'math_arithmetic' },
@@ -66,8 +86,8 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
         },
         {
           kind: 'category',
-          name: 'Text',
-          colour: '#5ba58c',
+          name: 'Words',
+          colour: '#8a4fe0',
           contents: [
             { kind: 'block', type: 'text' },
             { kind: 'block', type: 'text_join' },
@@ -79,51 +99,40 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
             { kind: 'block', type: 'text_getSubstring' },
             { kind: 'block', type: 'text_changeCase' },
             { kind: 'block', type: 'text_trim' },
-            { kind: 'block', type: 'text_print' },
-            { kind: 'block', type: 'text_prompt_ext' },
+            { kind: 'block', type: 'text_print', inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hello' } } } } },
+            { kind: 'block', type: 'text_prompt_ext', inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: 'What is your name?' } } } } },
           ],
         },
         {
           kind: 'category',
-          name: 'Variables',
-          colour: '#a55b80',
+          name: 'Boxes',
+          colour: '#cf5b12',
           custom: 'VARIABLE',
         },
         {
           kind: 'category',
           name: 'Functions',
-          colour: '#995ba5',
+          colour: '#d6405f',
           custom: 'PROCEDURE',
         },
       ],
     };
 
+    if (language === 'robotics') { robotBlocks(); toolbox.contents.unshift(ROBOT_GROUP as any); }
+    const small = window.innerWidth < 640;
     const workspace = Blockly.inject(blocklyDiv.current, {
-      toolbox,
-      theme: Blockly.Theme.defineTheme('rillcod-dark', {
-        'base': Blockly.Themes.Classic,
-        'componentStyles': {
-          'workspaceBackgroundColour': '#0d1526',
-          'toolboxBackgroundColour': '#161625',
-          'toolboxForegroundColour': '#ffffff',
-          'flyoutBackgroundColour': '#1e293b',
-          'flyoutForegroundColour': '#cccccc',
-          'scrollbarColour': '#334155',
-          'insertionMarkerColour': '#fff',
-          'insertionMarkerOpacity': 0.3,
-          'scrollbarOpacity': 0.4,
-          'cursorColour': '#d1d5db'
-        }
-      } as any),
-      grid: { spacing: 15, length: 2, colour: '#1e293b', snap: true },
-      trashcan: true,
-      zoom: { controls: true, wheel: true, startScale: 1.0, maxScale: 3, minScale: 0.3, scaleSpeed: 1.2 },
-      toolboxPosition: 'right',
+      toolbox, renderer: 'zelos', media: '/blockly/', theme: BOARD_LOOK,
+      grid: { spacing: 28, length: 2, colour: '#cbd5e1', snap: false },
+      trashcan: true, sounds: false,
+      zoom: { controls: true, wheel: true, pinch: true, startScale: small ? 0.72 : 0.8, maxScale: 1.6, minScale: 0.35, scaleSpeed: 1.15 },
+      move: { scrollbars: true, drag: true, wheel: true },
     });
 
     workspaceRef.current = workspace;
 
-    const onWorkspaceChange = () => {
+    const onWorkspaceChange = (event: Blockly.Events.Abstract) => {
+      // Opening a group or moving the board is not a change to the work.
+      if (event.isUiEvent || workspace.isDragging()) return;
       const xmlDom = Blockly.Xml.workspaceToDom(workspace);
       const xmlText = Blockly.Xml.domToText(xmlDom);
       let generatedCode = '';
@@ -156,7 +165,10 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
       }
     }
 
+    const watch = new ResizeObserver(() => { if (blocklyDiv.current?.offsetWidth) Blockly.svgResize(workspace); });
+    watch.observe(blocklyDiv.current);
     return () => {
+      watch.disconnect(); Blockly.hideChaff();
       workspace.dispose();
     };
   }, []); // Only once
@@ -178,8 +190,8 @@ export default function BlocklyEditor({ xml, onChange, language = 'python' }: Bl
   }, [xml]);
 
   return (
-    <div className="w-full h-full relative border-t border-border bg-[#0d1526]">
-       <div ref={blocklyDiv} className="absolute inset-0" />
+    <div data-no-drag className="relative h-full w-full bg-white">
+       <div ref={blocklyDiv} className="rc-blocks absolute inset-0" />
     </div>
   );
 }

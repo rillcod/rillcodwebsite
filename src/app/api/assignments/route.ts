@@ -112,7 +112,7 @@ export async function GET(request: NextRequest) {
       return admin.from('assignments').select(`
         id, title, due_date, max_points, assignment_type, is_active, created_at, created_by,
         course_id, program_id, class_id, school_id, school_name, metadata, term_id, lesson_plan_id,
-        courses ( id, title, programs ( name ) ),
+        courses ( id, title, programs ( name ) ), classes!assignments_class_id_fkey ( name ),
         assignment_submissions ( id, status, grade, feedback, submitted_at, graded_at, file_url, portal_user_id )
       `).order('due_date', { ascending: true });
     }
@@ -122,7 +122,7 @@ export async function GET(request: NextRequest) {
         assignment_type, is_active, created_at, created_by,
         course_id, program_id, class_id, school_id, school_name, metadata, term_id,
         lesson_plan_id, curriculum_release_id, curriculum_year_number, curriculum_term_number, curriculum_week_number, session_number, learning_outcomes,
-        courses ( id, title, programs ( name ) ),
+        courses ( id, title, programs ( name ) ), classes!assignments_class_id_fkey ( name ),
         assignment_submissions ( id, status, grade, feedback, submitted_at, graded_at, file_url, portal_user_id )
       `).order('due_date', { ascending: true });
     }

@@ -1,10 +1,12 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BuildWithAI } from '@/components/lab/BuildWithAI';
 import { CodeHelp } from '@/components/lab/CodeHelp';
+import { Guide } from '@/components/lab/Guide';
+import { ideaOf, LAB_EXAMPLES, type Idea } from '@/data/lab-examples';
+import { addPiece } from '@/lib/lab/page-edit';
 import { MoreMenu } from '@/components/ui/MoreMenu';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
 import IntegratedCodeRunner from '@/components/studio/IntegratedCodeRunner';
@@ -17,7 +19,7 @@ import type { Saved } from './PlaygroundHome';
 
 const BlocklyEditor = dynamic(() => import('@/components/studio/BlocklyEditor'), { ssr: false });
 
-export type Open = { key: string; id: string | null; language: PlayLanguage; title: string; code: string; xml: string | null; start: string; lessonId: string | null; assignmentId: string | null; owner: string | null };
+export type Open = { key: string; id: string | null; language: PlayLanguage; title: string; code: string; xml: string | null; start: string; lessonId: string | null; assignmentId: string | null; owner: string | null; /** The idea it began from. */ idea?: string | null };
 export type Task = { id: string; title: string; description?: string | null; instructions?: string | null; due_date?: string | null; max_points?: number | null; work: { status?: string | null; grade?: number | null; feedback?: string | null } | null };
 type State = 'new' | 'waiting' | 'saving' | 'saved' | 'problem';
 
@@ -27,17 +29,22 @@ const PIECES = [
   ['List', '<ul>\n  <li>First</li>\n  <li>Second</li>\n  <li>Third</li>\n</ul>'],
   ['Link', '<a href="https://www.rillcod.com">Visit Rillcod</a>'],
   ['Link to our film', '<a href="https://youtu.be/PUT-YOUR-FILM-HERE" style="display:inline-block;background:#111827;color:white;padding:1rem 1.5rem;border-radius:.75rem;font-weight:bold;text-decoration:none">▶ Watch our film</a>'],
+  ['Box to type in', '<label>Your name <input placeholder="Ada" style="padding:.7rem;font-size:1rem;border:2px solid #cbd5e1;border-radius:.75rem"></label>'],
+  ['Table', '<table style="width:100%;border-collapse:collapse">\n  <tr><th style="border:1px solid #cbd5e1;padding:.6rem">Day</th><th style="border:1px solid #cbd5e1;padding:.6rem">What we do</th></tr>\n  <tr><td style="border:1px solid #cbd5e1;padding:.6rem">Monday</td><td style="border:1px solid #cbd5e1;padding:.6rem">Coding</td></tr>\n</table>'],
+  ['Coloured band', '<section style="background:#1d4ed8;color:white;padding:2rem 1rem;border-radius:1rem;text-align:center">\n  <h2>Big news</h2>\n  <p>Say it here.</p>\n</section>'],
   ['Two boxes side by side', '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem">\n  <div style="background:#e0f2fe;padding:1rem;border-radius:1rem">Box 1</div>\n  <div style="background:#dcfce7;padding:1rem;border-radius:1rem">Box 2</div>\n</div>'],
 ] as const;
-const ORDERS = [['Go forward', 'robot.forward(50)'], ['Go back', 'robot.backward(50)'], ['Turn right', 'robot.turnRight(90)'], ['Turn left', 'robot.turnLeft(90)'], ['Pen up', 'robot.penUp()'], ['Pen down', 'robot.penDown()'], ['Change colour', 'robot.setColor("red")']] as const;
+const ORDERS = [['Go forward', 'robot.forward(50)'], ['Go back', 'robot.backward(50)'], ['Turn right', 'robot.turnRight(90)'], ['Turn left', 'robot.turnLeft(90)'], ['Pen up', 'robot.penUp()'], ['Pen down', 'robot.penDown()'], ['Change colour', 'robot.setColor("red")'], ['Thicker line', 'robot.setWidth(8)'], ['Draw a dot', 'robot.dot(20)'], ['Say something', 'robot.say("Hello")'], ['Do it 4 times', 'for step in range(4):\n    robot.forward(50)\n    robot.turnRight(90)']] as const;
 const PLAIN = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-3 text-sm font-semibold hover:border-primary disabled:opacity-50';
 const ITEM = 'flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold hover:bg-muted';
 
-/** Pieces of a page go before the end of the body, so the page stays whole. */
-const addTo = (code: string, piece: string, language: string) => {
-  const end = language === 'html' ? code.toLowerCase().lastIndexOf('</body>') : -1;
-  return end >= 0 ? `${code.slice(0, end)}${piece}\n${code.slice(end)}` : `${code.replace(/\n*$/, '')}\n${piece}\n`;
-};
+/** Pieces of a page go after the part that is chosen, or at its end, so the page stays whole. */
+const addTo = (code: string, piece: string, language: string, after: number | null) => (language === 'html' ? addPiece(code, piece, after) : `${code.replace(/\n*$/, '')}\n${piece}\n`);
+
+/** Which idea a saved work began from, kept on this device so a new name does not lose its steps. */
+const IDEAS = 'rillcod-lab-ideas';
+const keptIdeas = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(IDEAS) ?? '{}'); } catch { return {}; } };
+const keepIdea = (id: string, name: string) => { try { const all = { ...keptIdeas(), [id]: name }; localStorage.setItem(IDEAS, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch { /* it is only a help */ } };
 
 /** A small menu that closes when something in it is pressed or the finger lands elsewhere. */
 const Menu = ({ label, children }: { label: string; children: React.ReactNode }) => <MoreMenu label={label} className={PLAIN} wide="sm:w-64">{children}</MoreMenu>;
@@ -47,6 +54,7 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
   const [work, setWork] = useState(open);
   const [state, setState] = useState<State>(open.id ? 'saved' : 'new');
   const [blocks, setBlocks] = useState(!!open.xml);
+  const [idea, setIdea] = useState<Idea | null>(() => (task ? null : ideaOf(open.language, open.idea ?? open.title) ?? (open.id ? ideaOf(open.language, keptIdeas()[open.id]) : null)));
   const [ai, setAi] = useState(false);
   const [help, setHelp] = useState<'hint' | 'hand-in' | null>(null);
   // The code whose questions were answered, so the same work is never asked about twice.
@@ -110,15 +118,42 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
   }, [state, save]);
 
   const leave = async () => { if (await save() || confirm('Your last change is not saved yet. Leave without it?')) onLeave(); };
-  const insert = (piece: string) => change({ code: addTo(latest.current.code, piece, work.language) });
+  useEffect(() => { if (work.id && idea && idea.name !== work.title) keepIdea(work.id, idea.name); }, [work.id, work.title, idea]);
+
+  // On a phone the app's own bar would cover the last lines of the work.
+  useEffect(() => { document.documentElement.dataset.ownBar = '1'; return () => { delete document.documentElement.dataset.ownBar; }; }, []);
+  // While the phone's keyboard is up, the work takes only the room above it.
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useEffect(() => {
+    const screen = window.visualViewport;
+    if (!screen || !window.matchMedia('(pointer: coarse)').matches) return;
+    const fit = () => { const up = window.innerHeight - screen.height > 120 && screen.scale < 1.05; setRoom(up && box.current ? Math.max(180, Math.round(screen.height + screen.offsetTop - box.current.getBoundingClientRect().top)) : null); };
+    screen.addEventListener('resize', fit); screen.addEventListener('scroll', fit);
+    return () => { screen.removeEventListener('resize', fit); screen.removeEventListener('scroll', fit); };
+  }, []);
+
+  const picked = useRef<number | null>(null);
+  const insert = (piece: string) => { change({ code: addTo(latest.current.code, piece, work.language, picked.current) }); if (work.language === 'html') setNote(picked.current == null ? 'It is at the end of your page.' : 'It is after the part you chose.'); };
+  const keepPicture = useCallback(async (file: File): Promise<string> => {
+    const body = new FormData(); body.append('file', file);
+    const res = await fetch('/api/lab/pictures', { method: 'POST', body });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.data?.url) throw new Error(json.error || 'The picture was not added. Please try again.');
+    return `${window.location.origin}${json.data.url}`;
+  }, []);
+  const startIdea = (one: Idea) => {
+    const now = latest.current, empty = !now.code.trim() || now.code === now.start;
+    if (!empty && !confirm(`Start “${one.name}”? It takes the place of what is here.`)) return;
+    // Only what the learner does with it is worth saving.
+    if (!now.id) kept.current = { ...kept.current, code: one.code };
+    setBlocks(false); setIdea(one); setNote(''); change({ code: one.code, xml: null, title: one.name });
+    latest.current.start = one.code;
+  };
   const addPicture = async (file: File) => {
     setNote('Adding your picture…');
-    const body = new FormData(); body.append('file', file);
     try {
-      const res = await fetch('/api/lab/pictures', { method: 'POST', body });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
-      insert(`<img src="${window.location.origin}${json.data.url}" alt="Say what is in the picture" style="max-width:100%;border-radius:1rem">`);
+      insert(`<img src="${await keepPicture(file)}" alt="Say what is in the picture" style="max-width:100%;border-radius:1rem">`);
       setNote('Your picture is on the page.');
     } catch (error) { setNote(error instanceof Error && error.message ? error.message : 'The picture was not added. Please try again.'); }
   };
@@ -160,22 +195,24 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
   const typing = work.language !== 'scratch';
   const says = { new: '', waiting: 'Not saved yet', saving: 'Saving…', saved: 'Saved', problem: 'Not saved' }[state];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
+    <div ref={box} className="flex min-h-0 flex-1 flex-col" style={room ? { flex: 'none', height: room } : undefined}>
+      <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-card px-3 py-1.5 ${room ? 'hidden' : ''}`}>
         <button type="button" onClick={() => void leave()} className="min-h-11 px-1 text-sm font-semibold text-primary">Back</button>
-        {mayEdit ? <input aria-label="Name of this work" value={work.title} maxLength={90} onChange={(event) => change({ title: event.target.value })} className="min-h-11 min-w-0 flex-1 basis-32 rounded-lg border border-transparent bg-transparent px-2 text-base font-bold outline-none hover:border-border focus:border-primary" />
+        {mayEdit ? <input aria-label="Name of this work" value={work.title} maxLength={90} onChange={(event) => change({ title: event.target.value })} className="min-h-11 min-w-0 flex-1 basis-24 rounded-lg border border-transparent bg-transparent px-2 text-base font-bold outline-none hover:border-border focus:border-primary" />
           : <p className="min-w-0 flex-1 break-words px-2 text-base font-bold">{work.title}<span className="block text-sm font-normal text-muted-foreground">Made by {work.owner}. What you try here is not saved.</span></p>}
         <span role="status" className={`text-sm ${state === 'problem' ? 'font-semibold text-destructive' : 'text-muted-foreground'}`}>{mayEdit ? says : ''}{state === 'problem' && <button type="button" onClick={() => void save()} className="ml-2 min-h-11 text-primary">Try again</button>}</span>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="order-last flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-none sm:w-auto">
           {typing && isBuildLanguage(work.language) && (staff || profile?.role === 'student') && mayEdit && work.code.trim() && <button type="button" onClick={() => setHelp('hint')} className={PLAIN}>Hint</button>}
           {typing && isBuildLanguage(work.language) && !task && !blocks && (staff || profile?.role === 'student') && mayEdit && <button type="button" onClick={() => setAi(true)} className={PLAIN}>Build with AI</button>}
-          {(work.language === 'python' || work.language === 'javascript') && mayEdit && <button type="button" onClick={() => { if (!blocks && !work.xml && work.code.trim() && work.code !== work.start && !confirm('Blocks begin empty. Your typed code will be replaced when you add a block. Go on?')) return; if (blocks) change({ xml: null }); setBlocks(!blocks); }} className={PLAIN}>{blocks ? 'Type the code' : 'Use blocks'}</button>}
+          {(work.language === 'python' || work.language === 'javascript' || work.language === 'robotics') && mayEdit && <button type="button" onClick={() => { if (!blocks && !work.xml && work.code.trim() && work.code !== work.start && !confirm('Blocks begin empty. Your typed code will be replaced when you add a block. Go on?')) return; if (blocks) change({ xml: null }); setBlocks(!blocks); }} className={PLAIN}>{blocks ? 'Type the code' : 'Use blocks'}</button>}
           {(work.language === 'html' || work.language === 'robotics') && mayEdit && (
             <Menu label="Add">
               {work.language === 'html' && <label className={`${ITEM} cursor-pointer`}>A picture<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addPicture(file); }} /></label>}
               {(work.language === 'html' ? PIECES : ORDERS).map(([name, piece]) => <button key={name} type="button" className={ITEM} onClick={() => insert(piece)}>{name}</button>)}
             </Menu>
           )}
+          {task && !staff && !marked && <button type="button" disabled={busy || !work.code.trim()} onClick={() => void handIn()} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">{busy ? 'Handing in…' : handed?.status === 'submitted' ? 'Hand in again' : 'Hand in'}</button>}
+        </div>
           <Menu label="More">
             <button type="button" className={ITEM} onClick={download}>Download the file</button>
             <button type="button" className={ITEM} onClick={() => void copy()}>Copy the code</button>
@@ -183,25 +220,16 @@ export function Workspace({ open, task, staff, onLeave, onSaved, onDeleted }: { 
             {work.language === 'html' && work.id && <div data-stay className="border-t border-border px-3 py-1"><SiteSwitch projectId={work.id} staff={staff} /></div>}
             {mayEdit && work.id && <button type="button" className={`${ITEM} text-destructive`} onClick={() => void remove()}>Delete this work</button>}
           </Menu>
-          {task && !staff && !marked && <button type="button" disabled={busy || !work.code.trim()} onClick={() => void handIn()} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">{busy ? 'Handing in…' : handed?.status === 'submitted' ? 'Hand in again' : 'Hand in'}</button>}
-        </div>
       </div>
-      {task && (
-        <details className="border-b border-border bg-amber-500/10 px-4 py-1 text-sm" open={!open.id && !handed}>
-          <summary className="min-h-11 cursor-pointer py-2.5 font-semibold">{marked ? `Marked: ${handed?.grade ?? 0} out of ${task.max_points || 100}` : handed ? 'Handed in' : 'Home practice'}: {task.title}</summary>
-          <div className="max-h-48 space-y-2 overflow-y-auto pb-3">
-            {[task.description, task.instructions].filter(Boolean).map((words) => <p key={words} className="whitespace-pre-wrap break-words">{words}</p>)}
-            {handed?.feedback && <p><strong>Your teacher says:</strong> {handed.feedback}</p>}
-            <Link href={`/dashboard/assignments/${task.id}`} className="inline-flex min-h-11 items-center font-semibold text-primary">Open the full page</Link>
-          </div>
-        </details>
-      )}
       {note && <p role="status" className="flex items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 text-sm">{note}<button type="button" onClick={() => setNote('')} className="min-h-11 font-semibold text-primary">Close</button></p>}
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+      {!room && !(work.owner && !idea) && <Guide task={task && { ...task, work: handed }} idea={idea} ideas={LAB_EXAMPLES[work.language] ?? []} code={work.code} onIdea={startIdea} />}
+      <div className="min-h-0 min-w-0 flex-1">
         {typing ? (
-          <IntegratedCodeRunner split height="100%" language={work.language} title={work.title} value={work.code} onChange={(code) => change({ code })} onOutput={(words) => { output.current = words; }}
+          <IntegratedCodeRunner split height="100%" language={work.language} title={work.title} value={work.code} goals={idea?.goals} onPicked={(at) => { picked.current = at; }} onPicture={mayEdit ? keepPicture : undefined} onChange={(code) => change({ code })} onOutput={(words) => { output.current = words; }}
             editor={blocks ? <BlocklyEditor xml={work.xml ?? undefined} language={work.language} onChange={(xml: string, code: string) => { if (code.trim() || latest.current.xml) change({ xml, code }); }} /> : undefined} />
         ) : <ScratchBuilder code={work.code} onChange={(code) => change({ code })} />}
+      </div>
       </div>
       {help && isBuildLanguage(work.language) && (
         <CodeHelp why={help} language={work.language} code={latest.current.code} output={output.current} about={[task?.title ?? work.title, task?.instructions ?? task?.description].filter(Boolean).join('. ')} seed={task?.id ?? work.key} staff={staff}

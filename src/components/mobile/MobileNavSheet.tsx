@@ -229,7 +229,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground active:scale-90 transition-transform"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground active:scale-90 transition-transform"
             aria-label="Close menu"
           >
             <XMarkIcon className="h-5 w-5" />
@@ -246,14 +246,14 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
               aria-label="Search pages and sections"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Find any page (e.g. Exams, Finance, Reports)…"
+              placeholder="Find a page"
               enterKeyHint="go"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
               dir="auto"
-              className="min-h-10 w-full rounded-xl border border-border bg-card pe-9 ps-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-border bg-card pe-11 ps-9 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
             {search && (
               <button
@@ -262,7 +262,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                   setSearch('');
                   searchInputRef.current?.focus();
                 }}
-                className="absolute end-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                className="absolute end-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
                 aria-label="Clear search"
               >
                 <XMarkIcon className="h-4 w-4" />
@@ -278,7 +278,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                   setSelectedCategory('All');
                   setExpanded(defaultExpanded(groups));
                 }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
+                className={`min-h-10 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-all active:scale-95 ${
                   selectedCategory === 'All'
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'bg-card border border-border text-muted-foreground hover:text-foreground'
@@ -295,7 +295,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                     // Always force-expand the tapped category so items are immediately visible
                     setExpanded((cur) => ({ ...cur, [g.title]: true }));
                   }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
+                  className={`min-h-10 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-all active:scale-95 ${
                     selectedCategory === g.title
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'bg-card border border-border text-muted-foreground hover:text-foreground'
@@ -332,7 +332,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5 px-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
                   <ClockIcon className="h-3 w-3" />
-                  <span>Jump Back In</span>
+                  <span>Opened lately</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {recentItems.map((item) => {
@@ -343,7 +343,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                         key={`recent-${item.href}`}
                         href={item.href}
                         onClick={onClose}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors active:scale-95 ${
+                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-bold transition-colors active:scale-95 ${
                           active
                             ? 'border-primary/40 bg-primary/10 text-primary'
                             : 'border-border bg-card text-foreground hover:bg-muted'
@@ -386,7 +386,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                           }))
                         }
                         aria-expanded={sectionOpen}
-                        className="mb-1.5 flex min-h-9 w-full items-center gap-2 px-1 text-start"
+                        className="mb-1 flex min-h-11 w-full items-center gap-2 px-1 text-start"
                       >
                         <span
                           className={`flex-1 truncate text-[11px] font-black uppercase tracking-wider ${
@@ -444,7 +444,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                                     >
                                       <Icon className="h-4 w-4" />
                                     </div>
-                                    <span className="line-clamp-2 text-xs font-bold leading-tight">
+                                    <span className="line-clamp-2 text-[13px] font-bold leading-tight">
                                       {name}
                                     </span>
                                   </Link>
@@ -468,7 +468,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
             <Link
               href="/dashboard/settings"
               onClick={onClose}
-              className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-muted px-3 text-xs font-bold text-foreground"
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-muted px-3 text-sm font-bold text-foreground"
             >
               <UserIcon className="h-4 w-4" />
               Account
@@ -477,7 +477,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
               <Link
                 href="/dashboard/platform-operations"
                 onClick={onClose}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-foreground"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-foreground"
                 aria-label="Platform configuration"
                 title="Platform configuration"
               >
@@ -498,7 +498,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                 void signOut();
               }}
               disabled={signingOut}
-              className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-destructive/10 px-3 text-xs font-bold text-destructive disabled:opacity-50"
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-destructive/10 px-3 text-sm font-bold text-destructive disabled:opacity-50"
             >
               <ArrowRightOnRectangleIcon className="h-4 w-4" />
               {signingOut ? 'Signing out…' : 'Sign out'}

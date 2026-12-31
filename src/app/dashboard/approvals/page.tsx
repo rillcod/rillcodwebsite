@@ -1,20 +1,19 @@
 // @refresh reset
 'use client';
 
-import { allRows } from '@/lib/supabase/fetch-all-rows';
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from '@/contexts/auth-context';
-import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/auth-context';
 import { studentApprovalPaymentState } from '@/lib/registration/payment-state';
 import { resolveProspectProofDisplay, isPdfProofUrl } from '@/lib/summer-school/payment-proof';
-import {
-    ClipboardDocumentCheckIcon, CheckCircleIcon, XCircleIcon,
-    ClockIcon, BuildingOfficeIcon, AcademicCapIcon,
-    EnvelopeIcon, PhoneIcon, UserGroupIcon, ExclamationTriangleIcon,
-    SunIcon, UserPlusIcon, ShieldCheckIcon,
-} from '@/lib/icons';
+import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
+import Modal from '@/components/ui/Modal';
+import { MoreMenu } from '@/components/ui/MoreMenu';
+import { Choices, Field, boxLook } from '@/components/forms/FormKit';
 
 function parseProspectNotes(notes: string | null) {
     if (!notes) {
@@ -60,57 +59,64 @@ function isSpecialProgrammeProspect(prospect: any): boolean {
     const interest = String(prospect?.course_interest || '');
     return /\[SpecialPage:/i.test(notes) || /\[Programme:/i.test(notes) || /summer|special programme/i.test(interest);
 }
-function StatusBadge({ status }: { status: string }) {
-    const map: Record<string, string> = {
-        approved: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-        pending: 'bg-amber-500/20  text-amber-600 dark:text-amber-400  border-amber-500/30',
-        pending_verification: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30',
-        partially_paid: 'bg-orange-500/20 text-orange-600 dark:text-orange-400 border-orange-500/30',
-        unpaid: 'bg-muted text-muted-foreground border-border',
-        paid: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-        rejected: 'bg-rose-500/20   text-rose-600 dark:text-rose-400   border-rose-500/30',
+type Kind = 'student' | 'prospect' | 'school';
+type Proof = ReturnType<typeof resolveProspectProofDisplay>;
+/** Where one request stands, in the order the office works through them. */
+type Stage = 'check' | 'ready' | 'unpaid';
+type Row = {
+    id: string; kind: Kind; stage: Stage; name: string; who: string; phone: string; email: string;
+    joining: string; facts: Array<[string, string]>; proof: Proof | null; at: string; raw: any;
+};
+
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
+const facts = (list: Array<[string, unknown]>) => list.filter(([, v]) => v != null && String(v).trim() !== '').map(([k, v]): [string, string] => [k, String(v)]);
+
+function studentRow(s: any, proof: Proof | undefined): Row {
+    const pay = studentApprovalPaymentState(s);
+    return {
+        id: s.id, kind: 'student', stage: pay !== 'awaiting_payment' ? 'ready' : proof ? 'check' : 'unpaid',
+        name: s.full_name || s.name || 'No name', who: s.parent_name || '', phone: s.parent_phone || '', email: s.parent_email || '',
+        joining: s.enrollment_type === 'online' ? 'Online classes' : s.school_name || 'Partner school',
+        facts: facts([['Class', s.grade_level || s.current_class], ['Learning', s.course_interest], ['Time', s.preferred_schedule], ['Date of birth', s.date_of_birth && day(s.date_of_birth)], ['Where', [s.city, s.state].filter(Boolean).join(', ')], ['Payment', pay === 'paid' ? 'Paid' : pay === 'staff_registered' ? 'Added by our staff' : '']]),
+        proof: proof ?? null, at: s.created_at, raw: s,
     };
-    const labels: Record<string, string> = {
-        pending_verification: 'awaiting verification',
-        partially_paid: 'deposit paid — balance due',
-        unpaid: 'awaiting payment',
-    };
-    return (
-        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border capitalize ${map[status] ?? 'bg-muted text-muted-foreground'}`}>
-            {labels[status] ?? status.replace(/_/g, ' ')}
-        </span>
-    );
 }
 
-function EnrollTypeBadge({ type }: { type?: string }) {
-    const map: Record<string, string> = {
-        school: 'bg-primary/20 text-primary border-primary/30',
-        special: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30',
-        online: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+function prospectRow(s: any, found: Proof | undefined): Row {
+    const said = parseProspectNotes(s.notes);
+    const proof = found ?? resolveProspectProofDisplay(s.notes);
+    return {
+        id: s.id, kind: 'prospect', stage: s.status === 'unpaid' ? 'unpaid' : s.status === 'pending_verification' ? 'check' : 'ready',
+        name: s.full_name || 'No name', who: s.parent_name || '', phone: s.parent_phone || '', email: s.parent_email || s.email || '',
+        joining: prospectProgrammeLabel(s),
+        facts: facts([['Class', s.grade], ['Age', s.age], ['Attending', s.preferred_schedule], ['School', s.school_name], ['Paying', said.plan === 'installment' ? 'Part now, the rest later' : said.plan === 'full' ? 'Full fee' : ''], ['Learner’s number', said.studentPhone], ['Payment', s.status === 'paid' ? 'Paid' : s.status === 'partially_paid' ? 'Part paid' : ''], ['They wrote', said.cleanNotes.replace(/\[[^\]]*\]/g, '').trim()]]),
+        proof: proof.receiptUrl || proof.transferReference ? { ...proof, receiptUrl: proof.receiptUrl || null } : null, at: s.created_at, raw: s,
     };
-    const label: Record<string, string> = {
-        school: 'Partner School', special: 'Special programme', online: 'Online School',
+}
+
+function schoolRow(s: any): Row {
+    return {
+        id: s.id, kind: 'school', stage: 'ready', name: s.name, who: s.contact_person || '', phone: s.phone || '', email: s.email || '',
+        joining: 'Wants to be a partner school',
+        facts: facts([['Classes', s.school_type === 'Both' ? 'Primary and secondary' : s.school_type], ['Address', s.address], ['Where', [s.lga, s.city, s.state].filter(Boolean).join(', ')], ['Learners', s.student_count], ['Interested in', Array.isArray(s.program_interest) ? s.program_interest.join(', ') : s.program_interest]]),
+        proof: null, at: s.created_at, raw: s,
     };
-    if (!type) return null;
-    return (
-        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${map[type] ?? 'bg-muted text-muted-foreground border-border'}`}>
-            {label[type] ?? type}
-        </span>
-    );
 }
 
 export default function ApprovalsPage() {
     const { profile, loading: authLoading } = useAuth();
-    const [tab, setTab] = useState<'students' | 'schools' | 'prospective'>('students');
+    const [show, setShow] = useState<'all' | Kind>('all');
     const [students, setStudents] = useState<any[]>([]);
     const [schools, setSchools] = useState<any[]>([]);
     const [prospective, setProspective] = useState<any[]>([]);
-    const [prospectProofById, setProspectProofById] = useState<Record<string, ReturnType<typeof resolveProspectProofDisplay>>>({});
+    const [proofById, setProofById] = useState<Record<string, ReturnType<typeof resolveProspectProofDisplay>>>({});
     const [programmeFilter, setProgrammeFilter] = useState('all');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [acting, setActing] = useState<string | null>(null);
     const [actingError, setActingError] = useState<string | null>(null);
+    const [askDelete, setAskDelete] = useState<Row | null>(null);
     const [credentials, setCredentials] = useState<{
         email: string;
         password: string;
@@ -145,41 +151,34 @@ export default function ApprovalsPage() {
                 const [studRes, schRes, prosRes] = await Promise.allSettled([
                     allRows(supabase.from('students').select('*').eq('status', 'pending').neq('is_deleted', true).order('created_at', { ascending: true })),
                     supabase.from('schools').select('*').eq('status', 'pending').neq('is_deleted', true).order('created_at', { ascending: true }),
-                    supabase.from('prospective_students').select('*').neq('is_deleted', true).eq('is_active', false).order('created_at', { ascending: true }),
+                    supabase.from('prospective_students').select('*').neq('is_deleted', true).eq('is_active', false).not('status', 'in', '(converted,rejected,enquiry)').order('created_at', { ascending: true }),
                 ]);
                 if (!cancelled) {
+                    // Part of a list must never look like the whole of it.
+                    if ([studRes, schRes, prosRes].some((r) => r.status === 'rejected' || r.value.error)) setError('Some of this list could not be loaded. Open the page again before you decide that nobody is waiting.');
                     setStudents(studRes.status === 'fulfilled' ? (studRes.value.data ?? []) : []);
                     setSchools(schRes.status === 'fulfilled' ? (schRes.value.data ?? []) : []);
                     const prospectRows = prosRes.status === 'fulfilled' ? (prosRes.value.data ?? []) : [];
                     const filtered = prospectRows.filter(isSpecialProgrammeProspect);
                     setProspective(filtered);
 
-                    const prospectIds = filtered.map((row: any) => row.id);
-                    if (prospectIds.length > 0) {
-                        const { data: pendingTxs } = await supabase
-                            .from('payment_transactions')
-                            .select('transaction_reference, payment_gateway_response, payment_status')
-                            .eq('payment_method', 'bank_transfer')
-                            .in('payment_status', ['pending', 'processing', 'submitted'])
-                            .limit(500);
-                        const proofMap: Record<string, ReturnType<typeof resolveProspectProofDisplay>> = {};
-                        for (const tx of pendingTxs ?? []) {
-                            const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
-                            const prospectId = typeof meta.prospect_id === 'string' ? meta.prospect_id : null;
-                            if (!prospectId || !prospectIds.includes(prospectId)) continue;
-                            proofMap[prospectId] = resolveProspectProofDisplay(
-                                null,
-                                meta,
-                                tx.transaction_reference,
-                            );
-                        }
-                        setProspectProofById(proofMap);
-                    } else {
-                        setProspectProofById({});
+                    // The transfers these families told us about, by learner.
+                    const { data: transfers } = await allRows<any>(supabase
+                        .from('payment_transactions')
+                        .select('id, transaction_reference, payment_gateway_response')
+                        .eq('payment_method', 'bank_transfer')
+                        .in('payment_status', ['pending', 'processing', 'submitted']));
+                    const found: Record<string, Proof> = {};
+                    for (const tx of transfers ?? []) {
+                        const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
+                        const id = meta.prospect_id || (meta.payment_type === 'registration' ? meta.student_id : null);
+                        if (typeof id === 'string') found[id] = resolveProspectProofDisplay(null, meta, tx.transaction_reference);
                     }
+                    if (!cancelled) setProofById(found);
                 }
             } catch (e: any) {
-                if (!cancelled) setError(e.message ?? 'Failed to load');
+                if (!cancelled) setError('This list could not be loaded. Open the page again.');
+                console.error('[approvals]', e);
             } finally {
                 if (!cancelled) setLoading(false);
             }
@@ -207,23 +206,25 @@ export default function ApprovalsPage() {
         }
     };
 
-    const handleStudent = async (id: string, action: 'approved' | 'rejected') => {
+    const handleStudent = async (id: string, action: 'approved' | 'rejected', payment?: Record<string, unknown>) => {
         setActing(id); setActingError(null);
         try {
             const student = students.find(s => s.id === id);
             const res = await fetch('/api/approvals/students', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, action }),
+                body: JSON.stringify({ id, action, payment }),
             });
             const json = await res.json();
             if (!res.ok) throw new Error(json.error || 'Action failed');
+            toast.success(action === 'approved' ? `${student?.full_name ?? 'The learner'} is added. The login goes to the parent's email.` : 'Turned down.');
             setStudents(prev => prev.filter(s => s.id !== id));
-            if (action === 'approved' && json.credentials) {
+            if (action === 'approved' && json.credentials?.password) {
                 setCredentials({ ...json.credentials, name: student?.full_name ?? 'Student', resendType: 'student', resendId: id });
             }
         } catch (e: any) {
-            setActingError(e.message ?? 'Action failed. Please try again.');
+            if (payment) throw e;
+            setActingError(e.message ?? 'That did not work. Please try again.');
         } finally {
             setActing(null);
         }
@@ -245,8 +246,9 @@ export default function ApprovalsPage() {
                 if (json.credentials) {
                     setCredentials({ ...json.credentials, name: school?.name ?? 'School', resendType: 'school', resendId: id });
                 }
-                if (json.message) toast.success(json.message);
-            }
+                if (json.warning) toast.warning(`${school?.name ?? 'The school'} is approved, but it has no email, so it has no login yet. Add an email on the Schools page.`);
+                else toast.success(json.message || 'School approved.');
+            } else toast.success('Turned down.');
         } catch (e: any) {
             setActingError(e.message ?? 'Action failed. Please try again.');
         } finally {
@@ -270,15 +272,14 @@ export default function ApprovalsPage() {
                 setCredentials({
                     email: json.credentials.student?.email || '',
                     password: json.credentials.student?.password || '',
-                    name: prospect?.full_name ?? 'Summer Student',
+                    name: prospect?.full_name ?? 'Learner',
                     parent: json.credentials.parent,
                     student: json.credentials.student,
                     resendType: 'prospect',
                     resendId: id,
                 });
-            } else if (action === 'approved' && json.message) {
-                toast.success(json.message);
             }
+            toast.success(action === 'approved' ? json.message || 'Approved.' : 'Turned down.');
         } catch (e: any) {
             setActingError(e.message ?? 'Action failed. Please try again.');
         } finally {
@@ -289,9 +290,9 @@ export default function ApprovalsPage() {
     // Record a PHYSICAL/offline payment (upload evidence) and admit the student in one step.
     const recordManualPayment = async () => {
         if (!payModal) return;
-        if (!payFile) { toast.error('Upload the payment evidence (receipt / screenshot) first.'); return; }
-        const amt = Number(payAmount);
-        if (!Number.isFinite(amt) || amt <= 0) { toast.error('Enter a valid payment amount.'); return; }
+        if (!payFile) { toast.error('Add a photo of the receipt first.'); return; }
+        const amt = Number(payAmount.replace(/,/g, ''));
+        if (!Number.isFinite(amt) || amt <= 0) { toast.error('Type the amount that was paid.'); return; }
         setPaying(true);
         try {
             // 1. Upload the evidence to R2.
@@ -303,7 +304,12 @@ export default function ApprovalsPage() {
             const evidenceUrl = upJson.data?.public_url;
             if (!evidenceUrl) throw new Error('Upload did not return a file URL — try again.');
 
-            // 2. Record payment + admit.
+            // 2. Save the payment and add the learner.
+            if (payModal.kind === 'student') {
+                await handleStudent(payModal.id, 'approved', { amount: amt, method: payMethod, reference: payRef.trim(), evidenceUrl });
+                setPayModal(null); setPayAmount(''); setPayRef(''); setPayFile(null); setPayMethod('cash');
+                return;
+            }
             const res = await fetch('/api/summer-school/manual-payment', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -313,14 +319,7 @@ export default function ApprovalsPage() {
             if (!res.ok) throw new Error(json.error || 'Failed to record payment');
 
             setProspective(prev => prev.filter(p => p.id !== payModal.id));
-            setCredentials({
-                email: json.studentLogin || '',
-                password: json.studentPassword || '',
-                name: payModal.full_name ?? 'Summer Student',
-                student: json.studentLogin ? { email: json.studentLogin, password: json.studentPassword } : null,
-                parent: json.parentLogin ? { email: json.parentLogin, password: json.parentPassword } : null,
-            });
-            toast.success(json.message || 'Payment recorded and student admitted.');
+            toast.success(`The payment is saved and ${payModal.name} is added. The login goes to the parent's email.`);
             setPayModal(null); setPayAmount(''); setPayRef(''); setPayFile(null); setPayMethod('cash');
         } catch (e: any) {
             toast.error(e.message || 'Failed to record payment.');
@@ -334,10 +333,6 @@ export default function ApprovalsPage() {
     // Pending students/schools (no account yet) → soft retire from the queue.
     const removeEntry = async (kind: 'students' | 'schools' | 'prospective', id: string, label: string) => {
         const hard = kind === 'prospective';
-        const msg = hard
-            ? `Permanently delete "${label}"? This removes the applicant AND any student/parent account created from it. This cannot be undone.`
-            : `Remove "${label}" from the queue? This hides the entry — an admin can restore it from the database if needed.`;
-        if (!confirm(msg)) return;
         setRemoving(id); setActingError(null);
         try {
             if (hard) {
@@ -345,7 +340,7 @@ export default function ApprovalsPage() {
                 const json = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(json.error || 'Delete failed');
                 setProspective(prev => prev.filter(s => s.id !== id));
-                toast.success(json.deletedStudent ? 'Applicant + account deleted.' : 'Applicant deleted.');
+                toast.success(`${label} is deleted.`);
             } else {
                 const supabase = createClient();
                 const table = kind === 'students' ? 'students' : 'schools';
@@ -356,639 +351,220 @@ export default function ApprovalsPage() {
                 if (error) throw new Error(error.message);
                 if (kind === 'students') setStudents(prev => prev.filter(s => s.id !== id));
                 else setSchools(prev => prev.filter(s => s.id !== id));
-                toast.success('Entry removed from the queue.');
+                toast.success(`${label} is taken off this list.`);
             }
         } catch (e: any) {
-            setActingError(`Could not remove entry: ${e.message}`);
+            setActingError(`${label} could not be removed: ${e.message}`);
         } finally {
             setRemoving(null);
         }
     };
 
-    // Loading
     if (authLoading || loading) return (
-        <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-                <div className="animate-pulse space-y-2">
-                    <div className="h-4 bg-muted rounded w-40" />
-                    <div className="h-8 bg-muted rounded w-64" />
-                </div>
-                {[1, 2, 3].map(i => <div key={i} className="bg-card shadow-sm border border-border rounded-xl h-24 animate-pulse" />)}
+        <div className="min-h-screen bg-background mobile-page-root" aria-busy="true">
+            <div className="mx-auto max-w-4xl space-y-4 px-4 py-8">
+                <div className="h-9 w-56 animate-pulse rounded-lg bg-muted" />
+                {[1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />)}
             </div>
         </div>
     );
 
     if (!isStaff) return (
-        <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
-            <p className="text-muted-foreground">Admin or Teacher access required.</p>
+        <div className="flex min-h-screen items-center justify-center bg-background p-6 mobile-page-root">
+            <p className="text-muted-foreground">Only the office and teachers use this page.</p>
         </div>
     );
 
-    const programmeOptions = Array.from(new Set(prospective.map(prospectProgrammeLabel)))
-        .sort((a, b) => a.localeCompare(b));
-    const visibleProspective = programmeFilter === 'all'
-        ? prospective
-        : prospective.filter((item) => prospectProgrammeLabel(item) === programmeFilter);
-    const currentList = tab === 'students' ? students : tab === 'schools' ? schools : visibleProspective;
+    const isAdmin = profile?.role === 'admin';
+    const rows: Row[] = [
+        ...students.map((s) => studentRow(s, proofById[s.id])),
+        ...prospective.map((s) => prospectRow(s, proofById[s.id])),
+        ...(isAdmin ? schools.map(schoolRow) : []),
+    ];
+    const programmes = Array.from(new Set(prospective.map(prospectProgrammeLabel))).sort((a, b) => a.localeCompare(b));
+    const visible = rows.filter((r) => (show === 'all' || r.kind === show) && (show !== 'prospect' || programmeFilter === 'all' || r.joining === programmeFilter));
+    const count = (kind: Kind) => rows.filter((r) => r.kind === kind).length;
+    const tabs = ([['all', 'Everyone', rows.length], ['student', 'Term classes', count('student')], ['prospect', 'Special programme', count('prospect')], ['school', 'Schools', count('school')]] as Array<['all' | Kind, string, number]>)
+        .filter(([key, , n]) => key === 'all' || n > 0);
+    const groups: Array<{ stage: Stage; title: string; note: string; list: Row[] }> = [
+        { stage: 'check' as const, title: 'Check the money', note: 'They sent a bank transfer. Look for it in the bank, then add the learner.' },
+        { stage: 'ready' as const, title: 'Ready for your answer', note: 'Nothing is missing. Read the details and answer.' },
+        { stage: 'unpaid' as const, title: 'Not paid yet', note: 'They filled the form but no payment has reached us.' },
+    ].map((g) => ({ ...g, list: visible.filter((r) => r.stage === g.stage).sort((a, b) => a.at.localeCompare(b.at)) })).filter((g) => g.list.length > 0);
+
+    const act = (row: Row, action: 'approved' | 'rejected') => row.kind === 'student' ? handleStudent(row.id, action) : row.kind === 'school' ? handleSchool(row.id, action) : handleProspective(row.id, action);
+    const openPayment = (row: Row) => { setPayModal(row); setPayAmount(''); setPayRef(''); setPayFile(null); setPayMethod('cash'); };
+    const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50';
+    const plain = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted';
+    const item = 'flex min-h-11 w-full items-center px-4 text-left text-sm font-medium';
 
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+            <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
+                <header>
+                    <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">New people waiting</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">Learners and schools who registered on the website. Families who pay online are added by themselves.</p>
+                </header>
 
-                {/* Compact Modern Header Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
-                            <ClipboardDocumentCheckIcon className="w-7 h-7 text-primary shrink-0" />
-                            Pending Approvals
-                        </h1>
-                        <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold">{students.length} students</span>
-                            <span>·</span>
-                            <span>{prospective.length} special programme</span>
-                            {profile?.role === 'admin' && (
-                                <>
-                                    <span>·</span>
-                                    <span className="text-primary font-semibold">{schools.length} schools</span>
-                                </>
-                            )}
-                        </p>
+                {[error, actingError].filter(Boolean).map((words) => (
+                    <div key={words} role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm font-medium text-rose-700 dark:text-rose-300">
+                        <p>{words}</p>
+                        <button onClick={() => { setError(null); setActingError(null); }} className="min-h-6 shrink-0 font-bold underline underline-offset-2">Close</button>
                     </div>
-                </div>
+                ))}
 
-                {error && (
-                    <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-                        <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-                        <p className="text-rose-600 dark:text-rose-400 text-sm">{error}</p>
+                {tabs.length > 2 && (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
+                        {tabs.map(([key, label, n]) => (
+                            <button key={key} onClick={() => setShow(key)} aria-pressed={show === key}
+                                className={`min-h-11 whitespace-nowrap rounded-full border px-4 text-sm font-semibold ${show === key ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground'}`}>
+                                {label} {n}
+                            </button>
+                        ))}
                     </div>
                 )}
-                {actingError && (
-                    <div className="flex items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-                        <div className="flex items-center gap-3">
-                            <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                            <p className="text-rose-600 dark:text-rose-400 text-sm">{actingError}</p>
-                        </div>
-                        <button onClick={() => setActingError(null)} className="text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-bold flex-shrink-0">Dismiss</button>
+                {show === 'prospect' && programmes.length > 1 && (
+                    <select value={programmeFilter} onChange={(e) => setProgrammeFilter(e.target.value)} aria-label="Which special programme" className={boxLook()}>
+                        <option value="all">Every special programme</option>
+                        {programmes.map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                )}
+
+                {rows.length === 0 && !error && (
+                    <div className="rounded-2xl border border-border bg-card p-8 text-center">
+                        <p className="text-lg font-bold">Nobody is waiting</p>
+                        <p className="mt-1 text-sm text-muted-foreground">New registrations from the website will show here.</p>
                     </div>
                 )}
 
-                {/* Scrollable Queue Tabs */}
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                    <button onClick={() => setTab('students')}
-                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'students' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
-                        Students ({students.length})
-                    </button>
-                    <button onClick={() => setTab('prospective')}
-                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'prospective' ? 'bg-amber-800 text-white shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
-                        Special Programmes ({prospective.length})
-                    </button>
-                    {profile?.role === 'admin' && (
-                        <button onClick={() => setTab('schools')}
-                            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'schools' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
-                            Schools ({schools.length})
-                        </button>
-                    )}
-                </div>
-
-                {/* Empty */}
-                {currentList.length === 0 && (
-                    <div className="text-center py-20 bg-card shadow-sm border border-border rounded-xl">
-                        <CheckCircleIcon className="w-14 h-14 mx-auto text-emerald-600/30 dark:text-emerald-400/30 mb-4" />
-                        <p className="text-lg font-semibold text-muted-foreground">All clear!</p>
-                        <p className="text-sm text-muted-foreground mt-1">No pending {tab} registrations</p>
-                    </div>
-                )}
-
-                {/* Student list */}
-                {tab === 'students' && students.length > 0 && (
-                    <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-                        <div className="p-5 border-b border-border">
-                            <h3 className="font-bold text-foreground">Pending Student Applications</h3>
+                {groups.map((g) => (
+                    <section key={g.stage} className="space-y-3">
+                        <div>
+                            <h2 className="text-lg font-bold">{g.title} <span className="font-semibold text-muted-foreground">{g.list.length}</span></h2>
+                            <p className="text-sm text-muted-foreground">{g.note}</p>
                         </div>
-                        <div className="divide-y divide-border">
-                            {students.map(s => (
-                                <div key={s.id} className="p-5 hover:bg-card shadow-sm transition-colors">
-                                    <div className="flex items-start gap-4">
-                                        <div className="w-10 h-10 bg-gradient-to-br from-primary to-primary flex items-center justify-center text-sm font-black text-foreground flex-shrink-0">
-                                            {(s.full_name ?? '?')[0]}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                                                <p className="font-bold text-foreground">{s.full_name}</p>
-                                                <EnrollTypeBadge type={s.enrollment_type} />
-                                                {studentApprovalPaymentState(s) === 'awaiting_payment' && (
-                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30">
-                                                        Awaiting payment
-                                                    </span>
-                                                )}
-                                                {studentApprovalPaymentState(s) === 'paid' && (
-                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
-                                                        Payment confirmed
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="flex flex-wrap gap-3 mt-1 text-xs text-muted-foreground">
-                                                {s.parent_email && (
-                                                    <span className="flex items-center gap-1 bg-muted/40 px-2 py-0.5 rounded border border-border/50">
-                                                        <EnvelopeIcon className="w-3.5 h-3.5 text-primary" />
-                                                        <a href={`mailto:${s.parent_email}`} className="hover:text-primary hover:underline transition-colors block truncate max-w-[180px]">{s.parent_email}</a>
-                                                        <button onClick={() => { navigator.clipboard.writeText(s.parent_email); toast.success('Email copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1 rounded bg-background">Copy</button>
-                                                    </span>
-                                                )}
-                                                {s.parent_phone && (
-                                                    <span className="flex items-center gap-1 bg-muted/40 px-2 py-0.5 rounded border border-border/50">
-                                                        <PhoneIcon className="w-3.5 h-3.5 text-primary" />
-                                                        <a href={`tel:${s.parent_phone}`} className="hover:text-primary hover:underline transition-colors font-semibold">{s.parent_phone}</a>
-                                                        <a href={`https://wa.me/${s.parent_phone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-bold ml-1" title="WhatsApp Chat">WA</a>
-                                                        <button onClick={() => { navigator.clipboard.writeText(s.parent_phone); toast.success('Phone copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1 rounded bg-background">Copy</button>
-                                                    </span>
-                                                )}
-                                                {s.school_name && <span className="flex items-center gap-1"><BuildingOfficeIcon className="w-3.5 h-3.5" />{s.school_name}{s.school_id ? <span className="text-emerald-600/60 dark:text-emerald-400/60 ml-0.5">✓</span> : <span className="text-amber-600/70 dark:text-amber-400/70 ml-0.5" title="No school ID resolved">!</span>}</span>}
-                                                {s.current_class && <span className="flex items-center gap-1"><AcademicCapIcon className="w-3.5 h-3.5" />Class: {s.current_class}</span>}
-                                            </div>
-                                            {s.goals && <p className="text-xs text-muted-foreground mt-2 line-clamp-2">Goal: {s.goals}</p>}
-                                            <p className="text-xs text-muted-foreground mt-1">Applied {new Date(s.created_at).toLocaleDateString()}</p>
-                                        </div>
-                                        <div className="flex flex-col sm:flex-row gap-2 flex-shrink-0">
-                                            <button
-                                                onClick={() => handleStudent(s.id, 'approved')}
-                                                disabled={acting === s.id || studentApprovalPaymentState(s) === 'awaiting_payment'}
-                                                title={studentApprovalPaymentState(s) === 'awaiting_payment' ? 'Payment has not been confirmed for this public registration.' : undefined}
-                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50">
-                                                <CheckCircleIcon className="w-4 h-4" /> Approve
-                                            </button>
-                                            <button onClick={() => handleStudent(s.id, 'rejected')} disabled={acting === s.id}
-                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50">
-                                                <XCircleIcon className="w-4 h-4" /> Reject
-                                            </button>
-                                            {/* Labelled, not a bare icon: sitting unlabelled beside solid
-                                                Approve/Reject buttons, this read as "there is no delete". */}
-                                            <button onClick={() => removeEntry('students', s.id, s.full_name ?? 'this student')} disabled={removing === s.id}
-                                                title="Remove a duplicate / failed / unwanted entry"
-                                                className="flex items-center gap-1.5 px-3 py-1.5 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold rounded-xl transition-all disabled:opacity-50 border border-border hover:border-rose-500/30">
-                                                {removing === s.id ? 'Removing…' : '🗑 Remove'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {/* School list */}
-                {tab === 'schools' && schools.length > 0 && profile?.role === 'admin' && (
-                    <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-                        <div className="p-5 border-b border-border">
-                            <h3 className="font-bold text-foreground">Pending School Applications</h3>
-                        </div>
-                        <div className="divide-y divide-border">
-                            {schools.map(s => (
-                                <div key={s.id} className="p-5 hover:bg-card shadow-sm transition-colors">
-                                    <div className="flex items-start gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0">
-                                            <BuildingOfficeIcon className="w-5 h-5 text-primary" />
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                                                <p className="font-bold text-foreground">{s.name}</p>
-                                                {s.school_type && (
-                                                    <span className="px-2 py-0.5 text-[9px] font-bold border bg-primary/10 text-primary border-primary/20">{s.school_type}</span>
-                                                )}
-                                            </div>
-                                            <div className="flex flex-wrap gap-3 mt-1 text-xs text-muted-foreground">
-                                                {s.email && (
-                                                    <span className="flex items-center gap-1 bg-muted/40 px-2 py-0.5 rounded border border-border/50">
-                                                        <EnvelopeIcon className="w-3.5 h-3.5 text-primary" />
-                                                        <a href={`mailto:${s.email}`} className="hover:text-primary hover:underline transition-colors block truncate max-w-[180px]">{s.email}</a>
-                                                        <button onClick={() => { navigator.clipboard.writeText(s.email); toast.success('Email copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1 rounded bg-background">Copy</button>
-                                                    </span>
-                                                )}
-                                                {s.phone && (
-                                                    <span className="flex items-center gap-1 bg-muted/40 px-2 py-0.5 rounded border border-border/50">
-                                                        <PhoneIcon className="w-3.5 h-3.5 text-primary" />
-                                                        <a href={`tel:${s.phone}`} className="hover:text-primary hover:underline transition-colors font-semibold">{s.phone}</a>
-                                                        <a href={`https://wa.me/${s.phone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-bold ml-1" title="WhatsApp Chat">WA</a>
-                                                        <button onClick={() => { navigator.clipboard.writeText(s.phone); toast.success('Phone copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1 rounded bg-background">Copy</button>
-                                                    </span>
-                                                )}
-                                                {s.city && <span>{s.city}{s.state ? `, ${s.state}` : ''}</span>}
-                                                {s.contact_person && <span className="flex items-center gap-1"><UserGroupIcon className="w-3.5 h-3.5" />Contact: {s.contact_person}</span>}
-                                                {s.student_count && <span className="flex items-center gap-1"><AcademicCapIcon className="w-3.5 h-3.5" />{Number(s.student_count).toLocaleString()} students</span>}
-                                                {s.program_interest && <span className="text-primary font-medium">{s.program_interest}</span>}
-                                            </div>
-                                            <p className="text-xs text-muted-foreground mt-1">Applied {new Date(s.created_at).toLocaleDateString()}</p>
-                                        </div>
-                                        <div className="flex flex-col sm:flex-row gap-2 flex-shrink-0">
-                                            <button onClick={() => handleSchool(s.id, 'approved')} disabled={acting === s.id}
-                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50">
-                                                <CheckCircleIcon className="w-4 h-4" /> Approve
-                                            </button>
-                                            <button onClick={() => handleSchool(s.id, 'rejected')} disabled={acting === s.id}
-                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50">
-                                                <XCircleIcon className="w-4 h-4" /> Reject
-                                            </button>
-                                            <button onClick={() => removeEntry('schools', s.id, s.name ?? 'this school')} disabled={removing === s.id}
-                                                title="Remove a duplicate / failed / unwanted entry"
-                                                className="flex items-center gap-1.5 px-3 py-1.5 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold rounded-xl transition-all disabled:opacity-50 border border-border hover:border-rose-500/30">
-                                                {removing === s.id ? 'Removing…' : '🗑 Remove'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                 {/* ── Credentials modal — shown after approving a student/school ── */}
-                 {credentials && (
-                     <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-                         <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
-                             <div className="flex items-center gap-3">
-                                 <CheckCircleIcon className="w-7 h-7 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                                 <div>
-                                     <p className="font-extrabold text-foreground">Account Created Successfully</p>
-                                     <p className="text-xs text-muted-foreground">{credentials.name}</p>
-                                 </div>
-                             </div>
-                             <p className="text-xs text-muted-foreground">Share these credentials with the user. They can change their password after signing in.</p>
-                             
-                             <div className="space-y-3">
-                                 {credentials.student || credentials.parent ? (
-                                     <>
-                                         {/* Student Details */}
-                                         {credentials.student && (
-                                             <div className="bg-muted/30 border border-border rounded-xl p-4 space-y-2">
-                                                 <p className="text-[10px] font-black uppercase tracking-widest text-violet-600 dark:text-violet-400">🎓 Student Account</p>
-                                                 <div className="text-xs space-y-1">
-                                                     <p className="text-muted-foreground font-medium">Username / Email:</p>
-                                                     <p className="font-mono text-foreground select-all bg-background border border-border p-1.5 rounded">{credentials.student.email}</p>
-                                                     <p className="text-muted-foreground font-medium mt-1">Temporary Password:</p>
-                                                     <p className="font-mono text-amber-600 dark:text-amber-400 select-all bg-background border border-border p-1.5 rounded">{credentials.student.password || 'Existing Account'}</p>
-                                                 </div>
-                                             </div>
-                                         )}
-                                         {/* Parent Details */}
-                                         {credentials.parent && (
-                                             <div className="bg-muted/30 border border-border rounded-xl p-4 space-y-2">
-                                                 <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">👨‍👩‍👧 Parent Account</p>
-                                                 <div className="text-xs space-y-1">
-                                                     <p className="text-muted-foreground font-medium">Username / Email:</p>
-                                                     <p className="font-mono text-foreground select-all bg-background border border-border p-1.5 rounded">{credentials.parent.email}</p>
-                                                     {credentials.parent.password && (
-                                                         <>
-                                                             <p className="text-muted-foreground font-medium mt-1">Temporary Password:</p>
-                                                             <p className="font-mono text-amber-600 dark:text-amber-400 select-all bg-background border border-border p-1.5 rounded">{credentials.parent.password}</p>
-                                                         </>
-                                                     )}
-                                                 </div>
-                                             </div>
-                                         )}
-                                     </>
-                                 ) : (
-                                     <div className="bg-card shadow-sm border border-border rounded-xl p-4 space-y-3 font-mono text-sm">
-                                         <div>
-                                             <p className="text-[10px] text-muted-foreground uppercase tracking-widest mb-0.5">Email</p>
-                                             <p className="text-foreground select-all">{credentials.email}</p>
-                                         </div>
-                                         <div>
-                                             <p className="text-[10px] text-muted-foreground uppercase tracking-widest mb-0.5">Password</p>
-                                             <p className="text-emerald-600 dark:text-emerald-400 font-bold select-all">{credentials.password}</p>
-                                         </div>
-                                     </div>
-                                 )}
-                             </div>
-
-                             <div className="flex gap-2 justify-end pt-2 flex-wrap">
-                                 {credentials.resendType && credentials.resendId && (
-                                     <button
-                                         onClick={handleResendActivation}
-                                         disabled={resendingActivation}
-                                         className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
-                                     >
-                                         {resendingActivation ? 'Sending…' : 'Resend activation email'}
-                                     </button>
-                                 )}
-                                 {(credentials.student || credentials.parent) && (
-                                     <button
-                                         onClick={() => {
-                                             let txt = `Rillcod Technologies Credentials for ${credentials.name}\n\n`;
-                                             if (credentials.student) {
-                                                 txt += `🎓 Student Portal:\nEmail: ${credentials.student.email}\nPassword: ${credentials.student.password || 'Existing Account'}\n\n`;
-                                             }
-                                             if (credentials.parent) {
-                                                 txt += `👨‍👩‍👧 Parent Portal:\nEmail: ${credentials.parent.email}\n`;
-                                                 if (credentials.parent.password) {
-                                                     txt += `Password: ${credentials.parent.password}\n`;
-                                                 }
-                                             }
-                                             navigator.clipboard.writeText(txt);
-                                             toast.success('Credentials copied to clipboard');
-                                             setCredentials(null);
-                                         }}
-                                         className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-semibold transition-all"
-                                     >
-                                         Copy All & Close
-                                     </button>
-                                 )}
-                                 <button
-                                     onClick={() => setCredentials(null)}
-                                     className="px-4 py-2 bg-muted hover:bg-muted/80 border border-border text-foreground rounded-xl text-xs font-semibold transition-all"
-                                 >
-                                     Close
-                                 </button>
-                             </div>
-                         </div>
-                     </div>
-                 )}
-
-                {/* ── Manual payment modal — upload offline proof and admit an unpaid applicant ── */}
-                {payModal && (
-                    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm overflow-y-auto">
-                        <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 my-8">
-                            <div className="flex items-center gap-3">
-                                <span className="text-2xl">💵</span>
-                                <div>
-                                    <p className="font-extrabold text-foreground">Record Payment &amp; Admit</p>
-                                    <p className="text-xs text-muted-foreground">{payModal.full_name}{payModal.parent_email ? ` · ${payModal.parent_email}` : ''}</p>
-                                </div>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                For a student who paid <span className="font-bold text-foreground">physically / by bank transfer</span> (not online).
-                                Upload the proof, enter the amount, and the student is admitted with login credentials created automatically.
-                            </p>
-
-                            <div className="space-y-3">
-                                {/* Evidence upload */}
-                                <div>
-                                    <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block mb-1.5">Payment Evidence <span className="text-rose-600 dark:text-rose-400">*</span></label>
-                                    <input
-                                        type="file"
-                                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                                        onChange={(e) => setPayFile(e.target.files?.[0] ?? null)}
-                                        className="block w-full text-xs text-muted-foreground file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-primary file:text-primary-foreground hover:file:opacity-90 cursor-pointer bg-background border border-border rounded-xl p-2"
-                                    />
-                                    {payFile && <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-medium truncate">✓ {payFile.name} ({(payFile.size / 1024).toFixed(0)} KB)</p>}
-                                    <p className="text-[10px] text-muted-foreground mt-1">Receipt, bank alert or transfer screenshot — JPEG, PNG, WebP or PDF (max 10 MB).</p>
-                                </div>
-                                {/* Amount */}
-                                <div>
-                                    <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block mb-1.5">Amount Paid (₦) <span className="text-rose-600 dark:text-rose-400">*</span></label>
-                                    <input
-                                        type="number" min="0" inputMode="decimal" value={payAmount}
-                                        onChange={(e) => setPayAmount(e.target.value)} placeholder="e.g. 25000"
-                                        className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary"
-                                    />
-                                </div>
-                                {/* Method + reference */}
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block mb-1.5">Method</label>
-                                        <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}
-                                            className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary">
-                                            <option value="cash">Cash</option>
-                                            <option value="bank_transfer">Bank Transfer</option>
-                                            <option value="pos">POS</option>
-                                            <option value="cheque">Cheque</option>
-                                            <option value="other">Other</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block mb-1.5">Reference</label>
-                                        <input type="text" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Optional"
-                                            className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary" />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-2 justify-end pt-2">
-                                <button onClick={() => { if (!paying) { setPayModal(null); } }} disabled={paying}
-                                    className="px-4 py-2 bg-muted hover:bg-muted/80 border border-border text-foreground rounded-xl text-xs font-semibold transition-all disabled:opacity-50">
-                                    Cancel
-                                </button>
-                                <button onClick={recordManualPayment} disabled={paying}
-                                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50 flex items-center gap-2">
-                                    {paying ? 'Processing…' : 'Confirm Payment & Admit'}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Prospective list */}
-                {tab === 'prospective' && visibleProspective.length > 0 && (
-                    <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-                        <div className="p-5 border-b border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <h3 className="font-bold text-foreground">Special Programme Registration Queue</h3>
-                                <p className="mt-1 text-xs text-muted-foreground">Filter registrations by the programme selected by the learner.</p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <SunIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                                <select
-                                    value={programmeFilter}
-                                    onChange={(event) => setProgrammeFilter(event.target.value)}
-                                    className="min-h-10 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground"
-                                    aria-label="Filter special programme registrations"
-                                >
-                                    <option value="all">All programmes ({prospective.length})</option>
-                                    {programmeOptions.map((programme) => (
-                                        <option key={programme} value={programme}>{programme}</option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-                        <div className="divide-y divide-border">
-                            {visibleProspective.map(s => {
-                                const parsed = parseProspectNotes(s.notes);
-                                const proof = prospectProofById[s.id] || resolveProspectProofDisplay(s.notes);
-                                const proofUrl = proof.receiptUrl || parsed.receiptUrl;
+                        <ul className="space-y-3">
+                            {g.list.map((row) => {
+                                const busy = acting === row.id || removing === row.id;
+                                const chat = row.phone ? manualWhatsAppUrl(row.phone, row.stage === 'unpaid' ? `Good day${row.who ? ` ${row.who}` : ''}. Thank you for registering ${row.name} with Rillcod. We have not received the payment yet. Do you need any help with it?` : '') : '';
+                                const moneyIsOffice = row.kind === 'student' && row.stage !== 'ready' && !isAdmin;
                                 return (
-                                    <div key={s.id} className="p-6 hover:bg-muted/10 transition-colors">
-                                        <div className="flex flex-col lg:flex-row items-start gap-6">
-                                            {/* Left Column: Avatar & Core Information */}
-                                            <div className="flex-1 min-w-0 space-y-4">
-                                                <div className="flex items-start gap-4">
-                                                    <div className="w-12 h-12 bg-gradient-to-br from-amber-500/20 to-amber-600/30 border border-amber-500/20 rounded-xl flex items-center justify-center text-base font-black text-amber-600 dark:text-amber-400 flex-shrink-0 shadow-inner">
-                                                        {(s.full_name ?? '?')[0].toUpperCase()}
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                            <p className="font-bold text-base text-foreground truncate">{s.full_name}</p>
-                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30">
-                                                                {prospectProgrammeLabel(s)}
-                                                            </span>
-                                                            {s.status && <StatusBadge status={s.status} />}
-                                                        </div>
-                                                        {s.parent_name && (
-                                                            <p className="text-xs text-muted-foreground mt-0.5">
-                                                                Parent/Guardian: <span className="font-semibold text-foreground">{s.parent_name}</span>
-                                                            </p>
-                                                        )}
-                                                        <p className="text-[10px] text-muted-foreground mt-1">Applied {new Date(s.created_at).toLocaleDateString()}</p>
-                                                    </div>
-                                                </div>
-
-                                                {/* Grid: Student Application Parameters */}
-                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 bg-muted/20 p-4 rounded-xl border border-border/50">
-                                                    <div>
-                                                        <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-extrabold">Age / Gender</p>
-                                                        <p className="text-xs font-bold text-foreground mt-0.5">
-                                                            {s.age ? `${s.age} yrs` : 'Not specified'} / <span className="capitalize">{s.gender || 'Not specified'}</span>
-                                                        </p>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-extrabold">Class / Grade</p>
-                                                        <p className="text-xs font-bold text-foreground mt-0.5">{s.grade || 'Not specified'}</p>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-extrabold">Preferred Mode</p>
-                                                        <p className="text-xs font-bold text-foreground mt-0.5 capitalize">{s.preferred_schedule || 'Not specified'}</p>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-extrabold">School</p>
-                                                        <p className="text-xs font-bold text-foreground mt-0.5 truncate" title={s.school_name}>{s.school_name || 'Not specified'}</p>
-                                                    </div>
-                                                    {parsed.trackChoice && (
-                                                        <div className="col-span-2 sm:col-span-3 md:col-span-4 border-t border-border/40 pt-2 mt-1">
-                                                            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-extrabold">Track Choice</p>
-                                                            <p className="text-xs font-bold text-primary mt-0.5">{parsed.trackChoice}</p>
-                                                        </div>
-                                                    )}
-                                                </div>
-
-                                                {/* Actionable Contacts */}
-                                                <div className="flex flex-wrap gap-2.5">
-                                                    {s.parent_email && (
-                                                        <span className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50 text-xs text-muted-foreground">
-                                                            <EnvelopeIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                                                            <span className="font-medium">Parent:</span>
-                                                            <a href={`mailto:${s.parent_email}`} className="hover:text-primary hover:underline transition-colors block truncate max-w-[160px] font-bold text-foreground">{s.parent_email}</a>
-                                                            <button onClick={() => { navigator.clipboard.writeText(s.parent_email); toast.success('Parent email copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1.5 py-0.5 rounded bg-background transition-colors">Copy</button>
-                                                        </span>
-                                                    )}
-                                                    {s.parent_phone && (
-                                                        <span className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50 text-xs text-muted-foreground">
-                                                            <PhoneIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                                                            <span className="font-medium">Parent Phone:</span>
-                                                            <a href={`tel:${s.parent_phone}`} className="hover:text-primary hover:underline transition-colors font-bold text-foreground">{s.parent_phone}</a>
-                                                            <a href={`https://wa.me/${s.parent_phone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-extrabold ml-1.5" title="WhatsApp Chat">WA</a>
-                                                            <button onClick={() => { navigator.clipboard.writeText(s.parent_phone); toast.success('Parent phone copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1.5 py-0.5 rounded bg-background transition-colors">Copy</button>
-                                                        </span>
-                                                    )}
-                                                    {parsed.studentPhone && (
-                                                        <span className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50 text-xs text-muted-foreground">
-                                                            <PhoneIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                                                            <span className="font-medium">Student Phone:</span>
-                                                            <a href={`tel:${parsed.studentPhone}`} className="hover:text-primary hover:underline transition-colors font-bold text-foreground">{parsed.studentPhone}</a>
-                                                            <a href={`https://wa.me/${parsed.studentPhone!.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-extrabold ml-1.5" title="WhatsApp Chat">WA</a>
-                                                            <button onClick={() => { navigator.clipboard.writeText(parsed.studentPhone!); toast.success('Student phone copied!'); }} className="text-[9px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest ml-1 border border-border/60 px-1.5 py-0.5 rounded bg-background transition-colors">Copy</button>
-                                                        </span>
-                                                    )}
-                                                </div>
-
-                                                {/* Structured Payment Info & Receipt Preview */}
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border/40 pt-4 mt-2">
-                                                    <div className="bg-card shadow-sm border border-border/50 rounded-xl p-3.5 space-y-1.5">
-                                                        <h4 className="text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-widest">Payment Meta</h4>
-                                                        <div className="grid grid-cols-2 gap-2 text-xs">
-                                                            <div>
-                                                                <span className="text-muted-foreground block text-[10px] uppercase">Plan</span>
-                                                                <span className="font-bold text-foreground capitalize">{parsed.plan || 'Not specified'}</span>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-muted-foreground block text-[10px] uppercase">Method</span>
-                                                                <span className="font-bold text-foreground capitalize">{parsed.method || 'Not specified'}</span>
-                                                            </div>
-                                                            {proof.amountCharged != null && proof.amountCharged > 0 && (
-                                                                <div>
-                                                                    <span className="text-muted-foreground block text-[10px] uppercase">Amount submitted</span>
-                                                                    <span className="font-bold text-foreground">₦{proof.amountCharged.toLocaleString()}</span>
-                                                                </div>
-                                                            )}
-                                                            {proof.balanceDue != null && proof.balanceDue > 0 && (
-                                                                <div>
-                                                                    <span className="text-muted-foreground block text-[10px] uppercase">Balance after verify</span>
-                                                                    <span className="font-bold text-amber-600 dark:text-amber-400">₦{proof.balanceDue.toLocaleString()}</span>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    {proof.transferReference && (
-                                                        <div className="bg-card shadow-sm border border-border/50 rounded-xl p-3.5 space-y-1.5 sm:col-span-2">
-                                                            <h4 className="text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-widest">Transfer Reference</h4>
-                                                            <p className="text-xs font-mono font-bold text-foreground break-all">{proof.transferReference}</p>
-                                                        </div>
-                                                    )}
-                                                    {proofUrl && (
-                                                        <div className="space-y-1.5">
-                                                            <h4 className="text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-widest">Payment Proof</h4>
-                                                            <div className="flex flex-wrap items-center gap-3">
-                                                                <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold rounded-lg border border-amber-500/20 transition-all">
-                                                                    {isPdfProofUrl(proofUrl) ? 'View Receipt PDF →' : 'View Receipt Screenshot →'}
-                                                                </a>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-
-                                                {proofUrl && !isPdfProofUrl(proofUrl) && (
-                                                    <div className="mt-3 bg-muted/10 p-2.5 rounded-xl border border-border/40 max-w-sm">
-                                                        <p className="text-[10px] font-bold text-muted-foreground mb-1.5 uppercase tracking-wider">Receipt Thumbnail Preview</p>
-                                                        <div className="relative group max-w-full rounded-lg overflow-hidden border border-border bg-black/20 flex items-center justify-center">
-                                                            <img 
-                                                                src={proofUrl} 
-                                                                alt="Payment Receipt" 
-                                                                className="max-h-48 w-auto object-contain rounded transition-transform group-hover:scale-105"
-                                                                onError={(e) => { e.currentTarget.style.display = 'none'; }} 
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Parent Notes / Message */}
-                                                {parsed.cleanNotes && (
-                                                    <div className="bg-card shadow-sm border border-border/50 rounded-xl p-3.5 space-y-1">
-                                                        <span className="text-[10px] font-extrabold text-primary uppercase tracking-widest block">Parent Note / Message</span>
-                                                        <p className="text-xs text-foreground italic">"{parsed.cleanNotes}"</p>
-                                                    </div>
-                                                )}
+                                    <li key={`${row.kind}-${row.id}`} className={`rounded-2xl border border-l-4 border-border bg-card p-4 shadow-sm sm:p-5 ${g.stage === 'check' ? 'border-l-amber-500' : g.stage === 'ready' ? 'border-l-emerald-500' : 'border-l-slate-400'}`}>
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <h3 className="text-base font-bold">{row.name}</h3>
+                                                <p className="text-sm font-medium text-foreground">{row.joining}</p>
+                                                <p className="text-sm text-muted-foreground">{row.who ? `${row.who}, ` : ''}sent on {day(row.at)}</p>
                                             </div>
-
-                                            {/* Right Column: Actions (Approve / Record Payment / Reject) */}
-                                            <div className="flex lg:flex-col gap-2 w-full lg:w-auto flex-shrink-0 self-stretch justify-end lg:justify-start pt-2">
-                                                <button onClick={() => handleProspective(s.id, 'approved')} disabled={acting === s.id || s.status === 'unpaid'}
-                                                    title={s.status === 'unpaid' ? 'Applicant has not paid online — use “Record Payment & Admit” to admit with offline proof' : undefined}
-                                                    className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed w-full lg:w-44 shadow-sm border border-emerald-500/20">
-                                                    <CheckCircleIcon className="w-4 h-4" /> Approve
-                                                </button>
-                                                {s.status === 'unpaid' && (
-                                                    <button onClick={() => { setPayModal(s); setPayAmount(''); setPayRef(''); setPayFile(null); setPayMethod('cash'); }} disabled={acting === s.id}
-                                                        title="Upload proof of a physical / bank payment and admit this student"
-                                                        className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-xl transition-all disabled:opacity-50 w-full lg:w-44 shadow-sm border border-amber-500/30">
-                                                        💵 Record Payment &amp; Admit
-                                                    </button>
-                                                )}
-                                                <button onClick={() => handleProspective(s.id, 'rejected')} disabled={acting === s.id}
-                                                    className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-foreground text-xs font-bold rounded-xl transition-all disabled:opacity-50 w-full lg:w-44 shadow-sm border border-rose-500/20">
-                                                    <XCircleIcon className="w-4 h-4" /> Reject
-                                                </button>
-                                                <button onClick={() => removeEntry('prospective', s.id, s.full_name ?? 'this applicant')} disabled={removing === s.id}
-                                                    title="Remove a duplicate / failed / unwanted entry from the queue"
-                                                    className="flex items-center justify-center gap-1.5 px-4 py-2 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 text-[11px] font-bold rounded-xl transition-all disabled:opacity-50 w-full lg:w-44 border border-border hover:border-rose-500/30">
-                                                    {removing === s.id ? 'Removing…' : '🗑 Remove entry'}
-                                                </button>
-                                            </div>
+                                            <MoreMenu label="More" className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm font-semibold">
+                                                {row.email && <button type="button" className={item} onClick={() => { void navigator.clipboard?.writeText(row.email); toast.success('Email copied'); }}>Copy the email</button>}
+                                                {row.phone && <button type="button" className={item} onClick={() => { void navigator.clipboard?.writeText(row.phone); toast.success('Number copied'); }}>Copy the number</button>}
+                                                <button type="button" className={item} onClick={() => { if (confirm(row.kind === 'school' ? `Say no to ${row.name}? If we have their email, they are told.` : `Say no to ${row.name}? They will leave this list and no account is made.`)) void act(row, 'rejected'); }}>Say no</button>
+                                                <button type="button" className={`${item} text-rose-600 dark:text-rose-400`} onClick={() => setAskDelete(row)}>{row.kind === 'prospect' ? 'Delete for good' : 'Remove, it is a mistake'}</button>
+                                            </MoreMenu>
                                         </div>
-                                    </div>
+
+                                        {(row.proof?.receiptUrl || row.proof?.transferReference || row.proof?.amountCharged) && row.stage === 'check' && (
+                                            <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+                                                {row.proof.amountCharged ? <p>They say they sent <strong>{naira(row.proof.amountCharged)}</strong>{row.proof.balanceDue ? `, with ${naira(row.proof.balanceDue)} still to pay` : ''}.</p> : null}
+                                                {(row.proof.transferReference || row.proof.transactionReference) && <p>Reference or sender: <strong className="break-all">{row.proof.transferReference || row.proof.transactionReference}</strong></p>}
+                                                {row.proof.receiptUrl && (
+                                                    <a href={row.proof.receiptUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-3 font-semibold text-primary underline underline-offset-2">
+                                                        {!isPdfProofUrl(row.proof.receiptUrl) && <img src={row.proof.receiptUrl} alt="" className="h-14 w-14 rounded-lg border border-border object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+                                                        Open the receipt
+                                                    </a>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {row.facts.length > 0 && (
+                                            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+                                                {row.facts.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="break-words font-medium">{v}</dd></div>)}
+                                            </dl>
+                                        )}
+                                        {!row.email && !row.phone && <p className="mt-3 text-sm font-medium text-amber-700 dark:text-amber-400">There is no phone or email. {row.kind === 'school' ? 'Add them on the Schools page first, so the school can get its login.' : 'Nobody can be told.'}</p>}
+
+                                        <div className="mt-4 flex flex-wrap gap-2">
+                                            {row.stage === 'unpaid' && !moneyIsOffice && <button type="button" onClick={() => openPayment(row)} disabled={busy} className={primary}>They paid another way</button>}
+                                            {row.stage !== 'unpaid' && !moneyIsOffice && !(row.kind === 'school' && !row.email) && (
+                                                <button type="button" onClick={() => void act(row, 'approved')} disabled={busy} className={primary}>
+                                                    {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                                                    {row.kind === 'school' ? 'Accept this school' : row.stage === 'check' ? 'The money is in. Add the learner' : 'Add the learner'}
+                                                </button>
+                                            )}
+                                            {row.kind === 'school' && !row.email && <Link href="/dashboard/schools" className={plain}>Add their contact</Link>}
+                                            {row.kind === 'school' && !row.email && <button type="button" onClick={() => { if (confirm(`Accept ${row.name} without a login? You can add an email later.`)) void act(row, 'approved'); }} disabled={busy} className={plain}>Accept without a login</button>}
+                                            {chat && <a href={chat} target="_blank" rel="noopener noreferrer" className={plain}>WhatsApp</a>}
+                                            {row.phone && <a href={`tel:${row.phone}`} className={plain}>Call</a>}
+                                            {row.email && !row.phone && <a href={`mailto:${row.email}`} className={plain}>Email</a>}
+                                        </div>
+                                        {moneyIsOffice && <p className="mt-2 text-sm text-muted-foreground">The office confirms the payment, then the learner is added.</p>}
+                                    </li>
                                 );
                             })}
+                        </ul>
+                    </section>
+                ))}
+            </div>
+
+            <Modal isOpen={Boolean(askDelete)} onClose={() => setAskDelete(null)} title={askDelete ? `Remove ${askDelete.name}?` : ''} size="sm"
+                footer={<div className="flex gap-2">
+                    <button type="button" onClick={() => setAskDelete(null)} className={`${plain} flex-1`}>Keep</button>
+                    <button type="button" onClick={() => { const r = askDelete!; setAskDelete(null); void removeEntry(r.kind === 'student' ? 'students' : r.kind === 'school' ? 'schools' : 'prospective', r.id, r.name); }} className="min-h-11 flex-1 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800">{askDelete?.kind === 'prospect' ? 'Delete for good' : 'Remove'}</button>
+                </div>}>
+                <p className="text-sm text-foreground">
+                    {askDelete?.kind === 'prospect'
+                        ? 'This deletes the registration and any account that was made from it. It cannot be brought back.'
+                        : 'This takes it off the list, for example when somebody registered twice. No message is sent.'}
+                </p>
+            </Modal>
+
+            <Modal isOpen={Boolean(payModal)} onClose={() => { if (!paying) setPayModal(null); }} title={payModal ? `${payModal.name} paid another way` : ''} size="md"
+                footer={<button type="button" onClick={() => void recordManualPayment()} disabled={paying} className={`${primary} min-h-12 w-full`}>{paying && <Loader2 className="h-4 w-4 animate-spin" />} {paying ? 'Saving…' : 'Save the payment and add the learner'}</button>}>
+                <div className="space-y-4">
+                    <Choices label="How did they pay?" name="pay" value={payMethod} onChange={setPayMethod}
+                        options={[{ value: 'cash', label: 'Cash' }, { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'pos', label: 'POS' }, { value: 'cheque', label: 'Cheque' }]} />
+                    <Field label="How much? (₦)">
+                        <input inputMode="numeric" value={payAmount} onChange={(e) => setPayAmount(e.target.value.replace(/[^\d,]/g, ''))} className={boxLook()} />
+                    </Field>
+                    <Field label="Photo of the receipt" hint={payFile ? payFile.name : 'A receipt, bank alert or signed note. Photo or PDF.'}>
+                        <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setPayFile(e.target.files?.[0] ?? null)}
+                            className="block w-full rounded-xl border border-border bg-background p-2 text-sm text-foreground file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-primary file:px-4 file:text-sm file:font-semibold file:text-primary-foreground" />
+                    </Field>
+                    <Field label="Reference" optional>
+                        <input value={payRef} onChange={(e) => setPayRef(e.target.value)} className={boxLook()} />
+                    </Field>
+                </div>
+            </Modal>
+
+            <Modal isOpen={Boolean(credentials)} onClose={() => setCredentials(null)} title={credentials ? `${credentials.name}'s login` : ''} size="md">
+                {credentials && (
+                    <div className="space-y-4">
+                        <p className="text-sm text-muted-foreground">We also sent this by email. They can change the password after signing in.</p>
+                        {(credentials.student || credentials.parent
+                            ? [['Learner', credentials.student] as const, ['Parent', credentials.parent] as const].filter(([, one]) => one?.email)
+                            : [['Login', { email: credentials.email, password: credentials.password }] as const]
+                        ).map(([who, one]) => (
+                            <dl key={who} className="space-y-1 rounded-xl border border-border bg-muted/30 p-4 text-sm">
+                                <dt className="font-bold">{who}</dt>
+                                <dd className="break-all">Email: <span className="select-all font-semibold">{one!.email}</span></dd>
+                                <dd className="break-all">Password: <span className="select-all font-semibold">{one!.password || 'the one they already use'}</span></dd>
+                            </dl>
+                        ))}
+                        <div className="flex flex-wrap gap-2">
+                            <button type="button" className={`${primary} flex-1`} onClick={() => {
+                                const line = (who: string, one?: { email: string; password?: string | null } | null) => one?.email ? `${who}\nEmail: ${one.email}\nPassword: ${one.password || 'the one you already use'}\n` : '';
+                                const words = credentials.student || credentials.parent ? line('Learner', credentials.student) + line('Parent', credentials.parent) : line('Login', credentials);
+                                void navigator.clipboard?.writeText(`Rillcod login for ${credentials.name}\n\n${words}`);
+                                toast.success('Copied');
+                            }}>Copy</button>
+                            {credentials.resendType && credentials.resendId && (
+                                <button type="button" onClick={() => void handleResendActivation()} disabled={resendingActivation} className={`${plain} flex-1 disabled:opacity-50`}>{resendingActivation ? 'Sending…' : 'Send the email again'}</button>
+                            )}
                         </div>
                     </div>
                 )}
-
-            </div>
+            </Modal>
         </div>
     );
 }

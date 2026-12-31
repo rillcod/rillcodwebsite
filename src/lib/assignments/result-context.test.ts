@@ -46,7 +46,9 @@ describe('assignment result context', () => {
     expect(creator).toContain('Where should this work be used?');
     expect(creator).toContain('Practice only');
     expect(editor).toContain('Keep as practice only');
-    expect(editor).toContain('It never changes a learner submission, score, feedback, or moderation decision.');
-    expect(list).toContain('Resolve result use');
+    expect(editor).toContain('This work has no class yet');
+    expect(list).toContain('Choose its class');
+    // The learner's own state comes from the shared helper. Called on the hand-in itself it crashed the whole list.
+    expect(list).not.toMatch(/\.learnerSubmissionState\(/);
   });
 });

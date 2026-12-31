@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Bot, Braces, CodeXml, Globe, Puzzle, type LucideIcon } from 'lucide-react';
-import { LAB_EXAMPLES } from '@/data/lab-examples';
+import { LAB_EXAMPLES, LEVELS } from '@/data/lab-examples';
 import { byTerm, languageName, PLAY_LANGUAGES, whereWeAre, type LessonCode, type PlayLanguage, type Term } from '@/lib/lab/work';
 
 export type Saved = { id: string; title: string; language: string; code: string; blocks_xml: string | null; created_at: string; updated_at: string; lesson_id: string | null; assignment_id: string | null };
@@ -27,7 +27,7 @@ const ROW = `${SHAPE} border-border bg-card hover:border-primary`;
 export function PlaygroundHome({ today, terms, lessons, waiting, mine, staff, pick, onPick, onOpen, onNew, problem, onRetry }: {
   today: string; terms: Term[]; lessons: FromLesson[]; waiting: Waiting[]; mine: Saved[] | null; staff: boolean;
   pick: PlayLanguage; onPick: (id: PlayLanguage) => void;
-  onOpen: (work: Saved) => void; onNew: (start: { language: PlayLanguage; code?: string; title?: string; lessonId?: string }) => void;
+  onOpen: (work: Saved) => void; onNew: (start: { language: PlayLanguage; code?: string; title?: string; lessonId?: string; idea?: string }) => void;
   problem: boolean; onRetry: () => void;
 }) {
   const now = useMemo(() => whereWeAre(today, terms), [today, terms]);
@@ -46,7 +46,7 @@ export function PlaygroundHome({ today, terms, lessons, waiting, mine, staff, pi
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl space-y-8 px-4 py-5 pb-16 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-5xl space-y-8 px-4 py-5 pb-28 sm:px-6 sm:py-8 md:pb-16">
         <header className="space-y-1">
           <Link href={staff ? '/dashboard' : '/dashboard/learning'} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary md:hidden">Back</Link>
           <h1 className="text-2xl font-bold sm:text-3xl">Playground</h1>
@@ -95,8 +95,16 @@ export function PlaygroundHome({ today, terms, lessons, waiting, mine, staff, pi
           <p className="text-sm text-muted-foreground">{chosen.about}.</p>
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <li><button type="button" onClick={() => onNew({ language: pick })} className={`${SHAPE} border-dashed border-primary/60 bg-card font-bold text-primary hover:border-primary`}>Start with an empty page</button></li>
-            {(LAB_EXAMPLES[pick] ?? []).map((idea) => <li key={idea.name}><button type="button" onClick={() => onNew({ language: pick, code: idea.code, title: idea.name })} className={ROW}><span className="min-w-0"><span className="block font-bold">{idea.name}</span><span className="block text-sm text-muted-foreground">{idea.desc}</span></span></button></li>)}
           </ul>
+          {([1, 2, 3] as const).map((level) => {
+            const ideas = (LAB_EXAMPLES[pick] ?? []).filter((idea) => idea.level === level);
+            return ideas.length > 0 && (
+              <div key={level} className="space-y-2">
+                <h3 className="text-sm font-bold">{LEVELS[level]}</h3>
+                <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{ideas.map((idea) => <li key={idea.name}><button type="button" onClick={() => onNew({ language: pick, code: idea.code, title: idea.name, idea: idea.name })} className={ROW}><span className="min-w-0"><span className="block font-bold">{idea.name}</span><span className="block text-sm text-muted-foreground">{idea.desc}. {idea.steps.length} steps.</span></span></button></li>)}</ul>
+              </div>
+            );
+          })}
         </section>
 
         <section className="space-y-3">

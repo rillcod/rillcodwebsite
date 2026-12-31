@@ -14,5 +14,5 @@ export default async function SummerSchoolRedirectPage() {
   if (featured) {
     redirect(specialProgramPublicPath(featured.slug));
   }
-  redirect('/special/ai-summer-school-2026');
+  redirect('/programs');
 }
