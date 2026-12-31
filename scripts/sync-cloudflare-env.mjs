@@ -64,6 +64,7 @@ const SECRET_KEYS = [
   "SENDPULSE_API_ID",
   "SENDPULSE_API_SECRET",
   "OPENROUTER_API_KEY",
+  "BUFFER_API_KEY",
   // Keep in step with CONTAINER_ENV_KEYS in src/cloudflare/container-gateway.ts.
   // A key that syncs but is not forwarded (or forwarded but never synced) is
   // invisible either way: the rotation quietly runs on fewer keys than intended.

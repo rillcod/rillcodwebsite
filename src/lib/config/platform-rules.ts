@@ -57,7 +57,7 @@ export const PLATFORM_RULES = {
     title: 'Our social media',
     about: 'Shown on the website. Type your name on each one, such as @rillcod, or paste the whole address. Leave one empty to hide it.',
     rules: {
-      social_tiktok: { kind: 'text', usual: '@rillcod', label: 'TikTok' },
+      social_tiktok: { kind: 'text', usual: '@rillcodtech', label: 'TikTok' },
       social_x: { kind: 'text', usual: '@rillcod_', label: 'X (Twitter)' },
       social_instagram: { kind: 'text', usual: '@rillcod', label: 'Instagram' },
       social_threads: { kind: 'text', usual: '@rillcod', label: 'Threads' },
