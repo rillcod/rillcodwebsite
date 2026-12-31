@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { newsletterPlainText } from '@/lib/newsletter-markdown';
-import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, STATUS_LABELS, newsLink, showDate, statusOf, type Newsletter, type StatusFilter } from './types';
+import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, STATUS_LABELS, articleLink, articlePostLink, newsLink, showDate, statusOf, type Newsletter, type StatusFilter } from './types';
 
 const BADGE: Record<Exclude<StatusFilter, 'all'>, string> = {
   draft: 'bg-amber-500/15 text-amber-900 dark:text-amber-200',
@@ -10,11 +10,12 @@ const BADGE: Record<Exclude<StatusFilter, 'all'>, string> = {
   published: 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200',
 };
 
-export function NewsletterList({ items, loading, problem, canWrite, busyId, onOpen, onNew, onCopy, onDelete, onUnschedule, onRetry }: {
+export function NewsletterList({ items, loading, problem, canWrite, isAdmin, busyId, onOpen, onNew, onCopy, onDelete, onUnschedule, onRetry }: {
   items: Newsletter[];
   loading: boolean;
   problem: string | null;
   canWrite: boolean;
+  isAdmin: boolean;
   busyId: string | null;
   onOpen: (item: Newsletter) => void;
   onNew: () => void;
@@ -95,6 +96,7 @@ export function NewsletterList({ items, loading, problem, canWrite, busyId, onOp
                 <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 touch-manipulation rounded-2xl p-4 text-left hover:bg-muted/40">
                   <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {editable && <span className={`rounded-full px-2 py-0.5 font-semibold ${BADGE[status]}`}>{status === 'draft' ? 'Draft' : STATUS_LABELS[status]}</span>}
+                    {editable && articleLink(item) && <span className="rounded-full bg-primary/15 px-2 py-0.5 font-semibold text-foreground">On the website</span>}
                     {item._unread && <span className="rounded-full bg-primary px-2 py-0.5 font-semibold text-primary-foreground">New</span>}
                     <span>{status === 'scheduled' ? `Goes out ${showDate(item.scheduled_for, true)}` : showDate(status === 'published' ? item.published_at ?? item.created_at : item.created_at)}</span>
                     {editable && item.purpose && item.purpose !== 'service' && <span>{PURPOSE_LABELS[item.purpose]}</span>}
@@ -110,6 +112,7 @@ export function NewsletterList({ items, loading, problem, canWrite, busyId, onOp
                     {status === 'scheduled' && (
                       <button type="button" disabled={busyId === item.id} onClick={() => onUnschedule(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-foreground hover:bg-muted disabled:opacity-50">Stop sending</button>
                     )}
+                    {isAdmin && articleLink(item) && <a href={articlePostLink(item.id)} className="inline-flex min-h-11 flex-1 touch-manipulation items-center justify-center px-2 text-primary hover:bg-muted">Make a post</a>}
                     {newsLink(item) && <a href={newsLink(item)!} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 flex-1 touch-manipulation items-center justify-center px-2 text-primary hover:bg-muted">WhatsApp</a>}
                     <button type="button" disabled={busyId === item.id} onClick={() => onCopy(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-foreground hover:bg-muted disabled:opacity-50">Use again</button>
                     <button type="button" disabled={busyId === item.id} onClick={() => onDelete(item)} className="min-h-11 flex-1 touch-manipulation px-2 text-rose-700 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-300">Delete</button>

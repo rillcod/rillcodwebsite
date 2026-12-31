@@ -42,6 +42,7 @@ import {
   resolveMcqAnswerToOption,
   stripOptionPrefix,
 } from "@/lib/cbt/question-bank-catalog";
+import { EQUIPMENT } from "@/lib/partnerships/promises";
 import { meetingContinuityInstruction } from "@/lib/academic/session-identity";
 
 export const MODELS = [
@@ -1167,6 +1168,33 @@ NEWSLETTER:
 ${req.currentContent}
 
 Return a JSON object: { "title": "the corrected title", "content": "the corrected newsletter" }
+`;
+      }
+      if (req.audience === "website") {
+        return `Write an article for the public website of Rillcod Technologies, which teaches coding, AI and robotics in Nigerian schools.
+What it is about: "${req.topic}"
+Who will read it: a parent or a school owner in Nigeria who searched for this on Google and may never have heard of us.
+
+HOW TO WRITE IT:
+1. Answer the reader's question in the first two sentences. Then explain it with everyday examples from Nigerian homes and schools.
+2. Use British English, short sentences and everyday words. Explain any computer word the first time you use it.
+3. Give help the reader can use today, even if they never join us. Mention Rillcod only near the end, in one short paragraph that invites them to write to us. What is true of us: we teach coding, AI and robotics from Basic 1 to SS 3, inside partner schools. Say nothing else about what we do.
+4. Use only facts given above and things that are widely known to be true. Never invent numbers, studies, quotes, prices, dates, awards, or schools. Do not make up a child or a parent with a name: write "a child in Primary 4" or "a parent". Where a fact is needed, leave a gap in square brackets.
+5. Never say we are accredited, certified by anybody, the best or guaranteed, and never promise robot kits or equipment. Leave equipment out, unless the article is about what a school must buy. Then say exactly this: "${EQUIPMENT.short}"
+6. Do not use hollow phrases such as "in today's fast-paced world", "embark on a journey" or "unlock potential".
+7. Write at least 500 words and at most 800. Give each section two or three full paragraphs, with a real example or a step the reader can follow.
+
+LAYOUT:
+- "## " before each section heading. Use three to five sections, each named in plain words.
+- "- " before each item in a list. "**" only around a few words that matter.
+- One empty line between paragraphs. No other symbols, no code, no greeting and no signature.
+
+Return a JSON object with this exact shape:
+{
+  "title": "string: what the reader would type into Google, under 70 letters. Keep the question mark if it is a question. No # or *",
+  "content": "string: the article",
+  "summary": "string: one sentence that says what the reader will learn"
+}
 `;
       }
       return `Write a school newsletter for Rillcod Technologies, which teaches coding and technology in Nigerian schools.

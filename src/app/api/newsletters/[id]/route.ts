@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { articleProblem, articleSlug } from '@/lib/newsletters/article';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,8 @@ function adminClient() {
  *   viewed     → the reader opened it (records the real time, once)
  *   unschedule → takes a waiting newsletter back to a draft
  *   copy       → starts a new draft from this one
+ *   website    → the public can read it at /articles/<web_slug> (office only)
+ *   offline    → takes it off the website; its address is kept for next time (office only)
  */
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
@@ -39,7 +42,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (!caller?.is_active || caller.is_deleted || !['admin', 'teacher', 'school'].includes(caller.role)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
-    const { data: nl } = await admin.from('newsletters').select('title, content, purpose, author_id').eq('id', id).maybeSingle();
+    const { data: nl } = await admin.from('newsletters').select('title, content, purpose, author_id, web_slug').eq('id', id).maybeSingle();
     if (!nl) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (caller.role !== 'admin' && nl.author_id !== caller.id) {
       return NextResponse.json({ error: 'You can only change your own newsletters' }, { status: 403 });
@@ -58,6 +61,24 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       }).select().single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json({ data }, { status: 201 });
+    }
+    if (action === 'website' || action === 'offline') {
+      if (caller.role !== 'admin') return NextResponse.json({ error: 'Only the office can change the public website.' }, { status: 403 });
+      if (action === 'offline') {
+        const { data, error } = await admin.from('newsletters').update({ web_at: null }).eq('id', id).select().single();
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ data });
+      }
+      const wrong = articleProblem(nl.title, nl.content);
+      if (wrong) return NextResponse.json({ error: wrong }, { status: 400 });
+      // The address is made once and never changes, so a link already shared keeps working.
+      const slug = nl.web_slug ?? articleSlug(nl.title);
+      for (let turn = 1; turn <= 20; turn += 1) {
+        const { data, error } = await admin.from('newsletters').update({ web_slug: turn === 1 ? slug : `${slug}-${turn}`, web_at: new Date().toISOString() }).eq('id', id).select().single();
+        if (!error) return NextResponse.json({ data });
+        if (error.code !== '23505') return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ error: 'Another article has this title. Please change the title a little.' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (err: any) {

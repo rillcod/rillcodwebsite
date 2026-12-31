@@ -6,7 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { AtSign, Facebook, Instagram, Linkedin, Youtube, Mail, Phone, Heart, ShieldCheck } from "lucide-react";
 import { contactInfo } from '@/config/brand';
-import { useSocialLinks } from '@/hooks/useSocialLinks';
+import { useHasArticles, useSocialLinks } from '@/hooks/useSocialLinks';
 import { TikTokMark, XMark } from './TikTokMark';
 
 
@@ -27,6 +27,7 @@ const legalLinks = [
 
 export default function Footer() {
   const social = useSocialLinks();
+  const hasArticles = useHasArticles();
   return (
     <footer className="public-page-root relative mt-auto overflow-hidden border-t border-border bg-card font-sans text-foreground no-print">
       {/* Sharp Accent Line */}
@@ -76,7 +77,7 @@ export default function Footer() {
           <div className="space-y-6 lg:col-span-3 xl:col-span-2">
               <h4 className="text-[10px] font-black text-primary uppercase tracking-[0.4em] opacity-60">Main Hub</h4>
               <ul className="space-y-0">
-                {quickLinks.map((l) => (
+                {(hasArticles ? [...quickLinks, { name: "Articles", href: "/articles" }] : quickLinks).map((l) => (
                    <li key={l.name}>
                      <Link href={l.href} className="inline-flex items-center min-h-11 text-xs text-muted-foreground hover:text-primary transition-colors uppercase font-bold tracking-widest">{l.name}</Link>
                    </li>

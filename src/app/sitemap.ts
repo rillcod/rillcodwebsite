@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next'
 import { createClient } from '@supabase/supabase-js'
 import { slugify } from '@/lib/utils'
+import { onlineArticles } from '@/lib/newsletters/articles-server'
 
 const baseUrl = 'https://www.rillcod.com'
 
@@ -41,7 +42,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date()
 
   // Fetch programs and courses in parallel
-  const [programs, courses] = await Promise.all([getPrograms(), getCourses()])
+  const [programs, courses, articles] = await Promise.all([getPrograms(), getCourses(), onlineArticles().catch(() => [])])
 
   // ── Static pages ────────────────────────────────────────────
   const staticPages: MetadataRoute.Sitemap = [
@@ -98,5 +99,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   })
 
-  return [...staticPages, ...programPages]
+  const articlePages: MetadataRoute.Sitemap = articles.length ? [
+    { url: `${baseUrl}/articles`, lastModified: new Date(articles[0].web_at), changeFrequency: 'weekly', priority: 0.7 },
+    ...articles.map(a => ({ url: `${baseUrl}/articles/${a.web_slug}`, lastModified: new Date(a.web_at), changeFrequency: 'monthly' as const, priority: 0.7 })),
+  ] : []
+
+  return [...staticPages, ...programPages, ...articlePages]
 }

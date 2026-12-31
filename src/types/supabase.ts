@@ -13258,6 +13258,8 @@ export type Database = {
           school_id: string | null
           status: string | null
           title: string
+          web_at: string | null
+          web_slug: string | null
         }
         ComputedFields: never
         Insert: {
@@ -13275,6 +13277,8 @@ export type Database = {
           school_id?: string | null
           status?: string | null
           title: string
+          web_at?: string | null
+          web_slug?: string | null
         }
         Update: {
           author_id?: string | null
@@ -13291,6 +13295,8 @@ export type Database = {
           school_id?: string | null
           status?: string | null
           title?: string
+          web_at?: string | null
+          web_slug?: string | null
         }
         Relationships: [
           {

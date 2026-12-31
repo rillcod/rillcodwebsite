@@ -14,7 +14,7 @@ import { useOfficeOptional } from '@/components/office/OfficeContext';
 import { useOfficeAdminRedirect } from '@/components/office/useOfficeAdminRedirect';
 import { SpeakerWaveIcon } from '@/lib/icons';
 
-type View = { kind: 'list' } | { kind: 'edit'; item: Newsletter | null; key: number } | { kind: 'read'; item: Newsletter };
+type View = { kind: 'list' } | { kind: 'edit'; item: Newsletter | null; key: number; article?: boolean } | { kind: 'read'; item: Newsletter };
 
 export default function NewslettersPage() {
   const { profile } = useAuth();
@@ -47,6 +47,9 @@ export default function NewslettersPage() {
     }
   }, []);
   useEffect(() => { if (role) void load(); }, [role, load]);
+
+  // “Write an article” on the Showcase page opens an empty one here.
+  useEffect(() => { if (role === 'admin' && new URLSearchParams(window.location.search).get('write') === 'article') setView({ kind: 'edit', item: null, key: Date.now(), article: true }); }, [role]);
 
   const officeChanged = office?.notifyOfficeChange;
   const onSaved = useCallback((row: Newsletter) => {
@@ -94,7 +97,7 @@ export default function NewslettersPage() {
     if (row && row !== true) { onSaved(row); setNotice({ text: 'It will not go out. It is a draft again.' }); } else void load();
   };
   const remove = async (item: Newsletter) => {
-    const warning = item.status === 'published' ? ' People it was sent to will no longer see it.' : '';
+    const warning = `${item.status === 'published' ? ' People it was sent to will no longer see it.' : ''}${item.web_at ? ' It will also leave the website, and links to it will stop working.' : ''}`;
     if (!confirm(`Delete “${item.title}”?${warning} This cannot be undone.`)) return;
     if (await change(item, { method: 'DELETE' })) setItems((list) => list.filter((n) => n.id !== item.id));
   };
@@ -117,13 +120,13 @@ export default function NewslettersPage() {
       )}
 
       {view.kind === 'list' && (
-        <NewsletterList items={items} loading={loading} problem={problem} canWrite={canWrite} busyId={busyId}
+        <NewsletterList items={items} loading={loading} problem={problem} canWrite={canWrite} isAdmin={role === 'admin'} busyId={busyId}
           onOpen={open} onNew={() => { setNotice(null); setView({ kind: 'edit', item: null, key: Date.now() }); }}
           onCopy={(item) => void copy(item)} onDelete={(item) => void remove(item)} onUnschedule={(item) => void unschedule(item)}
           onRetry={() => { setLoading(true); void load(); }} />
       )}
       {view.kind === 'edit' && (
-        <NewsletterEditor key={view.key} newsletter={view.item} isAdmin={role === 'admin'} inOffice={!!office} onSaved={onSaved}
+        <NewsletterEditor key={view.key} newsletter={view.item} startArticle={view.article} isAdmin={role === 'admin'} inOffice={!!office} onSaved={onSaved}
           onBack={() => { setView({ kind: 'list' }); officeChanged?.('newsletters'); }}
           onSend={setSending} onPrint={(draft: NewsletterDraft) => setPrinting({ ...draft, date: view.item?.published_at })} />
       )}

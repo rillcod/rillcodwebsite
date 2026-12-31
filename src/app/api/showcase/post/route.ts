@@ -5,7 +5,8 @@ import { clipIn, isFilmKey, isSiteKey, sitePath } from '@/lib/lab/site';
 import { termName } from '@/lib/lab/work';
 import { r2SignedUrl } from '@/lib/r2/client';
 import { classOf, signedIn } from '@/lib/server/showcase-access';
-import { resultsPost, workPost, type Post, type Work } from '@/lib/showcase/posts';
+import { articleIntro } from '@/lib/newsletters/article';
+import { articlePost, resultsPost, workPost, type Post, type Work } from '@/lib/showcase/posts';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 
@@ -17,6 +18,7 @@ type Result = { term_id: string | null; school_id: string | null; student_id: st
  * Words and pictures for a post. Only the office may ask, and nothing here is sent anywhere.
  * GET ?item=<id> — about work that is already online, so its parents were asked.
  * GET ?item=<id>&photo=1 — the photo itself, to put in the post.
+ * GET ?article=<id> — about an article that is on the website.
  * GET ?results=1 — about the newest term with published results: all schools together, then each school.
  */
 export async function GET(req: NextRequest) {
@@ -27,6 +29,15 @@ export async function GET(req: NextRequest) {
     const db = createAdminClient() as any;
     const asked = req.nextUrl.searchParams;
     if (asked.get('results')) return reply({ data: { posts: await results(db) } });
+
+    const about = asked.get('article');
+    if (about) {
+      if (!isId(about)) return reply({ error: 'Choose the article first.' }, 400);
+      const { data, error } = await db.from('newsletters').select('title, content, web_slug, web_at').eq('id', about).maybeSingle();
+      if (error) throw error;
+      if (!data?.web_at) return reply({ error: 'Put the article on the website first, so the link in the post opens.' }, 409);
+      return reply({ data: { post: articlePost(data.title, articleIntro(data.content, 280), `${brandContact.siteUrl}/articles/${data.web_slug}`) } });
+    }
 
     const id = asked.get('item');
     if (!isId(id)) return reply({ error: 'Choose the work first.' }, 400);

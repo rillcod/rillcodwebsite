@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { articleProblem } from '@/lib/newsletters/article';
 import { authorSchoolScope } from '@/lib/newsletters/push';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 
@@ -100,11 +101,13 @@ export async function POST(request: NextRequest) {
     if (purpose === 'marketing' && caller.role !== 'admin') return NextResponse.json({ error: 'Only an administrator can create marketing campaigns.' }, { status: 403 });
 
     if (body.id) {
-      const { data: existing } = await admin.from('newsletters').select('author_id').eq('id', body.id).maybeSingle();
+      const { data: existing } = await admin.from('newsletters').select('author_id, web_at').eq('id', body.id).maybeSingle();
       if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
       if (caller.role !== 'admin' && (existing as any).author_id !== caller.id) {
         return NextResponse.json({ error: 'You can only edit your own newsletters' }, { status: 403 });
       }
+      const wrong = (existing as any).web_at ? articleProblem(title, content) : null;
+      if (wrong) return NextResponse.json({ error: `${wrong} This one is on the public website.` }, { status: 400 });
       const { data, error } = await admin.from('newsletters')
         .update({ title, content, purpose }).eq('id', body.id).select().single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });

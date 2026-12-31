@@ -2,18 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { unfilledGaps } from '@/lib/newsletters/document';
+import { ARTICLE_IDEAS, articleProblem } from '@/lib/newsletters/article';
 import { askFor, GapFields } from '@/components/messages/GapFields';
 import { fillGaps, NEWSLETTER_STARTERS, sayGap } from '@/lib/messages/ready';
 import { NewsletterTypingPage, type TypingPageHandle } from './NewsletterTypingPage';
-import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, showDate, statusOf, type Newsletter, type NewsletterPurpose } from './types';
+import { articleLink, articlePostLink, FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, showDate, statusOf, type Newsletter, type NewsletterPurpose } from './types';
 
 export type NewsletterDraft = Pick<Newsletter, 'title' | 'content'> & { purpose: NewsletterPurpose };
 const same = (a: NewsletterDraft, b: NewsletterDraft) => a.title === b.title && a.content === b.content && a.purpose === b.purpose;
 
-export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBack, onSend, onPrint }: {
+export function NewsletterEditor({ newsletter, isAdmin, startArticle = false, inOffice, onSaved, onBack, onSend, onPrint }: {
   /** Null for a new one. */
   newsletter: Newsletter | null;
   isAdmin: boolean;
+  /** Opened to write an article for the public website. */
+  startArticle?: boolean;
   /** The office center scrolls above the phone's bottom menu; other pages scroll behind it. */
   inOffice: boolean;
   onSaved: (saved: Newsletter) => void;
@@ -29,13 +32,15 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [undo, setUndo] = useState<NewsletterDraft | null>(null);
-  const [ai, setAi] = useState({ topic: '', tone: 'warm and professional', audience: 'parents' });
+  const [ai, setAi] = useState({ topic: '', tone: 'warm and professional', audience: startArticle ? 'website' : 'parents' });
   const [writing, setWriting] = useState(false);
   const [aiProblem, setAiProblem] = useState<string | null>(null);
   const [facts, setFacts] = useState<Record<string, string>>({});
   const [typedGaps, setTypedGaps] = useState<Record<string, string>>({});
   const [filling, setFilling] = useState(false);
-  const [own, setOwn] = useState(false);
+  const [own, setOwn] = useState(startArticle);
+  const [article, setArticle] = useState(startArticle || !!newsletter?.web_at);
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     let here = true;
@@ -50,7 +55,8 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
   useEffect(() => { latest.current = { draft, saved, savedDraft }; }, [draft, saved, savedDraft]);
 
   const status = saved ? statusOf(saved) : 'draft';
-  const live = status !== 'draft';
+  const page = saved ? articleLink(saved) : null;
+  const live = status !== 'draft' || !!page;
   const changed = !same(draft, savedDraft);
   const gaps = unfilledGaps(draft.title, draft.content);
   const words = draft.content.split(/\s+/).filter(Boolean).length;
@@ -98,7 +104,7 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
   // Moving to another screen keeps the last words of a draft too.
   useEffect(() => () => {
     const { draft: now, saved: current, savedDraft: last } = latest.current;
-    if (now.title.trim() && !same(now, last) && (!current || statusOf(current) === 'draft')) void save();
+    if (now.title.trim() && !same(now, last) && (!current || (statusOf(current) === 'draft' && !current.web_at))) void save();
   }, [save]);
 
   useEffect(() => {
@@ -157,6 +163,31 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
     }
   };
 
+  /** On or off the public website. What is on the screen is saved first, so the page shows these words. */
+  const toWebsite = async (on: boolean) => {
+    const now = latest.current.draft;
+    const wrong = on ? articleProblem(now.title, now.content) : null;
+    if (wrong) { setProblem(wrong); return; }
+    if (on && !confirm('Put this on the public website? Anyone can read it. It must not name a child, and every fact in it must be true.')) return;
+    if (!on && !confirm('Take this off the website? Links people already have will stop working until you put it back.')) return;
+    setMoving(true);
+    try {
+      const row = on ? await save() : saved;
+      if (!row) return;
+      setProblem(null);
+      const res = await fetch(`/api/newsletters/${row.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: on ? 'website' : 'offline' }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.data) { setProblem(json.error || 'The website was not changed. Please try again.'); return; }
+      const next: Newsletter = { ...row, ...json.data };
+      latest.current = { ...latest.current, saved: next };
+      setSaved(next); onSaved(next); setArticle(true);
+    } catch {
+      setProblem('No internet. The website was not changed.');
+    } finally {
+      setMoving(false);
+    }
+  };
+
   const send = async () => {
     const row = await save();
     if (row) onSend(row);
@@ -172,6 +203,11 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
             <span className="block font-bold">{starter.label}</span><span className="mt-1 block text-sm text-muted-foreground">{starter.about}</span>
           </button>
         ))}
+        {isAdmin && (
+          <button type="button" onClick={() => { setOwn(true); setArticle(true); setAi((a) => ({ ...a, audience: 'website' })); }} className="min-h-20 touch-manipulation rounded-2xl border border-border bg-card p-4 text-left hover:bg-muted">
+            <span className="block font-bold">Article for the website</span><span className="mt-1 block text-sm text-muted-foreground">Anyone can find it on Google</span>
+          </button>
+        )}
         <button type="button" onClick={() => setOwn(true)} className="min-h-20 touch-manipulation rounded-2xl border border-dashed border-border p-4 text-left hover:bg-muted">
           <span className="block font-bold">Something else</span><span className="mt-1 block text-sm text-muted-foreground">Start with an empty page</span>
         </button>
@@ -188,13 +224,14 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
         </p>
       </div>
 
-      {live && (
+      {status !== 'draft' && (
         <p className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-950 dark:text-sky-100">
           {status === 'scheduled'
             ? `This goes out on ${showDate(saved?.scheduled_for, true)}. Changes you save before then are included.`
             : 'This has been sent. Changes you save will show in the portal, but emails already sent stay the same.'}
         </p>
       )}
+      {page && <p className="rounded-xl border border-emerald-600/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-100">This is on the public website. Changes show there when you press Save.</p>}
       {problem && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-900 dark:text-rose-100">{problem}</p>}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -207,12 +244,25 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
           <NewsletterTypingPage handle={typing} value={draft.content} onChange={type}
             stickyTop={inOffice ? 'top-[60px] lg:top-0' : 'top-[var(--app-header-height)] md:top-0'} />
           <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
-            {words} {words === 1 ? 'word' : 'words'}{words > 550 && ' · long to read on a phone'}
+            {words} {words === 1 ? 'word' : 'words'}{words > (article ? 1200 : 550) && ' · long to read on a phone'}
           </p>
         </div>
 
-        <aside className="space-y-4">
-          <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+        <aside className={`space-y-4 ${article && !draft.content.trim() ? 'order-first lg:order-none' : ''}`}>
+          {isAdmin && page && saved && (
+            <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+              <p className="text-sm font-semibold">On the website since {showDate(saved.web_at)}</p>
+              <a href={articlePostLink(saved.id)} className={`${PRIMARY} w-full`}>Make a post about it</a>
+              <a href={page} target="_blank" rel="noopener" className={`${PLAIN} w-full`}>Open the page</a>
+              <button type="button" disabled={moving} onClick={() => void toWebsite(false)} className={`${PLAIN} w-full`}>Take off the website</button>
+            </div>
+          )}
+          {isAdmin && !page && !article && (
+            <div className="rounded-2xl border border-border bg-card p-4">
+              <button type="button" disabled={moving || saving || !draft.content.trim()} onClick={() => void toWebsite(true)} className={`${PLAIN} w-full`}>Put on the website too</button>
+            </div>
+          )}
+          <div className={`space-y-2 rounded-2xl border border-border bg-card p-4 ${draft.content.trim() ? '' : 'hidden lg:block'}`}>
             <button type="button" disabled={writing || !draft.content.trim()} onClick={() => void askAi(true)} className={`${PLAIN} w-full`}>{writing ? 'Working…' : 'Correct spelling and grammar'}</button>
             {aiProblem && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{aiProblem}</p>}
           </div>
@@ -222,24 +272,30 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
               <button type="button" className={PLAIN} onClick={() => { setDraft(undo); setUndo(null); }}>Undo</button>
             </div>
           )}
-          <details className="rounded-2xl border border-border bg-card">
+          {!article && <details className="rounded-2xl border border-border bg-card">
             <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Ready layouts</summary>
             <div className="grid grid-cols-2 gap-2 p-4 pt-0 lg:grid-cols-1">
               {NEWSLETTER_STARTERS.map((starter) => (
                 <button key={starter.id} type="button" onClick={() => applyLayout(starter)} className={`${PLAIN} !justify-start text-left`}>{starter.label}</button>
               ))}
             </div>
-          </details>
-          <details className="rounded-2xl border border-border bg-card">
+          </details>}
+          <details open={article && !newsletter ? true : undefined} className="rounded-2xl border border-border bg-card">
             <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Write with AI</summary>
             <div className="space-y-3 p-4 pt-0">
-              <label className="block space-y-1 text-sm font-medium">What should it say?
+              {ai.audience === 'website' && !ai.topic.trim() && (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Ideas</p>
+                  {ARTICLE_IDEAS.map((idea) => <button key={idea} type="button" onClick={() => setAi((a) => ({ ...a, topic: idea }))} className="min-h-11 w-full touch-manipulation rounded-xl border border-border px-3 py-2 text-left text-sm hover:bg-muted">{idea}</button>)}
+                </div>
+              )}
+              <label className="block space-y-1 text-sm font-medium">{ai.audience === 'website' ? 'What is the article about?' : 'What should it say?'}
                 <textarea value={ai.topic} onChange={(e) => setAi((a) => ({ ...a, topic: e.target.value }))} rows={4} placeholder="Give the real facts: what, when and where." className={`${FIELD} resize-y`} />
               </label>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
                 <label className="space-y-1 text-sm font-medium">For
                   <select value={ai.audience} onChange={(e) => setAi((a) => ({ ...a, audience: e.target.value }))} className={FIELD}>
-                    <option value="parents">Parents</option><option value="students">Students</option><option value="parents, students, teachers and schools">Everyone</option>
+                    <option value="parents">Parents</option><option value="students">Students</option><option value="parents, students, teachers and schools">Everyone</option>{isAdmin && <option value="website">Website readers</option>}
                   </select>
                 </label>
                 <label className="space-y-1 text-sm font-medium">Tone
@@ -279,8 +335,9 @@ export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBac
         <div className="flex gap-2 sm:justify-end">
           <button type="button" disabled={!draft.content.trim()} onClick={() => onPrint(draft)} className={`${PLAIN} flex-1 !px-2 sm:flex-none sm:!px-4`}>Print or share</button>
           {live && <button type="button" disabled={!changed || saving} onClick={() => void save()} className={`${PLAIN} flex-1 !px-2 sm:flex-none sm:!px-4`}>Save</button>}
-          <button type="button" disabled={!draft.title.trim() || !draft.content.trim() || gaps.length > 0 || saving} onClick={() => void send()} className={`${PRIMARY} flex-1 sm:flex-none`}>
-            {status === 'published' ? 'Send again' : status === 'scheduled' ? 'Change sending' : 'Send'}
+          {isAdmin && article && !page && <button type="button" disabled={!draft.title.trim() || !draft.content.trim() || gaps.length > 0 || saving || moving} onClick={() => void toWebsite(true)} className={`${PRIMARY} flex-1 sm:flex-none`}>{moving ? 'Working…' : 'Put on the website'}</button>}
+          <button type="button" disabled={!draft.title.trim() || !draft.content.trim() || gaps.length > 0 || saving} onClick={() => void send()} className={`${article ? PLAIN : PRIMARY} flex-1 sm:flex-none`}>
+            {article && status === 'draft' ? 'Send as newsletter' : status === 'published' ? 'Send again' : status === 'scheduled' ? 'Change sending' : 'Send'}
           </button>
         </div>
       </div>

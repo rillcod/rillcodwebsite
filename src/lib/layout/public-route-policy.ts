@@ -55,6 +55,7 @@ export const PUBLIC_MARKETING_ROUTE_PREFIXES = [
   '/partnership',
   '/careers',
   '/student-projects',
+  '/articles',
   '/student-journey',
   '/showcase',
   '/privacy-policy',

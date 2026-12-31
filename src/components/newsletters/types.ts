@@ -13,6 +13,9 @@ export interface Newsletter {
   scheduled_for?: string | null;
   /** Who it was sent to. Only one sent to families opens from a link. */
   scheduled_target?: string | null;
+  /** Its address on the public website, and since when. No date means the public cannot open it. */
+  web_slug?: string | null;
+  web_at?: string | null;
   /** People it was sent to, and how many opened it. Left out when the figures could not be read. */
   _total?: number;
   _viewed?: number;
@@ -46,6 +49,11 @@ export const showDate = (value: string | null | undefined, withTime = false) => 
 /** The message for WhatsApp, with the page anyone in the family can open. */
 export const newsLink = (n: Pick<Newsletter, 'id' | 'title' | 'status' | 'scheduled_target'>) => (n.status === 'published' && ['all', 'parents', 'students'].includes(n.scheduled_target ?? '')
   ? `https://wa.me/?text=${encodeURIComponent(`Dear parents, our newsletter is ready: *${n.title}*.\n\nRead it here: ${brandContact.siteUrl}/news/${n.id}`)}` : null);
+
+/** The public page of an article, or null when it is not on the website. */
+export const articleLink = (n: Pick<Newsletter, 'web_slug' | 'web_at'>) => (n.web_at && n.web_slug ? `/articles/${n.web_slug}` : null);
+/** Opens "Make a post" for this article. */
+export const articlePostLink = (id: string) => `/dashboard/showcase?article=${id}`;
 
 const button = 'inline-flex min-h-11 touch-manipulation items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors disabled:opacity-50';
 export const PRIMARY = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
