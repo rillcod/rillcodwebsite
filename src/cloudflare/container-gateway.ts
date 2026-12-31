@@ -92,6 +92,8 @@ const CONTAINER_ENV_KEYS = [
   // Parents in the office's Google Contacts.
   "GOOGLE_CONTACTS_CLIENT_ID",
   "GOOGLE_CONTACTS_CLIENT_SECRET",
+  // Posts to our social media pages through Buffer.
+  "BUFFER_API_KEY",
 ] as const;
 
 type GatewayEnv = {

@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
       for (const one of data ?? []) if (one.full_name) people.push(one.full_name);
     }
     const link = kind === 'film' ? item.file_url : `${brandContact.siteUrl}${kind === 'site' ? sitePath(item.id) : '/student-projects#made'}`;
-    return reply({ data: { post: workPost({ kind, title: item.title ?? '', about: item.description ?? '', school: item.schools?.name ?? '', link }, people), photo: kind === 'photo' } });
+    return reply({ data: { post: workPost({ kind, title: item.title ?? '', about: item.description ?? '', school: item.schools?.name ?? '', link }, people), photo: kind === 'photo', video: kind === 'video' } });
   } catch (error) {
     console.error('[showcase post]', error);
     return reply({ error: 'The post could not be made. Please try again.' }, 500);

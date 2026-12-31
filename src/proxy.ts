@@ -236,7 +236,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
+  // Uploads that may be over 10 MB do not pass here: Next.js cuts any larger body that goes through this file.
+  // Each of these routes checks who is asking by itself.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/schools/[^/]+/gallery|api/showcase/post-all|api/content-library/upload|api/crm/attachments|api/ai/stt).*)',
   ],
 };
