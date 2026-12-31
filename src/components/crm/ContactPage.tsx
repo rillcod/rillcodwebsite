@@ -70,7 +70,7 @@ export function ContactPage({ contact: c, told, isAdmin, onBack, onWrite, onChan
           {phone && <a href={`tel:${phone}`} className={`${PLAIN_BUTTON} min-h-12 gap-2 px-5`}><PhoneIcon className="size-5" /> Call</a>}
         </div>
         <details className="mt-2">
-          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">Change or remove</summary>
+          <summary className="mb-3 inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground marker:content-none after:ml-2 after:text-muted-foreground after:content-['▾'] hover:border-primary/60">Change or remove</summary>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button type="button" className={extra} onClick={() => setOpen('edit')}>Change details</button>
             {['parent', 'lead'].includes(c.role) && <button type="button" disabled={busy} className={extra} onClick={() => void quiet()}>{isQuiet(c) ? 'Allow messages again' : 'They asked us to stop writing'}</button>}

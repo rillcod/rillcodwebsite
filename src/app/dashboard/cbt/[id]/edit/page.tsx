@@ -564,9 +564,10 @@ export default function EditExamPage() {
                 {definitionLocked && (
                     <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs">
                         <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-                        <p className="leading-relaxed text-amber-950 dark:text-amber-200">
-                            <strong>Questions locked:</strong> Students have already started this exam. You can still update the title, schedule, instructions, or status.
-                        </p>
+                        <div className="space-y-3 text-sm leading-relaxed text-amber-950 dark:text-amber-200">
+                            <p><strong className="block">Learners have started this exam, so the questions below cannot be changed here.</strong> You can still change the title, dates, instructions and class. If an answer is wrong, correct it on the exam page and every paper is marked again.</p>
+                            <Link href={`/dashboard/cbt/${id}?fix=1`} className="inline-flex min-h-11 items-center rounded-xl bg-amber-800 px-4 font-bold text-white hover:bg-amber-900">Correct the answers</Link>
+                        </div>
                     </div>
                 )}
 

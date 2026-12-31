@@ -93,7 +93,7 @@ export function analyzeCbtExamQuestions(
     // 1. Structural checks for objective questions
     if (!notQuestion && !isManual && options.length >= 2) {
       const normSet = new Set(options.map((opt) => opt.replace(/\s+/g, ' ').trim()));
-      if (normSet.size < options.length) {
+      if (normSet.size < options.length && q.metadata?.answer_by !== 'person') {
         anomalies.push('duplicate_options');
         duplicateOptionsCount += 1;
       }

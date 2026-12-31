@@ -45,6 +45,59 @@ export function settleAnswers(questions: AskedQuestion[], report: CbtExamAuditRe
   return out;
 }
 
+export type Checked = { fixed: number; learners: number; left: number; /** False when the answers could not be worked out, so nothing was learnt. */ worked: boolean };
+const HANDED_IN = ['completed', 'passed', 'failed', 'pending_grading'];
+export const EXAM_TO_CHECK = 'id, title, is_active, passing_score, created_by, class_id, course_id, term_id, school_id, metadata, cbt_questions(*)';
+
+/** Works out every answer of one exam again, puts right what is certain, and leaves the rest for a person. The night and the button both come here. */
+export async function checkExamAnswers(db: any, exam: any, sittings: any[], now = new Date(), actorId?: string): Promise<Checked> {
+  const questions = [...exam.cbt_questions].sort((a: any, b: any) => (a.order_index ?? 0) - (b.order_index ?? 0)) as AskedQuestion[];
+  const open = questions.filter((q) => q.metadata?.answer_by !== 'person' && q.metadata?.answer_right !== String(q.correct_answer ?? ''));
+  const opinion = await Promise.race([secondOpinion(open), new Promise<Map<string, number>>((done) => setTimeout(() => done(new Map()), ONE_EXAM))]);
+  const { fixes, right, ask: left } = settleAnswers(questions, analyzeCbtExamQuestions(questions, sittings), opinion, !!exam.metadata?.answers_confirmed_at);
+  const write = async (id: string, change: { correct_answer?: string }, note: Record<string, unknown>) => {
+    const q = questions.find((one) => one.id === id)!;
+    const { answer_doubt: _old, ...kept } = (q.metadata ?? {}) as Record<string, unknown>;
+    const next = { ...change, metadata: { ...kept, ...note } };
+    const { error: saveError } = await db.from('cbt_questions').update(next).eq('id', id).eq('exam_id', exam.id);
+    if (saveError) throw new Error(saveError.message);
+    Object.assign(q, next);
+  };
+  for (const fix of fixes) {
+    if (fix.leaveOut) await write(fix.id, {}, { answer_by: 'check', key_policy: { mode: 'exclude', updated_at: now.toISOString() } });
+    else await write(fix.id, { correct_answer: fix.answer }, { answer_by: 'check', answer_was: fix.was, answer_right: fix.answer });
+  }
+  for (const id of right) await write(id, {}, { answer_right: String(questions.find((q) => q.id === id)?.correct_answer ?? '') });
+  for (const one of left) await write(one.id, {}, { answer_doubt: { saved: one.saved, says: one.says } });
+  let learners = 0;
+  if (fixes.length) {
+    const done = await remarkSittings(db, exam, questions, { save: true, neverLower: true });
+    learners = done.changes.length;
+    await logAudit(db, {
+      action: CORRECTED, resourceType: 'cbt_exam', resourceId: exam.id, actorId, tableName: 'cbt_questions',
+      oldValues: { answers: fixes.map((f) => ({ question: f.id, answer: f.was })), marks: done.changes.map((c) => ({ session: c.session_id, score: c.old_score, status: c.old_status })) },
+      newValues: { answers: fixes.map((f) => ({ question: f.id, answer: f.answer ?? 'left out of the marks' })), marks: done.changes.map((c) => ({ session: c.session_id, score: c.new_score, status: c.new_status })), kept_higher_mark: done.kept },
+    });
+  }
+  const worked = !open.some((q) => !isManualCbtQuestion(q)) || opinion.size > 0;
+  // When the AI could not be reached nothing is remembered, so the next night tries again.
+  if (worked) {
+    const { error: markError } = await db.from('cbt_exams').update({ metadata: { ...(exam.metadata ?? {}), answers_checked: { sittings: sittings.length, at: now.toISOString() } } }).eq('id', exam.id);
+    if (markError) console.error('[exam answers]', markError.message);
+  }
+  return { fixed: fixes.length, learners, left: stillAsked(questions, sittings), worked };
+}
+
+/** One exam, when a person asks for it. */
+export async function checkOneExam(db: any, exam: any, actorId: string): Promise<Checked> {
+  const { data, error } = await allRows<any>(db.from('cbt_sessions').select('id, exam_id, status, answers').eq('exam_id', exam.id).in('status', HANDED_IN).order('id'));
+  if (error) throw new Error(error.message);
+  return checkExamAnswers(db, exam, data ?? [], new Date(), actorId);
+}
+
+/** Questions a person should still look at. */
+const stillAsked = (questions: AskedQuestion[], sittings: any[]) => { const found = analyzeCbtExamQuestions(questions, sittings); return found.brokenKeyCount + found.likelyWrongKeyCount + found.notQuestionCount; };
+
 /** Every exam of this term is checked once, and again when more learners have sat it. */
 export async function correctExamAnswers(db: any, now = new Date()): Promise<{ corrected: Array<{ title: string; questions: number; learners: number }>; ask: number }> {
   const nothing = { corrected: [], ask: 0 };
@@ -54,8 +107,8 @@ export async function correctExamAnswers(db: any, now = new Date()): Promise<{ c
   const { data: sat, error: satError } = await allRows<any>(db.from('cbt_sessions').select('id, exam_id, status, answers').gte('start_time', term.start_date));
   if (satError) throw new Error(satError.message);
   const byExam = new Map<string, any[]>();
-  for (const one of sat ?? []) if (['completed', 'passed', 'failed', 'pending_grading'].includes(one.status)) byExam.set(one.exam_id, [...(byExam.get(one.exam_id) ?? []), one]);
-  const { data: all, error } = await allRows<any>(db.from('cbt_exams').select('id, title, is_active, passing_score, class_id, course_id, term_id, school_id, metadata, cbt_questions(*)').gte('created_at', term.start_date));
+  for (const one of sat ?? []) if (HANDED_IN.includes(one.status)) byExam.set(one.exam_id, [...(byExam.get(one.exam_id) ?? []), one]);
+  const { data: all, error } = await allRows<any>(db.from('cbt_exams').select(EXAM_TO_CHECK).gte('created_at', term.start_date));
   if (error) throw new Error(error.message);
   const exams = (all ?? []).filter((exam: any) => (byExam.has(exam.id) || exam.is_active) && exam.cbt_questions?.length).sort((a: any, b: any) => (byExam.get(b.id)?.length ?? 0) - (byExam.get(a.id)?.length ?? 0));
 
@@ -63,42 +116,11 @@ export async function correctExamAnswers(db: any, now = new Date()): Promise<{ c
   let ask = 0, looked = 0;
   for (const exam of exams) {
     const questions = [...exam.cbt_questions].sort((a: any, b: any) => (a.order_index ?? 0) - (b.order_index ?? 0)) as AskedQuestion[], sittings = byExam.get(exam.id) ?? [];
-    const waiting = () => { const now = analyzeCbtExamQuestions(questions, sittings); return now.brokenKeyCount + now.likelyWrongKeyCount; };
-    if (exam.metadata?.answers_checked?.sittings === sittings.length || looked >= EXAMS_A_NIGHT || Date.now() - now.getTime() > PATIENCE) { ask += waiting(); continue; }
+    if (exam.metadata?.answers_checked?.sittings === sittings.length || looked >= EXAMS_A_NIGHT || Date.now() - now.getTime() > PATIENCE) { ask += stillAsked(questions, sittings); continue; }
     looked += 1;
-    const open = questions.filter((q) => q.metadata?.answer_by !== 'person' && q.metadata?.answer_right !== String(q.correct_answer ?? ''));
-    const opinion = await Promise.race([secondOpinion(open), new Promise<Map<string, number>>((done) => setTimeout(() => done(new Map()), ONE_EXAM))]);
-    const { fixes, right, ask: left } = settleAnswers(questions, analyzeCbtExamQuestions(questions, sittings), opinion, !!exam.metadata?.answers_confirmed_at);
-    const write = async (id: string, change: { correct_answer?: string }, note: Record<string, unknown>) => {
-      const q = questions.find((one) => one.id === id)!;
-      const { answer_doubt: _old, ...kept } = (q.metadata ?? {}) as Record<string, unknown>;
-      const next = { ...change, metadata: { ...kept, ...note } };
-      const { error: saveError } = await db.from('cbt_questions').update(next).eq('id', id).eq('exam_id', exam.id);
-      if (saveError) throw new Error(saveError.message);
-      Object.assign(q, next);
-    };
-    for (const fix of fixes) {
-      if (fix.leaveOut) await write(fix.id, {}, { answer_by: 'check', key_policy: { mode: 'exclude', updated_at: now.toISOString() } });
-      else await write(fix.id, { correct_answer: fix.answer }, { answer_by: 'check', answer_was: fix.was, answer_right: fix.answer });
-    }
-    for (const id of right) await write(id, {}, { answer_right: String(questions.find((q) => q.id === id)?.correct_answer ?? '') });
-    for (const one of left) await write(one.id, {}, { answer_doubt: { saved: one.saved, says: one.says } });
-    ask += waiting();
-    if (fixes.length) {
-      const done = await remarkSittings(db, exam, questions, { save: true, neverLower: true });
-      corrected.push({ title: exam.title, questions: fixes.length, learners: done.changes.length });
-      await logAudit(db, {
-        action: CORRECTED, resourceType: 'cbt_exam', resourceId: exam.id, tableName: 'cbt_questions',
-        oldValues: { answers: fixes.map((f) => ({ question: f.id, answer: f.was })), marks: done.changes.map((c) => ({ session: c.session_id, score: c.old_score, status: c.old_status })) },
-        newValues: { answers: fixes.map((f) => ({ question: f.id, answer: f.answer ?? 'left out of the marks' })), marks: done.changes.map((c) => ({ session: c.session_id, score: c.new_score, status: c.new_status })), kept_higher_mark: done.kept },
-      });
-    }
-    // When the AI could not be reached nothing is remembered, so the next night tries again.
-    const choose = open.some((q) => !isManualCbtQuestion(q));
-    if (!choose || opinion.size) {
-      const { error: markError } = await db.from('cbt_exams').update({ metadata: { ...(exam.metadata ?? {}), answers_checked: { sittings: sittings.length, at: now.toISOString() } } }).eq('id', exam.id);
-      if (markError) console.error('[exam answers]', markError.message);
-    }
+    const done = await checkExamAnswers(db, exam, sittings, now);
+    ask += done.left;
+    if (done.fixed) corrected.push({ title: exam.title, questions: done.fixed, learners: done.learners });
   }
   return { corrected, ask };
 }

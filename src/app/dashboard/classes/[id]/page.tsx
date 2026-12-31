@@ -15,7 +15,8 @@ import {
   ChevronDownIcon, ArrowPathIcon, TrashIcon, ChartBarIcon,
   ClipboardDocumentListIcon,
   PencilSquareIcon as PencilSquareIconOutline, 
-  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, PrinterIcon, ChatBubbleLeftRightIcon
+  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, PrinterIcon, ChatBubbleLeftRightIcon,
+  ListBulletIcon, TableCellsIcon, KeyIcon, CreditCardIcon, DevicePhoneMobileIcon, ArrowsRightLeftIcon, BanknotesIcon, CameraIcon, Cog6ToothIcon,
 } from '@/lib/icons';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import {
@@ -82,11 +83,15 @@ function enrollSkipMessage(json: any, requested: number): string | null {
 const JOB = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-left text-sm font-semibold text-foreground transition-colors hover:border-primary/50 disabled:opacity-50';
 const MAIN_JOB = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50';
 
-/** One line of the Print and More jobs lists: what it is, and what it does. */
-function MenuJob({ name, about, href, onClick }: { name: string; about: string; href?: string; onClick?: () => void }) {
-  const look = 'block w-full rounded-lg px-3 py-2 text-left hover:bg-muted';
-  const words = <><span className="block text-sm font-semibold text-foreground">{name}</span><span className="block text-sm font-normal text-muted-foreground">{about}</span></>;
-  return href ? <Link href={href} className={look}>{words}</Link> : <button type="button" onClick={onClick} className={look}>{words}</button>;
+/** One button in the Print and More jobs lists: what it is, and what it does. */
+function MenuJob({ name, about, icon: Icon, href, onClick }: { name: string; about: string; icon: React.ComponentType<{ className?: string }>; href?: string; onClick?: () => void }) {
+  const words = (
+    <>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="h-5 w-5" /></span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-foreground">{name}</span><span className="block text-xs font-normal text-muted-foreground">{about}</span></span>
+    </>
+  );
+  return href ? <Link href={href}>{words}</Link> : <button type="button" onClick={onClick}>{words}</button>;
 }
 
 export default function ClassDetailPage() {
@@ -1813,25 +1818,25 @@ export default function ClassDetailPage() {
                               </button>
                             )}
                             <MoreMenu wide="sm:w-80" className={JOB} label={<><PrinterIcon className="h-4 w-4 shrink-0 text-primary" />Print</>}>
-                              <MenuJob name="Class list" about="Names with the columns you choose: phone, result, signature" onClick={() => setListMakerOpen(true)} />
-                              <MenuJob name="Empty mark sheet" about="To write marks by hand" onClick={printEmptyMarkSheet} />
-                              <MenuJob name="Logins for the class" about="Each learner’s email and password" onClick={showLogins} />
-                              <MenuJob name="ID and login cards" about="See them first, choose who, then print" onClick={() => setCardsFor('everyone')} />
+                              <MenuJob icon={ListBulletIcon} name="Class list" about="Names with the columns you choose: phone, result, signature" onClick={() => setListMakerOpen(true)} />
+                              <MenuJob icon={TableCellsIcon} name="Empty mark sheet" about="To write marks by hand" onClick={printEmptyMarkSheet} />
+                              <MenuJob icon={KeyIcon} name="Logins for the class" about="Each learner’s email and password" onClick={showLogins} />
+                              <MenuJob icon={CreditCardIcon} name="ID and login cards" about="See them first, choose who, then print" onClick={() => setCardsFor('everyone')} />
                             </MoreMenu>
                             <MoreMenu wide="sm:w-80" className={JOB} label="More jobs">
                               {!viewingLockedTerm && (
                                 <>
-                                  <p className="px-3 pt-1 text-sm font-bold text-foreground">Learners</p>
-                                  {!showSessionConfirm && toConfirm === 0 && currentTermStudents.length > 0 && <MenuJob name="Check names and classes" about="Say who is here, who left, and who moved" onClick={openSessionConfirm} />}
-                                  <MenuJob name="Learners sign in on this phone" about="Pass the phone round and each one types their name" onClick={() => setPassAroundOpen(true)} />
-                                  <MenuJob name="Add one with full details" about="A new learner, with everything on one form" onClick={() => setShowRegisterModal(true)} />
-                                  <MenuJob name="Move to another class" about="Choose the learners, then the class" href={`/dashboard/classes/transfer?from=${id}`} />
+                                  <p className="px-1 pt-2 text-sm font-bold text-foreground">Learners</p>
+                                  {!showSessionConfirm && toConfirm === 0 && currentTermStudents.length > 0 && <MenuJob icon={ClipboardDocumentCheckIcon} name="Check names and classes" about="Say who is here, who left, and who moved" onClick={openSessionConfirm} />}
+                                  <MenuJob icon={DevicePhoneMobileIcon} name="Learners sign in on this phone" about="Pass the phone round and each one types their name" onClick={() => setPassAroundOpen(true)} />
+                                  <MenuJob icon={UserPlusIcon} name="Add one with full details" about="A new learner, with everything on one form" onClick={() => setShowRegisterModal(true)} />
+                                  <MenuJob icon={ArrowsRightLeftIcon} name="Move to another class" about="Choose the learners, then the class" href={`/dashboard/classes/transfer?from=${id}`} />
                                 </>
                               )}
-                              <p className="px-3 pt-1 text-sm font-bold text-foreground">This class</p>
-                              {cls?.school_id && <MenuJob name="Fees" about="Who has paid at this school" href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} />}
-                              <MenuJob name="Add a photo or video" about="Work and lessons of this class" href={`/dashboard/showcase?class=${id}&add=class`} />
-                              <MenuJob name="Class setup" about="Name, teacher, day and time, course" href={`/dashboard/classes/${id}/edit`} />
+                              <p className="px-1 pt-2 text-sm font-bold text-foreground">This class</p>
+                              {cls?.school_id && <MenuJob icon={BanknotesIcon} name="Fees" about="Who has paid at this school" href={`/dashboard/finance?workspace=paid&school=${cls.school_id}${cls.term_id ? `&term=${cls.term_id}` : ''}`} />}
+                              <MenuJob icon={CameraIcon} name="Add a photo or video" about="Work and lessons of this class" href={`/dashboard/showcase?class=${id}&add=class`} />
+                              <MenuJob icon={Cog6ToothIcon} name="Class setup" about="Name, teacher, day and time, course" href={`/dashboard/classes/${id}/edit`} />
                             </MoreMenu>
                           </div>
                         );

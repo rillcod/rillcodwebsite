@@ -97,10 +97,14 @@ export default function ExamDetailPage() {
   const [resettingSessionId, setResettingSessionId] = useState<string | null>(null);
   const [forcingSessionId, setForcingSessionId] = useState<string | null>(null);
   const [monitorNotice, setMonitorNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [regradeMode, setRegradeMode] = useState(searchParams?.get('fix') === '1');
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const [policyEdits, setPolicyEdits] = useState<Record<string, CbtQuestionKeyPolicy>>({});
-  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
+  const [showFlaggedOnly, setShowFlaggedOnly] = useState(searchParams?.get('fix') === '1');
+  /** The other exams with answers to check, when this one was opened from that list. */
+  const nextToCheck = (searchParams?.get('then') ?? '').split(',').filter(Boolean);
+  const answersRef = useRef<HTMLDivElement>(null);
+  /** On a phone the answers are far below the buttons at the top, so a press must bring them into view. */
+  const showAnswers = () => window.setTimeout(() => answersRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
   const [regradeReason, setRegradeReason] = useState('');
   const [regrading, setRegrading] = useState(false);
   const [previewingRegrade, setPreviewingRegrade] = useState(false);
@@ -404,7 +408,7 @@ export default function ExamDetailPage() {
 
   const buildPendingCorrections = () => {
     const qIds = new Set([...Object.keys(keyEdits), ...Object.keys(policyEdits)]);
-    const list: Array<{ question_id: string; correct_answer?: string; key_policy?: CbtQuestionKeyPolicy }> = [];
+    const list: Array<{ question_id: string; confirmed?: boolean; correct_answer?: string; key_policy?: CbtQuestionKeyPolicy }> = [];
     for (const qid of qIds) {
       const orig = questions.find((q) => q.id === qid);
       if (!orig) continue;
@@ -417,9 +421,12 @@ export default function ExamDetailPage() {
         (nextPolicy.mode !== origPolicy.mode ||
           JSON.stringify(nextPolicy.accepted_answers ?? []) !== JSON.stringify(origPolicy.accepted_answers ?? [])),
       );
-      if (!ansChanged && !policyChanged) continue;
+      // A person looked at a doubted answer and says the saved one is right.
+      const confirmed = !ansChanged && !policyChanged && nextAns !== undefined && Boolean(examAudit.byQuestionId[qid]?.anomalies.length);
+      if (!ansChanged && !policyChanged && !confirmed) continue;
       list.push({
         question_id: qid,
+        ...(confirmed ? { confirmed } : {}),
         ...(ansChanged ? { correct_answer: nextAns } : {}),
         ...(policyChanged ? { key_policy: nextPolicy } : {}),
       });
@@ -445,6 +452,7 @@ export default function ExamDetailPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || 'Could not preview score changes.');
       setRegradePreview(json?.data ?? null);
+      showAnswers();
     } catch (err: any) {
       setRegradeNotice({
         type: 'error',
@@ -481,9 +489,9 @@ export default function ExamDetailPage() {
       setKeyEdits({});
       setPolicyEdits({});
       setRegradeReason('');
-      setRegradeMode(false);
       setShowFlaggedOnly(false);
       setRegradePreview(payload ?? null);
+      showAnswers();
       await refreshLiveSessions(true);
 
       const qCount = Number(payload?.updatedQuestionsCount ?? 0);
@@ -493,7 +501,7 @@ export default function ExamDetailPage() {
         type: 'success',
         text:
           [
-            qCount > 0 ? `${qCount} answer${qCount === 1 ? '' : 's'} corrected.` : '',
+            qCount > 0 ? `${qCount} question${qCount === 1 ? '' : 's'} put right.` : '',
             `${checked} paper${checked === 1 ? '' : 's'} marked again, ${changed} mark${changed === 1 ? '' : 's'} changed.`,
             payload?.publishedNames?.length ? `Already published, so the result was not changed for: ${payload.publishedNames.join(', ')}. Open their results to change it.` : '',
           ].filter(Boolean).join(' '),
@@ -573,7 +581,9 @@ export default function ExamDetailPage() {
     return typed !== '' && typed !== savedPaperMark(student.id) && (!existing || isPaperCaptureAnswers(existing.answers));
   });
   const newTotal = typing && sessions.some((one: any) => isPaperCaptureAnswers(one.answers)) && hallMax !== derivedHallMax;
-  const askedToCorrect = () => { setView('questions'); setRegradeMode(true); setShowFlaggedOnly(examAudit.flaggedCount > 0); setRegradeNotice(null); };
+  /** Answers are always ready to tap. Nothing is saved until Save. */
+  const correcting = canManageExam && !onPaper;
+  const askedToCorrect = () => { setView('questions'); setShowFlaggedOnly(examAudit.flaggedCount > 0); setRegradeNotice(null); showAnswers(); };
   const takenCount = sessions.filter((one: any) => one.status !== 'in_progress').length;
   const answersOut = answersAreOut(exam);
   const missed = !isStaff && answersOut && mySession && mySession.status !== 'in_progress' ? missedQuestions(questions, mySession.answers ?? {}, profile?.id ?? '') : [];
@@ -763,7 +773,7 @@ export default function ExamDetailPage() {
               )}
 
               {canManageExam && takenCount > 0 && !onPaper && (
-                <button type="button" onClick={askedToCorrect} className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-amber-500/50 bg-amber-100 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-100 text-xs font-black">
+                <button type="button" onClick={askedToCorrect} className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-border bg-background text-foreground hover:bg-muted text-xs font-bold">
                   <CheckCircleIcon className="w-4 h-4 shrink-0" /> Correct the answers
                 </button>
               )}
@@ -1298,7 +1308,7 @@ export default function ExamDetailPage() {
         {isStaff && (
           <ExamTabs
             at={view}
-            onPick={setView}
+            onPick={(next) => { setView(next); if (next === 'questions') setShowFlaggedOnly(correcting && examAudit.flaggedCount > 0); }}
             tabs={[
               { view: 'learners', label: 'Learners and marks', count: Math.max(roster.length, sessions.length) },
               { view: 'questions', label: 'Questions', count: questions.length, warn: canManageExam && !onPaper ? examAudit.flaggedCount : 0 },
@@ -1307,13 +1317,13 @@ export default function ExamDetailPage() {
           />
         )}
 
-        {canManageExam && !onPaper && takenCount > 0 && examAudit.flaggedCount > 0 && !regradeMode && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-amber-950 dark:text-amber-100">
+        {correcting && takenCount > 0 && examAudit.flaggedCount > 0 && view !== 'questions' && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-border border-l-4 border-l-amber-500 bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-foreground">
               <span className="block font-bold">{examAudit.flaggedCount} question{examAudit.flaggedCount === 1 ? '' : 's'} may have a wrong answer saved.</span>
               Correct them here and every paper is marked again. Nobody sits the exam twice, and you do not need to open it.
             </p>
-            <button type="button" onClick={askedToCorrect} className="min-h-11 shrink-0 rounded-xl bg-amber-800 px-4 text-sm font-bold text-white hover:bg-amber-900">Correct the answers</button>
+            <button type="button" onClick={askedToCorrect} className="min-h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90">Correct the answers</button>
           </div>
         )}
 
@@ -1461,7 +1471,7 @@ export default function ExamDetailPage() {
           };
 
           return (
-            <div className="bg-card shadow-sm border border-border rounded-2xl overflow-hidden">
+            <div className="bg-card shadow-sm border border-border rounded-2xl overflow-clip">
               <div className="p-4 sm:p-5 border-b border-border space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
@@ -1952,7 +1962,7 @@ export default function ExamDetailPage() {
                 </div>
               )}
               {typing && (
-                <div className="sticky bottom-[calc(var(--app-bottom-nav-height)+0.25rem)] z-20 flex flex-col gap-2 border-t border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between md:bottom-0">
+                <div className="z-20 max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--app-bottom-nav-height)] max-md:z-[55] md:sticky md:bottom-1 flex flex-col gap-2 border-t border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between md:bottom-0">
                   <p role={hallError ? 'alert' : undefined} className={`text-sm ${hallError ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}>{hallError || (typedMarks.length > 0 ? `${typedMarks.length} mark${typedMarks.length === 1 ? '' : 's'} not saved yet.` : newTotal ? 'The total changed. Save to use it.' : 'Every mark typed is saved.')}</p>
                   <button type="button" onClick={() => void handleSaveHallMarks()} disabled={savingHall || (typedMarks.length === 0 && !newTotal)} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-50">{savingHall ? 'Saving…' : 'Save the marks'}</button>
                 </div>
@@ -2033,39 +2043,18 @@ export default function ExamDetailPage() {
             : questions;
 
           return (
-          <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
+          <div ref={answersRef} className="scroll-mt-20 bg-card shadow-sm border border-border rounded-xl overflow-clip">
             <div className="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-bold text-foreground">Questions and answers</h2>
-              {classMissed.length > 0 && !regradeMode && (
+              {classMissed.length > 0 && (
                 <button type="button" onClick={() => setPractising(true)} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
                   Go through the {classMissed.length === 1 ? 'question' : `${classMissed.length} questions`} the class missed most
                 </button>
               )}
-              {canManageExam && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegradeMode((v) => !v);
-                      setShowFlaggedOnly(false);
-                      setRegradeNotice(null);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${
-                      regradeMode
-                        ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
-                    }`}
-                  >
-                    <CheckCircleIcon className="w-3.5 h-3.5" />
-                    {regradeMode ? 'Stop correcting' : 'Correct the answers'}
-                  </button>
-                  <Link
-                    href={`/dashboard/cbt/${exam.id}/edit`}
-                    className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
-                  >
-                    <PencilIcon className="w-3.5 h-3.5 text-primary" /> Edit the questions
-                  </Link>
-                </div>
+              {canManageExam && sessions.length === 0 && (
+                <Link href={`/dashboard/cbt/${exam.id}/edit`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-4 text-sm font-bold text-foreground hover:bg-muted">
+                  <PencilIcon className="h-4 w-4 text-primary" /> Edit the questions
+                </Link>
               )}
             </div>
 
@@ -2080,6 +2069,12 @@ export default function ExamDetailPage() {
                   <XMarkIcon className="w-4 h-4" />
                 </button>
               </div>
+            )}
+
+            {nextToCheck.length > 0 && pendingChanges === 0 && (regradeNotice?.type === 'success' || examAudit.flaggedCount === 0) && (
+              <a href={`/dashboard/cbt/${nextToCheck[0]}?fix=1${nextToCheck.length > 1 ? `&then=${nextToCheck.slice(1).join(',')}` : ''}`} className="mx-4 mt-4 flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground sm:mx-5">
+                Next exam to check ({nextToCheck.length} left)
+              </a>
             )}
 
             {/* Live Before → After Impact Table (shown for Preview AND right after Apply) */}
@@ -2138,11 +2133,11 @@ export default function ExamDetailPage() {
               </div>
             )}
 
-            {regradeMode && canManageExam && (
-                <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-4 space-y-3">
+            {correcting && (
+                <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-border bg-background p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">Tap the right answer under each question, then save.</p>
+                      <p className="text-sm font-bold text-foreground">Tap the right answer under each question, then press Save.</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">Every paper is marked again by itself. Nobody sits the exam twice.</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -2153,8 +2148,9 @@ export default function ExamDetailPage() {
                             setRegradePreview(null);
                             setKeyEdits((prev) => ({ ...prev, ...Object.fromEntries(suggested.map((id) => [id, examAudit.byQuestionId[id].suggestedOption!])) }));
                             setPolicyEdits((prev) => ({ ...prev, ...Object.fromEntries(suggested.map((id) => [id, { mode: 'single' as const }])) }));
+                            showAnswers();
                           }}
-                          className="min-h-11 rounded-xl bg-amber-800 px-3 text-xs font-bold text-white hover:bg-amber-900"
+                          className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90"
                         >
                           Use the {suggested.length} suggested answer{suggested.length === 1 ? '' : 's'}
                         </button>
@@ -2163,52 +2159,28 @@ export default function ExamDetailPage() {
                         <button
                           type="button"
                           onClick={() => setShowFlaggedOnly((v) => !v)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-black transition-colors ${
+                          className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors ${
                             showFlaggedOnly
-                              ? 'border-amber-600 bg-amber-600 text-white'
-                              : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                              ? 'border-border bg-card text-foreground'
+                              : 'border-border bg-card text-foreground'
                           }`}
                         >
-                          {showFlaggedOnly ? 'Show all questions' : `Only the ${examAudit.flaggedCount} to check`}
+                          {showFlaggedOnly ? `Show all ${questions.length} questions` : `Only the ${examAudit.flaggedCount} to check`}
                         </button>
                       )}
-                      <span className="rounded-full bg-card border border-border px-2.5 py-1 text-[11px] font-black text-foreground">
-                        {pendingChanges} changed
-                      </span>
                     </div>
                   </div>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
+                  {(pendingChanges > 0 || takenCount > 0) && <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    {pendingChanges > 0 && <input
                       type="text"
                       aria-label="Reason for answer key correction"
                       value={regradeReason}
                       onChange={(e) => setRegradeReason(e.target.value)}
                       placeholder="Reason (you may leave this empty)"
-                      className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      disabled={previewingRegrade || regrading}
-                      onClick={() => void handlePreviewRegrade()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 px-3.5 py-2 text-xs font-black text-sky-900 dark:text-sky-200 disabled:opacity-50"
-                    >
-                      {previewingRegrade ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <ChartBarIcon className="w-4 h-4" />}
-                      {previewingRegrade ? 'Working it out…' : 'See the new marks first'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={regrading || previewingRegrade}
-                      onClick={() => void handleSaveKeysAndRegrade()}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-50"
-                    >
-                      {regrading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-                      {regrading
-                        ? 'Marking again…'
-                        : pendingChanges > 0
-                          ? `Save ${pendingChanges} and mark again`
-                          : 'Mark every paper again'}
-                    </button>
-                  </div>
+                      className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500"
+                    />}
+                    {pendingChanges === 0 && <button type="button" disabled={regrading} onClick={() => void handleSaveKeysAndRegrade()} className="min-h-11 self-start text-sm font-semibold text-emerald-800 underline underline-offset-4 disabled:opacity-50 dark:text-emerald-300">{regrading ? 'Marking again…' : 'Mark every paper again'}</button>}
+                  </div>}
                 </div>
             )}
 
@@ -2222,17 +2194,12 @@ export default function ExamDetailPage() {
                 const policyMode: CbtQuestionKeyPolicyMode = effectivePolicy.mode ?? 'single';
                 const effectiveAnswer = keyEdits[q.id] ?? String(q.correct_answer ?? '');
                 const acceptedAlts = effectivePolicy.accepted_answers ?? [];
-                const isEdited =
-                  (keyEdits[q.id] !== undefined && keyEdits[q.id].trim() !== String(q.correct_answer ?? '').trim()) ||
-                  (policyEdits[q.id] !== undefined &&
-                    (policyEdits[q.id].mode !== savedPolicy.mode ||
-                      JSON.stringify(policyEdits[q.id].accepted_answers ?? []) !== JSON.stringify(savedPolicy.accepted_answers ?? [])));
+                const isEdited = pendingCorrections.some((row) => row.question_id === q.id);
                 const optionList = Array.isArray(q.options) && q.options.length > 0
                   ? q.options
                   : q.question_type === 'true_false'
                     ? ['True', 'False']
                     : null;
-                const hasAnomaly = Boolean(auditItem && auditItem.anomalies.length > 0);
 
                 const setPolicyModeForQ = (nextMode: CbtQuestionKeyPolicyMode) => {
                   setRegradePreview(null);
@@ -2277,16 +2244,12 @@ export default function ExamDetailPage() {
                 <div
                   key={q.id}
                   className={`px-5 py-4 ${
-                    isEdited
-                      ? 'bg-amber-500/[0.06]'
-                      : hasAnomaly
-                        ? 'bg-rose-500/[0.04]'
-                        : ''
+                    isEdited ? 'bg-primary/[0.04]' : ''
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     <span className="text-xs font-bold text-muted-foreground w-6 flex-shrink-0 pt-0.5">{i + 1}.</span>
-                    <div className="flex-1 min-w-0">
+                    <div className="flex min-w-0 flex-1 flex-col">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <CbtMarkdown text={q.question_text} className="text-sm text-foreground flex-1 min-w-0" />
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -2307,9 +2270,7 @@ export default function ExamDetailPage() {
                           )}
                           {auditItem && auditItem.totalResponses > 0 && auditItem.correctPct !== null && (
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
-                              auditItem.correctPct < 40
-                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                : 'bg-muted text-muted-foreground'
+                              auditItem.correctPct < 40 ? 'bg-muted text-foreground' : 'bg-muted text-muted-foreground'
                             }`}>
                               {auditItem.correctPct}% got right ({auditItem.correctCount}/{auditItem.totalResponses})
                             </span>
@@ -2318,9 +2279,9 @@ export default function ExamDetailPage() {
                       </div>
 
                       {auditItem?.summary && (
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
-                          <span className="font-semibold">{auditItem.summary}</span>
-                          {regradeMode && canManageExam && auditItem.suggestedOption && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border border-l-4 border-l-amber-500 bg-background px-3 py-3 text-sm text-foreground">
+                          <span>{auditItem.summary}</span>
+                          {correcting && <span className="flex flex-wrap gap-2">{auditItem.suggestedOption && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2328,20 +2289,25 @@ export default function ExamDetailPage() {
                                 setKeyEdits((prev) => ({ ...prev, [q.id]: auditItem.suggestedOption! }));
                                 setPolicyEdits((prev) => ({ ...prev, [q.id]: { mode: 'single' } }));
                               }}
-                              className="shrink-0 rounded-lg bg-amber-800 hover:bg-amber-900 px-2.5 py-1 text-[11px] font-black text-white"
+                              className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90"
                             >
                               Use {auditItem.suggestedOptionLabel}
                             </button>
                           )}
+                          {auditItem.anomalies.includes('not_a_question')
+                            ? <button type="button" onClick={() => setPolicyModeForQ('exclude')} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90">Leave it out</button>
+                            : !auditItem.anomalies.includes('broken_key') && (
+                              <button type="button" onClick={() => { setRegradePreview(null); setKeyEdits((prev) => ({ ...prev, [q.id]: String(q.correct_answer ?? '') })); setPolicyEdits(({ [q.id]: _gone, ...rest }) => rest); }} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted">The saved answer is right</button>
+                            )}
+                          </span>}
                         </div>
                       )}
 
                       {/* Per-question Fairness Policy Switcher in Regrade Mode */}
-                      {regradeMode && canManageExam && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
-                            How to mark it:
-                          </span>
+                      {correcting && (
+                        <details open={policyMode !== 'single'} className="order-last mt-2">
+                          <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-muted-foreground">Mark this question another way</summary>
+                          <div className="flex flex-wrap gap-2">
                           {([
                             { mode: 'single', label: 'One right answer' },
                             ...(optionList ? [{ mode: 'multi', label: 'Accept more than one' }] : []),
@@ -2352,16 +2318,18 @@ export default function ExamDetailPage() {
                               key={btn.mode}
                               type="button"
                               onClick={() => setPolicyModeForQ(btn.mode)}
-                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                              aria-pressed={policyMode === btn.mode}
+                              className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors ${
                                 policyMode === btn.mode
-                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  ? 'border-emerald-700 bg-emerald-700 text-white'
                                   : 'border-border bg-background text-muted-foreground hover:border-emerald-500/40 hover:text-foreground'
                               }`}
                             >
                               {btn.label}
                             </button>
                           ))}
-                        </div>
+                          </div>
+                        </details>
                       )}
 
                       {optionList && (
@@ -2374,12 +2342,12 @@ export default function ExamDetailPage() {
                               (isPrimaryKey || acceptedAlts.some((alt) => cbtOptionPlaces(optionList, alt).includes(oi)));
                             const isSelectedKey = policyMode === 'multi' ? isAcceptedMulti : isPrimaryKey;
 
-                            if (regradeMode && canManageExam) {
+                            if (correcting) {
                               return (
                                 <button
                                   key={oi}
                                   type="button"
-                                  disabled={policyMode === 'award_all' || policyMode === 'exclude'}
+                                  aria-pressed={isSelectedKey}
                                   onClick={() => {
                                     if (policyMode === 'multi') {
                                       toggleMultiOption(opt);
@@ -2389,7 +2357,7 @@ export default function ExamDetailPage() {
                                       setPolicyEdits((prev) => ({ ...prev, [q.id]: { mode: 'single' } }));
                                     }
                                   }}
-                                  className={`w-full text-left flex items-center gap-2 text-xs px-3 py-2 rounded-xl border transition-all disabled:opacity-50 ${
+                                  className={`w-full text-left min-h-11 flex items-center gap-2 text-sm px-3 py-2 rounded-xl border transition-all ${
                                     isSelectedKey
                                       ? 'bg-emerald-500/15 border-emerald-600 text-emerald-900 dark:text-emerald-200 font-bold'
                                       : 'bg-background border-border text-muted-foreground hover:border-emerald-500/40 hover:text-foreground'
@@ -2435,7 +2403,7 @@ export default function ExamDetailPage() {
                           })}
                         </div>
                       )}
-                      {regradeMode && canManageExam && !optionList && (
+                      {correcting && !optionList && (
                         <div className="mt-2">
                           <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
                             Right answer
@@ -2462,11 +2430,12 @@ export default function ExamDetailPage() {
                               ? 'Left out of the marks'
                               : `Answer: ${effectiveAnswer}`}
                         </span>
-                        {isEdited && (
+                        {isEdited && (<>
                           <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-200">
-                            Changed, not saved yet
+                            {keyEdits[q.id] === String(q.correct_answer ?? '') && !policyEdits[q.id] ? 'Said to be right, not saved yet' : 'Changed, not saved yet'}
                           </span>
-                        )}
+                          <button type="button" onClick={() => { setRegradePreview(null); setKeyEdits(({ [q.id]: _a, ...rest }) => rest); setPolicyEdits(({ [q.id]: _b, ...rest }) => rest); }} className="min-h-11 px-1 text-xs font-bold text-primary underline underline-offset-4">Undo</button>
+                        </>)}
                       </div>
                     </div>
                     {canManageExam && sessions.length === 0 && (
@@ -2499,10 +2468,20 @@ export default function ExamDetailPage() {
               })}
             </div>
             )}
+            {correcting && pendingChanges > 0 && (
+              <div className="z-20 max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--app-bottom-nav-height)] max-md:z-[55] md:sticky md:bottom-1 space-y-2 border-t border-border bg-card p-3 shadow-[0_-8px_20px_rgba(0,0,0,0.08)] sm:flex sm:items-center sm:justify-between sm:gap-3 sm:space-y-0 sm:p-4">
+                <p className="text-sm font-semibold text-foreground">{pendingChanges} question{pendingChanges === 1 ? '' : 's'} changed, not saved yet</p>
+                <div className="flex items-center justify-between gap-4">
+                  <button type="button" disabled={previewingRegrade || regrading} onClick={() => void handlePreviewRegrade()} className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4 disabled:opacity-50">{previewingRegrade ? 'Working it out…' : 'See the new marks first'}</button>
+                  <button type="button" disabled={regrading || previewingRegrade} onClick={() => void handleSaveKeysAndRegrade()} className="min-h-11 rounded-xl bg-emerald-700 px-8 text-base font-bold text-white hover:bg-emerald-800 disabled:opacity-50">{regrading ? 'Saving…' : 'Save'}</button>
+                </div>
+              </div>
+            )}
           </div>
           );
         })()}
       </div>
+      {((view === 'questions' && correcting && Object.keys({ ...keyEdits, ...policyEdits }).length > 0) || (view === 'learners' && typing)) && <div aria-hidden className="h-32 md:hidden" />}
       {practising && (missed.length > 0 || classMissed.length > 0) && (
         <PractiseMissed
           board={isStaff}

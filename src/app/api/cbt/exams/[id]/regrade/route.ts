@@ -8,6 +8,7 @@ import {
 } from '@/lib/cbt/grading';
 import { normalizeCbtOptions } from '@/lib/cbt/print-utils';
 import { remarkSittings, type Remarked } from '@/lib/cbt/remark';
+import { mayCorrectExam } from '@/lib/cbt/may-correct';
 import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
@@ -34,28 +35,6 @@ async function getCaller(): Promise<Caller | null> {
     .eq('id', user.id)
     .single();
   return (caller as Caller) ?? null;
-}
-
-async function callerCanRegradeExam(
-  admin: ReturnType<typeof adminClient>,
-  caller: Caller,
-  exam: { created_by?: string | null; class_id?: string | null; school_id?: string | null },
-): Promise<boolean> {
-  if (caller.role === 'admin') return true;
-  if (caller.role !== 'teacher') return false;
-  if (exam.created_by && exam.created_by === caller.id) return true;
-  if (exam.class_id) {
-    const { data: cls } = await admin
-      .from('classes')
-      .select('teacher_id')
-      .eq('id', exam.class_id)
-      .maybeSingle();
-    if (cls?.teacher_id === caller.id) return true;
-  }
-  if (exam.school_id && caller.school_id && exam.school_id === caller.school_id) {
-    return true;
-  }
-  return false;
 }
 
 function sanitizeKeyPolicy(raw: unknown): CbtQuestionKeyPolicy | null {
@@ -113,6 +92,7 @@ export async function POST(
     question_id?: unknown;
     correct_answer?: unknown;
     key_policy?: unknown;
+    confirmed?: unknown;
   }> = Array.isArray(body?.corrections) ? body.corrections : [];
   const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
 
@@ -127,7 +107,7 @@ export async function POST(
   if (examErr) return NextResponse.json({ error: examErr.message }, { status: 500 });
   if (!exam) return NextResponse.json({ error: 'Exam not found' }, { status: 404 });
 
-  const allowed = await callerCanRegradeExam(admin, caller, exam);
+  const allowed = await mayCorrectExam(admin, caller, exam);
   if (!allowed) {
     return NextResponse.json(
       { error: 'You do not have permission to re-mark this exam.' },
@@ -181,7 +161,8 @@ export async function POST(
 
     const answerChanged = nextAnswer !== prevAnswer;
     const policyChanged = nextPolicy !== null && prevPolicyJson !== nextPolicyJson;
-    if (!answerChanged && !policyChanged) continue;
+    // "The saved answer is right": kept as it is, and not doubted again.
+    if (!answerChanged && !policyChanged && item?.confirmed !== true) continue;
 
     // An answer that is not one of the choices would mark everybody wrong.
     const choices = normalizeCbtOptions(existing.options, existing.question_type);

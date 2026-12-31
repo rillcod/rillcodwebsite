@@ -16,6 +16,7 @@ import { isFinalCbtScore } from '@/lib/cbt/final-score';
 import { answersAreOut } from '@/lib/cbt/practice';
 import { saveExam } from '@/lib/cbt/save-exam';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
+import { AnswersToCheck } from '@/components/exams/AnswersToCheck';
 import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
 import {
   analyzeCbtExamRow,
@@ -86,9 +87,9 @@ export default function CBTPage() {
   const canMark = profile?.role === 'admin' || profile?.role === 'teacher';
   const canManageExams = profile?.role === 'admin' || profile?.role === 'teacher';
 
-  const loadExams = useCallback(async () => {
+  const loadExams = useCallback(async (quietly = false) => {
     if (!profile) return;
-    setLoading(true);
+    if (!quietly) setLoading(true);
     try {
       const url = isStaff && showAllTerms ? '/api/cbt/exams?all_sessions=1' : '/api/cbt/exams';
       if (isStaff) {
@@ -718,6 +719,14 @@ export default function CBTPage() {
             </div>
           )}
         </div>
+
+        {canManageExams && (
+          <AnswersToCheck
+            exams={analyzedExams.filter(({ exam }) => Number(exam.doubtful_answers ?? 0) > 0).map(({ exam, intel }) => ({ id: exam.id, title: exam.title, where: [intel.schoolName, intel.className].filter(Boolean).join(', '), doubts: Number(exam.doubtful_answers) })).sort((a, b) => b.doubts - a.doubts)}
+            taken={analyzedExams.filter(({ intel }) => intel.submittedCount > 0 && intel.lifecycle !== 'paper').map(({ exam }) => exam.id)}
+            onDone={() => void loadExams(true)}
+          />
+        )}
 
         {/* ── SMART FILTER & SCHOOL RECOGNITION BAR ── */}
         <div className="space-y-3">

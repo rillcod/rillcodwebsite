@@ -243,7 +243,7 @@ export default function GradeSessionPage() {
             <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link href={`/dashboard/cbt/${params.id}`} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-all group">
-                        <ArrowLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to Exam Monitor
+                        <ArrowLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to the exam
                     </Link>
 
                     {queueSessions.length > 1 && (() => {
@@ -251,14 +251,14 @@ export default function GradeSessionPage() {
                         const prevS = curIdx > 0 ? queueSessions[curIdx - 1] : null;
                         const nextS = curIdx >= 0 && curIdx < queueSessions.length - 1 ? queueSessions[curIdx + 1] : null;
                         return (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-sm">
+                            <div className="flex w-full items-center gap-1.5 rounded-xl border border-border bg-card p-1.5 sm:w-auto shadow-sm">
                                 <button
                                     type="button"
                                     disabled={!prevS || saving}
                                     onClick={() => prevS && router.push(`/dashboard/cbt/${params.id}/sessions/${prevS.id}/grade`)}
                                     className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40"
                                 >
-                                    ← Prev
+                                    Back
                                 </button>
                                 <select
                                     aria-label="Jump to student script"
@@ -268,11 +268,11 @@ export default function GradeSessionPage() {
                                             router.push(`/dashboard/cbt/${params.id}/sessions/${e.target.value}/grade`);
                                         }
                                     }}
-                                    className="min-h-9 max-w-[220px] sm:max-w-xs rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
+                                    className="min-h-11 min-w-0 flex-1 sm:max-w-xs rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
                                 >
                                     {queueSessions.map((qs, idx) => (
                                         <option key={qs.id} value={qs.id}>
-                                            {idx + 1}. {qs.studentName} {qs.needsGrading ? '· Needs Theory' : `· ${qs.score ?? 0}%`}
+                                            {idx + 1}. {qs.studentName} {qs.needsGrading ? '· to be marked' : `· ${qs.score ?? 0}%`}
                                         </option>
                                     ))}
                                 </select>
@@ -282,7 +282,7 @@ export default function GradeSessionPage() {
                                     onClick={() => nextS && router.push(`/dashboard/cbt/${params.id}/sessions/${nextS.id}/grade`)}
                                     className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40"
                                 >
-                                    Next →
+                                    Next
                                 </button>
                             </div>
                         );
@@ -297,7 +297,7 @@ export default function GradeSessionPage() {
                             </div>
                             <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.2em]">{exam.title}</span>
                         </div>
-                        <h1 className="text-3xl font-black tracking-tight">Grade assessment</h1>
+                        <h1 className="text-3xl font-black tracking-tight">Mark this paper</h1>
                         <div className="flex items-center gap-4 text-xs font-bold text-muted-foreground">
                             <span className="flex items-center gap-2 px-3 py-1 bg-card shadow-sm rounded-full border border-border italic">
                                 <UserCircleIcon className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /> {session.portal_users?.full_name}
@@ -315,7 +315,7 @@ export default function GradeSessionPage() {
                             className="flex items-center justify-center gap-2 px-5 py-3 bg-primary/12 hover:bg-primary hover:text-primary-foreground border border-primary/35 text-primary font-black uppercase text-xs tracking-wider rounded-xl transition-all disabled:opacity-50 group"
                         >
                             {aiGrading ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <SparklesIcon className="w-4 h-4 group-hover:rotate-12 transition-transform" />}
-                            {aiGrading ? 'Preparing draft…' : 'AI Grading Draft'}
+                            {aiGrading ? 'Preparing draft…' : 'Suggest marks for me to check'}
                         </button>
                         <button
                             onClick={() => void handleSaveGrade(false)}
@@ -323,7 +323,7 @@ export default function GradeSessionPage() {
                             className="flex items-center justify-center gap-2 px-6 py-3 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-black uppercase text-xs tracking-wider rounded-xl transition-all shadow-lg shadow-emerald-900/25 group"
                         >
                             {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <CloudArrowUpIcon className="w-4 h-4 group-hover:scale-110 transition-transform" />}
-                            {saving ? 'Saving…' : 'Finalize Grade'}
+                            {saving ? 'Saving…' : 'Save the marks'}
                         </button>
                     </div>
                 </div>
@@ -366,7 +366,7 @@ export default function GradeSessionPage() {
                       </div>
                       <div className="flex-1 w-full">
                         <div className="flex items-center justify-between mb-2">
-                          <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Live Score Preview</p>
+                          <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Mark so far</p>
                           <span className={`text-2xl font-black tabular-nums ${scoreTone}`}>{pct}%</span>
                         </div>
                         <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
@@ -374,7 +374,7 @@ export default function GradeSessionPage() {
                         </div>
                         <div className="flex items-center justify-between mt-2 text-[10px] font-black uppercase tracking-wider">
                           <span className="text-muted-foreground">{total}/{totalP} pts · Pass: {exam?.passing_score ?? 70}%</span>
-                          <span className={scoreTone}>{!complete ? 'Awaiting Marks' : passes ? 'Will Pass' : 'Will Fail'}</span>
+                          <span className={scoreTone}>{!complete ? 'Some answers not marked yet' : passes ? 'Passed' : 'Not passed'}</span>
                         </div>
                       </div>
                     </div>
@@ -767,6 +767,7 @@ export default function GradeSessionPage() {
                 </div>
             </div>
 
+            <div aria-hidden className="h-32 md:hidden" />
             {/* Sticky Bottom Live Score & Fast Save Bar (zero scroll-back!) */}
             {(() => {
                 const live = gradeCbtWithManualScores(exam, questions, session.answers ?? {}, manualScores);
@@ -774,7 +775,7 @@ export default function GradeSessionPage() {
                     (q) => manualScores[q.id] !== undefined && manualScores[q.id] !== null,
                 ).length;
                 return (
-                    <div className="sticky bottom-[calc(var(--app-bottom-nav-height,0px)+env(safe-area-inset-bottom,0px))] md:bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-md shadow-lg">
+                    <div className="z-30 border-t border-border bg-card shadow-lg max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--app-bottom-nav-height)] max-md:z-[55] md:sticky md:bottom-0">
                         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
                                 <span className={`text-xl font-black tabular-nums ${
@@ -791,7 +792,7 @@ export default function GradeSessionPage() {
                                         {live.earnedPoints}/{live.totalPoints} pts
                                     </p>
                                     <p className="text-muted-foreground font-semibold">
-                                        {scoredWritten}/{subjectiveQuestions.length} written scored
+                                        {scoredWritten}/{subjectiveQuestions.length} written answers marked
                                     </p>
                                 </div>
                             </div>
@@ -802,7 +803,7 @@ export default function GradeSessionPage() {
                                         href={`/dashboard/reports/builder?class_id=${encodeURIComponent(exam.class_id)}${session?.user_id ? `&student_id=${encodeURIComponent(session.user_id)}` : ''}`}
                                         className="min-h-10 inline-flex items-center px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs font-bold"
                                     >
-                                        Result Builder
+                                        Result
                                     </Link>
                                 )}
                                 <button
@@ -811,7 +812,7 @@ export default function GradeSessionPage() {
                                     disabled={saving || aiGrading}
                                     className="min-h-10 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-45 text-emerald-800 dark:text-emerald-300 text-xs font-black uppercase tracking-wider"
                                 >
-                                    {saving ? 'Saving…' : 'Finalize'}
+                                    {saving ? 'Saving…' : 'Save'}
                                 </button>
                                 {nextPendingId && (
                                     <button
@@ -820,7 +821,7 @@ export default function GradeSessionPage() {
                                         disabled={saving || aiGrading}
                                         className="min-h-10 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-black uppercase tracking-wider shadow-sm"
                                     >
-                                        {saving ? 'Saving…' : `Save & Next (${pendingCount}) →`}
+                                        {saving ? 'Saving…' : `Save, next learner (${pendingCount})`}
                                     </button>
                                 )}
                             </div>
