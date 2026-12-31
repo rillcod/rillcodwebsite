@@ -211,7 +211,7 @@ export const CRON_REGISTRY = [
   // ── Dispatched by onboarding-sweep's once-per-day fan-out ───────────────────────────────
   {
     name: 'assignment-reminders',
-    label: 'Assignment reminders',
+    label: 'Assignment and exam reminders',
     intervalMinutes: DAILY,
     trigger: 'fanout',
     triggeredBy: 'onboarding-sweep',

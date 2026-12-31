@@ -1,6 +1,8 @@
 import { learnerSubmissionState } from '@/lib/assignments/learner-state';
 import { matchesAssignmentSession, resolveAssignmentTermId } from '@/lib/assignments/session';
 import { watToday } from '@/lib/notifications/term-window';
+import { cbtExamOpenTo, cbtViews, loadCbtStudentProfile } from '@/lib/cbt/visibility';
+import { clockWords } from '@/config/office';
 import { onlyHere } from '@/lib/academic/standing';
 import { learnerInClass } from '@/lib/programmes/places';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -216,6 +218,57 @@ export async function remindAssignmentsDueTomorrow(now = new Date()): Promise<{ 
     }
   }
   return { assignments: due.length, reminded, failed };
+}
+
+/** The hour an exam starts in Nigeria, or nothing when only the day was given. */
+export function examHour(start: string): string {
+  const time = new Date(new Date(start).getTime() + 3_600_000).toISOString().slice(11, 16);
+  return time === '00:00' || time === '01:00' ? '' : ` at ${clockWords(time)}`;
+}
+
+/** "You have an exam tomorrow", in the app and on the phone, only to learners who may sit it and have not. */
+export async function remindExamsTomorrow(now = new Date()): Promise<{ exams: number; reminded: number; failed: number }> {
+  const db = createAdminClient();
+  const { from, to } = tomorrowInNigeria(now);
+  const { data, error } = await allRows<any>(db.from('cbt_exams').select('*').eq('is_active', true).gte('start_date', from).lte('start_date', to));
+  if (error) throw new Error(`Tomorrow's exams could not be read: ${error.message}`);
+  // A school's own paper is only a mark sheet here; the school tells its learners itself.
+  const exams = (data ?? []).filter((exam: any) => !exam.metadata?.host_assessment);
+
+  let reminded = 0;
+  let failed = 0;
+  for (const exam of exams) {
+    try {
+      const learners = await resolveTargetStudents(db, { ...exam, school_name: null, metadata: { target_class_id: exam.metadata?.target_class_id } });
+      const sat = await allRows<any>(db.from('cbt_sessions').select('id, user_id').eq('exam_id', exam.id));
+      if (sat.error) throw new Error(sat.error.message);
+      const done = new Set((sat.data ?? []).map((s: any) => s.user_id));
+      const waiting = learners.filter((l: any) => !done.has(l.id));
+      const mine: string[] = [];
+      for (let i = 0; i < waiting.length; i += 10) {
+        const open = await Promise.all(waiting.slice(i, i + 10).map(async (l: any) => {
+          const profile = await loadCbtStudentProfile(db as any, l.id);
+          return profile && cbtExamOpenTo(exam, await cbtViews(db as any, profile)) ? l.id : null;
+        }));
+        mine.push(...open.filter((id): id is string => !!id));
+      }
+      const url = '/dashboard/learning';
+      const title = 'You have an exam tomorrow';
+      const message = `"${exam.title}" is tomorrow${examHour(exam.start_date)}. Look over your lessons today.`;
+      const at = now.toISOString();
+      const sent = await deliverNotificationsOnce(db, mine.map((id) => ({
+        user_id: id, title, message, type: 'info', is_read: false, action_url: url,
+        notification_channel: 'in_app', delivery_status: 'sent', sent_at: at, created_at: at, updated_at: at,
+      })), { sourceType: 'exam_reminder', sourceId: exam.id, version: exam.start_date });
+      if (sent.error) throw new Error(sent.error);
+      reminded += sent.createdUserIds.length;
+      await Promise.allSettled(sent.createdUserIds.map((id) => sendPushNotification(id, { title, body: message, url })));
+    } catch (cause) {
+      failed += 1;
+      console.error('[exam reminder]', exam.id, cause);
+    }
+  }
+  return { exams: exams.length, reminded, failed };
 }
 
 type TargetAssignment = {

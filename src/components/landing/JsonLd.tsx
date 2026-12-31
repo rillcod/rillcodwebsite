@@ -98,13 +98,6 @@ export function OrganizationJsonLd() {
       opens: brandContact.opens,
       closes: brandContact.closes,
     },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: '4.8',
-      reviewCount: '500',
-      bestRating: '5',
-      worstRating: '1',
-    },
   };
 
   return (

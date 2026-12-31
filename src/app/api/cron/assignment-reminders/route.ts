@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { remindAssignmentsDueTomorrow } from '@/lib/assignments/notifications';
+import { remindAssignmentsDueTomorrow, remindExamsTomorrow } from '@/lib/assignments/notifications';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { goesNow, NOT_THIS_WEEK } from '@/lib/communication/message-timing';
@@ -14,7 +14,7 @@ export const maxDuration = 60;
  * GET|POST /api/cron/assignment-reminders
  *
  * Tells each learner, in the app and on their phone, about work due tomorrow that they have
- * not handed in. Runs each morning through onboarding-sweep's daily fan-out.
+ * not handed in, and about an exam they sit tomorrow. Runs each morning through onboarding-sweep's daily fan-out.
  */
 async function handleRequest(req: NextRequest) {
   if (!isValidCronSecret(extractCronSecret(req))) {
@@ -25,8 +25,9 @@ async function handleRequest(req: NextRequest) {
     const controls = await loadOfficeAutomationControls(db);
     if (!controls.assignment_reminders_enabled) return NextResponse.json({ success: true, disabled: true, reason: 'assignment_reminders_switch' });
     if (!(await goesNow(db, 'assignment_reminders', controls.timings.assignment_reminders))) return NextResponse.json(NOT_THIS_WEEK);
-    const result = await remindAssignmentsDueTomorrow();
-    return NextResponse.json({ success: result.failed === 0, ...result }, { status: result.failed ? 500 : 200 });
+    const [work, exams] = await Promise.all([remindAssignmentsDueTomorrow(), remindExamsTomorrow()]);
+    const failed = work.failed + exams.failed;
+    return NextResponse.json({ success: failed === 0, work, exams }, { status: failed ? 500 : 200 });
   } catch (err: any) {
     console.error('[cron/assignment-reminders] error:', err);
     return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });

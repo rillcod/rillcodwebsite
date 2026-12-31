@@ -17,7 +17,7 @@ export const TIMED_MESSAGES = {
   week_done: { label: 'Your child finished a week', when: 'When the teacher marks a week as taught', day: false },
   family_fees: { label: 'Fee reminders to families', when: 'When a fee is due', day: 'on' },
   school_fees: { label: 'Fee reminders to schools', when: 'Weeks 6, 7 and 8 of that school’s term', day: false },
-  assignment_reminders: { label: 'Assignment reminders', when: 'The day before it is due', day: false },
+  assignment_reminders: { label: 'Assignment and exam reminders', when: 'The day before', day: false },
   streaks: { label: 'Learning streak reminders', when: 'Daily in term time', day: 'on' },
   parent_invites: { label: 'Invitations to parents', when: 'Each morning', day: 'on' },
   lead_nurture: { label: 'Emails to interested families', when: 'Spread over their first month', day: false },
