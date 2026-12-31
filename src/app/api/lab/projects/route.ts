@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
+const CODE_LIMIT = 500_000;
+
 async function allowedStudentIdsForStaff(profile: any, targetUserId?: string | null) {
   if (profile?.role === 'admin') return targetUserId ? [targetUserId] : null;
   if (profile?.role !== 'teacher') return [];
@@ -27,7 +29,8 @@ async function allowedStudentIdsForStaff(profile: any, targetUserId?: string | n
   return (data ?? []).map((row: any) => row.id);
 }
 
-// GET /api/lab/projects — list projects
+// GET /api/lab/projects — my own work. ?userId= is one learner's work, for their teacher.
+// Teachers see everything their learners made on the Projects page.
 export async function GET(request: NextRequest) {
   const supabase = await createServerClient();
   const { data: { user }, error: authErr } = await supabase.auth.getUser();
@@ -52,11 +55,7 @@ export async function GET(request: NextRequest) {
       if (!Array.isArray(allowedIds) || !allowedIds.includes(targetUserId)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     query = query.eq('user_id', targetUserId);
-  } else if (isStaff && profile?.role === 'teacher') {
-    const allowedIds = await allowedStudentIdsForStaff(profile);
-    if (allowedIds && allowedIds.length === 0) return NextResponse.json({ data: [] });
-    if (allowedIds) query = query.in('user_id', allowedIds);
-  } else if (!isStaff) {
+  } else {
     query = query.eq('user_id', user.id);
   }
 
@@ -74,6 +73,7 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
   const { title, language, code, blocks_xml, lesson_id, assignment_id } = body;
+  if (typeof code === 'string' && code.length > CODE_LIMIT) return NextResponse.json({ error: 'This work is too big to save. Take out very long lines or pictures.' }, { status: 413 });
 
     const { data: profile } = await supabase
       .from('portal_users')
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
   
     const isStaff = ['admin', 'teacher'].includes(profile?.role || '');
     const userIdToSave = (isStaff && body.student_id) ? body.student_id : user.id;
-    if (isStaff && profile?.role === 'teacher') {
+    if (profile?.role === 'teacher' && userIdToSave !== user.id) {
       const allowedIds = await allowedStudentIdsForStaff(profile, userIdToSave);
       if (!Array.isArray(allowedIds) || !allowedIds.includes(userIdToSave)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

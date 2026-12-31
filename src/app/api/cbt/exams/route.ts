@@ -8,7 +8,9 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
-import { questionProblem } from '@/lib/cbt/question-check';
+import { countDoubtfulAnswers } from '@/lib/cbt/doubtful-answers';
+import { openProblem, questionProblem } from '@/lib/cbt/question-check';
+import { askBeforeOpening } from '@/lib/cbt/second-opinion';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,6 +85,8 @@ export async function GET(_request: NextRequest) {
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
       const enrichCreators = async (rows: any[]) => {
+        const doubtful = caller.role === 'school' ? new Map<string, number>() : await countDoubtfulAnswers(admin, rows);
+        rows = rows.map((r) => ({ ...r, doubtful_answers: doubtful.get(r.id) ?? 0 }));
         const creatorIds = Array.from(
           new Set(rows.map((r) => r.created_by).filter((id): id is string => typeof id === 'string' && id.length > 0)),
         );
@@ -359,6 +363,13 @@ export async function POST(request: NextRequest) {
 
     const problem = questionProblem(questions);
     if (problem) return NextResponse.json({ error: problem }, { status: 422 });
+    if (examPayload.is_active) {
+      const stop = openProblem(questions);
+      if (stop) return NextResponse.json({ error: `The exam cannot open yet. ${stop}` }, { status: 422 });
+      const doubt = examFields.answers_checked === true ? null : await askBeforeOpening(questions);
+      if (doubt) return NextResponse.json({ error: doubt, code: 'CHECK_ANSWERS' }, { status: 409 });
+      if (examFields.answers_checked === true) examPayload.metadata = { ...((examPayload.metadata as object) ?? {}), answers_confirmed_at: new Date().toISOString() };
+    }
 
     const { data: exam, error: examErr } = await admin
       .from('cbt_exams')

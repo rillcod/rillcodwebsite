@@ -2,6 +2,7 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { deleteRequests, finishLinkedMessages } from '@/lib/communication/clear-requests';
 
 const STATUSES = ['open', 'reopened', 'pending_customer', 'in_progress', 'resolved', 'closed'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
@@ -82,6 +83,22 @@ export async function PATCH(req: NextRequest) {
   if (current.profile.role === 'admin' && Array.isArray(body.ids) && body.ids.length) {
     const ids = body.ids.filter((value: unknown): value is string => typeof value === 'string' && value.length > 0);
     if (!ids.length) return NextResponse.json({ error: 'Choose at least one request.' }, { status: 400 });
+    if (body.status === 'resolved') {
+      const at = new Date().toISOString();
+      const { data: done, error: doneError } = await current.admin.from('communication_cases')
+        .update({ status: 'resolved', resolved_at: at, next_action: null, next_action_due_at: null, updated_at: at })
+        .in('id', ids).not('status', 'in', '(resolved,closed)').select('id');
+      if (doneError) return NextResponse.json({ error: 'They were not saved. Please try again.' }, { status: 500 });
+      const finishedIds = (done ?? []).map((row: { id: string }) => row.id);
+      if (finishedIds.length) {
+        await current.admin.from('communication_case_events').insert(finishedIds.map((caseId: string) => ({
+          case_id: caseId, channel: 'system', direction: 'internal', source_type: 'case_update', source_id: crypto.randomUUID(),
+          subject: 'Marked finished', body: 'Marked finished by the office.', actor_id: current.user.id, metadata: { bulk: true }, automated: false,
+        })));
+        try { await finishLinkedMessages(current.admin, finishedIds, 'resolved'); } catch (cause) { console.error('[communication-cases] linked messages not finished:', cause); }
+      }
+      return NextResponse.json({ success: true, updated: finishedIds.length });
+    }
     if (typeof body.assignedTo !== 'string') {
       return NextResponse.json({ error: 'Choose a staff owner for bulk assignment.' }, { status: 400 });
     }
@@ -174,7 +191,7 @@ export async function PATCH(req: NextRequest) {
     updates.status = body.status;
     if (['resolved', 'closed'].includes(body.status)) {
       updates.resolved_at = new Date().toISOString();
-      updates.next_action = 'Await customer satisfaction and outcome';
+      updates.next_action = null;
       updates.next_action_due_at = null;
       updates.satisfaction_requested_at = new Date().toISOString();
     }
@@ -212,6 +229,9 @@ export async function PATCH(req: NextRequest) {
   }
   const { data, error } = await current.admin.from('communication_cases').update(updates).eq('id', id).select('*').single();
   if (error) return NextResponse.json({ error: 'Unable to update case.' }, { status: 500 });
+  if (updates.status === 'resolved' || updates.status === 'closed') {
+    try { await finishLinkedMessages(current.admin, [id], updates.status); } catch (cause) { console.error('[communication-cases] linked message not finished:', cause); }
+  }
   const { error: eventError } = await current.admin.from('communication_case_events').insert({
     case_id: id, channel: 'system', direction: 'internal', source_type: 'case_update', source_id: crypto.randomUUID(),
     subject: 'Case workflow updated', body: `Status: ${data.status}. Next action: ${data.next_action || 'none'}`,
@@ -223,4 +243,22 @@ export async function PATCH(req: NextRequest) {
     partial: Boolean(eventError),
     warning: eventError ? 'The request was updated, but its activity note could not be recorded.' : null,
   }, { status: eventError ? 207 : 200 });
+}
+
+/** Only the office deletes. What was said is kept in the activity record first. */
+export async function DELETE(req: NextRequest) {
+  const current = await actor();
+  if (!current) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (current.profile.role !== 'admin') return NextResponse.json({ error: 'Only the office can delete a request.' }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const ids = Array.isArray(body.ids) ? body.ids.filter((value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value)).slice(0, 100) : [];
+  if (!ids.length) return NextResponse.json({ error: 'Choose at least one request.' }, { status: 400 });
+  try {
+    const { done, kept } = await deleteRequests(current.admin, ids, current.user.id);
+    if (!done.length) return NextResponse.json({ error: kept.map((row) => row.why).join(' ') || 'They are already deleted.' }, { status: 409 });
+    return NextResponse.json({ success: true, deleted: done, warning: kept.length ? kept.map((row) => row.why).join(' ') : null });
+  } catch (cause) {
+    console.error('[communication-cases] delete failed:', cause);
+    return NextResponse.json({ error: 'It was not deleted. Please try again.' }, { status: 500 });
+  }
 }

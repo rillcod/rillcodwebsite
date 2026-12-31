@@ -199,6 +199,33 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
     }
   }
 
+  /** Finish or delete, for one request or for all that are ticked. */
+  async function clearRequests(ids: string[], what: 'finish' | 'delete') {
+    const people = [...new Set(rows.filter((row) => ids.includes(row.id)).map((row) => row.requester_name || 'somebody'))];
+    const names = people.length > 3 ? `${people.slice(0, 3).join(', ')} and ${people.length - 3} more` : people.join(', ');
+    if (what === 'delete' && !confirm(`Delete ${ids.length === 1 ? 'this request' : `these ${ids.length} requests`} from ${names}? ${ids.length === 1 ? 'It leaves' : 'They leave'} the list for good. Messages in the Inbox stay.`)) return;
+    setBulkWorking(true);
+    setError('');
+    try {
+      const response = await fetch('/api/communication-cases', {
+        method: what === 'delete' ? 'DELETE' : 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(what === 'delete' ? { ids } : { ids, status: 'resolved' }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error || 'It was not saved. Please try again.');
+      setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
+      if (selected && ids.includes(selected.id)) closeCase();
+      await load();
+      if (json.warning) setError(json.warning);
+      office?.notifyOfficeChange('cases');
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : 'It was not saved. Please try again.');
+    } finally {
+      setBulkWorking(false);
+    }
+  }
+
   function toggleSelected(id: string) {
     setSelectedIds((current) => (current.includes(id) ? current.filter((rowId) => rowId !== id) : [...current, id]));
   }
@@ -253,13 +280,13 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
           >
             {bulkWorking ? 'Saving…' : 'Give to them'}
           </button>
-          <button
-            type="button"
-            onClick={() => setSelectedIds([])}
-            className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-bold"
-          >
-            Clear
-          </button>
+          <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3">
+            {rows.some((row) => selectedIds.includes(row.id) && !FINISHED.includes(row.status)) && (
+              <button type="button" disabled={bulkWorking} onClick={() => void clearRequests(selectedIds, 'finish')} className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-50">Mark finished</button>
+            )}
+            <button type="button" disabled={bulkWorking} onClick={() => void clearRequests(selectedIds, 'delete')} className="min-h-11 rounded-xl border border-destructive/40 px-4 text-sm font-bold text-destructive disabled:opacity-50">Delete</button>
+            <button type="button" onClick={() => setSelectedIds([])} className="min-h-11 px-3 text-sm font-semibold text-muted-foreground">Untick all</button>
+          </div>
         </div>
       ) : null}
       <div className={`-mx-1 gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide ${selected ? 'hidden lg:flex' : 'flex'}`}>
@@ -280,6 +307,9 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
         className={`min-h-11 w-full rounded-xl border border-border bg-background px-4 text-base sm:text-sm ${selected ? 'hidden lg:block' : ''}`} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
         <div className={`min-w-0 space-y-2.5 ${selected ? 'hidden lg:block' : ''}`}>
+          {role === 'admin' && visible.length > 1 && !visible.every((row) => selectedIds.includes(row.id)) && (
+            <button type="button" className="min-h-11 text-sm font-semibold text-primary" onClick={() => setSelectedIds([...new Set([...selectedIds, ...visible.map((row) => row.id)])])}>Tick all {visible.length}</button>
+          )}
           {visible.map((row) => {
             const isSelected = selected?.id === row.id;
             const late = isLate(row);
@@ -338,7 +368,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                       Overdue · due {new Date(row.next_action_due_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                     </p>
                   ) : null}
-                  <p className="mt-2 text-xs font-semibold text-primary">Next: {row.next_action || 'Read and reply'}</p>
+                  {!FINISHED.includes(row.status) && <p className="mt-2 text-xs font-semibold text-primary">Next: {row.next_action || 'Read and reply'}</p>}
                 </div>
                 <span className={`h-fit shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusBadgeClass(row.status)}`}>
                   {stageName(row.status)}
@@ -382,6 +412,13 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               </div>
               {canManage ? (
                 <>
+                  <div className="flex flex-wrap gap-2">
+                    {FINISHED.includes(selected.status)
+                      ? <button type="button" disabled={saving} onClick={() => void save({ status: 'reopened' })} className="min-h-11 rounded-xl border border-border px-4 text-sm font-bold disabled:opacity-50">Open it again</button>
+                      : <button type="button" disabled={saving} onClick={() => void save({ status: 'resolved' })} className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Mark finished'}</button>}
+                    {role === 'admin' && <button type="button" disabled={saving || bulkWorking} onClick={() => void clearRequests([selected.id], 'delete')} className="min-h-11 rounded-xl border border-destructive/40 px-4 text-sm font-bold text-destructive disabled:opacity-50">Delete</button>}
+                  </div>
+                  {!FINISHED.includes(selected.status) && <>
                   {role === 'admin' ? (
                     <div>
                       <label className="text-xs font-bold text-muted-foreground">Who will do it?</label>
@@ -413,7 +450,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                   <div>
                     <p className="text-xs font-bold text-muted-foreground">How is it going?</p>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {['reopened', 'in_progress', 'pending_customer', 'resolved', 'closed'].map((status) => (
+                      {['in_progress', 'pending_customer'].map((status) => (
                         <button
                           key={status}
                           type="button"
@@ -463,6 +500,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                       </button>
                     </div>
                   </div>
+                  </>}
                 </>
               ) : null}
               {selected.incident ? (

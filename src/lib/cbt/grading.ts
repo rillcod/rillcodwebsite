@@ -70,12 +70,36 @@ export function isManualCbtQuestion(questionOrType?: CbtGradeQuestion | string |
   return ['essay', 'coding_blocks', 'fill_blank'].includes((type ?? '').toLowerCase());
 }
 
-export function cbtAnswerMatchesOption(option: string, optionIndex: number, rawAnswer: unknown): boolean {
-  const answer = normalizeCbtAnswer(rawAnswer);
-  if (!answer) return false;
-  return answer === normalizeCbtAnswer(option)
-    || answer === normalizeCbtAnswer(OPT_LABELS[optionIndex])
-    || answer === String(optionIndex + 1);
+const oneLine = (value: unknown) => String(value ?? '').normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+const withoutLetter = (value: unknown) => oneLine(value).replace(/^(?:option\s+)?(?:\([A-Fa-f]\)|[A-Fa-f][.):])\s+/i, '');
+
+/**
+ * Which choice an answer means, by its place in the list. The closest reading wins: the very same words first,
+ * then the words without a leading "A.", then a looser reading, then the letter, and last the number of the choice.
+ * A choice that is itself a number is never read as a place, and "Print" stays apart from "print" when both are offered.
+ * Two choices with the same words are the same answer, so both places come back.
+ */
+export function cbtOptionPlaces(options: readonly string[], raw: unknown): number[] {
+  const answer = oneLine(raw);
+  if (!answer) return [];
+  for (const read of [oneLine, withoutLetter, normalizeCbtAnswer]) {
+    const wanted = read(raw);
+    if (!wanted) continue;
+    const found = options.flatMap((option, i) => (read(option) === wanted ? [i] : []));
+    if (found.length) return found;
+  }
+  const letter = /^(?:option\s+)?\(?([A-Fa-f])[.):]?\)?$/i.exec(answer)?.[1];
+  const place = letter
+    ? OPT_LABELS.findIndex((label) => label.toLowerCase() === letter.toLowerCase())
+    : /^[1-9]$/.test(answer) && !options.some((option) => /^[\d\s.,+*/=%-]+$/.test(withoutLetter(option))) ? Number(answer) - 1 : -1;
+  return place >= 0 && place < options.length ? [place] : [];
+}
+
+/** The choices that earn the mark, by their place in the list. */
+export function cbtKeyPlaces(question: CbtGradeQuestion, options = normalizeCbtOptions(question.options, question.question_type)): number[] {
+  const policy = getCbtQuestionKeyPolicy(question);
+  const keys = [question.correct_answer, ...(policy.mode === 'multi' ? policy.accepted_answers ?? [] : [])];
+  return [...new Set(keys.flatMap((key) => cbtOptionPlaces(options, key)))];
 }
 
 function matchesSingleExpectedAnswer(
@@ -83,41 +107,13 @@ function matchesSingleExpectedAnswer(
   expectedRaw: unknown,
   rawAnswer: unknown,
 ): boolean {
-  const answer = normalizeCbtAnswer(rawAnswer);
-  const correct = normalizeCbtAnswer(expectedRaw);
-  if (!answer || !correct) return false;
-
   const options = normalizeCbtOptions(question.options, question.question_type);
-  const labels = OPT_LABELS.map((label) => normalizeCbtAnswer(label));
-  const correctOptionIndex = options.findIndex((opt) => normalizeCbtAnswer(opt) === correct);
-  const correctLabelIndex = labels.findIndex((label) => label === correct);
-  const answerOptionIndex = options.findIndex((opt) => normalizeCbtAnswer(opt) === answer);
-  const answerLabelIndex = labels.findIndex((label) => label === answer);
-  const correctValues = new Set<string>([correct]);
-
-  if (correctOptionIndex >= 0) {
-    correctValues.add(normalizeCbtAnswer(OPT_LABELS[correctOptionIndex]));
-    correctValues.add(String(correctOptionIndex + 1));
+  if (options.length) {
+    const right = cbtOptionPlaces(options, expectedRaw);
+    if (right.length) return cbtOptionPlaces(options, rawAnswer).some((place) => right.includes(place));
   }
-
-  if (correctLabelIndex >= 0) {
-    correctValues.add(String(correctLabelIndex + 1));
-    if (options[correctLabelIndex]) correctValues.add(normalizeCbtAnswer(options[correctLabelIndex]));
-  }
-
-  if (answerOptionIndex >= 0) {
-    return correctValues.has(normalizeCbtAnswer(options[answerOptionIndex]))
-      || correctValues.has(normalizeCbtAnswer(OPT_LABELS[answerOptionIndex]))
-      || correctValues.has(String(answerOptionIndex + 1));
-  }
-
-  if (answerLabelIndex >= 0) {
-    return correctValues.has(normalizeCbtAnswer(OPT_LABELS[answerLabelIndex]))
-      || correctValues.has(String(answerLabelIndex + 1))
-      || (options[answerLabelIndex] ? correctValues.has(normalizeCbtAnswer(options[answerLabelIndex])) : false);
-  }
-
-  return correctValues.has(answer);
+  const answer = normalizeCbtAnswer(rawAnswer);
+  return !!answer && answer === normalizeCbtAnswer(expectedRaw);
 }
 
 export function isCbtAnswerCorrect(question: CbtGradeQuestion, rawAnswer: unknown): boolean {

@@ -80,7 +80,7 @@ const PAGE_ITEMS_BY_ROLE: Record<string, PageItem[]> = {
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     { name: 'Learning Center', href: '/dashboard/learning', icon: RocketLaunchIcon },
     { name: 'Assignments', href: '/dashboard/assignments', icon: ClipboardDocumentListIcon },
-    { name: 'CBT Exams', href: '/dashboard/cbt', icon: CommandLineIcon },
+    { name: 'Tests and exams', href: '/dashboard/cbt', icon: CommandLineIcon },
     { name: 'Timetable', href: '/dashboard/timetable', icon: CalendarDaysIcon },
     { name: 'Scheme of Work', href: '/dashboard/scheme-of-work', icon: CalendarDaysIcon },
     { name: 'Grades', href: '/dashboard/grades', icon: ChartBarIcon },

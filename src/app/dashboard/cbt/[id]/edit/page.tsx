@@ -15,7 +15,9 @@ import {
 } from '@/lib/icons';
 import QuestionAuthoringStudio, { type StudioGeneratedQuestion } from '@/components/cbt/QuestionAuthoringStudio';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
-import { cbtAnswerMatchesOption } from '@/lib/cbt/grading';
+import { cbtOptionPlaces } from '@/lib/cbt/grading';
+import { saveExam } from '@/lib/cbt/save-exam';
+import { HowTaken } from '@/components/exams/HowTaken';
 import { dedupeCbtQuestions, resolveMcqAnswerToOption, stripOptionPrefix } from '@/lib/cbt/question-bank-catalog';
 import { autoBalanceQuestionMarks, recommendExamDurationMinutes } from '@/lib/cbt/examiner-presets';
 
@@ -25,7 +27,7 @@ function resolveNormalizedOptionAnswer(options: string[], rawAnswer: string): st
     if (!trimmed || cleanOpts.length === 0) return trimmed;
     const exact = cleanOpts.find((o) => o === trimmed);
     if (exact) return exact;
-    const matchedIdx = cleanOpts.findIndex((opt, idx) => cbtAnswerMatchesOption(opt, idx, trimmed));
+    const matchedIdx = cbtOptionPlaces(cleanOpts, trimmed)[0] ?? -1;
     return matchedIdx >= 0 ? cleanOpts[matchedIdx] : trimmed;
 }
 
@@ -168,7 +170,7 @@ export default function EditExamPage() {
             question_text: '',
             question_type: questionType,
             options: questionType === 'true_false' ? ['True', 'False'] : ['', '', '', ''],
-            correct_answer: questionType === 'true_false' ? 'True' : '',
+            correct_answer: '',
             points: questionType === 'essay' ? 10 : 5,
             order_index: q.filter(item => !item._deleted).length + 1,
             metadata: { section: manual ? 'subjective' : 'objective' },
@@ -453,12 +455,8 @@ export default function EditExamPage() {
             }
             if (!originalClassId && form.class_id) payload.class_id = form.class_id;
 
-            const res = await fetch(`/api/cbt/exams/${id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to update exam'); }
+            const res = await saveExam(`/api/cbt/exams/${id}`, 'PATCH', payload);
+            if (!res.ok) throw new Error(res.json.error || 'The exam was not saved. Please try again.');
 
             setSuccess('Exam updated successfully!');
             setTimeout(() => router.push(`/dashboard/cbt/${id}`), 1200);
@@ -665,6 +663,15 @@ export default function EditExamPage() {
                                     className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors disabled:cursor-not-allowed disabled:opacity-60" />
                             </div>
                         </div>
+
+                        <HowTaken
+                            paper={examMetadata.sit === 'print'}
+                            disabled={definitionLocked}
+                            onChange={paper => {
+                                setExamMetadata(m => ({ ...m, sit: paper ? 'print' : 'cbt' }));
+                                if (paper) setForm(f => ({ ...f, is_active: false }));
+                            }}
+                        />
 
                         {examMetadata.sit !== 'print' && (
                             <label className="flex items-start gap-3 rounded-xl border border-border bg-muted/20 p-3.5 cursor-pointer">

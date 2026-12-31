@@ -1,9 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Phone, MessageSquare, HelpCircle, CheckCircle2, Clock } from 'lucide-react';
 import { MAIN_BUTTON } from '@/components/people/PeopleList';
 import { brandContact } from '@/config/brand';
+import { AnswerList } from '@/components/help/HelpFinder';
+import { findAnswers } from '@/lib/help/answers';
 import { useAuth } from '@/contexts/auth-context';
 import { KINDS, STATE_FOR_WRITER, subjectFrom } from '@/lib/feedback/words';
 import type { FeedbackType } from '@/lib/feedback/validation';
@@ -60,6 +62,9 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
       setMessage(''); setSent(true); void load();
     } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'It was not sent. Your words are still here. Please try again.'); } finally { setBusy(false); }
   };
+
+  // The answer may already be there while they are still writing. Their school's own staff have their own list below.
+  const ready = useMemo(() => (['parent', 'student'].includes(profile?.role ?? '') && kind !== 'praise' && message.trim().length > 7 ? findAnswers(message, 2) : []), [kind, message, profile?.role]);
 
   if (open) return <div className="mx-auto max-w-2xl p-4"><FeedbackThread id={open} onBack={() => { setOpen(null); void load(); }} onChanged={() => void load()} /></div>;
   const answers = ANSWERS[profile?.role ?? ''] ?? [SOON];
@@ -135,6 +140,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
               className="mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base font-normal text-foreground outline-none focus:border-primary"
             />
           </label>
+          {ready.length > 0 && <div className="space-y-1.5"><p className="text-sm font-bold">Maybe this answers it</p><AnswerList answers={ready} /></div>}
           {problem && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{problem}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {message.length > 4500 && <span className="text-sm text-muted-foreground">{5000 - message.length} letters left</span>}

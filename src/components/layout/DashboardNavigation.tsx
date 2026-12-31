@@ -448,7 +448,7 @@ export default function DashboardNavigation() {
             icon: ClipboardDocumentListIcon,
           },
           {
-            name: "CBT & Exams",
+            name: "Tests and exams",
             href: "/dashboard/cbt",
             icon: CommandLineIcon,
           },
@@ -660,7 +660,7 @@ export default function DashboardNavigation() {
             icon: ClipboardDocumentListIcon,
           },
           {
-            name: "CBT & Exams",
+            name: "Tests and exams",
             href: "/dashboard/cbt",
             icon: CommandLineIcon,
           },
@@ -728,7 +728,7 @@ export default function DashboardNavigation() {
           },
           { name: "My Projects", href: "/dashboard/projects", icon: RocketLaunchIcon },
           { name: "Practice Cards", href: "/dashboard/flashcards", icon: AcademicCapIcon },
-          { name: "CBT Exams", href: "/dashboard/cbt", icon: CommandLineIcon },
+          { name: "Tests and exams", href: "/dashboard/cbt", icon: CommandLineIcon },
           {
             name: "Live Sessions",
             href: "/dashboard/live-sessions",

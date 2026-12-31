@@ -15,6 +15,7 @@ const BOX = 'rounded-2xl border border-border bg-card p-4 text-foreground';
 export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: string; onBack: () => void; onChanged?: () => void; onOpenCase?: (caseId: string) => void }) {
   const [row, setRow] = useState<FeedbackRow | null>(null);
   const [staff, setStaff] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
   const [caseId, setCaseId] = useState<string | null>(null);
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,7 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
       const res = await fetch(`/api/feedback/${id}`, { cache: 'no-store' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'This message did not open. Please try again.');
-      setRow(json.data); setStaff(json.canRespond === true); setCaseId(json.caseId ?? null); setAnswer(json.data.admin_response ?? '');
+      setRow(json.data); setStaff(json.canRespond === true); setCanDelete(json.canDelete === true); setCaseId(json.caseId ?? null); setAnswer(json.data.admin_response ?? '');
     } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'This message did not open. Please try again.'); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
@@ -41,6 +42,16 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
       if (!res.ok) throw new Error(json.error || 'It was not saved. Please try again.');
       setRow(json.data); setNote(done(json)); setMore(null); onChanged?.();
     } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'It was not saved. Please try again.'); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!row || !confirm(`Delete this message from ${row.user_name}? It leaves the list for good, and they will not see it on their page any more.`)) return;
+    setBusy(true); setProblem('');
+    try {
+      const res = await fetch(`/api/feedback/${id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'It was not deleted. Please try again.');
+      onChanged?.(); onBack();
+    } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'It was not deleted. Please try again.'); setBusy(false); }
   };
   const send = (status: 'resolved' | 'in_progress') => save({ response: answer.trim(), status }, (json) =>
     json.delivery?.email ? 'Sent. They see it on their page and by email.' : json.delivery?.in_app ? 'Sent. They see it on their page. There was no email address that works.' : 'Saved, but it did not reach them. Please call or message them.');
@@ -73,7 +84,8 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy || !answer.trim()} className={MAIN_BUTTON} onClick={() => void send('resolved')}>{busy ? 'Sending…' : 'Send answer'}</button>
             <button type="button" disabled={busy || !answer.trim()} className={PLAIN_BUTTON} onClick={() => void send('in_progress')}>Send, but keep it open</button>
-            {isOpen(row.status) && <button type="button" disabled={busy} className={PLAIN_BUTTON} onClick={() => void save({ status: 'closed' }, () => 'Closed without an answer.')}>Close, no answer needed</button>}
+            {isOpen(row.status) && <button type="button" disabled={busy} className={PLAIN_BUTTON} onClick={() => void save({ status: 'closed' }, () => 'Finished. It is off the list.')}>Finished, no answer needed</button>}
+            {canDelete && <button type="button" disabled={busy} className="min-h-11 px-3 text-sm font-semibold text-destructive" onClick={() => void remove()}>Delete</button>}
           </div>
           {row.satisfaction_score ? <p className="mt-2 text-muted-foreground">They said: {row.satisfaction_score >= 4 ? 'it helped' : 'it did not help'}.</p> : null}
         </div>

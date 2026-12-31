@@ -33,7 +33,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/dashboard/certificates': 'Certificates',
   '/dashboard/learning': 'Learning Center',
   '/dashboard/assignments': 'Assignments',
-  '/dashboard/cbt': 'CBT Exams',
+  '/dashboard/cbt': 'Tests and exams',
   '/dashboard/announcements': 'Announcements',
   '/dashboard/office': 'Office Center',
   '/dashboard/reports/builder': 'Write',

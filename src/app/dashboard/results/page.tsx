@@ -61,6 +61,7 @@ import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostS
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
 import { buildSchoolTermReadiness } from '@/lib/reports/term-readiness';
 import { AdminTermReadinessBoard } from '@/components/reports/AdminTermReadinessBoard';
+import { ResultLearnerList, type ResultLearnerRow, type ResultListSort } from '@/components/reports/ResultLearnerList';
 import { ResultGradeChart } from '@/components/reports/ResultGradeChart';
 import { gradeBandOf, gradeSpread, type GradeBand } from '@/lib/reports/grade-spread';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
@@ -307,6 +308,16 @@ function ResultsPageInner() {
         setReportHistory([]);
         // Keep selectedStudent so the roster row stays highlighted.
         syncStudentQuery(null);
+    };
+
+    /** Desktop: close the report, so the list has the whole width again. */
+    const closeReport = () => {
+        ++reportRequestVersion.current;
+        setLoadingReport(false);
+        setReportLoadError(null);
+        setSelectedStudent(null);
+        setSelectedReport(null);
+        returnToProgressReportsRoster();
     };
 
     const lastLoadedPeriodKeyRef = useRef<string | null>(null);
@@ -928,15 +939,13 @@ function ResultsPageInner() {
         [...schoolScoped.map(s => studentEffectiveGrade(s)), filterGrade].filter(Boolean)
     )].sort() as string[];
 
-    // Everyone the filters let through. The chart counts these, so its bars keep their
-    // heights while one of them is chosen.
-    const beforeGradeBand = students.filter(s => {
-        const r = reportsMap[s.id];
+    /** Belongs in the term shown. Every count on this page starts from these learners. */
+    const inTermView = (s: PortalUser): boolean => {
         const classEnrollmentType = (s as any).classes?.academic_offerings?.enrollment_type ?? null;
         const confirmedNow = isStudentInCurrentSession(s as any, currentSessionBoundary, { classEnrollmentType });
-        if (!shouldIncludeStudentInSessionResultsView({
+        return shouldIncludeStudentInSessionResultsView({
             student: s,
-            report: r,
+            report: reportsMap[s.id],
             isLiveSession: isViewingLiveSession,
             // The switch only exists on the live term, so it must not leak into a past one.
             showAllSessionsRoster: showAllSessionsRoster && isViewingLiveSession,
@@ -944,9 +953,19 @@ function ResultsPageInner() {
             viewerId: profile?.id,
             isConfirmedInCurrentSession: confirmedNow,
             onTermRegister: Boolean((s as any)._then),
-        })) {
-            return false;
-        }
+        });
+    };
+    const inTerm = students.filter(inTermView);
+    const scoreOf = (s: any): number | null => {
+        const r = reportsMap[s.id];
+        const hostTotal = hostSchoolScoreboard(r?.engagement_metrics)?.total?.percent;
+        return hostTotal ?? (typeof r?.overall_score === 'number' ? r.overall_score : null);
+    };
+
+    // Everyone the other filters let through, whatever the state of their report.
+    // The Published / Drafts / No report buttons count these, so choosing one never empties the others.
+    const beforeStatus = inTerm.filter(s => {
+        const r = reportsMap[s.id];
         const matchSearch = !search
             || matchesStudentQuery(s as any, search)
             || (s.full_name ?? '').toLowerCase().includes(search.toLowerCase())
@@ -956,12 +975,6 @@ function ResultsPageInner() {
             || sameClassName(studentClassName(s), filterClass)
             || (isViewingLiveSession ? s.class_id : thenClassId(s)) === filterClass;
         const matchGrade = !filterGrade || studentEffectiveGrade(s) === filterGrade;
-        const matchStatus =
-            filterStatus === 'all' ? true :
-                filterStatus === 'has' ? !!r :
-                filterStatus === 'published' ? r?.is_published === true :
-                    filterStatus === 'draft' ? draftsOf(s.id).length > 0 :
-            /* none */ !r;
         const hasParentEmail = !!(s as any).parent_email;
         const matchParentEmail =
             filterParentEmail === 'all' ? true :
@@ -974,18 +987,13 @@ function ResultsPageInner() {
         const reportTime = reportDateVal ? new Date(reportDateVal).getTime() : NaN;
         const matchDateFrom = !filterDateFrom || (Number.isFinite(reportTime) && reportTime >= new Date(filterDateFrom + 'T00:00:00').getTime());
         const matchDateTo = !filterDateTo || (Number.isFinite(reportTime) && reportTime <= new Date(filterDateTo + 'T23:59:59.999').getTime());
-        return matchSearch && matchSchool && matchClass && matchGrade && matchStatus && matchParentEmail && matchTeacher && matchDateFrom && matchDateTo;
+        return matchSearch && matchSchool && matchClass && matchGrade && matchParentEmail && matchTeacher && matchDateFrom && matchDateTo;
     }).sort((a, b) => {
         const dir = sortDir === 'desc' ? -1 : 1;
         // Report status rank: needs-attention first (no report → draft → published) when sorting by status.
         const statusRank = (s: any) => { const r = reportsMap[s.id]; return !r ? 0 : r.is_published ? 2 : 1; };
         const reportMs = (s: any) => { const r = reportsMap[s.id]; const v = dateBasis === 'system' ? r?.updated_at : (r?.report_date || r?.updated_at); return v ? new Date(v).getTime() : 0; };
-        const reportScore = (s: any) => {
-            const r = reportsMap[s.id];
-            const hb = hostSchoolScoreboard(r?.engagement_metrics);
-            if (hb?.total?.percent != null) return hb.total.percent;
-            return typeof r?.overall_score === 'number' ? r.overall_score : -1;
-        };
+        const reportScore = (s: any) => scoreOf(s) ?? -1;
         const gradeLabel = (s: any) => {
             const id = resolveReportClassIdentity({ studentGrade: studentEffectiveGrade(s), sectionClass: studentClassName(s) });
             return id.classLabel || id.rawSection || '';
@@ -998,9 +1006,52 @@ function ResultsPageInner() {
         return dir * (a.full_name ?? '').localeCompare(b.full_name ?? '');
     });
 
-    const filtered = gradeBand
-        ? beforeGradeBand.filter(s => gradeBandOf(reportsMap[s.id]) === gradeBand)
-        : beforeGradeBand;
+    const inStatus = (s: PortalUser, status: typeof filterStatus): boolean => {
+        const r = reportsMap[s.id];
+        if (status === 'published') return r?.is_published === true;
+        if (status === 'draft') return draftsOf(s.id).length > 0;
+        if (status === 'none') return !r;
+        return status === 'has' ? !!r : true;
+    };
+    const inBand = (s: PortalUser): boolean => !gradeBand || gradeBandOf(reportsMap[s.id]) === gradeBand;
+    // The chart counts these, so its bars keep their heights while one of them is chosen.
+    const beforeGradeBand = beforeStatus.filter(s => inStatus(s, filterStatus));
+    const filtered = beforeGradeBand.filter(inBand);
+    const countOf = (status: typeof filterStatus) => beforeStatus.filter(s => inBand(s) && inStatus(s, status)).length;
+
+    const listRows: ResultLearnerRow[] = filtered.map((s) => {
+        const r = reportsMap[s.id];
+        return {
+            id: s.id,
+            name: s.full_name ?? 'Unknown',
+            className: studentClassName(s) || '',
+            schoolName: studentSchoolName(s) || '',
+            email: s.email ?? null,
+            parentEmail: (s as any).parent_email ?? null,
+            grade: r?.overall_grade && gradeBandOf(r) ? r.overall_grade : null,
+            score: scoreOf(s),
+            status: r ? (r.is_published === true ? 'published' : 'draft') : unloadedGradeIds.has(s.id) ? 'unknown' : 'none',
+            extraDrafts: r?.is_published === true ? draftsOf(s.id).length : 0,
+            movedTo: movedTo(s),
+        };
+    });
+    const severalSchools = new Set(listRows.map((row) => row.schoolName)).size > 1;
+    const sortList = (by: ResultListSort) => {
+        if (sortBy === by) { setSortDir(d => (d === 'asc' ? 'desc' : 'asc')); return; }
+        setSortBy(by);
+        setSortDir('asc');
+    };
+
+    const gradeChart = (onChoose: (band: GradeBand | null) => void) => (
+        <ResultGradeChart
+            learnerIds={beforeGradeBand.map(s => s.id)}
+            reports={reportsMap}
+            title={[filterClass || filterSchool, confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' · ')}
+            chosen={gradeBand}
+            onChoose={onChoose}
+            incomplete={unloadedGradeIds.size > 0}
+        />
+    );
 
     // Filter controls — shared select style + clear-all, so the sidebar stays neat.
     const selectCls = 'w-full min-h-8 px-2.5 py-1.5 bg-card shadow-sm border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-primary transition-colors';
@@ -1012,11 +1063,8 @@ function ResultsPageInner() {
     };
 
     const stats = {
-        total: filtered.length,
-        published: filtered.filter(s => reportsMap[s.id]?.is_published === true).length,
         draft: filtered.filter(s => draftsOf(s.id).length > 0).length,
         draftReports: filtered.reduce((n, s) => n + draftsOf(s.id).length, 0),
-        none: filtered.filter(s => !reportsMap[s.id]).length,
     };
 
     const currentIdx = selectedStudent
@@ -1192,8 +1240,7 @@ function ResultsPageInner() {
         }
     }
 
-    function toggleSelect(id: string, e: React.MouseEvent) {
-        e.stopPropagation();
+    function toggleSelect(id: string) {
         setSelectedIds(prev => {
             const next = new Set(prev);
             if (next.has(id)) next.delete(id); else next.add(id);
@@ -2153,7 +2200,7 @@ function ResultsPageInner() {
                 {profile?.role === 'admin' && staffPeriodReady && !mobileReportFocus && students.length > 0 && (
                     <AdminTermReadinessBoard
                         summary={buildSchoolTermReadiness({
-                            students,
+                            students: inTerm,
                             reportsMap,
                             resolveSchoolName: (stu) => studentSchoolName(stu),
                             resolveTeacherName: (stu: any) => stu.classes?.teacher?.full_name ?? null,
@@ -2174,11 +2221,24 @@ function ResultsPageInner() {
                     
                     {/* ══ Sidebar — staff only ══ */}
                     {isStaff && (
-                        <div className={`w-full lg:w-[320px] flex-shrink-0 space-y-3 lg:sticky lg:top-6 ${showSidebar ? 'block' : 'hidden lg:block'}`}>
+                        <div className={cn(
+                            'w-full gap-3',
+                            showSidebar ? 'grid' : 'hidden lg:grid',
+                            selectedStudent
+                                ? 'lg:w-[320px] lg:flex-shrink-0'
+                                : 'xl:grid-cols-[minmax(0,1fr)_300px] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-5',
+                        )}>
 
-                            {/* Single unified search + status pills */}
-                            <div className="space-y-2">
-                                <div className="relative">
+                            {selectedStudent && (
+                                <button type="button" onClick={closeReport} className="hidden min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted lg:flex">
+                                    <ArrowLeftIcon className="h-4 w-4" /> All learners
+                                </button>
+                            )}
+
+                            <div className="min-w-0 space-y-2">
+                            {/* Search, then what state the report is in */}
+                            <div className={cn('space-y-2', !selectedStudent && 'lg:flex lg:items-center lg:gap-2 lg:space-y-0')}>
+                                <div className="relative lg:min-w-0 lg:flex-1">
                                     <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                                     <input
                                         aria-label="Search students"
@@ -2199,29 +2259,22 @@ function ResultsPageInner() {
                                         </button>
                                     )}
                                 </div>
-                                <div className="grid grid-cols-4 gap-1">
-                                    {([
-                                        { key: 'all', label: `All (${students.length})` },
-                                        { key: 'published', label: `Pub (${stats.published})` },
-                                        { key: 'draft', label: `Draft (${stats.draft})` },
-                                        { key: 'none', label: `New (${stats.none})` },
-                                    ] as const).map((pill) => {
-                                        const active = filterStatus === pill.key;
-                                        return (
-                                            <button
-                                                key={pill.key}
-                                                type="button"
-                                                onClick={() => setFilterStatus(pill.key)}
-                                                className={`min-h-8 rounded-lg border px-1.5 py-1 text-[10px] font-black transition-colors truncate ${
-                                                    active
-                                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                                                        : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-                                                }`}
-                                            >
-                                                {pill.label}
-                                            </button>
-                                        );
-                                    })}
+                                <div className={cn('grid grid-cols-2 gap-1.5', !selectedStudent && 'sm:grid-cols-4')}>
+                                    {([['all', 'All'], ['published', 'Published'], ['draft', 'Drafts'], ['none', 'No report']] as const).map(([key, label]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            aria-pressed={filterStatus === key}
+                                            onClick={() => setFilterStatus(key)}
+                                            className={`min-h-11 whitespace-nowrap rounded-xl border px-3 text-sm font-semibold transition-colors ${
+                                                filterStatus === key
+                                                    ? 'border-primary bg-primary text-primary-foreground'
+                                                    : 'border-border bg-card text-foreground hover:bg-muted'
+                                            }`}
+                                        >
+                                            {label} {countOf(key)}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
 
@@ -2330,44 +2383,31 @@ function ResultsPageInner() {
                                 {/* Kept outside the fold: this is the answer to what the
                                     filters did, and is useless hidden behind them. */}
                                 {anyFilterActive && (
-                                    <p className="px-1 text-[11px] text-muted-foreground">
-                                        {filtered.length} of {termList.length} students match
+                                    <p className="flex flex-wrap items-center gap-x-3 px-1 text-sm text-muted-foreground">
+                                        {filtered.length} of {inTerm.length} learners match
+                                        <button type="button" onClick={clearFilters} className="min-h-9 font-semibold text-primary">Show everyone</button>
                                     </p>
                                 )}
+                            </div>
                             </div>
 
                             {/* On every screen size: it was once hidden below laptop width, and people lost it. */}
                             {!termLoadError && (
-                                <ResultGradeChart
-                                    learnerIds={beforeGradeBand.map(s => s.id)}
-                                    reports={reportsMap}
-                                    title={[filterClass || filterSchool, confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' · ')}
-                                    chosen={gradeBand}
-                                    onChoose={setGradeBand}
-                                    incomplete={unloadedGradeIds.size > 0}
-                                />
+                                <div className={selectedStudent ? 'lg:order-last' : 'xl:col-start-2 xl:row-span-2 xl:row-start-1'}>
+                                {gradeChart(setGradeBand)}
+                                </div>
                             )}
 
-                            {/* Select-all bar */}
-                            <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-2.5 py-1.5">
-                                <button
-                                    onClick={toggleSelectAll}
-                                    className="flex items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                                >
-                                    <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${selectedIds.size === filtered.length && filtered.length > 0 ? 'border-primary bg-primary' : 'border-border hover:border-primary'}`}>
-                                        {selectedIds.size === filtered.length && filtered.length > 0 && (
-                                            <CheckIcon className="h-3 w-3 text-primary-foreground" />
-                                        )}
-                                    </span>
-                                    {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select all'}
-                                </button>
-                                <span className="text-[11px] text-muted-foreground">{filtered.length} shown</span>
-                            </div>
+                            <div className="min-w-0 space-y-2">
 
-                            {/* Parent email legend (desktop) */}
-                            <div className="hidden lg:flex items-center gap-3 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                                <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-emerald-500" /> Parent email</span>
-                                <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-orange-500" /> No email</span>
+                            <div className="flex items-center justify-between gap-3 pr-1">
+                                <button type="button" role="checkbox" aria-checked={selectedIds.size === filtered.length && filtered.length > 0} onClick={toggleSelectAll} className="flex min-h-11 items-center gap-2 pl-3 text-sm font-medium text-foreground">
+                                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${selectedIds.size === filtered.length && filtered.length > 0 ? 'border-primary bg-primary' : 'border-muted-foreground/50 bg-background'}`}>
+                                        {selectedIds.size === filtered.length && filtered.length > 0 && <CheckIcon className="h-3.5 w-3.5 text-primary-foreground" />}
+                                    </span>
+                                    {selectedIds.size > 0 ? `${selectedIds.size} ticked` : 'Tick all'}
+                                </button>
+                                <span className="text-sm text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'learner' : 'learners'}</span>
                             </div>
 
                             {/* Student list */}
@@ -2389,86 +2429,32 @@ function ResultsPageInner() {
                                     <button type="button" onClick={() => setRefreshTick(n => n + 1)} className="min-h-11 rounded-md border border-border bg-card px-3 font-medium">Retry grades</button>
                                 </div>
                             )}
-                            <div className="space-y-1.5 lg:max-h-[calc(100dvh-280px)] lg:overflow-y-auto lg:pr-0.5">
-                                {filtered.length === 0 && !termLoadError && (
-                                    <p className="py-8 text-center text-sm text-muted-foreground">
-                                        {anyFilterActive
-                                            ? 'No student matches these filters.'
-                                            : isViewingLiveSession
-                                                ? 'No students found.'
-                                                : `No results were recorded for ${confirmedPeriod?.term ?? 'this term'} ${confirmedPeriod?.year ?? ''}.`}
-                                    </p>
-                                )}
-                                {filtered.map(s => {
-                                    const r = reportsMap[s.id];
-                                    const isActive = selectedStudent?.id === s.id;
-                                    const isChecked = selectedIds.has(s.id);
-                                    const cls = studentClassName(s) || undefined;
-                                    const sch = studentSchoolName(s) || undefined;
-                                    const hasParentEmail = !!(s as any).parent_email;
-
-                                    return (
-                                        <div
-                                            key={s.id}
-                                            onClick={() => loadStudentReport(s, filterStatus === 'draft' ? draftsOf(s.id)[0]?.id : null)}
-                                            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 lg:p-2 transition-all ${isActive ? 'border-primary/40 bg-primary/20' : 'border-border bg-card shadow-sm hover:bg-muted'}`}
-                                        >
-                                            <button
-                                                onClick={e => toggleSelect(s.id, e)}
-                                                className={`flex h-5 w-5 lg:h-4 lg:w-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${isChecked ? 'border-primary bg-primary' : 'border-border hover:border-primary'}`}
-                                            >
-                                                {isChecked && <CheckIcon className="h-3 w-3 text-primary-foreground" />}
-                                            </button>
-
-                                            <div className="relative flex-shrink-0">
-                                                <div className="flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary text-[11px] font-black text-primary-foreground">
-                                                    {s.full_name ? s.full_name[0].toUpperCase() : '?'}
-                                                </div>
-                                                <span
-                                                    title={hasParentEmail ? `Parent email: ${(s as any).parent_email}` : 'No parent email on file'}
-                                                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 lg:h-2 lg:w-2 rounded-full border-2 border-card ${hasParentEmail ? 'bg-emerald-500' : 'bg-orange-500'}`}
-                                                />
-                                            </div>
-
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-start gap-2">
-                                                    <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-foreground">{s.full_name ?? 'Unknown'}</p>
-                                                    {r?.overall_grade && gradeBandOf(r) && (
-                                                        <span aria-label={`Grade ${r.overall_grade}`} className="shrink-0 rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{r.overall_grade}</span>
-                                                    )}
-                                                </div>
-                                                <p className="truncate text-[11px] text-muted-foreground mt-0.5">
-                                                    {[cls, sch].filter(Boolean).join(' · ') || s.email}
-                                                </p>
-                                                {movedTo(s) && (
-                                                    <p className="truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">Now in {movedTo(s)}</p>
-                                                )}
-                                            </div>
-
-                                            <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                                                {r ? (
-                                                    <>
-                                                        <ResultStatusBadges report={r} />
-                                                        {r.is_published === true && reportFlags(termReportsMap[s.id] ?? []).drafts > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => { e.stopPropagation(); void loadStudentReport(s, draftsOf(s.id)[0]?.id); }}
-                                                                title={`Open draft: ${draftsOf(s.id).map((d) => d.course_name).filter(Boolean).join(', ')}`}
-                                                                className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300"
-                                                            >
-                                                                + {draftsOf(s.id).length} draft
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                ) : (
-                                                    <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-black uppercase text-muted-foreground">
-                                                        {unloadedGradeIds.has(s.id) ? 'Grade unavailable' : 'No report'}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
+                            {(!termLoadError || filtered.length > 0) && (
+                                <ResultLearnerList
+                                    rows={listRows}
+                                    wide={!selectedStudent}
+                                    openId={selectedStudent?.id ?? null}
+                                    selected={selectedIds}
+                                    sortBy={sortBy}
+                                    sortDir={sortDir}
+                                    showSchool={severalSchools}
+                                    empty={anyFilterActive
+                                        ? 'No learner matches these filters.'
+                                        : isViewingLiveSession
+                                            ? 'No learners found.'
+                                            : `No results were recorded for ${confirmedPeriod?.term ?? 'this term'} ${confirmedPeriod?.year ?? ''}.`}
+                                    onSort={sortList}
+                                    onOpen={(id) => {
+                                        const s = filtered.find((x) => x.id === id);
+                                        if (s) void loadStudentReport(s, filterStatus === 'draft' ? draftsOf(id)[0]?.id : null);
+                                    }}
+                                    onOpenDraft={(id) => {
+                                        const s = filtered.find((x) => x.id === id);
+                                        if (s) void loadStudentReport(s, draftsOf(id)[0]?.id);
+                                    }}
+                                    onTick={(id) => toggleSelect(id)}
+                                />
+                            )}
                             </div>
                         </div>
                     )}
@@ -2478,6 +2464,8 @@ function ResultsPageInner() {
                         'min-w-0 flex-1 w-full',
                         // On mobile roster mode, only show the list (student stays highlighted).
                         isStaff && showSidebar && 'hidden lg:block',
+                        // Nothing open: the list has the whole width.
+                        isStaff && !selectedStudent && 'lg:hidden',
                     )}>
                         {(selectedStudent || !isStaff) ? (
 
@@ -3017,29 +3005,11 @@ function ResultsPageInner() {
                                 </div>
                             )
 
-                        ) : (
-                            /* Staff — no student selected yet */
-                            <div className="flex flex-col items-center justify-center min-h-[500px] bg-card shadow-sm border border-border rounded-xl gap-3">
-                                <AcademicCapIcon className="w-14 h-14 text-muted-foreground" />
-                                <p className="text-muted-foreground text-sm font-semibold">Select a student to view their report</p>
-                                {isEditor && (
-                                    <Link
-                                        href={
-                                          confirmedPeriod?.term && confirmedPeriod?.year
-                                            ? learnerReportHref('write', {
-                                                term: confirmedPeriod.term,
-                                                period: confirmedPeriod.year,
-                                                classId: filterClass,
-                                                schoolId: filterSchool,
-                                                from: 'results',
-                                              })
-                                            : learnerReportHref('write', { from: 'results' })
-                                        }
-                                        className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 bg-primary/20 text-primary text-sm font-bold rounded-xl border border-primary/30 hover:bg-primary/30 transition-colors"
-                                    >
-                                        <PencilSquareIcon className="w-4 h-4" /> Write scores
-                                    </Link>
-                                )}
+                        ) : null}
+                        {/* On a phone the list is put away while a report is open. The chart stays, and a bar brings those learners back. */}
+                        {mobileReportFocus && !termLoadError && (
+                            <div className="mt-4 lg:hidden">
+                                {gradeChart((band) => { setGradeBand(band); returnToProgressReportsRoster(); })}
                             </div>
                         )}
                     </div>

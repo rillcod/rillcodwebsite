@@ -544,7 +544,7 @@ export default function NotificationsPage() {
                 [
                   { id: 'all', label: 'All', count: studentCounts.all, icon: BellIcon },
                   { id: 'unread', label: 'Unread', count: studentCounts.unread, icon: SparklesIcon },
-                  { id: 'exams', label: 'Exams & CBT', count: studentCounts.exams, icon: AcademicCapIcon },
+                  { id: 'exams', label: 'Tests and exams', count: studentCounts.exams, icon: AcademicCapIcon },
                   { id: 'materials', label: 'Study Materials', count: studentCounts.materials, icon: BookOpenIcon },
                   { id: 'assignments', label: 'Assignments', count: studentCounts.assignments, icon: ClipboardDocumentListIcon },
                   { id: 'grades', label: 'Grades & Badges', count: studentCounts.grades, icon: TrophyIcon },

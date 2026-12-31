@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
 import { buildSupportTicketEmail } from '@/lib/email/rillcod-transactional-email';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
+import { deleteRequests, finishLinkedRequest } from '@/lib/communication/clear-requests';
+import { logAudit } from '@/lib/audit/log';
 
 const RESPONSE_STATUSES = ['reopened', 'in_progress', 'resolved', 'closed'] as const;
 type ResponseStatus = typeof RESPONSE_STATUSES[number];
@@ -43,7 +45,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
   if (!isAdmin && !isOwner && !isAssignedTeacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const { data: linked } = isAdmin ? await actor.admin.from('communication_case_events').select('case_id').eq('source_type', 'feedback').eq('source_id', id).limit(1).maybeSingle() : { data: null };
-  return NextResponse.json({ data: feedback, canRespond: isAdmin || isAssignedTeacher, caseId: linked?.case_id ?? null });
+  return NextResponse.json({ data: feedback, canRespond: isAdmin || isAssignedTeacher, canDelete: isAdmin, caseId: linked?.case_id ?? null });
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -138,6 +140,10 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       outcome_type: satisfactionScore >= 4 ? 'helpful' : 'not_helpful', score: satisfactionScore,
       comment: typeof body.outcome === 'string' ? body.outcome.trim().slice(0, 1000) : null,
     });
+  }
+
+  if (!responseText && (isAdmin || isAssignedTeacher) && (status === 'resolved' || status === 'closed')) {
+    try { await finishLinkedRequest(actor.admin, id, status); } catch (cause) { console.error('[feedback] linked request not finished:', cause); }
   }
 
   let inAppSent = false;
@@ -245,4 +251,32 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     data: updated,
     delivery: { in_app: inAppSent, email: emailSent },
   });
+}
+
+/** The office deletes a message, together with the help request it opened. A copy stays in the activity record. */
+export async function DELETE(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const actor = await currentActor();
+  if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (actor.profile.role !== 'admin') return NextResponse.json({ error: 'Only the office can delete a message.' }, { status: 403 });
+  const { id } = await context.params;
+  const { data: row } = await actor.admin.from('feedback').select('*').eq('id', id).maybeSingle();
+  if (!row) return NextResponse.json({ error: 'This message is already deleted.' }, { status: 404 });
+  const failed = () => NextResponse.json({ error: 'It was not deleted. Please try again.' }, { status: 500 });
+  try {
+    const { data: linked } = await actor.admin.from('communication_case_events').select('case_id').eq('source_type', 'feedback').eq('source_id', id).limit(1).maybeSingle();
+    if (linked?.case_id) {
+      const { data: others } = await actor.admin.from('communication_case_events').select('id').eq('case_id', linked.case_id).eq('direction', 'inbound').neq('source_id', id).not('source_id', 'like', `${id}:%`).limit(1);
+      if (!others?.length) {
+        const { done, kept } = await deleteRequests(actor.admin, [linked.case_id], actor.user.id);
+        return done.length ? NextResponse.json({ success: true }) : NextResponse.json({ error: kept[0]?.why ?? 'It was not deleted. Please try again.' }, { status: 409 });
+      }
+    }
+    const saved = await logAudit(actor.admin, { action: 'help_message_deleted', actorId: actor.user.id, resourceType: 'feedback', resourceId: id, tableName: 'feedback', recordId: id, oldValues: row });
+    if (!saved) return failed();
+    const { error } = await actor.admin.from('feedback').delete().eq('id', id);
+    return error ? failed() : NextResponse.json({ success: true });
+  } catch (cause) {
+    console.error('[feedback] delete failed:', cause);
+    return failed();
+  }
 }

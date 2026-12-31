@@ -28,9 +28,11 @@ describe('only a finished score reaches the result', () => {
   });
 
   it('handing in, marking and re-marking all use the same door', () => {
-    for (const route of ['sessions/route.ts', 'sessions/[id]/route.ts', 'exams/[id]/regrade/route.ts']) {
-      expect(read(`src/app/api/cbt/${route}`)).toContain('passScoreToResult(');
+    for (const file of ['src/app/api/cbt/sessions/route.ts', 'src/app/api/cbt/sessions/[id]/route.ts', 'src/lib/cbt/remark.ts']) {
+      expect(read(file)).toContain('passScoreToResult(');
     }
+    expect(read('src/app/api/cbt/exams/[id]/regrade/route.ts')).toContain('remarkSittings(');
+    expect(read('src/lib/cbt/correct-answers.ts')).toContain('remarkSittings(');
     expect(read('src/app/api/cbt/exams/[id]/regrade/route.ts')).toContain('course_id, term_id');
   });
 

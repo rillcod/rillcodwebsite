@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
+import { languageName } from '@/lib/lab/work';
 import { learnerSubmissionState } from '@/lib/assignments/learner-state';
 import { createClient } from '@/lib/supabase/client';
 
@@ -87,7 +88,7 @@ export function MyProjects({ id }: { id: string }) {
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Things I made</h2>
         <ul className="grid gap-3 sm:grid-cols-2">
-          {own.map((one) => <li key={one.id} className={CARD}><p className="break-words font-bold">{one.title}</p><p className="text-sm text-muted-foreground">{one.about}</p>{one.code && one.about.toLowerCase() === 'html' && <SiteSwitch projectId={one.id} />}</li>)}
+          {own.map((one) => <li key={one.id} className={CARD}><p className="break-words font-bold">{one.title}</p><p className="text-sm text-muted-foreground">{one.code ? languageName(one.about) : one.about}</p>{one.code && <Link href={`/dashboard/playground?project=${one.id}`} className="inline-flex min-h-11 items-center font-semibold text-primary">Go on with it</Link>}{one.code && one.about.toLowerCase() === 'html' && <SiteSwitch projectId={one.id} />}</li>)}
         </ul>
         <div className="flex flex-col gap-2 sm:flex-row"><Link href="/dashboard/playground" className={MAIN}>Make something new</Link><Link href="/dashboard/portfolio" className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-border bg-card px-5 text-base font-bold">My portfolio</Link></div>
       </section>

@@ -105,9 +105,6 @@ async function recordPaperScores(
       ? (examRow.metadata as Record<string, unknown>)
       : {};
   const paperKind = hostAssessmentKindFromExam(examRow);
-  if (!paperKind) {
-    return NextResponse.json({ error: 'This is not a First Test, Second Test or Examination mark sheet.' }, { status: 422 });
-  }
   if (body.paper_kind && body.paper_kind !== paperKind) {
     return NextResponse.json({ error: 'This mark sheet no longer matches the selected school paper. Refresh it before saving.' }, { status: 409 });
   }
@@ -144,7 +141,7 @@ async function recordPaperScores(
     const userId = typeof row?.user_id === 'string' ? row.user_id : '';
     const mark = parseHallMarkInput({ ...row, max: requestedPaperMax }, requestedPaperMax);
     if (!userId || !mark) {
-      return NextResponse.json({ error: `Each ${paperKind === 'examination' ? 'Examination' : paperKind === 'second_test' ? 'Second Test' : 'First Test'} mark must be a whole number from 0 to ${requestedPaperMax}. No marks were changed.` }, { status: 400 });
+      return NextResponse.json({ error: `Each ${paperKind === 'examination' ? 'Examination' : paperKind === 'second_test' ? 'Second Test' : paperKind === 'first_test' ? 'First Test' : 'test'} mark must be a whole number from 0 to ${requestedPaperMax}. No marks were changed.` }, { status: 400 });
     }
     const suppliedVersion = row?.expected_version;
     const expectedVersion = suppliedVersion === undefined || suppliedVersion === null
@@ -209,7 +206,7 @@ async function recordPaperScores(
   for (const row of parsed) {
     const existing = existingByUser.get(row.user_id);
     if (!sessionAllowsPaperOverwrite(existing)) {
-      skipped.push({ user_id: row.user_id, reason: 'A CBT sitting already exists for this paper' });
+      skipped.push({ user_id: row.user_id, reason: 'This learner already answered on the screen' });
       continue;
     }
     if (existing && row.expected_version === null) {

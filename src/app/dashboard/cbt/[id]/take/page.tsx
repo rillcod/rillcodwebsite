@@ -550,7 +550,7 @@ export default function TakeExamPage() {
         <XCircleIcon className="w-16 h-16 mx-auto text-amber-600 dark:text-amber-400 mb-4" />
         <h1 className="text-2xl font-bold">Exam Not Available</h1>
         <p className="text-muted-foreground mt-2">{examError}</p>
-        <button onClick={() => router.push('/dashboard/cbt')} className="mt-6 px-6 py-2.5 bg-muted hover:bg-muted text-sm font-bold rounded-xl transition-colors">Return to CBT Centre</button>
+        <button onClick={() => router.push('/dashboard/cbt')} className="mt-6 px-6 py-2.5 bg-muted hover:bg-muted text-sm font-bold rounded-xl transition-colors">Back to tests and exams</button>
       </div>
     </div>
   );
@@ -561,7 +561,7 @@ export default function TakeExamPage() {
         <XCircleIcon className="w-16 h-16 mx-auto text-amber-600 dark:text-amber-400 mb-4" />
         <h1 className="text-2xl font-bold">No Questions Yet</h1>
         <p className="text-muted-foreground mt-2">This exam hasn't been configured with any questions.</p>
-        <button onClick={() => router.push('/dashboard/cbt')} className="mt-6 px-6 py-2.5 bg-muted hover:bg-muted text-sm font-bold rounded-xl transition-colors">Return to CBT Centre</button>
+        <button onClick={() => router.push('/dashboard/cbt')} className="mt-6 px-6 py-2.5 bg-muted hover:bg-muted text-sm font-bold rounded-xl transition-colors">Back to tests and exams</button>
       </div>
     </div>
   );
@@ -593,22 +593,8 @@ export default function TakeExamPage() {
             {isPending ? (
               <div className="bg-card shadow-sm border border-border rounded-xl p-8 space-y-4">
                 <p className="text-lg text-muted-foreground font-medium leading-relaxed">
-                  Your objective answers have been recorded. Subjective answers are awaiting instructor review.
+                  Your answers are safe. Your teacher will mark the written part, and then your full score will show here.
                 </p>
-                <div className="flex justify-between items-end">
-                  <span className="text-muted-foreground text-xs font-black uppercase tracking-widest">
-                    Current Auto Score
-                  </span>
-                  <span className="text-4xl font-black text-amber-600 dark:text-amber-400">{result.score}%</span>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <span className="px-4 py-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest border border-amber-500/20 w-fit mx-auto">
-                    Awaiting Manual Evaluation
-                  </span>
-                  <p className="text-sm text-muted-foreground italic">
-                    Essays & Subjective answers are being reviewed by your instructor.
-                  </p>
-                </div>
               </div>
             ) : (
               <div className="bg-card shadow-sm border border-border rounded-xl p-8 space-y-6">
@@ -640,7 +626,7 @@ export default function TakeExamPage() {
 
             <button onClick={() => router.push('/dashboard/cbt')}
               className="group relative w-full py-4 bg-gradient-to-r from-border to-border hover:from-border hover:to-border border border-border text-foreground font-black uppercase tracking-widest text-xs rounded-xl transition-all overflow-hidden">
-              <span className="relative z-10">Return to CBT Center</span>
+              <span className="relative z-10">Back to tests and exams</span>
               <div className="absolute inset-0 bg-card shadow-sm translate-x-[-100%] group-hover:translate-x-0 transition-transform duration-500" />
             </button>
           </div>
@@ -663,7 +649,7 @@ export default function TakeExamPage() {
             onClick={() => router.push('/dashboard/cbt')}
             className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-colors"
           >
-            Return to CBT Center
+            Back to tests and exams
           </button>
         </div>
       </div>

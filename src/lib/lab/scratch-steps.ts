@@ -15,7 +15,7 @@ type Node = Line & { inside: Node[]; otherwise: Node[] };
 
 const MOST = 400;
 const HAT = /^(when|define)\b/i;
-const HOLDS = /^(repeat|forever|if|else)\b/i;
+const HOLDS = /^(repeat|forever|if(?! on edge)|else)\b/i;
 
 /** "say [Hello!] for (2) seconds" and 'say "Hello!" for 2 secs' are the same block. */
 const clean = (words: string): string => words.trim().replace(/\s+v\]/g, "]").replace(/^[•\-*]\s+/, "").replace(/[[\]"“”]/g, "").replace(/\s+/g, " ").trim();
@@ -100,7 +100,7 @@ export function scratchSteps(blocks: string[], answers: string[] = []): ScratchS
       } else if (is(/^forever/i)) {
         for (let i = 0; i < 4 && steps.length < MOST; i += 1) { add(at, i === 3 ? 'It goes on until you press the red stop sign.' : `Round ${i + 1}`); run(node.inside); }
         return;
-      } else if ((m = is(/^if (.+)$/i))) {
+      } else if ((m = is(/^if (?!on edge)(.+)$/i))) {
         const now = isTrue(m[1]);
         add(at, now === null ? 'If this is true, it does the blocks inside.' : now ? 'This is true.' : 'This is not true.');
         run(now === false ? node.otherwise : node.inside);
@@ -109,7 +109,7 @@ export function scratchSteps(blocks: string[], answers: string[] = []): ScratchS
       else if ((m = is(/^point in direction (.+)$/i))) { sprite.dir = number(m[1], 90); add(at); }
       else if ((m = is(/^(?:go to|glide .+? to) x:? ?\(?(-?[\w.]+)\)? y:? ?\(?(-?[\w.]+)\)?/i))) { sprite.x = number(m[1]); sprite.y = number(m[2]); keep(); add(at); }
       else if ((m = is(/^(change|set) ([xy]) (?:by|to) (.+)$/i))) { const axis = m[2].toLowerCase() as 'x' | 'y'; sprite[axis] = (m[1].toLowerCase() === 'set' ? 0 : sprite[axis]) + number(m[3]); keep(); add(at); }
-      else if ((m = is(/^(change|set) size (?:by|to) (-?[\d.]+)/i))) { sprite.size = Math.max(20, Math.min(300, (m[1].toLowerCase() === 'set' ? 0 : sprite.size) + Number(m[2]))); add(at); }
+      else if ((m = is(/^(change|set) size (?:by|to) \(?(-?[\d.]+)/i))) { sprite.size = Math.max(20, Math.min(300, (m[1].toLowerCase() === 'set' ? 0 : sprite.size) + Number(m[2]))); add(at); }
       else if ((m = is(/^(?:say|think) (.+?) for .+$/i))) { sprite.say = value(m[1].replace(/^'(.*)'$/, '$1')); add(at); sprite.say = ''; }
       else if ((m = is(/^(?:say|think) ?(.*)$/i))) { sprite.say = value(m[1].replace(/^'(.*)'$/, '$1')); add(at); }
       else if ((m = is(/^ask (.+?)(?: and wait)?$/i))) { answer = left.shift() ?? 'Ada'; sprite.say = m[1].replace(/^'(.*)'$/, '$1'); add(at, `You type: ${answer}`); sprite.say = ''; }

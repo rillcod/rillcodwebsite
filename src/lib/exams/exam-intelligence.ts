@@ -1,12 +1,16 @@
 import { compactClassDisplayName } from './copy-helpers';
 
-export type ExamLifecycleState = 'live_now' | 'active' | 'scheduled' | 'expired' | 'draft';
+export type ExamLifecycleState = 'live_now' | 'active' | 'scheduled' | 'expired' | 'draft' | 'paper';
+
+/** Answered on paper: printed, and the marks typed in. Such an exam is never opened to learners, and is not a draft. */
+export const writtenOnPaper = (exam: any): boolean => exam?.metadata?.sit === 'print' && !exam?.is_active;
 
 export type ExamSmartAlertCode =
   | 'empty_questions'
   | 'expired_but_active'
   | 'missing_class'
   | 'low_avg_check_keys'
+  | 'wrong_answers'
   | 'pending_grading';
 
 export interface ExamSmartAlert {
@@ -78,7 +82,8 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
       submittedCount += 1;
       if (status === 'passed') passedCount += 1;
       if (status === 'pending_grading') pendingGradingCount += 1;
-      if (typeof s?.score === 'number' && Number.isFinite(s.score)) {
+      // A paper still waiting for marking carries only part of its score, so it is not in the average.
+      if (status !== 'pending_grading' && typeof s?.score === 'number' && Number.isFinite(s.score)) {
         scoreSum += s.score;
         scoreCount += 1;
       }
@@ -97,6 +102,8 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
   let lifecycle: ExamLifecycleState = 'draft';
   if (liveCount > 0) {
     lifecycle = 'live_now';
+  } else if (writtenOnPaper(exam)) {
+    lifecycle = 'paper';
   } else if (!exam?.is_active) {
     lifecycle = 'draft';
   } else if (isPastEnd) {
@@ -110,13 +117,13 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
   const questionCount = Number(exam?.total_questions ?? 0);
   const alerts: ExamSmartAlert[] = [];
 
-  if (questionCount <= 0) {
+  if (questionCount <= 0 && !writtenOnPaper(exam)) {
     alerts.push({
       code: 'empty_questions',
       tone: 'danger',
-      label: 'No questions added yet — students will see an empty exam.',
+      label: 'It has no questions yet.',
       actionHref: `/dashboard/cbt/${exam.id}/edit`,
-      actionLabel: 'Add Questions',
+      actionLabel: 'Add questions',
     });
   }
 
@@ -124,9 +131,9 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
     alerts.push({
       code: 'expired_but_active',
       tone: 'warning',
-      label: 'End date has passed while still Active — students cannot open it.',
+      label: 'The last day has passed, so learners cannot open it.',
       actionHref: `/dashboard/cbt/${exam.id}/edit`,
-      actionLabel: 'Extend Date',
+      actionLabel: 'Change the date',
     });
   }
 
@@ -134,9 +141,9 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
     alerts.push({
       code: 'missing_class',
       tone: 'warning',
-      label: 'Not linked to a class yet — assign a class so scores flow to Result Builder.',
+      label: 'No class chosen yet. Choose one so the marks reach the results.',
       actionHref: `/dashboard/cbt/${exam.id}/edit`,
-      actionLabel: 'Link Class',
+      actionLabel: 'Choose the class',
     });
   }
 
@@ -144,19 +151,28 @@ export function analyzeCbtExamRow(exam: any, nowMs = Date.now()): CbtExamIntelli
     alerts.push({
       code: 'pending_grading',
       tone: 'info',
-      label: `${pendingGradingCount} submission${pendingGradingCount === 1 ? '' : 's'} waiting for manual essay marking.`,
-      actionHref: `/dashboard/cbt/${exam.id}`,
-      actionLabel: 'Mark Now',
+      label: `${pendingGradingCount} paper${pendingGradingCount === 1 ? '' : 's'} waiting for you to mark the written answers.`,
+      actionHref: '/dashboard/grades',
+      actionLabel: 'Mark work',
     });
   }
 
-  if (scoreCount >= 3 && avgScore !== null && avgScore < 40) {
+  const doubtful = Number(exam?.doubtful_answers ?? 0);
+  if (doubtful > 0) {
+    alerts.unshift({
+      code: 'wrong_answers',
+      tone: 'danger',
+      label: `${doubtful} question${doubtful === 1 ? '' : 's'} may have a wrong answer saved. Learners may have been marked wrong.`,
+      actionHref: `/dashboard/cbt/${exam.id}?fix=1`,
+      actionLabel: 'Correct the answers',
+    });
+  } else if (!writtenOnPaper(exam) && scoreCount >= 3 && avgScore !== null && avgScore < 40) {
     alerts.push({
       code: 'low_avg_check_keys',
       tone: 'danger',
-      label: `Unusually low class average (${avgScore}% across ${scoreCount} students) — check answer keys for mistakes.`,
-      actionHref: `/dashboard/cbt/${exam.id}`,
-      actionLabel: 'Check Answer Keys',
+      label: `The class average is very low (${avgScore}% for ${scoreCount} learners). Please check that the saved answers are right.`,
+      actionHref: `/dashboard/cbt/${exam.id}?fix=1`,
+      actionLabel: 'Check the answers',
     });
   }
 

@@ -1,80 +1,30 @@
-export const LAB_EXAMPLES = {
-  python: [
-    {
-      name: "Bubble Sort",
-      desc: "Classical sorting algorithm",
-      code: `def bubble_sort(arr):\n    n = len(arr)\n    for i in range(n):\n        for j in range(0, n - i - 1):\n            if arr[j] > arr[j + 1]:\n                arr[j], arr[j + 1] = arr[j + 1], arr[j]\n    return arr\n\ndata = [64, 34, 25, 12, 22, 11, 90]\nprint("Original:", data)\nprint("Sorted:", bubble_sort(data))`
-    },
-    {
-      name: "Fibonacci Sequence",
-      desc: "Generate numbers in Fibonacci sequence",
-      code: `def fibonacci(n):\n    a, b = 0, 1\n    for _ in range(n):\n        print(a, end=' ')\n        a, b = b, a + b\n\nprint("First 10 Fibonacci numbers:")\nfibonacci(10)`
-    },
-    {
-      name: "List Comprehensions",
-      desc: "Pythonic way to create lists",
-      code: `squares = [x**2 for x in range(10)]\nevens = [x for x in range(20) if x % 2 == 0]\n\nprint("Squares:", squares)\nprint("Evens:", evens)`
-    },
-    {
-      name: "Guess the Number",
-      desc: "Simple logic for a game",
-      code: `import random\n\ntarget = random.randint(1, 10)\nguess = 5 # Simulated guess\n\nprint(f"Target was {target}")\nif guess == target:\n    print("Correct!")\nelse:\n    print("Try again!")`
-    }
+/** Ideas a learner can open in the Playground, from easy to harder. Each one asks for a change of their own. */
+export const LAB_EXAMPLES: Record<string, Array<{ name: string; desc: string; code: string }>> = {
+  scratch: [
+    { name: "Draw a square", desc: "Move, turn and repeat", code: "when green flag clicked\ngo to x: (0) y: (0)\nrepeat (4)\n  move (100) steps\n  turn right (90) degrees\nsay [I drew a square!] for (2) seconds" },
+    { name: "Say hello by name", desc: "Ask a question and use the answer", code: "when green flag clicked\nask [What is your name?] and wait\nsay [join Hello answer] for (2) seconds" },
+    { name: "Count the score", desc: "Keep a number and change it", code: "when green flag clicked\nset [score] to (0)\nrepeat (5)\n  change [score] by (2)\nif <[score] > (5)> then\n  say [You win!] for (2) seconds\nelse\n  say [Try again!] for (2) seconds" },
   ],
-  javascript: [
-    {
-      name: "Array Methods",
-      desc: "Map, Filter, and Reduce",
-      code: `const numbers = [1, 2, 3, 4, 5];\n\nconst doubles = numbers.map(n => n * 2);\nconst evens = numbers.filter(n => n % 2 === 0);\nconst sum = numbers.reduce((acc, n) => acc + n, 0);\n\nconsole.log("Original:", numbers);\nconsole.log("Doubles:", doubles);\nconsole.log("Evens:", evens);\nconsole.log("Sum:", sum);`
-    },
-    {
-      name: "Async/Await",
-      desc: "Handling asynchronous data",
-      code: `async function fetchData() {\n  console.log("Fetching...");\n  // Using a timeout to simulate a delay\n  await new Promise(resolve => setTimeout(resolve, 1000));\n  console.log("Data received!");\n}\n\nfetchData();`
-    },
-    {
-      name: "Object Destructuring",
-      desc: "Modern JS features",
-      code: `const student = {\n  name: "Alex",\n  age: 12,\n  skills: ["HTML", "Python"]\n};\n\nconst { name, skills } = student;\nconsole.log(\`Student $\{name\} knows: $\{skills.join(", ")\}\`);`
-    }
+  python: [
+    { name: "Talk to me", desc: "Ask a question and answer back", code: "name = input(\"What is your name? \")\nfood = input(\"What food do you like? \")\n\nprint(\"Hello\", name)\nprint(\"I like\", food, \"too!\")\n\n# Now you: ask one more question." },
+    { name: "Times table", desc: "A loop that does the work for you", code: "number = int(input(\"Which times table? \"))\n\nfor step in range(1, 13):\n    print(number, \"x\", step, \"=\", number * step)\n\n# Now you: make it stop at 20." },
+    { name: "Guess my number", desc: "Repeat until the answer is right", code: "import random\n\nsecret = random.randint(1, 10)\nguess = 0\n\nwhile guess != secret:\n    guess = int(input(\"Guess a number from 1 to 10: \"))\n    if guess < secret:\n        print(\"Too small\")\n    elif guess > secret:\n        print(\"Too big\")\n\nprint(\"You got it!\")\n\n# Now you: count how many guesses it took." },
+    { name: "Savings plan", desc: "Work out how long it takes to save", code: "price = 15000\nweekly = int(input(\"How much can you save each week? \"))\nsaved = 0\nweeks = 0\n\nwhile weekly > 0 and saved < price:\n    saved = saved + weekly\n    weeks = weeks + 1\n    print(\"Week\", weeks, \"you have\", saved)\n\nprint(\"You can buy it after\", weeks, \"weeks\")\n\n# Now you: change the price to something you want." },
+    { name: "Capital city quiz", desc: "A list of questions and a score", code: "quiz = {\n    \"Edo\": \"Benin City\",\n    \"Oyo\": \"Ibadan\",\n    \"Kano\": \"Kano\",\n}\nscore = 0\n\nfor state, capital in quiz.items():\n    answer = input(\"What is the capital of \" + state + \"? \")\n    if answer.strip().lower() == capital.lower():\n        print(\"Correct!\")\n        score = score + 1\n    else:\n        print(\"It is\", capital)\n\nprint(\"Your score is\", score, \"out of\", len(quiz))\n\n# Now you: add two more states." },
   ],
   html: [
-    {
-      name: "Our Film Website",
-      desc: "A full page for your film: change the words",
-      code: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Our Film Name</title>\n<style>\n  /* Change these two colours to change the whole site */\n  :root { --main: #7c2d12; --light: #fff7ed; }\n  body { margin: 0; font-family: sans-serif; line-height: 1.6; color: #1f2937; background: var(--light); }\n  nav { background: var(--main); padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; }\n  nav a { color: white; text-decoration: none; font-weight: bold; }\n  section { max-width: 760px; margin: 0 auto; padding: 2rem 1rem; }\n  h1 { font-size: 2.2rem; margin: 0; }\n  h2 { color: var(--main); }\n  img { max-width: 100%; border-radius: 1rem; }\n  .button { display: inline-block; background: var(--main); color: white; padding: .9rem 1.4rem; border-radius: .75rem; font-weight: bold; text-decoration: none; }\n</style>\n</head>\n<body>\n<nav>\n  <a href=\"#home\">Home</a>\n  <a href=\"#built\">How we built it</a>\n  <a href=\"#team\">Our team</a>\n</nav>\n\n<section id=\"home\">\n  <h1>Our Film Name</h1>\n  <p>Say what your story is about in one exciting sentence.</p>\n  <!-- Ask your teacher for the YouTube link of your film -->\n  <a class=\"button\" href=\"https://youtu.be/PUT-YOUR-FILM-HERE\">▶ Watch our film</a>\n</section>\n\n<section id=\"built\">\n  <h2>How we built it</h2>\n  <ol>\n    <li>We wrote the story.</li>\n    <li>We drew every scene.</li>\n    <li>We made the pictures and clips with AI.</li>\n    <li>We recorded our own voices.</li>\n  </ol>\n  <p>The hardest part was ...</p>\n</section>\n\n<section id=\"team\">\n  <h2>Our team</h2>\n  <p>Writer, director, voice, editor: what did each person do?</p>\n  <p>Some pictures and videos here were made with AI.</p>\n</section>\n</body>\n</html>"
-    },
-    {
-      name: "Modern Card UI",
-      desc: "Glassmorphism design",
-      code: `<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body {\n    background: #0f172a;\n    color: white;\n    font-family: 'Segoe UI', system-ui, sans-serif;\n    display: flex;\n    justify-content: center;\n    align-items: center;\n    height: 100vh;\n    margin: 0;\n  }\n  .glass {\n    background: rgba(255, 255, 255, 0.03);\n    backdrop-filter: blur(10px);\n    padding: 3rem;\n    border-radius: 2rem;\n    border: 1px solid rgba(255, 255, 255, 0.1);\n    text-align: center;\n    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);\n    max-width: 400px;\n  }\n  h1 {\n    background: linear-gradient(to right, #8b5cf6, #3b82f6);\n    -webkit-background-clip: text;\n    -webkit-text-fill-color: transparent;\n    font-size: 2.5rem;\n  }\n</style>\n</head>\n<body>\n  <div class="glass">\n    <h1>Rillcod UI</h1>\n    <p>Premium Glassmorphism Design</p>\n    <button style="background: #8b5cf6; color: white; border: none; padding: 0.8rem 2rem; border-radius: 1rem; font-weight: bold; cursor: pointer;">Explore</button>\n  </div>\n</body>\n</html>`
-    },
-    {
-      name: "Animated Button",
-      desc: "CSS transitions and hovers",
-      code: `<button style="\n  background: #2563eb;\n  color: white;\n  padding: 1rem 2rem;\n  border: none;\n  border-radius: 0.5rem;\n  font-weight: bold;\n  cursor: pointer;\n  transition: all 0.3s ease;\n  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.4);\n" \n  onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 10px 15px -3px rgba(37, 99, 235, 0.5)'" \n  onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 6px -1px rgba(37, 99, 235, 0.4)'">\n  Hover Me!\n</button>`
-    }
+    { name: "About me", desc: "Your first page: change the words and colours", code: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About me</title>\n<style>\n  body { font-family: sans-serif; background: #ecfeff; color: #164e63; max-width: 640px; margin: 0 auto; padding: 2rem 1rem; line-height: 1.6; }\n  h1 { color: #0e7490; }\n  li { margin-bottom: .5rem; }\n</style>\n</head>\n<body>\n  <h1>Hello, I am a builder</h1>\n  <p>I am learning to make websites.</p>\n  <h2>Things I like</h2>\n  <ul>\n    <li>Football</li>\n    <li>Drawing</li>\n    <li>Jollof rice</li>\n  </ul>\n</body>\n</html>" },
+    { name: "Our Film Website", desc: "A full page for your film: change the words", code: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Our Film Name</title>\n<style>\n  /* Change these two colours to change the whole site */\n  :root { --main: #7c2d12; --light: #fff7ed; }\n  body { margin: 0; font-family: sans-serif; line-height: 1.6; color: #1f2937; background: var(--light); }\n  nav { background: var(--main); padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; }\n  nav a { color: white; text-decoration: none; font-weight: bold; }\n  section { max-width: 760px; margin: 0 auto; padding: 2rem 1rem; }\n  h1 { font-size: 2.2rem; margin: 0; }\n  h2 { color: var(--main); }\n  img { max-width: 100%; border-radius: 1rem; }\n  .button { display: inline-block; background: var(--main); color: white; padding: .9rem 1.4rem; border-radius: .75rem; font-weight: bold; text-decoration: none; }\n</style>\n</head>\n<body>\n<nav>\n  <a href=\"#home\">Home</a>\n  <a href=\"#built\">How we built it</a>\n  <a href=\"#team\">Our team</a>\n</nav>\n\n<section id=\"home\">\n  <h1>Our Film Name</h1>\n  <p>Say what your story is about in one exciting sentence.</p>\n  <!-- Ask your teacher for the YouTube link of your film -->\n  <a class=\"button\" href=\"https://youtu.be/PUT-YOUR-FILM-HERE\">▶ Watch our film</a>\n</section>\n\n<section id=\"built\">\n  <h2>How we built it</h2>\n  <ol>\n    <li>We wrote the story.</li>\n    <li>We drew every scene.</li>\n    <li>We made the pictures and clips with AI.</li>\n    <li>We recorded our own voices.</li>\n  </ol>\n  <p>The hardest part was ...</p>\n</section>\n\n<section id=\"team\">\n  <h2>Our team</h2>\n  <p>Writer, director, voice, editor: what did each person do?</p>\n  <p>Some pictures and videos here were made with AI.</p>\n</section>\n</body>\n</html>" },
+    { name: "One-question quiz", desc: "Buttons that answer back", code: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Quiz</title>\n<style>\n  body { font-family: sans-serif; text-align: center; padding: 2rem 1rem; background: #fefce8; color: #1f2937; }\n  button { font-size: 1.1rem; padding: .8rem 1.4rem; margin: .4rem; border: 0; border-radius: .75rem; background: #166534; color: white; }\n  #answer { font-size: 1.3rem; font-weight: bold; }\n</style>\n</head>\n<body>\n  <h1>What does a loop do?</h1>\n  <button onclick=\"say(true)\">Repeats steps</button>\n  <button onclick=\"say(false)\">Saves a picture</button>\n  <p id=\"answer\"></p>\n<script>\n  function say(right) {\n    const box = document.getElementById(\"answer\");\n    box.textContent = right ? \"Correct!\" : \"Not that one. Try again.\";\n  }\n</script>\n</body>\n</html>" },
+  ],
+  javascript: [
+    { name: "Say many hellos", desc: "A list and a loop", code: "const friends = [\"Ada\", \"Tobi\", \"Musa\"];\n\nfor (const friend of friends) {\n  console.log(\"Hello \" + friend);\n}\n\n// Now you: add your own friends." },
+    { name: "Add up an order", desc: "A list of prices and a total", code: "const order = [\n  { food: \"Jollof rice\", price: 1500 },\n  { food: \"Chicken\", price: 2000 },\n  { food: \"Water\", price: 300 },\n];\n\nlet total = 0;\nfor (const item of order) {\n  console.log(item.food, item.price);\n  total = total + item.price;\n}\nconsole.log(\"Total:\", total);\n\n// Now you: take away 10% if the total is above 3000." },
+    { name: "Count down", desc: "Wait one second between words", code: "let count = 3;\n\nfunction tick() {\n  console.log(count);\n  count = count - 1;\n  if (count > 0) setTimeout(tick, 500);\n  else console.log(\"Go!\");\n}\n\ntick();\n\n// Now you: start from 5." },
   ],
   robotics: [
-    {
-      name: "Square Pattern",
-      desc: "Move robot in a square",
-      code: `for i in range(4):\n    robot.forward(100)\n    robot.turnRight(90)`
-    },
-    {
-      name: "Spiral Pattern",
-      desc: "Move robot in a spiral",
-      code: `distance = 20\nfor i in range(12):\n    robot.forward(distance)\n    robot.turnRight(30)\n    distance += 10`
-    },
-    {
-      name: "Zig-Zag",
-      desc: "Alternating turns",
-      code: `for i in range(5):\n    robot.forward(50)\n    robot.turnRight(90)\n    robot.forward(50)\n    robot.turnLeft(90)`
-    },
-    {
-      name: "Rainbow Square",
-      desc: "Square with changing colors",
-      code: `colors = ["red", "orange", "yellow", "green", "blue", "purple"]\nfor c in colors:\n    robot.setColor(c)\n    robot.forward(60)\n    robot.turnRight(60)`
-    }
-  ]
+    { name: "Drive a square", desc: "Forward and turn, four times", code: "for side in range(4):\n    robot.forward(100)\n    robot.turnRight(90)\n\n# Now you: make a triangle." },
+    { name: "Draw a star", desc: "Five long lines", code: "robot.setColor(\"orange\")\nfor point in range(5):\n    robot.forward(160)\n    robot.turnRight(144)\n\n# Now you: change the colour and the size." },
+    { name: "Growing spiral", desc: "Each line is longer than the last", code: "colors = [\"red\", \"blue\", \"green\", \"purple\"]\nfar = 10\n\nfor step in range(40):\n    robot.setColor(colors[step % 4])\n    robot.forward(far)\n    robot.turnRight(91)\n    far = far + 5\n\n# Now you: change 91 to 121." },
+  ],
 };

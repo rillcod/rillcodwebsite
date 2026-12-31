@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MessageCircle, X, ArrowRight, ArrowLeft, MessageSquareText } from "lucide-react";
 import { contactInfo } from "@/config/brand";
+import { HelpFinder } from "@/components/help/HelpFinder";
 import { useFeaturedSpecialProgram } from "@/hooks/useFeaturedSpecialProgram";
 import { formatWhatsApp, isValidWhatsApp } from "@/lib/form-helpers";
 import {
@@ -39,7 +40,7 @@ const HIDE_ON = [
   "/consent",
 ];
 
-type Step = "intent" | "details";
+type Step = "intent" | "details" | "help";
 
 /**
  * The `summer` intent is the featured special programme, whichever one that is.
@@ -48,10 +49,10 @@ type Step = "intent" | "details";
  * visitor a "Summer seat".
  */
 const INTENTS: { id: WaIntent; title: string; desc: string }[] = [
-  { id: "summer", title: "Secure a seat", desc: "Special cohort — quick intake" },
+  { id: "help", title: "Get help", desc: "Results, sign in, payments and more" },
+  { id: "summer", title: "Secure a seat", desc: "A special programme with limited places" },
   { id: "enrol", title: "Term enrolment", desc: "Partner school or online live classes" },
   { id: "school", title: "School partnership", desc: "Bring Rillcod to your school" },
-  { id: "help", title: "Quick help", desc: "Ask support anything" },
 ];
 
 export default function SmartWhatsAppWidget() {
@@ -130,8 +131,14 @@ export default function SmartWhatsAppWidget() {
 
   const pickIntent = (id: WaIntent) => {
     setDraft((d) => ({ ...d, intent: id }));
-    setStep("details");
+    setStep(id === "help" ? "help" : "details");
     setAttempted(false);
+  };
+
+  /** WhatsApp already tells us who is writing, so a question needs no form. */
+  const askOnWhatsApp = (question: string) => {
+    openWhatsAppChat(question ? `Hello Rillcod. ${question}` : "Hello Rillcod. I need help with ", contactInfo.whatsapp || "+2348116600091");
+    setIsOpen(false);
   };
 
   const detailsValid = (() => {
@@ -210,7 +217,7 @@ export default function SmartWhatsAppWidget() {
   };
 
   const fieldCls =
-    "w-full px-3 py-2.5 bg-background border border-border rounded-xl text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/60";
+    "w-full px-3 py-2.5 bg-background border border-border rounded-xl text-base font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/60";
   const err = (cond: boolean) =>
     attempted && cond ? "border-rose-500/60" : "";
 
@@ -222,25 +229,27 @@ export default function SmartWhatsAppWidget() {
       className={`fixed right-4 sm:right-6 ${bottomClass} z-[60] transition-opacity duration-300`}
     >
       {isOpen && (
-        <div className="absolute bottom-16 right-0 w-[min(100vw-2rem,340px)] bg-card border border-border shadow-2xl rounded-2xl p-4 mb-2 animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="absolute bottom-16 right-0 w-[min(100vw-2rem,360px)] bg-card border border-border shadow-2xl rounded-2xl p-4 mb-2 animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="flex items-start justify-between gap-3 border-b border-border pb-3 mb-3">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <MessageSquareText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <h3 className="text-xs font-black uppercase text-foreground tracking-wider truncate">
+                <h3 className="text-base font-bold text-foreground truncate">
                   Rillcod Assist
                 </h3>
               </div>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {step === "intent"
-                  ? "What do you need? Takes ~20 seconds."
-                  : "We’ll open WhatsApp with your brief — or continue on the site."}
+                  ? "What do you need?"
+                  : step === "help"
+                  ? "Read the answer here, or ask a person on WhatsApp."
+                  : "Tell us a little, then chat on WhatsApp or fill the form here."}
               </p>
             </div>
             <button
               type="button"
               onClick={dismiss}
-              className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg border border-border shrink-0"
+              className="grid h-11 w-11 place-items-center text-muted-foreground hover:text-foreground rounded-lg border border-border shrink-0"
               aria-label="Hide for this visit"
               title="Hide for this visit"
             >
@@ -262,16 +271,25 @@ export default function SmartWhatsAppWidget() {
                   className="w-full flex items-center justify-between gap-2 p-3 bg-muted/30 hover:bg-emerald-500/10 border border-border/80 hover:border-emerald-500/40 rounded-xl text-left transition-colors"
                 >
                   <div className="min-w-0">
-                    <h4 className="text-[11px] font-black uppercase tracking-wide text-foreground truncate">
+                    <h4 className="text-sm font-bold text-foreground truncate">
                       {opt.title}
                     </h4>
-                    <p className="text-[9px] text-muted-foreground mt-0.5 leading-snug">
-                      {opt.id === 'summer' && cta.title ? `${cta.title} — quick intake` : opt.desc}
+                    <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
+                      {opt.id === 'summer' && cta.title ? cta.title : opt.desc}
                     </p>
                   </div>
                   <ArrowRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                 </button>
               ))}
+            </div>
+          )}
+
+          {step === "help" && (
+            <div className="max-h-[60dvh] space-y-3 overflow-y-auto">
+              <button type="button" onClick={() => setStep("intent")} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="h-4 w-4" /> Back
+              </button>
+              <HelpFinder askLabel="Ask us on WhatsApp" onAsk={askOnWhatsApp} onOpenPage={() => setIsOpen(false)} />
             </div>
           )}
 
@@ -283,13 +301,13 @@ export default function SmartWhatsAppWidget() {
                   setStep("intent");
                   setAttempted(false);
                 }}
-                className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground"
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
               >
-                <ArrowLeft className="w-3 h-3" /> Change intent
+                <ArrowLeft className="h-4 w-4" /> Back
               </button>
 
               <div>
-                <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                <label className="text-xs font-semibold text-muted-foreground">
                   Your name *
                 </label>
                 <input
@@ -302,7 +320,7 @@ export default function SmartWhatsAppWidget() {
               </div>
 
               <div>
-                <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                <label className="text-xs font-semibold text-muted-foreground">
                   WhatsApp number *
                 </label>
                 <input
@@ -320,7 +338,7 @@ export default function SmartWhatsAppWidget() {
 
               {(draft.intent === "summer" || draft.intent === "enrol") && (
                 <div>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                  <label className="text-xs font-semibold text-muted-foreground">
                     Learner name *
                   </label>
                   <input
@@ -336,7 +354,7 @@ export default function SmartWhatsAppWidget() {
               {draft.intent === "summer" && (
                 <>
                   <div>
-                    <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Learner age *
                     </label>
                     <input
@@ -353,7 +371,7 @@ export default function SmartWhatsAppWidget() {
                     />
                   </div>
                   <div>
-                    <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Track interest
                     </label>
                     <select
@@ -381,7 +399,7 @@ export default function SmartWhatsAppWidget() {
                 <button
                   type="button"
                   onClick={chatNow}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-widest rounded-xl transition-colors"
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Chat now on WhatsApp
@@ -390,7 +408,7 @@ export default function SmartWhatsAppWidget() {
                   <button
                     type="button"
                     onClick={continueOnSite}
-                    className="w-full flex items-center justify-center gap-2 py-3 bg-muted hover:bg-muted/80 border border-border text-foreground text-[11px] font-black uppercase tracking-widest rounded-xl transition-colors"
+                    className="w-full flex items-center justify-center gap-2 py-3 bg-muted hover:bg-muted/80 border border-border text-foreground text-sm font-bold rounded-xl transition-colors"
                   >
                     Continue on site
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -398,8 +416,8 @@ export default function SmartWhatsAppWidget() {
                 )}
               </div>
 
-              <p className="text-[9px] text-muted-foreground leading-snug text-center">
-                Chat sends a ready brief to our team. Continue opens the form with your details filled in.
+              <p className="text-xs text-muted-foreground leading-snug text-center">
+                WhatsApp opens with your details written for you. “Continue on site” opens the form with them filled in.
               </p>
             </div>
           )}
@@ -410,7 +428,7 @@ export default function SmartWhatsAppWidget() {
         type="button"
         onClick={() => {
           setIsOpen((v) => !v);
-          if (!isOpen) setStep(loadWaIntakeDraft()?.parentName ? "details" : "intent");
+          if (!isOpen) { const kept = loadWaIntakeDraft(); setStep(kept?.parentName && kept.intent !== "help" ? "details" : "intent"); }
         }}
         className="flex items-center justify-center w-12 h-12 bg-emerald-700 hover:bg-emerald-800 text-white rounded-full shadow-lg border border-emerald-700/40 transition-transform hover:scale-105"
         aria-label={isOpen ? "Close assist" : "Open Rillcod Assist"}

@@ -3252,7 +3252,7 @@ export default function ClassDetailPage() {
                     )}
                   </div>
 
-                  {/* Collapsible CBT Assessments Section with Count Badge & Full CRUD */}
+                  {/* Collapsible Tests and exams Section with Count Badge & Full CRUD */}
                   <div className="rounded-2xl border border-border bg-card/60 overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-muted/20 border-b border-border/60">
                       <button
@@ -3262,7 +3262,7 @@ export default function ClassDetailPage() {
                         className="flex items-center gap-2 text-left min-w-0 flex-1"
                       >
                         <AcademicCapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                        <h2 className="text-sm font-bold text-foreground">{assessmentCopy?.cbtLabel ?? 'CBT Assessments'}</h2>
+                        <h2 className="text-sm font-bold text-foreground">{assessmentCopy?.cbtLabel ?? 'Tests and exams'}</h2>
                         <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-300">
                           {items.cbt.length}
                         </span>
@@ -3276,8 +3276,8 @@ export default function ClassDetailPage() {
                             <AcademicCapIcon className="w-8 h-8 text-muted-foreground mb-3" />
                             <p className="text-sm text-muted-foreground">
                               {assessmentPolicy?.usesHostEvaluation
-                                ? 'No digital school paper or practice CBT has been set for this class.'
-                                : 'No CBT assessment has been set for this class.'}
+                                ? 'No test or exam has been set for this class.'
+                                : 'No test or exam has been set for this class.'}
                             </p>
                             {!isSchool && (
                               <Link
@@ -3289,7 +3289,7 @@ export default function ClassDetailPage() {
                                 })}
                                 className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-4 py-2 text-xs font-bold text-white shadow-sm"
                               >
-                                <PlusIcon className="w-3.5 h-3.5" /> Create first CBT
+                                <PlusIcon className="w-3.5 h-3.5" /> Set the first one
                               </Link>
                             )}
                           </div>
@@ -3368,7 +3368,7 @@ export default function ClassDetailPage() {
                                         type="button"
                                         disabled={deletingAssessmentId === ex.id}
                                         onClick={async () => {
-                                          if (!confirm(`Delete CBT exam "${ex.title}"? All questions and student sessions will be deleted.`)) return;
+                                          if (!confirm(`Delete "${ex.title}"? All questions and student sessions will be deleted.`)) return;
                                           setDeletingAssessmentId(ex.id);
                                           try {
                                             const res = await fetch(`/api/cbt/exams/${ex.id}`, { method: 'DELETE' });
@@ -3383,7 +3383,7 @@ export default function ClassDetailPage() {
                                             setDeletingAssessmentId(null);
                                           }
                                         }}
-                                        aria-label={`Delete CBT exam ${ex.title}`}
+                                        aria-label={`Delete ${ex.title}`}
                                         title="Delete CBT exam"
                                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/20 bg-rose-100 dark:bg-rose-500/10 text-rose-900 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/20 text-xs font-bold disabled:opacity-40 transition-colors"
                                       >

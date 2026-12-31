@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Mail, Phone, MapPin, Clock, Send, MessageSquare, Building2, User, CheckCircle2, ArrowRight, Sparkles, Globe2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { brandContact } from '@/config/brand';
+import { HelpFinder } from '@/components/help/HelpFinder';
 
 const PRESET_SUBJECTS = [
   "School Partnership",
@@ -183,6 +184,15 @@ export default function Contact() {
           </p>
         </div>
 
+        {/* Ready answers first, so a parent need not wait for us */}
+        <section aria-labelledby="quick-help" className="mx-auto mb-12 max-w-2xl rounded-3xl border border-border bg-card p-5 text-left shadow-xl sm:p-7">
+          <h2 id="quick-help" className="mb-4 text-lg font-bold text-foreground sm:text-xl">How can we help you?</h2>
+          <HelpFinder askLabel="Write to us instead" onAsk={(text) => {
+            setFormData((prev) => ({ ...prev, message: prev.message || text, subject: prev.subject || 'General Inquiry' }));
+            document.getElementById('write-to-us')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }} />
+        </section>
+
         {/* Contact Channels Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
           {contactMethods.map((method, index) => (
@@ -209,7 +219,7 @@ export default function Contact() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
           
           {/* Contact Form */}
-          <div className="lg:col-span-7 bg-card border border-border rounded-3xl p-6 sm:p-10 shadow-xl border-l-4 border-l-primary relative">
+          <div id="write-to-us" className="scroll-mt-24 lg:col-span-7 bg-card border border-border rounded-3xl p-6 sm:p-10 shadow-xl border-l-4 border-l-primary relative">
             <div className="mb-8">
               <h2 className="text-xl sm:text-2xl font-black text-foreground uppercase tracking-tight">Send Us a Message</h2>
               <p className="text-xs text-muted-foreground mt-1">Fill out the form below and our team will get back to you within 24 hours.</p>

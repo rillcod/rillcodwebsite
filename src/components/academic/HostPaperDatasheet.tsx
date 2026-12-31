@@ -13,6 +13,7 @@ import {
   SparklesIcon,
   UserGroupIcon,
 } from '@/lib/icons';
+import { ExamTabs } from '@/components/exams/ExamTabs';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import CbtMarkdown from '@/components/cbt/CbtMarkdown';
 import {
@@ -727,7 +728,7 @@ export function HostPaperDatasheet(props: {
     }));
   };
 
-  // Executive Branded Single-Paper Mark Sheet PDF
+  // Executive Branded Single-Paper Print mark sheet
   const handlePrintSheet = () => {
     const rowsHtml = roster.map((student, index) => {
       const m = studentMetrics[student.id];
@@ -735,7 +736,7 @@ export function HostPaperDatasheet(props: {
       const pctText = m?.pct !== null ? `${m.pct}%` : '—';
       const gradeCode = m?.waec?.code ?? '—';
       const remark = m?.waec?.label ?? 'Pending';
-      const source = m?.isCbt ? 'Online CBT' : m?.earned !== null ? 'Hall Paper' : 'Missing';
+      const source = m?.isCbt ? 'On screen' : m?.earned !== null ? 'On paper' : 'Not entered';
       const clsIdentity = resolveReportClassIdentity({
         studentGrade: student.grade,
         sectionClass: student.section_class || className,
@@ -791,7 +792,7 @@ export function HostPaperDatasheet(props: {
     if (!ok) setError('Allow pop-ups to open the printable PDF mark sheet.');
   };
 
-  // Executive Combined 3-Paper Master Broadsheet PDF (1st Test + 2nd Test + Exam + Total + Tie-Aware Rank)
+  // Executive Combined 3-Paper Master Print all three papers (1st Test + 2nd Test + Exam + Total + Tie-Aware Rank)
   const handlePrintCombinedBroadsheet = () => {
     const f1Max = props.kind === 'first_test' ? hallMax : paperSnapshots.first_test.max;
     const f2Max = props.kind === 'second_test' ? hallMax : paperSnapshots.second_test.max;
@@ -958,7 +959,7 @@ export function HostPaperDatasheet(props: {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="text-[11px] font-black uppercase tracking-[0.2em] text-primary">
-              Official Assessment Hub · Synced Live
+              Class mark sheet
             </p>
             <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-foreground">{paperName}</h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
@@ -985,7 +986,7 @@ export function HostPaperDatasheet(props: {
               onClick={() => handlePrintPaper('student')}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-muted-foreground hover:text-foreground"
             >
-              <PrinterIcon className="h-4 w-4" /> Exam Paper
+              <PrinterIcon className="h-4 w-4" /> Print the paper
             </button>
             <Link
               href={learnerReportHref('write', {
@@ -1005,7 +1006,7 @@ export function HostPaperDatasheet(props: {
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-black text-primary-foreground hover:opacity-90 shadow-sm"
             >
               <SparklesIcon className="h-4 w-4" />
-              {questions.length > 0 ? 'Refresh Paper' : 'Generate Paper'}
+              {questions.length > 0 ? 'Write new questions' : 'Write the questions'}
             </Link>
           </div>
         </div>
@@ -1053,10 +1054,19 @@ export function HostPaperDatasheet(props: {
         </nav>
       </header>
 
+      <ExamTabs
+        at="sheet"
+        onLeave={guardNavigation}
+        tabs={[
+          ...(exam?.id ? [{ view: 'learners' as const, label: 'Learners and marks', href: `/dashboard/cbt/${exam.id}?view=learners` }, { view: 'questions' as const, label: 'Questions', count: questions.length, href: `/dashboard/cbt/${exam.id}?view=questions` }] : []),
+          { view: 'sheet' as const, label: 'Class mark sheet' },
+        ]}
+      />
+
       {/* Teacher Monitoring & Performance KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Entered Progress</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Marks entered</p>
           <p className="mt-1 text-xl font-black text-foreground tabular-nums">
             {analytics.entered}<span className="text-sm font-bold text-muted-foreground">/{roster.length}</span>
           </p>
@@ -1090,12 +1100,12 @@ export function HostPaperDatasheet(props: {
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Needs Attention</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Need help</p>
           <p className={`mt-1 text-xl font-black tabular-nums ${analytics.atRisk > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-foreground'}`}>
-            {analytics.atRisk} <span className="text-xs font-bold text-muted-foreground">at-risk</span>
+            {analytics.atRisk} <span className="text-xs font-bold text-muted-foreground">below 50%</span>
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {analytics.missing} missing · {analytics.cbtCount} CBT online
+            {analytics.missing} not entered · {analytics.cbtCount} on screen
           </p>
         </div>
       </div>
@@ -1118,7 +1128,7 @@ export function HostPaperDatasheet(props: {
             <div>
               <h2 className="font-black flex items-center gap-2 text-foreground">
                 <UserGroupIcon className="h-5 w-5 text-primary" />
-                {paperName} Score Entry &amp; Sync
+                {paperName} marks
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Tip: Press <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd> or <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">↓</kbd> to jump smoothly to the next student.
@@ -1226,7 +1236,7 @@ export function HostPaperDatasheet(props: {
               { id: 'distinction' as SegmentFilter, label: `Distinction A1–B3 (${analytics.distinction})` },
               { id: 'credit' as SegmentFilter, label: `Credit C4–C6 (${analytics.credit})` },
               { id: 'at_risk' as SegmentFilter, label: `At-Risk <50% (${analytics.atRisk})` },
-              ...(analytics.cbtCount > 0 ? [{ id: 'cbt' as SegmentFilter, label: `Online CBT (${analytics.cbtCount})` }] : []),
+              ...(analytics.cbtCount > 0 ? [{ id: 'cbt' as SegmentFilter, label: `On screen (${analytics.cbtCount})` }] : []),
             ]).map((chip) => (
               <button
                 key={chip.id}
@@ -1389,7 +1399,7 @@ export function HostPaperDatasheet(props: {
                   </div>
                 )}
 
-                {isCbtLocked ? <p className="text-xs text-muted-foreground">Online CBT sitting recorded; review it in CBT grading.</p> : null}
+                {isCbtLocked ? <p className="text-xs text-muted-foreground">Answered on the screen. Open the exam to see the paper.</p> : null}
                 {isSavedLocked ? (
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-emerald-700 dark:text-emerald-300">🔒 Saved mark locked (finger-safe)</span>
@@ -1442,7 +1452,7 @@ export function HostPaperDatasheet(props: {
                     <td className="px-4 py-3 font-bold text-foreground">
                       {student.full_name || 'Student'}
                       {current ? <span className="ml-2 text-[10px] font-black uppercase tracking-widest text-primary">Selected</span> : null}
-                      {locked ? <p className="text-[11px] font-normal text-muted-foreground">CBT sitting already recorded</p> : null}
+                      {locked ? <p className="text-[11px] font-normal text-muted-foreground">Answered on the screen</p> : null}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
@@ -1487,7 +1497,7 @@ export function HostPaperDatasheet(props: {
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      {locked ? <span className="text-muted-foreground font-semibold">Online CBT</span>
+                      {locked ? <span className="text-muted-foreground font-semibold">On screen</span>
                         : inputError || cleared ? <span className="font-semibold text-rose-600 dark:text-rose-400">{inputError || 'Enter corrected mark'}</span>
                           : feedback ? <span className={feedback.tone === 'saved' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : feedback.tone === 'warning' ? 'font-semibold text-amber-700 dark:text-amber-300' : 'font-semibold text-rose-600 dark:text-rose-400'}>{feedback.message}</span>
                             : dirtyStudentIds.has(student.id) ? <span className="font-semibold text-primary">Unsaved</span>

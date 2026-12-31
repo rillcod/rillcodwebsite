@@ -23,6 +23,8 @@ import { dedupeCbtQuestions, resolveMcqAnswerToOption, stripOptionPrefix } from 
 import { hostAssessmentKindFromExam, parseHostAssessmentKind } from '@/lib/academic/taught-assessment';
 import { hostPaperLabel, paperTotalFromQuestions, SUGGESTED_HOST_PAPER_MAX } from '@/lib/academic/host-marks';
 import { hostPaperDatasheetHref } from '@/lib/curriculum/href';
+import { saveExam } from '@/lib/cbt/save-exam';
+import { HowTaken } from '@/components/exams/HowTaken';
 import CbtMarkdown from '@/components/cbt/CbtMarkdown';
 import QuestionAuthoringStudio, { type StudioGeneratedQuestion } from '@/components/cbt/QuestionAuthoringStudio';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
@@ -931,12 +933,8 @@ export default function NewExamPage() {
       if (form.school_id) examPayload.school_id = form.school_id;
       else if (profile?.school_id) examPayload.school_id = profile.school_id;
 
-      const res = await fetch('/api/cbt/exams', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(examPayload),
-      });
-      const createdJson = await res.json().catch(() => ({}));
+      const res = await saveExam('/api/cbt/exams', 'POST', examPayload);
+      const createdJson = res.json;
       if (!res.ok) { throw new Error(createdJson.error || 'Failed to create exam'); }
 
       if (typeof window !== 'undefined') {
@@ -1046,7 +1044,7 @@ export default function NewExamPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
-                {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : deliveryMode === 'print' ? 'New Printed Exam' : 'New Exam'}
+                {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : deliveryMode === 'print' ? 'New exam on paper' : 'New Exam'}
               </h1>
               {className && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-muted border border-border text-[10px] font-bold text-foreground truncate max-w-[200px]">
@@ -1121,47 +1119,13 @@ export default function NewExamPage() {
               )}
             </div>
 
-            {/* Unified Delivery Mode Toggle — eliminates CBT vs Written Paper conflicts */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3">
-              <div>
-                <p className="text-xs font-black text-foreground">How will students take this exam?</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {deliveryMode === 'print'
-                    ? 'Printed / Written Paper: exports clean 2-column A4 paper & teacher marking key. Online CBT live lock is skipped.'
-                    : 'Online CBT: students answer on screen with automatic MCQ grading and live timing.'}
-                </p>
-              </div>
-              <div className="inline-flex rounded-xl border border-border bg-card p-1 gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeliveryMode('cbt');
-                    setForm((f) => ({ ...f, is_active: true }));
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
-                    deliveryMode === 'cbt'
-                      ? 'bg-emerald-700 text-white shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Online CBT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeliveryMode('print');
-                    setForm((f) => ({ ...f, is_active: false }));
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
-                    deliveryMode === 'print'
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Printed / Written Paper
-                </button>
-              </div>
-            </div>
+            <HowTaken
+              paper={deliveryMode === 'print'}
+              onChange={(paper) => {
+                setDeliveryMode(paper ? 'print' : 'cbt');
+                setForm((f) => ({ ...f, is_active: !paper }));
+              }}
+            />
 
             {/* Compact 1-Row Examiner Blueprints (replaces 4 tall stacked cards) */}
             {!hostKind && (
@@ -1537,7 +1501,7 @@ export default function NewExamPage() {
                               : 'border-border bg-card text-muted-foreground'
                           }`}
                         >
-                          {lockMaterialsDuringExam ? 'Locked During CBT' : 'Unlocked'}
+                          {lockMaterialsDuringExam ? 'Closed during the exam' : 'Unlocked'}
                         </button>
                       )}
                     </div>

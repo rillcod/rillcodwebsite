@@ -9,7 +9,8 @@ import {
 import { hasCbtAttemptEvidence } from '@/lib/academic/record-retention';
 import { hasMixedOrder, mixForLearner } from '@/lib/cbt/mixed-order';
 import { logAudit } from '@/lib/audit/log';
-import { questionProblem } from '@/lib/cbt/question-check';
+import { openProblem, questionProblem } from '@/lib/cbt/question-check';
+import { askBeforeOpening } from '@/lib/cbt/second-opinion';
 import {
   loadCleanupPolicy,
   mayHardDeleteRebuildableContent,
@@ -394,6 +395,21 @@ export async function PATCH(
   if (Array.isArray(questions)) {
     const problem = questionProblem(questions);
     if (problem) return NextResponse.json({ error: problem }, { status: 422 });
+  }
+
+  // Learners must never meet an exam whose answers nobody chose. This holds for every way of opening one.
+  if (examPayload.is_active === true && (examMeta.is_active !== true || Array.isArray(questions))) {
+    let paper = questions as any[] | undefined;
+    if (!Array.isArray(paper)) {
+      const { data: saved, error: savedError } = await admin.from('cbt_questions').select('id, question_text, question_type, options, correct_answer, points, metadata').eq('exam_id', id).order('order_index');
+      if (savedError) return NextResponse.json({ error: savedError.message }, { status: 500 });
+      paper = saved ?? [];
+    }
+    const stop = openProblem(paper);
+    if (stop) return NextResponse.json({ error: `The exam cannot open yet. ${stop}` }, { status: 422 });
+    const doubt = examFields.answers_checked === true ? null : await askBeforeOpening(paper);
+    if (doubt) return NextResponse.json({ error: doubt, code: 'CHECK_ANSWERS' }, { status: 409 });
+    if (examFields.answers_checked === true) examPayload.metadata = { ...((examPayload.metadata as object) ?? currentMeta), answers_confirmed_at: new Date().toISOString() };
   }
 
   const { error: examErr } = await admin.from('cbt_exams').update(examPayload).eq('id', id);

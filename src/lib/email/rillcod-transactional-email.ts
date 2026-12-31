@@ -874,7 +874,7 @@ export function buildSubscriptionEmail(opts: {
     `,
     summaryRows,
     cta:        { href: opts.portalUrl, label: 'Manage Subscription', color: cfg.color },
-    footerNote: `For billing queries, contact finance@rillcod.com or call our support line.`,
+    footerNote: `Any question about a payment? Write to ${brandContact.email} or call ${brandContact.phoneShort}.`,
   });
 }
 

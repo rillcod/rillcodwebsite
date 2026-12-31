@@ -2,7 +2,7 @@ import type { Person } from '@/lib/accountability/types';
 import type { HollowAccount } from '@/lib/admin/platform-sanitation';
 
 /** Engine version — bump when classification rules change. */
-export const STUDENT_EXCEPTION_RULES_VERSION = '2026.07.29.2';
+export const STUDENT_EXCEPTION_RULES_VERSION = '2026.12.31.1';
 
 export type StudentExceptionKind =
   | 'displaced'
@@ -43,7 +43,8 @@ export type StudentExceptionQueues = {
   all: StudentExceptionRow[];
 };
 
-const PLACEHOLDER_EMAIL = /(test|dummy|fake|sample|example\.com|@test\.|no-?reply|placeholder)/i;
+/** Whole words only: Testimony, Testy and Samplet are people. */
+export const PLACEHOLDER_EMAIL = /(^|[._+-])(test|tester|testing|dummy|fake|sample|no-?reply|placeholder)\d*([._+-]|@)|@(test|example)\./i;
 const PLACEHOLDER_NAME = /^(student|test|user|learner|child|n\/?a|none|-+)$/i;
 
 function isWithdrawn(p: Person) {

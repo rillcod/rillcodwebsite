@@ -194,7 +194,7 @@ export function resolveMobileScreenTitle(
   if (/^\/dashboard\/parents\/edit\//.test(clean)) return 'Edit Parent';
   if (/^\/dashboard\/classes\/[^/]+/.test(clean)) return 'Class Details';
   if (/^\/dashboard\/lessons\/[^/]+/.test(clean)) return 'Lesson Player';
-  if (/^\/dashboard\/cbt\/[^/]+\/take/.test(clean)) return 'CBT Exam';
+  if (/^\/dashboard\/cbt\/[^/]+\/take/.test(clean)) return 'Tests and exams';
   if (/^\/dashboard\/cbt\/[^/]+/.test(clean)) return 'CBT Session';
   if (/^\/dashboard\/payments\/invoices\/[^/]+\/edit/.test(clean)) return 'Edit Invoice';
 

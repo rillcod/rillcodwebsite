@@ -6,6 +6,7 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
 import { resolveAssignmentTermId } from '@/lib/assignments/session';
 import { shuffleCopyItems, smartRenameExamTitle } from '@/lib/exams/copy-helpers';
+import { answersLookUnchosen, openProblem } from '@/lib/cbt/question-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +120,8 @@ export async function POST(
     }
 
     const sourceQuestions = questionsRes.data ?? [];
+    // A wrong answer key must not travel to another class. The copy waits as a draft until somebody checks it.
+    const answersDoubtful = Boolean(openProblem(sourceQuestions as any) || answersLookUnchosen(sourceQuestions as any));
     const baseMeta =
       source.metadata && typeof source.metadata === 'object' && !Array.isArray(source.metadata)
         ? { ...(source.metadata as Record<string, unknown>) }
@@ -215,7 +218,7 @@ export async function POST(
           total_questions: sourceQuestions.length || source.total_questions || 0,
           start_date: resolvedStartDate,
           end_date: resolvedEndDate,
-          is_active: canActivate,
+          is_active: canActivate && !answersDoubtful,
           metadata: nextMeta as any,
           created_by: caller.id,
           created_at: new Date().toISOString(),

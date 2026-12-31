@@ -314,7 +314,7 @@ export async function GET(request: NextRequest) {
             if (!seenTextSet.has(key)) {
               seenTextSet.add(key);
               const opts = Array.isArray(b.options) ? b.options.map(String) : [];
-              const ansIdx = Number(b.correctAnswer ?? 0);
+              const ansIdx = b.correctAnswer == null ? -1 : Number(b.correctAnswer);
               bankItems.push({
                 id: `lesson-${lesson.id}-${bIdx}`,
                 source: 'lesson_quiz',
@@ -326,7 +326,7 @@ export async function GET(request: NextRequest) {
                 question_text: qText,
                 question_type: 'multiple_choice',
                 options: opts,
-                correct_answer: opts[ansIdx] ?? opts[0] ?? '',
+                correct_answer: opts[ansIdx] ?? '',
                 points: 5,
                 section: 'objective',
                 curriculumTag: `Week ${wk}: ${lesson.title}`,

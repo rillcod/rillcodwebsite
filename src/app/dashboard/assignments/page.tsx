@@ -387,7 +387,7 @@ function AssignmentsPageInner() {
           </Link>
           <Link href="/dashboard/cbt"
             className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all">
-            <CommandLineIcon className="w-4 h-4" /> CBT Exams
+            <CommandLineIcon className="w-4 h-4" /> Tests and exams
           </Link>
           {canMark && (
             <>

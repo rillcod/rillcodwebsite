@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
-  gradeCbtWithManualScores,
+  cbtOptionPlaces,
   type CbtQuestionKeyPolicy,
   type CbtQuestionKeyPolicyMode,
 } from '@/lib/cbt/grading';
-import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
+import { normalizeCbtOptions } from '@/lib/cbt/print-utils';
+import { remarkSittings, type Remarked } from '@/lib/cbt/remark';
 import { logAudit } from '@/lib/audit/log';
-import { passScoreToResult } from '@/lib/cbt/finish-sitting';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,8 +57,6 @@ async function callerCanRegradeExam(
   }
   return false;
 }
-
-const SUBMITTED_STATUSES = new Set(['completed', 'passed', 'failed', 'pending_grading']);
 
 function sanitizeKeyPolicy(raw: unknown): CbtQuestionKeyPolicy | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -185,17 +183,23 @@ export async function POST(
     const policyChanged = nextPolicy !== null && prevPolicyJson !== nextPolicyJson;
     if (!answerChanged && !policyChanged) continue;
 
-    const updatedMeta = nextPolicy
-      ? {
-          ...(existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {}),
-          key_policy: nextPolicy,
-        }
-      : existing.metadata;
+    // An answer that is not one of the choices would mark everybody wrong.
+    const choices = normalizeCbtOptions(existing.options, existing.question_type);
+    if (answerChanged && choices.length && !cbtOptionPlaces(choices, nextAnswer).length) {
+      return NextResponse.json({ error: 'The right answer must be one of the choices.' }, { status: 400 });
+    }
+
+    // An answer set by a person is never changed by the nightly check.
+    const updatedMeta = {
+      ...(existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {}),
+      ...(nextPolicy ? { key_policy: nextPolicy } : {}),
+      answer_by: 'person',
+    };
 
     if (!previewOnly) {
       const updatePayload: Record<string, unknown> = {};
       if (answerChanged) updatePayload.correct_answer = nextAnswer;
-      if (policyChanged) updatePayload.metadata = updatedMeta;
+      updatePayload.metadata = updatedMeta;
 
       const { error: updErr } = await admin
         .from('cbt_questions')
@@ -221,106 +225,14 @@ export async function POST(
     });
   }
 
-  // 2. Fetch all submitted sessions + student names for clear impact table
-  const { data: sessions, error: sessErr } = await admin
-    .from('cbt_sessions')
-    .select('id, user_id, status, score, answers, manual_scores, grading_notes, portal_users!cbt_sessions_user_id_fkey(full_name)')
-    .eq('exam_id', examId);
-
-  if (sessErr) return NextResponse.json({ error: sessErr.message }, { status: 500 });
-
-  const changes: Array<{
-    session_id: string;
-    user_id: string;
-    student_name: string;
-    old_score: number | null;
-    new_score: number;
-    delta: number;
-    old_status: string | null;
-    new_status: string;
-  }> = [];
-
-  let sessionsChecked = 0;
-  let sumOld = 0;
-  let sumNew = 0;
-  let improvedCount = 0;
-  let loweredCount = 0;
-
-  for (const session of sessions ?? []) {
-    const currentStatus = String(session.status ?? '').toLowerCase();
-    if (!SUBMITTED_STATUSES.has(currentStatus)) continue;
-    // Never overwrite manual hall-mark paper capture sessions
-    if (isPaperCaptureAnswers(session.answers)) continue;
-
-    sessionsChecked += 1;
-    const answersObj =
-      session.answers && typeof session.answers === 'object' && !Array.isArray(session.answers)
-        ? (session.answers as Record<string, unknown>)
-        : {};
-    const manualObj =
-      session.manual_scores && typeof session.manual_scores === 'object' && !Array.isArray(session.manual_scores)
-        ? (session.manual_scores as Record<string, unknown>)
-        : {};
-
-    const regraded = gradeCbtWithManualScores(exam, questions, answersObj, manualObj);
-    const oldScore = typeof session.score === 'number' ? session.score : null;
-    const newScore = regraded.score;
-    const newStatus = regraded.status;
-    const delta = oldScore !== null ? newScore - oldScore : 0;
-
-    sumOld += oldScore ?? newScore;
-    sumNew += newScore;
-
-    if (oldScore !== newScore || currentStatus !== newStatus) {
-      if (delta > 0) improvedCount += 1;
-      else if (delta < 0) loweredCount += 1;
-
-      if (!previewOnly) {
-        const { error: updateSessErr } = await admin
-          .from('cbt_sessions')
-          .update({
-            score: newScore,
-            status: newStatus,
-            needs_grading: regraded.needsGrading,
-          })
-          .eq('id', session.id);
-
-        if (updateSessErr) {
-          return NextResponse.json(
-            { error: `Failed to update re-marked session ${session.id}: ${updateSessErr.message}` },
-            { status: 500 },
-          );
-        }
-        // Keep unpublished draft progress reports in sync with regraded CBT marks
-        await passScoreToResult(
-          admin,
-          { user_id: session.user_id, score: newScore, status: newStatus, needs_grading: regraded.needsGrading, answers: session.answers },
-          exam,
-        );
-      }
-
-      const studentName =
-        (session as any).portal_users?.full_name ||
-        (Array.isArray((session as any).portal_users) ? (session as any).portal_users[0]?.full_name : null) ||
-        'Student';
-
-      changes.push({
-        session_id: session.id,
-        user_id: session.user_id,
-        student_name: studentName,
-        old_score: oldScore,
-        new_score: newScore,
-        delta,
-        old_status: session.status,
-        new_status: newStatus,
-      });
-    }
+  // 2. Mark every paper again through the one shared marker
+  let done: Remarked;
+  try {
+    done = await remarkSittings(admin, exam, questions, { save: !previewOnly });
+  } catch (cause) {
+    return NextResponse.json({ error: cause instanceof Error ? cause.message : 'The papers were not marked again.' }, { status: 500 });
   }
-
-  changes.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || a.student_name.localeCompare(b.student_name));
-
-  const avgOldScore = sessionsChecked > 0 ? Math.round(sumOld / sessionsChecked) : null;
-  const avgNewScore = sessionsChecked > 0 ? Math.round(sumNew / sessionsChecked) : null;
+  const { changes, checked: sessionsChecked, improved: improvedCount, lowered: loweredCount, oldAverage: avgOldScore, newAverage: avgNewScore } = done;
 
   if (!previewOnly) {
     await logAudit(admin, {
@@ -334,6 +246,7 @@ export async function POST(
         reason: reason || null,
         correctionsCount: appliedCorrections.length,
         corrections: appliedCorrections,
+        marks: changes.map((c) => ({ session: c.session_id, from: c.old_score, to: c.new_score })),
         sessionsChecked,
         sessionsChanged: changes.length,
         improvedCount,
@@ -352,6 +265,7 @@ export async function POST(
       sessionsChanged: changes.length,
       improvedCount,
       loweredCount,
+      publishedNames: changes.filter((c) => c.published).map((c) => c.student_name),
       unchangedCount: Math.max(0, sessionsChecked - changes.length),
       avgOldScore,
       avgNewScore,

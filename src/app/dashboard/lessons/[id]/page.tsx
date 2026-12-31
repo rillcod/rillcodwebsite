@@ -5817,7 +5817,7 @@ export default function LessonDetailPage() {
 
                   <div className="space-y-6 pt-12 border-t border-border">
                     <h3 className="text-xs font-bold text-primary flex items-center gap-2 px-4 py-1.5 bg-primary/5 border border-primary/10 w-fit">
-                      <AcademicCapIcon className="w-4 h-4" /> CBT Exams
+                      <AcademicCapIcon className="w-4 h-4" /> Tests and exams
                     </h3>
                     {programQuizzes.length === 0 ? (
                       <p className="text-muted-foreground text-xs italic px-4">

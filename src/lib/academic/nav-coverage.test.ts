@@ -68,7 +68,7 @@ describe("navigation covers the academic lanes", () => {
     const block = NAV.slice(start, end);
     expect(block).toContain('name: "Learning Center"');
     expect(block).toContain('name: "Assignments"');
-    expect(block).toContain('name: "CBT Exams"');
+    expect(block).toContain('name: "Tests and exams"');
     expect(block).toContain('name: "Grades"');
     expect(block).toContain('name: "My Report Card"');
     expect(block).not.toContain("/dashboard/academic/build");

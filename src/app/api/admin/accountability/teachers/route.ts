@@ -196,12 +196,13 @@ export async function GET() {
   if (teacherIds.length > 0) {
     for (let i = 0; i < teacherIds.length; i += 100) {
       const tChunk = teacherIds.slice(i, i + 100);
-      const { data: attRows } = await allRows(db
+      const { data: attRows, error: attError } = await allRows(db
         .from('attendance')
         .select('recorded_by, created_at')
         .in('recorded_by', tChunk)
-        .gte('created_at', fourteenDaysAgoIso)
-        .limit(2000));
+        .gte('created_at', fourteenDaysAgoIso));
+      // A failed read would accuse every teacher of marking no register.
+      if (attError) return NextResponse.json({ error: `Load registers marked: ${attError.message}` }, { status: 500 });
       for (const row of attRows ?? []) {
         if (!row.recorded_by || !row.created_at) continue;
         let set = attendanceDatesByTeacher.get(row.recorded_by);
@@ -222,9 +223,9 @@ export async function GET() {
         fetchAllSupabaseRows((from, to) => db.from('lesson_materials').select('class_id, curriculum_week_number').in('class_id', chunk).range(from, to)),
         fetchAllSupabaseRows((from, to) => db.from('flashcard_decks').select('class_id, is_public, curriculum_week_number').in('class_id', chunk).range(from, to)),
         fetchAllSupabaseRows((from, to) => db.from('assignments').select('class_id, assignment_type, is_active, curriculum_week_number, metadata').in('class_id', chunk).range(from, to)),
-        db.from('cbt_exams').select('class_id, is_active').in('class_id', chunk).eq('is_active', true).limit(1000),
+        fetchAllSupabaseRows((from, to) => db.from('cbt_exams').select('id, class_id, is_active').in('class_id', chunk).eq('is_active', true).order('id').range(from, to)),
       ]);
-      const contentError = lessons.error || slides.error || flashcards.error || assignments.error;
+      const contentError = lessons.error || slides.error || flashcards.error || assignments.error || examsRes.error;
       if (contentError) return NextResponse.json({ error: `Load teacher content evidence: ${contentError.message}` }, { status: 500 });
       for (const row of lessons.data ?? []) bucket(row.class_id)?.lessons.push(row as never);
       for (const row of slides.data ?? []) {
@@ -358,10 +359,8 @@ export async function GET() {
 
   const isTrueStudent = (id: string) => {
     const s = studentMap.get(id);
-    if (!s) return false;
-    if (!s.is_active) return false;
-    if (String(s.enrollment_type || '').toLowerCase() === 'withdrawn') return false;
-    return true;
+    // Standing was already read from the register above. A second rule here would disagree with it.
+    return Boolean(s);
   };
 
   const pickBestReport = (rows: ReportRow[]) => {

@@ -27,7 +27,7 @@ export function AdminTermReadinessBoard({
 
   return (
     <section
-      aria-label="Partner School Term Readiness"
+      aria-label="How far each school has got"
       className="rounded-2xl border border-primary/25 bg-card shadow-sm overflow-hidden"
     >
       <button
@@ -40,13 +40,13 @@ export function AdminTermReadinessBoard({
             <BuildingOfficeIcon className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-wider text-foreground">
-              School Term Readiness · {summary.totals.schoolsComplete}/{summary.totals.schoolCount} Schools Complete
+            <p className="text-sm font-bold text-foreground">
+              {summary.totals.schoolsComplete} of {summary.totals.schoolCount} schools finished
             </p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {summary.totals.published} of {summary.totals.totalStudents} published ({summary.totals.completionPct}%)
               {summary.totals.drafts > 0 ? ` · ${summary.totals.drafts} drafts waiting` : ''}
-              {summary.totals.pending > 0 ? ` · ${summary.totals.pending} pending` : ''}
+              {summary.totals.pending > 0 ? ` · ${summary.totals.pending} with no report` : ''}
             </p>
           </div>
         </div>
@@ -58,7 +58,7 @@ export function AdminTermReadinessBoard({
             />
           </div>
           <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-black text-primary">
-            {expanded ? 'Hide schools' : 'Inspect schools'}
+            {expanded ? 'Hide schools' : 'Show schools'}
             <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </span>
         </div>
@@ -97,7 +97,7 @@ export function AdminTermReadinessBoard({
                       </span>
                     </div>
                     {row.teachers.length > 0 && (
-                      <p className="truncate text-[11px] text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         Teacher: {row.teachers.join(', ')}
                       </p>
                     )}
@@ -113,7 +113,7 @@ export function AdminTermReadinessBoard({
                         <span className="text-amber-700 dark:text-amber-300">{row.drafts} draft{row.drafts === 1 ? '' : 's'}</span>
                       )}
                       {row.pending > 0 && (
-                        <span className="text-muted-foreground">{row.pending} pending</span>
+                        <span className="text-muted-foreground">{row.pending} with no report</span>
                       )}
                     </div>
                   </div>
@@ -128,7 +128,7 @@ export function AdminTermReadinessBoard({
                           : 'border border-border bg-card text-foreground hover:bg-muted'
                       }`}
                     >
-                      {isSelected ? '✓ Filtered' : 'View School'}
+                      {isSelected ? 'Show all schools' : 'Show this school'}
                     </button>
                     <Link
                       href={learnerReportHref('write', {

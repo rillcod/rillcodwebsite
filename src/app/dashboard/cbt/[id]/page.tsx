@@ -1,7 +1,7 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -22,13 +22,18 @@ import {
 } from '@/lib/cbt/print-utils';
 import CbtMarkdown from '@/components/cbt/CbtMarkdown';
 import {
-  cbtAnswerMatchesOption,
+  cbtKeyPlaces,
+  cbtOptionPlaces,
   getCbtQuestionKeyPolicy,
   isCbtAnswerCorrect,
   isManualCbtQuestion,
   type CbtQuestionKeyPolicy,
   type CbtQuestionKeyPolicyMode,
 } from '@/lib/cbt/grading';
+import { ExamTabs, type ExamView } from '@/components/exams/ExamTabs';
+import { isFinalCbtScore } from '@/lib/cbt/final-score';
+import { saveExam } from '@/lib/cbt/save-exam';
+import { writtenOnPaper } from '@/lib/exams/exam-intelligence';
 import { analyzeCbtExamQuestions } from '@/lib/cbt/key-audit';
 import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
 import {
@@ -61,8 +66,9 @@ export default function ExamDetailPage() {
   const [pollWarning, setPollWarning] = useState<string | null>(null);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
-  const [resultsOpen, setResultsOpen] = useState(true);
-  const [questionsOpen, setQuestionsOpen] = useState(true);
+  const [view, setView] = useState<ExamView>(searchParams?.get('fix') === '1' || searchParams?.get('view') === 'questions' ? 'questions' : 'learners');
+  const [typingMarks, setTypingMarks] = useState<boolean | null>(null);
+  const [examNotice, setExamNotice] = useState<string | null>(null);
   const [togglingActive, setTogglingActive] = useState(false);
   const [deletingExam, setDeletingExam] = useState(false);
   const [copiedExamLink, setCopiedExamLink] = useState(false);
@@ -87,7 +93,7 @@ export default function ExamDetailPage() {
   const [resettingSessionId, setResettingSessionId] = useState<string | null>(null);
   const [forcingSessionId, setForcingSessionId] = useState<string | null>(null);
   const [monitorNotice, setMonitorNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [regradeMode, setRegradeMode] = useState(false);
+  const [regradeMode, setRegradeMode] = useState(searchParams?.get('fix') === '1');
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const [policyEdits, setPolicyEdits] = useState<Record<string, CbtQuestionKeyPolicy>>({});
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
@@ -112,7 +118,9 @@ export default function ExamDetailPage() {
       delta: number;
       old_status: string | null;
       new_status: string;
+      published?: boolean;
     }>;
+    publishedNames?: string[];
   } | null>(null);
   const [regradeNotice, setRegradeNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const userMapRef = useRef<Record<string, any>>({});
@@ -128,19 +136,7 @@ export default function ExamDetailPage() {
   const isStaff = role === 'admin' || role === 'teacher' || role === 'school';
   const canManageExam = role === 'admin' || role === 'teacher';
 
-  useEffect(() => {
-    if (!exam) return;
-    const kind = hostAssessmentKindFromExam(exam);
-    const meta = exam.metadata && typeof exam.metadata === 'object' ? exam.metadata : {};
-    const paperClass = exam.class_id || meta.target_class_id || classId;
-    if (kind && paperClass) {
-      router.replace(hostPaperDatasheetHref({
-        kind,
-        classId: String(paperClass),
-        courseId: exam.course_id,
-      }));
-    }
-  }, [exam, classId, router]);
+  const examAudit = useMemo(() => analyzeCbtExamQuestions(questions, sessions), [questions, sessions]);
 
   useEffect(() => {
     if (authLoading || !profile) return;
@@ -196,7 +192,7 @@ export default function ExamDetailPage() {
           const draft: Record<string, string> = {};
           for (const student of classRoster) {
             const existing = enriched.find((s: any) => s.user_id === student.id);
-            const paper = parsePaperMarkAnswers(existing?.answers) || markFromPercent(existing?.score, paperMax ?? 100);
+            const paper = parsePaperMarkAnswers(existing?.answers) || (isPaperCaptureAnswers(existing?.answers) ? markFromPercent(existing?.score, paperMax ?? 100) : null);
             if (paper) draft[student.id] = String(paper.earned);
           }
           setHallDraft(draft);
@@ -448,7 +444,7 @@ export default function ExamDetailPage() {
     } catch (err: any) {
       setRegradeNotice({
         type: 'error',
-        text: err?.message || 'Failed to preview score impact.',
+        text: err?.message || 'The new marks could not be worked out. Try again.',
       });
     } finally {
       setPreviewingRegrade(false);
@@ -492,14 +488,16 @@ export default function ExamDetailPage() {
       setRegradeNotice({
         type: 'success',
         text:
-          qCount > 0
-            ? `Saved ${qCount} question fix${qCount === 1 ? '' : 'es'} and auto-remarked ${checked} submitted student${checked === 1 ? '' : 's'} (${changed} score${changed === 1 ? '' : 's'} updated) — no student had to retake the exam.`
-            : `Re-marked ${checked} submitted student${checked === 1 ? '' : 's'} against current keys (${changed} score${changed === 1 ? '' : 's'} updated).`,
+          [
+            qCount > 0 ? `${qCount} answer${qCount === 1 ? '' : 's'} corrected.` : '',
+            `${checked} paper${checked === 1 ? '' : 's'} marked again, ${changed} mark${changed === 1 ? '' : 's'} changed.`,
+            payload?.publishedNames?.length ? `Already published, so the result was not changed for: ${payload.publishedNames.join(', ')}. Open their results to change it.` : '',
+          ].filter(Boolean).join(' '),
       });
     } catch (err: any) {
       setRegradeNotice({
         type: 'error',
-        text: err?.message || 'Failed to save corrected keys and re-mark sessions.',
+        text: err?.message || 'The answers were not saved. Try again.',
       });
     } finally {
       setRegrading(false);
@@ -554,31 +552,54 @@ export default function ExamDetailPage() {
   const mySession = !isStaff ? sessions[0] : null;
   const hostMeta = exam.metadata && typeof exam.metadata === 'object' ? exam.metadata : {};
   const hostKind = hostAssessmentKindFromExam(exam);
-  const paperName = hostKind ? hostPaperLabel(hostKind) : 'paper';
+  const paperName = hostKind ? hostPaperLabel(hostKind) : 'test';
   const hostClassId = exam.class_id || hostMeta.target_class_id || classId;
-  if (hostKind && hostClassId) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
   const derivedHallMax = hostMaxFromExam({ metadata: hostMeta, cbt_questions: questions }) || totalPoints || 100;
   const hallMax = Math.max(1, parseInt(paperOutOf, 10) || derivedHallMax);
-  const showHallMarks = isStaff && (
-    hostMeta.generated_from === 'taught_weeks'
-    || !!hostMeta.host_assessment
-    || hostMeta.sit === 'print'
-    || exam.is_active === false
+  const onPaper = writtenOnPaper(exam);
+  const typing = canManageExam && roster.length > 0 && (typingMarks ?? (onPaper || sessions.some((one: any) => isPaperCaptureAnswers(one.answers))));
+  const sessionOf = (studentId: string) => sessions.find((one: any) => one.user_id === studentId);
+  const savedPaperMark = (studentId: string) => {
+    const mark = parsePaperMarkAnswers(sessionOf(studentId)?.answers);
+    return mark ? String(mark.earned) : '';
+  };
+  /** Only marks somebody changed, and never over what a learner answered on the screen. */
+  const typedMarks = roster.filter((student) => {
+    const existing = sessionOf(student.id), typed = String(hallDraft[student.id] ?? '').trim();
+    return typed !== '' && typed !== savedPaperMark(student.id) && (!existing || isPaperCaptureAnswers(existing.answers));
+  });
+  const newTotal = typing && sessions.some((one: any) => isPaperCaptureAnswers(one.answers)) && hallMax !== derivedHallMax;
+  const askedToCorrect = () => { setView('questions'); setRegradeMode(true); setShowFlaggedOnly(examAudit.flaggedCount > 0); setRegradeNotice(null); };
+  const takenCount = sessions.filter((one: any) => one.status !== 'in_progress').length;
+  const markBox = (student: { id: string; full_name?: string | null }) => (
+    <label className="flex shrink-0 items-center gap-2">
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={hallMax}
+        disabled={savingHall}
+        aria-label={`Mark for ${student.full_name || 'this learner'}, out of ${hallMax}`}
+        value={hallDraft[student.id] ?? ''}
+        onChange={(e) => setHallDraft((current) => ({ ...current, [student.id]: e.target.value }))}
+        className="h-11 w-20 rounded-xl border border-border bg-background px-2.5 text-right text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none disabled:opacity-60"
+      />
+      <span className="w-10 text-sm text-muted-foreground">/{hallMax}</span>
+    </label>
   );
 
   const handleSaveHallMarks = async () => {
-    const scores = roster
-      .map((student) => ({ user_id: student.id, earned: hallDraft[student.id] }))
-      .filter((row) => String(row.earned ?? '').trim() !== '')
-      .map((row) => ({ user_id: row.user_id, earned: Number(row.earned), max: hallMax }));
+    // A new total changes what every mark is out of, so all the paper marks are saved again with it.
+    const rows = newTotal
+      ? roster.filter((student) => { const existing = sessionOf(student.id); return String(hallDraft[student.id] ?? '').trim() !== '' && (!existing || isPaperCaptureAnswers(existing.answers)); })
+      : typedMarks;
+    const scores = rows.map((student) => ({ user_id: student.id, earned: Number(hallDraft[student.id]), max: hallMax, expected_version: sessionOf(student.id)?.grading_version ?? null }));
     if (scores.length === 0) {
-      setHallError('Enter at least one hall mark.');
+      setHallError('Type a mark first.');
+      return;
+    }
+    if (scores.some((row) => !Number.isInteger(row.earned) || row.earned < 0 || row.earned > hallMax)) {
+      setHallError(`Each mark must be a whole number from 0 to ${hallMax}.`);
       return;
     }
     setSavingHall(true);
@@ -590,10 +611,12 @@ export default function ExamDetailPage() {
         body: JSON.stringify({ action: 'record_paper', exam_id: exam.id, scores }),
       });
       const payload = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(payload.error || 'Could not save hall marks');
-      const skipped = Array.isArray(payload.data?.skipped) ? payload.data.skipped : [];
-      if (skipped.length > 0) {
-        setHallError(`${payload.data.saved?.length ?? 0} saved. ${skipped.length} already have a CBT sitting and were left unchanged.`);
+      if (!res.ok) throw new Error(payload.error || 'The marks were not saved. Try again.');
+      const left = [...(payload.data?.skipped ?? []), ...(payload.data?.failed ?? [])] as Array<{ user_id: string; reason?: string }>;
+      if (left.length > 0) {
+        setHallError(`${payload.data?.saved?.length ?? 0} saved. Not saved: ${left.map((row) => `${roster.find((one) => one.id === row.user_id)?.full_name || 'a learner'} (${row.reason || 'try again'})`).join(', ')}.`);
+      } else {
+        setMonitorNotice({ type: 'success', text: `${payload.data?.saved?.length ?? scores.length} marks saved.` });
       }
       const nextHostMax = Number(payload.data?.host_max);
       if (Number.isFinite(nextHostMax) && nextHostMax > 0) {
@@ -613,7 +636,7 @@ export default function ExamDetailPage() {
         portal_users: roster.find((student) => student.id === s.user_id) ?? s.portal_users ?? null,
       })));
     } catch (err: any) {
-      setHallError(err.message || 'Could not save hall marks');
+      setHallError(err.message || 'The marks were not saved. Try again.');
     } finally {
       setSavingHall(false);
     }
@@ -668,11 +691,11 @@ export default function ExamDetailPage() {
       <div className="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href={hostClassId ? `/dashboard/classes/${hostClassId}?operation=assessment` : `/dashboard/cbt`} className="inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeftIcon className="w-4 h-4" /> {hostClassId ? 'Back to Class Assessment' : 'Back to CBT'}
+            <ArrowLeftIcon className="w-4 h-4" /> {hostClassId ? 'Back to the class' : 'Back to tests and exams'}
           </Link>
           {hostClassId && (
             <Link href="/dashboard/cbt" className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
-              All Assessments →
+              All tests and exams
             </Link>
           )}
         </div>
@@ -682,7 +705,7 @@ export default function ExamDetailPage() {
           <div className="relative z-10 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 bg-brand-red-accent text-white text-[10px] font-black uppercase tracking-wider rounded-full">
-                CBT Exam
+                {onPaper ? 'On paper' : 'On a screen'}
               </span>
               {exam.programs?.name && (
                 <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider min-w-0 truncate">
@@ -691,7 +714,7 @@ export default function ExamDetailPage() {
                 </span>
               )}
               <span className={`ml-auto sm:ml-0 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold border ${exam.is_active ? 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30' : 'bg-slate-200 text-slate-900 border-slate-300 dark:bg-muted dark:text-muted-foreground dark:border-border'}`}>
-                {exam.is_active ? 'Active' : 'Inactive'}
+                {onPaper ? 'Marks typed in' : exam.is_active ? 'Open' : 'Not open'}
               </span>
             </div>
 
@@ -717,7 +740,7 @@ export default function ExamDetailPage() {
                 className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
               >
                 <PrinterIcon className="w-4 h-4 shrink-0" />
-                <span>Print the Exam (PDF)</span>
+                <span>Print</span>
               </button>
 
               {canManageExam && (
@@ -726,30 +749,37 @@ export default function ExamDetailPage() {
                   className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
                 >
                   <PencilIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Edit Exam</span>
+                  <span>Edit</span>
                 </Link>
               )}
 
-              {canManageExam && (
+              {canManageExam && takenCount > 0 && !onPaper && (
+                <button type="button" onClick={askedToCorrect} className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-amber-500/50 bg-amber-100 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-100 text-xs font-black">
+                  <CheckCircleIcon className="w-4 h-4 shrink-0" /> Correct the answers
+                </button>
+              )}
+
+              {canManageExam && !onPaper && (
                 <button
                   type="button"
                   disabled={togglingActive}
                   onClick={async () => {
                     setTogglingActive(true);
+                    setExamNotice(null);
                     try {
-                      const res = await fetch(`/api/cbt/exams/${exam.id}`, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ is_active: !exam.is_active }),
-                      });
+                      const res = await saveExam(`/api/cbt/exams/${exam.id}`, 'PATCH', { is_active: !exam.is_active });
                       if (res.ok) setExam((prev: any) => prev ? { ...prev, is_active: !prev.is_active } : prev);
+                      else setExamNotice(res.json?.error || 'It was not changed. Try again.');
+                    } catch {
+                      setExamNotice('It was not changed. Check your network and try again.');
                     } finally {
                       setTogglingActive(false);
                     }
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors disabled:opacity-60 ${exam.is_active ? 'border-border bg-background text-foreground hover:bg-muted' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
                 >
-                  {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Pause Exam</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Publish Exam</span></>}
+                  {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5 shrink-0" /> : <LockOpenIcon className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{togglingActive ? 'Checking the answers…' : exam.is_active ? 'Close the exam' : 'Open to learners'}</span>
                 </button>
               )}
 
@@ -770,7 +800,7 @@ export default function ExamDetailPage() {
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
                   >
                     <ClipboardIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                    <span>{copiedExamLink ? 'Copied Link!' : 'Copy Student Link'}</span>
+                    <span>{copiedExamLink ? 'Copied' : 'Copy the learners’ link'}</span>
                   </button>
                   {canManageExam && (
                     <>
@@ -780,13 +810,13 @@ export default function ExamDetailPage() {
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
                       >
                         <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                        <span>Copy to Class</span>
+                        <span>Copy to another class</span>
                       </button>
                       <button
                         type="button"
                         disabled={deletingExam}
                         onClick={async () => {
-                          if (!confirm(`Delete CBT exam "${exam.title}"? All questions and student sessions will be permanently deleted.`)) return;
+                          if (!confirm(`Delete "${exam.title}"? Its questions and every learner’s paper will be gone for good.`)) return;
                           setDeletingExam(true);
                           try {
                             const res = await fetch(`/api/cbt/exams/${exam.id}`, { method: 'DELETE' });
@@ -800,11 +830,11 @@ export default function ExamDetailPage() {
                             setDeletingExam(false);
                           }
                         }}
-                        aria-label="Delete CBT exam"
+                        aria-label="Delete this exam"
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
                       >
                         <TrashIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>Delete Exam</span>
+                        <span>Delete</span>
                       </button>
                     </>
                   )}
@@ -812,6 +842,7 @@ export default function ExamDetailPage() {
               </details>
             </div>
           )}
+          {examNotice && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-sm font-semibold text-rose-800 dark:text-rose-200">{examNotice}</p>}
 
           {/* Responsive Print Options Modal — never clipped on mobile or desktop */}
           {isStaff && printMenuOpen && (
@@ -819,7 +850,7 @@ export default function ExamDetailPage() {
               <div
                 role="dialog"
                 aria-modal="true"
-                aria-label="Print CBT Exam Options"
+                aria-label="Print the exam"
                 className="w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
                 onClick={e => e.stopPropagation()}
               >
@@ -951,36 +982,8 @@ export default function ExamDetailPage() {
           <div className="flex flex-wrap gap-4 mt-4 text-sm text-muted-foreground">
             {exam.duration_minutes && <span className="flex items-center gap-1.5"><ClockIcon className="w-4 h-4" />{exam.duration_minutes} minutes</span>}
             <span className="flex items-center gap-1.5"><CheckCircleIcon className="w-4 h-4" />{exam.passing_score ?? 70}% to pass</span>
-            <span className="flex items-center gap-1.5"><UserGroupIcon className="w-4 h-4" />{questions.length} questions · {totalPoints} pts total</span>
+            <span className="flex items-center gap-1.5"><UserGroupIcon className="w-4 h-4" />{questions.length} questions, {totalPoints} marks</span>
           </div>
-          {isStaff && (
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(() => {
-                const submittedCount = sessions.filter((s: any) => ['completed', 'passed', 'failed', 'pending_grading'].includes(s.status)).length;
-                const inProgressCount = sessions.filter((s: any) => s.status === 'in_progress').length;
-                const pendingGradeCount = sessions.filter((s: any) => s.status === 'pending_grading' || s.needs_grading).length;
-                const notStartedCount = Math.max(0, roster.length - sessions.length);
-                const windowClosed = Boolean(exam.end_date && new Date(exam.end_date).getTime() < nowTick);
-                return [
-                  { label: 'Submitted', value: submittedCount, cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200' },
-                  { label: 'In Progress', value: inProgressCount, cls: 'border-primary/30 bg-primary/10 text-primary' },
-                  { label: 'Needs Grading', value: pendingGradeCount, cls: pendingGradeCount > 0 ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200' : 'border-border bg-muted/40 text-muted-foreground' },
-                  {
-                    label: roster.length > 0 ? (windowClosed ? 'Absent' : 'Not Started') : 'Questions',
-                    value: roster.length > 0 ? notStartedCount : questions.length,
-                    cls: roster.length > 0 && windowClosed && notStartedCount > 0
-                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-200'
-                      : 'border-border bg-muted/40 text-foreground',
-                  },
-                ].map((stat) => (
-                  <div key={stat.label} className={`rounded-2xl border px-3 py-2.5 ${stat.cls}`}>
-                    <p className="text-lg font-black leading-none">{stat.value}</p>
-                    <p className="mt-1 text-[10px] font-bold uppercase tracking-wider opacity-85">{stat.label}</p>
-                  </div>
-                ));
-              })()}
-            </div>
-          )}
           {!isStaff && (!mySession || mySession.status === 'in_progress') && (() => {
             const now = Date.now();
             const startsAt = exam.start_date ? new Date(exam.start_date).getTime() : null;
@@ -1046,28 +1049,28 @@ export default function ExamDetailPage() {
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-rose-600 dark:text-rose-400'
                 }`}>
-                  {mySession.status === 'passed' ? 'Passed' : mySession.status === 'pending_grading' ? 'Pending grading' : 'Failed'} — Score: {mySession.score}%
+                  {isFinalCbtScore(mySession) ? `${mySession.status === 'passed' ? 'Passed' : 'Not passed'}: ${parsePaperMarkAnswers(mySession.answers) ? formatHostMark(parsePaperMarkAnswers(mySession.answers)) : `${mySession.score}%`}` : 'Your teacher is still marking this. Your score will show here when it is ready.'}
                 </span>
               </div>
               {mySession.end_time && (
-                <p className="text-xs text-muted-foreground mt-1">Completed {new Date(mySession.end_time).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground mt-1">{isPaperCaptureAnswers(mySession.answers) ? 'Written on paper. Mark entered' : 'Finished'} {new Date(mySession.end_time).toLocaleString()}</p>
               )}
             </div>
           )}
-          {!isStaff && mySession && mySession.status !== 'in_progress' && mySession.answers && questions.length > 0 && (
+          {!isStaff && mySession && mySession.status !== 'in_progress' && mySession.answers && !isPaperCaptureAnswers(mySession.answers) && questions.length > 0 && (
             <div className="mt-3">
               <button
                 onClick={() => setShowReview(v => !v)}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-border text-xs font-bold text-foreground rounded-xl transition-colors"
               >
-                {showReview ? 'Hide Review' : 'Review Answers'}
+                {showReview ? 'Hide my answers' : 'See my answers'}
               </button>
             </div>
           )}
         </div>
 
         {/* Student: answer review */}
-        {!isStaff && mySession && mySession.answers && questions.length > 0 && showReview && (() => {
+        {!isStaff && mySession && mySession.answers && !isPaperCaptureAnswers(mySession.answers) && questions.length > 0 && showReview && (() => {
           const answers: Record<string, string> = mySession.answers ?? {};
           type ReviewQ = {
             q: any;
@@ -1114,7 +1117,7 @@ export default function ExamDetailPage() {
                   </span>
                 )}
                 <span className={`text-xs font-bold px-2.5 py-1 rounded-xl border ${scorePct >= passing ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'}`}>
-                  Score: {scorePct}%
+                  {isFinalCbtScore(mySession) ? `Score: ${scorePct}%` : 'Still being marked'}
                 </span>
               </div>
 
@@ -1182,13 +1185,8 @@ export default function ExamDetailPage() {
                       {isMCQ && (
                         <div className="space-y-1.5 pl-8">
                           {(q.options as string[]).map((opt: string, oi: number) => {
-                            const isAnswer =
-                              !isExcluded &&
-                              (isAwardAll ||
-                                cbtAnswerMatchesOption(opt, oi, q.correct_answer) ||
-                                (policy.mode === 'multi' &&
-                                  (policy.accepted_answers ?? []).some((alt) => cbtAnswerMatchesOption(opt, oi, alt))));
-                            const isSelected = cbtAnswerMatchesOption(opt, oi, studentAnswer);
+                            const isAnswer = !isExcluded && (isAwardAll || cbtKeyPlaces(q, q.options as string[]).includes(oi));
+                            const isSelected = cbtOptionPlaces(q.options as string[], studentAnswer).includes(oi);
                             const isWrong = isSelected && !isAnswer && !isExcluded && !isAwardAll;
 
                             let optCls = 'border-border text-muted-foreground';
@@ -1284,76 +1282,36 @@ export default function ExamDetailPage() {
           );
         })()}
 
-        {/* Staff: hall marks stay on this same exam — print or CBT */}
-        {showHallMarks && roster.length > 0 && (
-          <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-            <div className="p-5 border-b border-border space-y-3">
-              <h2 className="font-bold flex items-center gap-2">
-                <UserGroupIcon className="w-5 h-5 text-primary" /> Record {paperName} hall marks
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Enter {paperName} marks out of this paper’s total. Write and the parent report read the same marks — one record.
-              </p>
-              <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                This {paperName} is out of
-                <input
-                  type="number"
-                  min={1}
-                  value={paperOutOf || String(hallMax)}
-                  onChange={(e) => setPaperOutOf(e.target.value)}
-                  disabled={!canManageExam || savingHall}
-                  className="w-20 px-2 py-1.5 bg-muted border border-border text-sm text-right rounded-xl disabled:opacity-60 text-foreground"
-                />
-              </label>
-            </div>
-            <div className="divide-y divide-white/5">
-              {roster.map((student) => {
-                const existing = sessions.find((s: any) => s.user_id === student.id);
-                const locked = existing && !isPaperCaptureAnswers(existing.answers);
-                return (
-                  <div key={student.id} className="px-5 py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-foreground text-sm truncate">{student.full_name ?? 'Student'}</p>
-                      {locked && <p className="text-[10px] text-muted-foreground">CBT sitting already recorded</p>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={hallMax}
-                        disabled={locked || !canManageExam || savingHall}
-                        value={hallDraft[student.id] ?? ''}
-                        onChange={(e) => setHallDraft((current) => ({ ...current, [student.id]: e.target.value }))}
-                        placeholder="0"
-                        className="w-16 px-2 py-1.5 bg-muted border border-border text-sm text-right rounded-xl disabled:opacity-60"
-                      />
-                      <span className="text-xs text-muted-foreground">/{hallMax}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {canManageExam && (
-              <div className="p-5 border-t border-border flex items-center justify-between gap-3">
-                {hallError ? <p className="text-xs text-rose-500">{hallError}</p> : <span />}
-                <button
-                  type="button"
-                  onClick={() => void handleSaveHallMarks()}
-                  disabled={savingHall}
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-primary text-primary-foreground disabled:opacity-60"
-                >
-                  {savingHall ? 'Saving…' : 'Save hall marks'}
-                </button>
-              </div>
-            )}
+        {isStaff && (
+          <ExamTabs
+            at={view}
+            onPick={setView}
+            tabs={[
+              { view: 'learners', label: 'Learners and marks', count: Math.max(roster.length, sessions.length) },
+              { view: 'questions', label: 'Questions', count: questions.length, warn: canManageExam && !onPaper ? examAudit.flaggedCount : 0 },
+              ...(hostKind && hostClassId ? [{ view: 'sheet' as const, label: 'Class mark sheet', href: hostPaperDatasheetHref({ kind: hostKind, classId: String(hostClassId), courseId: exam.course_id }) }] : []),
+            ]}
+          />
+        )}
+
+        {canManageExam && !onPaper && takenCount > 0 && examAudit.flaggedCount > 0 && !regradeMode && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-amber-950 dark:text-amber-100">
+              <span className="block font-bold">{examAudit.flaggedCount} question{examAudit.flaggedCount === 1 ? '' : 's'} may have a wrong answer saved.</span>
+              Correct them here and every paper is marked again. Nobody sits the exam twice, and you do not need to open it.
+            </p>
+            <button type="button" onClick={askedToCorrect} className="min-h-11 shrink-0 rounded-xl bg-amber-800 px-4 text-sm font-bold text-white hover:bg-amber-900">Correct the answers</button>
           </div>
         )}
 
         {/* Staff: Real-Time Exam Monitor & Individual Exam Reset */}
-        {isStaff && (sessions.length > 0 || roster.length > 0) && (() => {
+        {isStaff && view === 'learners' && sessions.length === 0 && roster.length === 0 && (
+          <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">No learners yet. {exam.class_id ? 'This class has nobody in it.' : 'Choose a class for this exam under Edit.'}</p>
+        )}
+        {isStaff && view === 'learners' && (sessions.length > 0 || roster.length > 0) && (() => {
           const totalQ = questions.length;
           const countAnswered = (ans: any) => {
-            if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return 0;
+            if (!ans || typeof ans !== 'object' || Array.isArray(ans) || isPaperCaptureAnswers(ans)) return 0;
             return Object.values(ans).filter((v) => String(v ?? '').trim().length > 0).length;
           };
           const remainingSecondsFor = (startTime: string | null) => {
@@ -1376,14 +1334,15 @@ export default function ExamDetailPage() {
 
           const totalExpected = Math.max(sessions.length, roster.length);
           const completionPct = totalExpected > 0 ? Math.round((submittedSessions.length / totalExpected) * 100) : 0;
-          const gradedScores = submittedSessions
+          const markedSessions = submittedSessions.filter((s: any) => isFinalCbtScore(s));
+          const gradedScores = markedSessions
             .map((s: any) => Number(s.score))
             .filter((n: number) => Number.isFinite(n));
           const avgScore = gradedScores.length > 0
             ? Math.round(gradedScores.reduce((a: number, b: number) => a + b, 0) / gradedScores.length)
             : null;
-          const passRate = submittedSessions.length > 0
-            ? Math.round((submittedSessions.filter((s: any) => s.status === 'passed').length / submittedSessions.length) * 100)
+          const passRate = markedSessions.length > 0
+            ? Math.round((markedSessions.filter((s: any) => s.status === 'passed').length / markedSessions.length) * 100)
             : null;
 
           const getViolationCount = (s: any): number => {
@@ -1492,40 +1451,35 @@ export default function ExamDetailPage() {
             <div className="bg-card shadow-sm border border-border rounded-2xl overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-border space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setResultsOpen(v => !v)}
-                    aria-expanded={resultsOpen}
-                    className="flex items-center gap-2 text-left"
-                  >
-                    <ChartBarIcon className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-                    <h2 className="font-black text-foreground">Live Exam Monitor &amp; Results</h2>
-                    {liveSessions.length > 0 && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                        {liveSessions.length} Live
-                      </span>
-                    )}
-                    <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${resultsOpen ? 'rotate-180' : ''}`} />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <UserGroupIcon className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                    <h2 className="font-black text-foreground">Learners and marks</h2>
+                    {liveSessions.length > 0 && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">{liveSessions.length} writing now</span>}
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {lastSyncedAt && (
+                    {canManageExam && roster.length > 0 && !onPaper && (
+                      <button type="button" aria-pressed={typing} onClick={() => setTypingMarks(!typing)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted">
+                        {typing ? 'Hide the mark boxes' : 'Type marks from paper'}
+                      </button>
+                    )}
+                    {!onPaper && lastSyncedAt && (
                       <span className="text-[11px] font-semibold text-muted-foreground">
-                        Synced {lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        Seen at {lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                       </span>
                     )}
                     <button
                       type="button"
+                      hidden={onPaper}
                       onClick={() => setLiveMonitor((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-black transition-colors ${
+                      className={`${onPaper ? 'hidden' : ''} inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-black transition-colors ${
                         liveMonitor
                           ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                           : 'border-border bg-muted/40 text-muted-foreground'
                       }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${liveMonitor ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/50'}`} />
-                      {liveMonitor ? 'Auto-Live (5s)' : 'Paused'}
+                      {liveMonitor ? 'Updating by itself' : 'Not updating'}
                     </button>
                     <button
                       type="button"
@@ -1568,7 +1522,7 @@ export default function ExamDetailPage() {
                   </div>
                 )}
 
-                {resultsOpen && (
+                {(
                   <div className="space-y-3">
                     {canManageExam && pendingGradingCount > 0 && (() => {
                       const firstPending = submittedSessions.find((s: any) => s.status === 'pending_grading' || s.needs_grading);
@@ -1577,10 +1531,10 @@ export default function ExamDetailPage() {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5">
                           <div className="min-w-0">
                             <p className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-200">
-                              Theory / Written Grading Queue · {pendingGradingCount} Pending
+                              {pendingGradingCount} paper{pendingGradingCount === 1 ? '' : 's'} with written answers to mark
                             </p>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              Grade written responses one after another — finalized scores sync straight into Result Builder.
+                              Mark them one after the other. The marks go to the results by themselves.
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1589,13 +1543,13 @@ export default function ExamDetailPage() {
                               className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
                             >
                               <PencilIcon className="h-3.5 w-3.5" />
-                              Start Theory Grading ({pendingGradingCount}) →
+                              Mark them
                             </Link>
                             <Link
                               href={exam?.class_id ? `/dashboard/reports/builder?class_id=${encodeURIComponent(exam.class_id)}` : '/dashboard/reports/builder'}
                               className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors"
                             >
-                              Result Builder
+                              Results
                             </Link>
                           </div>
                         </div>
@@ -1604,45 +1558,47 @@ export default function ExamDetailPage() {
                     {/* 4-Card Live Proctor Command Strip */}
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2.5">
-                        <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Live Now</p>
-                        <p className="mt-0.5 text-xl font-black text-foreground tabular-nums">{liveSessions.length}</p>
+                        <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">{onPaper ? 'Marks typed' : 'Writing now'}</p>
+                        <p className="mt-0.5 text-xl font-black text-foreground tabular-nums">{onPaper ? submittedSessions.length : liveSessions.length}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {overtimeLiveSessions.length > 0
-                            ? `${overtimeLiveSessions.length} overtime`
+                          {onPaper
+                            ? 'From paper'
+                            : overtimeLiveSessions.length > 0
+                            ? `${overtimeLiveSessions.length} over time`
                             : endingSoonCount > 0
                               ? `${endingSoonCount} ending <5m`
                               : idleLiveCount > 0
                                 ? `${idleLiveCount} idle >3m`
-                                : 'Active sittings'}
+                                : 'On the screen'}
                         </p>
                       </div>
                       <div className="rounded-xl border border-border bg-muted/25 px-3 py-2.5">
-                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Submitted</p>
+                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Finished</p>
                         <p className="mt-0.5 text-xl font-black text-foreground tabular-nums">
                           {submittedSessions.length}<span className="text-xs font-bold text-muted-foreground">/{totalExpected}</span>
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {completionPct}% complete{pendingGradingCount > 0 ? ` · ${pendingGradingCount} to grade` : ''}
+                          {pendingGradingCount > 0 ? `${pendingGradingCount} still to mark` : `${completionPct}%`}
                         </p>
                       </div>
                       <div className="rounded-xl border border-border bg-muted/25 px-3 py-2.5">
                         <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                          {windowClosed ? 'Absent' : 'Not Started'}
+                          {onPaper ? 'No mark yet' : windowClosed ? 'Did not write' : 'Not started'}
                         </p>
                         <p className="mt-0.5 text-xl font-black text-foreground tabular-nums">{notStartedRoster.length}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {roster.length > 0 ? `${roster.length} on class roster` : 'Open exam'}
+                          {roster.length > 0 ? `${roster.length} in the class` : 'No class chosen'}
                         </p>
                       </div>
                       <div className={`rounded-xl border px-3 py-2.5 ${flaggedSessions.length > 0 ? 'border-rose-500/35 bg-rose-500/[0.06]' : 'border-border bg-muted/25'}`}>
                         <p className={`text-[10px] font-black uppercase tracking-wider ${flaggedSessions.length > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}>
-                          {flaggedSessions.length > 0 ? 'Integrity Alerts' : 'Class Avg'}
+                          {flaggedSessions.length > 0 ? 'Left the exam screen' : 'Class average'}
                         </p>
                         <p className="mt-0.5 text-xl font-black text-foreground tabular-nums">
                           {flaggedSessions.length > 0 ? flaggedSessions.length : avgScore !== null ? `${avgScore}%` : '—'}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {avgScore !== null ? `Avg ${avgScore}%${passRate !== null ? ` · ${passRate}% pass` : ''}` : 'No grades yet'}
+                          {avgScore !== null ? `Average ${avgScore}%${passRate !== null ? `, ${passRate}% passed` : ''}` : 'No marks yet'}
                         </p>
                       </div>
                     </div>
@@ -1651,7 +1607,7 @@ export default function ExamDetailPage() {
                     <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-black text-foreground">
-                          Completion: {submittedSessions.length}/{totalExpected} ({completionPct}%)
+                          {submittedSessions.length} of {totalExpected} {onPaper ? 'have a mark' : 'have finished'}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {overtimeLiveSessions.length > 0 && (
@@ -1661,7 +1617,7 @@ export default function ExamDetailPage() {
                               onClick={() => void handleBulkForceSubmit(overtimeLiveSessions, 'overtime')}
                               className="rounded-lg bg-rose-700 hover:bg-rose-800 px-2.5 py-1 text-[10px] font-black uppercase text-white transition-colors disabled:opacity-50"
                             >
-                              {bulkForcingLive ? 'Finalizing…' : `Finalize Overtime (${overtimeLiveSessions.length})`}
+                              {bulkForcingLive ? 'Finalizing…' : `Hand in for those over time (${overtimeLiveSessions.length})`}
                             </button>
                           )}
                           {selectedMonitorIds.size > 0 && (
@@ -1676,7 +1632,7 @@ export default function ExamDetailPage() {
                               }
                               className="rounded-lg bg-amber-800 hover:bg-amber-900 px-2.5 py-1 text-[10px] font-black uppercase text-white transition-colors disabled:opacity-50"
                             >
-                              {bulkForcingLive ? 'Finalizing…' : `Force Submit Selected (${selectedMonitorIds.size})`}
+                              {bulkForcingLive ? 'Finalizing…' : `Hand in for the ticked (${selectedMonitorIds.size})`}
                             </button>
                           )}
                         </div>
@@ -1694,10 +1650,10 @@ export default function ExamDetailPage() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         {([
                           { key: 'all', label: `All (${sessions.length + notStartedRoster.length})` },
-                          { key: 'live', label: `Live Now (${liveSessions.length})` },
-                          { key: 'submitted', label: `Submitted (${submittedSessions.length})` },
-                          ...(flaggedSessions.length > 0 ? [{ key: 'flagged' as const, label: `⚠ Flagged (${flaggedSessions.length})` }] : []),
-                          ...(roster.length > 0 ? [{ key: 'not_started' as const, label: `${windowClosed ? 'Absent' : 'Not Started'} (${notStartedRoster.length})` }] : []),
+                          ...(liveSessions.length > 0 ? [{ key: 'live' as const, label: `Writing now (${liveSessions.length})` }] : []),
+                          { key: 'submitted', label: `${onPaper ? 'Has a mark' : 'Finished'} (${submittedSessions.length})` },
+                          ...(flaggedSessions.length > 0 ? [{ key: 'flagged' as const, label: `Left the screen (${flaggedSessions.length})` }] : []),
+                          ...(roster.length > 0 ? [{ key: 'not_started' as const, label: `${onPaper ? 'No mark yet' : windowClosed ? 'Did not write' : 'Not started'} (${notStartedRoster.length})` }] : []),
                         ] as const).map((tab) => (
                           <button
                             key={tab.key}
@@ -1720,7 +1676,7 @@ export default function ExamDetailPage() {
                           aria-label="Search monitored students"
                           value={monitorSearch}
                           onChange={(e) => setMonitorSearch(e.target.value)}
-                          placeholder="Search student…"
+                          placeholder="Search a learner…"
                           className="w-full sm:w-44 rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
                         />
                         <select
@@ -1729,26 +1685,33 @@ export default function ExamDetailPage() {
                           onChange={(e) => setMonitorSort(e.target.value as any)}
                           className="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
                         >
-                          <option value="live">Sort: Live First</option>
-                          <option value="progress">Sort: Most Answered</option>
-                          <option value="score_desc">Sort: Highest Score</option>
-                          <option value="score_asc">Sort: Lowest Score</option>
-                          <option value="name">Sort: Name A–Z</option>
+                          <option value="live">Writing now first</option>
+                          <option value="progress">Most answered first</option>
+                          <option value="score_desc">Highest mark first</option>
+                          <option value="score_asc">Lowest mark first</option>
+                          <option value="name">Name A to Z</option>
                         </select>
                         <button
                           type="button"
                           onClick={handleExportMonitorCsv}
                           className="rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground transition-colors"
                         >
-                          Export CSV
+                          Download the list
                         </button>
                       </div>
                     </div>
                   </div>
                 )}
+                {typing && (
+                  <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                    This {paperName.toLowerCase()} is out of
+                    <input type="number" inputMode="numeric" min={1} value={paperOutOf || String(hallMax)} disabled={savingHall} onChange={(e) => setPaperOutOf(e.target.value)} className="h-11 w-20 rounded-xl border border-border bg-background px-2.5 text-right text-base font-bold text-foreground focus:border-primary focus:outline-none" />
+                    <span className="text-xs font-normal text-muted-foreground">Learners who answered on the screen are marked already.</span>
+                  </label>
+                )}
               </div>
 
-              {resultsOpen && (
+              {(
                 <div className="divide-y divide-border">
                   {visibleSessions.map((s: any) => {
                     const isLive = s.status === 'in_progress';
@@ -1806,22 +1769,22 @@ export default function ExamDetailPage() {
                               <>
                                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                  Live Now
+                                  Writing now
                                 </span>
                                 {isEndingSoon && (
                                   <span className="rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[10px] font-black uppercase text-rose-700 dark:text-rose-300">
-                                    Ending Soon
+                                    Nearly over
                                   </span>
                                 )}
                                 {idleMins >= 3 && (
                                   <span className="rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
-                                    Idle {idleMins}m
+                                    Quiet for {idleMins} min
                                   </span>
                                 )}
                               </>
                             ) : s.status === 'pending_grading' ? (
                               <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-[10px] font-black text-amber-700 dark:text-amber-300 uppercase tracking-wider">
-                                Pending Grading
+                                To be marked
                               </span>
                             ) : (
                               <span className={`px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${
@@ -1831,7 +1794,7 @@ export default function ExamDetailPage() {
                                     ? 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-300'
                                     : 'bg-muted border-border text-muted-foreground'
                               }`}>
-                                {s.status === 'passed' ? 'Passed' : s.status === 'failed' ? 'Failed' : s.status}
+                                {s.status === 'passed' ? 'Passed' : s.status === 'failed' ? 'Not passed' : 'Finished'}
                                 {s.score != null ? ` · ${parsePaperMarkAnswers(s.answers) ? formatHostMark(parsePaperMarkAnswers(s.answers)) : `${s.score}%`}` : ''}
                               </span>
                             )}
@@ -1855,9 +1818,9 @@ export default function ExamDetailPage() {
                               </>
                             )}
                             {!isLive && s.end_time && (
-                              <span>Submitted {new Date(s.end_time).toLocaleString()}</span>
+                              <span>{isPaperCaptureAnswers(s.answers) ? 'Mark typed' : 'Finished'} {new Date(s.end_time).toLocaleString()}</span>
                             )}
-                            {isPaperCaptureAnswers(s.answers) && <span>Hall mark</span>}
+                            {isPaperCaptureAnswers(s.answers) && <span>On paper</span>}
                           </div>
 
                           {isLive && totalQ > 0 && (
@@ -1879,7 +1842,7 @@ export default function ExamDetailPage() {
                                   : 'border-border bg-background hover:bg-muted text-foreground'
                               }`}
                             >
-                              {isInspected ? 'Hide Grid' : 'Inspect'}
+                              {isInspected ? 'Hide' : 'See progress'}
                             </button>
                           )}
                           {isLive ? (
@@ -1891,8 +1854,10 @@ export default function ExamDetailPage() {
                               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-200 transition-colors disabled:opacity-50"
                             >
                               <CheckCircleIcon className="h-3.5 w-3.5" />
-                              {forcingSessionId === s.id ? 'Finalizing…' : 'Force Submit'}
+                              {forcingSessionId === s.id ? 'Handing in…' : 'Hand in'}
                             </button>
+                          ) : isPaperCaptureAnswers(s.answers) ? (
+                            typing && markBox({ id: s.user_id, full_name: s.portal_users?.full_name })
                           ) : (
                             <Link
                               href={`/dashboard/cbt/${exam.id}/sessions/${s.id}/grade`}
@@ -1903,10 +1868,10 @@ export default function ExamDetailPage() {
                               }`}
                             >
                               <ChartBarIcon className="w-3.5 h-3.5" />
-                              {s.status === 'pending_grading' ? 'Grade' : 'Review'}
+                              {s.status === 'pending_grading' ? 'Mark' : 'See paper'}
                             </Link>
                           )}
-                          <button
+                          {canManageExam && !isPaperCaptureAnswers(s.answers) && <button
                             type="button"
                             onClick={() => { setResetTarget(s); setResetReason(''); }}
                             disabled={resettingSessionId === s.id}
@@ -1914,8 +1879,8 @@ export default function ExamDetailPage() {
                             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors disabled:opacity-50"
                           >
                             <ArrowPathIcon className="h-3.5 w-3.5" />
-                            Reset
-                          </button>
+                            Sit again
+                          </button>}
                         </div>
                       </div>
                       {isLive && isInspected && totalQ > 0 && (
@@ -1954,15 +1919,15 @@ export default function ExamDetailPage() {
                         <p className="font-semibold text-foreground text-sm truncate">{student.full_name ?? 'Student'}</p>
                         {student.email && <p className="text-[11px] text-muted-foreground truncate">{student.email}</p>}
                       </div>
-                      <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                      {typing ? markBox(student) : <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
                         windowClosed
                           ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
                           : windowNotOpenYet
                             ? 'border-primary/25 bg-primary/10 text-primary'
                             : 'border-border bg-background text-muted-foreground'
                       }`}>
-                        {windowClosed ? 'Absent · Missed Window' : windowNotOpenYet ? 'Scheduled' : 'Not Started'}
-                      </span>
+                        {windowClosed ? 'Did not write' : windowNotOpenYet ? 'Opens later' : 'Not started'}
+                      </span>}
                     </div>
                   ))}
 
@@ -1971,6 +1936,12 @@ export default function ExamDetailPage() {
                       {searchNeedle ? `No students matching "${monitorSearch}".` : 'No students in this view yet.'}
                     </div>
                   )}
+                </div>
+              )}
+              {typing && (
+                <div className="sticky bottom-[calc(var(--app-bottom-nav-height)+0.25rem)] z-20 flex flex-col gap-2 border-t border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between md:bottom-0">
+                  <p role={hallError ? 'alert' : undefined} className={`text-sm ${hallError ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}>{hallError || (typedMarks.length > 0 ? `${typedMarks.length} mark${typedMarks.length === 1 ? '' : 's'} not saved yet.` : newTotal ? 'The total changed. Save to use it.' : 'Every mark typed is saved.')}</p>
+                  <button type="button" onClick={() => void handleSaveHallMarks()} disabled={savingHall || (typedMarks.length === 0 && !newTotal)} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-50">{savingHall ? 'Saving…' : 'Save the marks'}</button>
                 </div>
               )}
             </div>
@@ -1987,9 +1958,9 @@ export default function ExamDetailPage() {
                   <ExclamationTriangleIcon className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-base font-black text-foreground">Reset Individual Exam</h3>
+                  <h3 className="text-base font-black text-foreground">Let this learner sit again</h3>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Resetting <span className="font-bold text-foreground">{resetTarget.portal_users?.full_name ?? 'this student'}</span>&apos;s sitting will clear their current answers and timer so they can retake <span className="font-semibold text-foreground">{exam.title}</span> fresh.
+                    <span className="font-bold text-foreground">{resetTarget.portal_users?.full_name ?? 'This learner'}</span> will lose the answers and mark they have now, and start {exam.title} from question 1. To correct a wrong answer you do not need this. Use Correct the answers.
                   </p>
                 </div>
               </div>
@@ -2029,7 +2000,7 @@ export default function ExamDetailPage() {
                   onClick={() => void handleConfirmResetSession()}
                   className="rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2.5 text-xs font-black text-white shadow-sm disabled:opacity-50"
                 >
-                  {resettingSessionId ? 'Resetting…' : 'Confirm Reset Exam'}
+                  {resettingSessionId ? 'Clearing…' : 'Yes, clear it and start again'}
                 </button>
               </div>
             </div>
@@ -2037,8 +2008,11 @@ export default function ExamDetailPage() {
         )}
 
         {/* Staff: questions preview (collapsible with count + quick CRUD) */}
-        {isStaff && questions.length > 0 && (() => {
-          const examAudit = analyzeCbtExamQuestions(questions, sessions);
+        {isStaff && view === 'questions' && questions.length === 0 && (
+          <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">No questions written yet. {canManageExam && <Link href={`/dashboard/cbt/${exam.id}/edit`} className="font-bold text-primary underline">Write them</Link>}</p>
+        )}
+        {isStaff && view === 'questions' && questions.length > 0 && (() => {
+          const suggested = examAudit.flaggedQuestionIds.filter((id) => examAudit.byQuestionId[id]?.suggestedOption);
           const pendingCorrections = buildPendingCorrections();
           const pendingChanges = pendingCorrections.length;
           const visibleQuestions = showFlaggedOnly && examAudit.flaggedCount > 0
@@ -2048,30 +2022,14 @@ export default function ExamDetailPage() {
           return (
           <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setQuestionsOpen(v => !v)}
-                aria-expanded={questionsOpen}
-                className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-0"
-              >
-                <h2 className="font-bold text-foreground">Questions &amp; Answer Keys</h2>
-                <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-black text-primary">
-                  {questions.length} · {totalPoints} pts
-                </span>
-                {examAudit.flaggedCount > 0 && (
-                  <span className="rounded-full bg-amber-500/15 border border-amber-500/40 px-2.5 py-0.5 text-[11px] font-black text-amber-800 dark:text-amber-300">
-                    ⚠ {examAudit.flaggedCount} key issue{examAudit.flaggedCount === 1 ? '' : 's'} detected
-                  </span>
-                )}
-                <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${questionsOpen ? 'rotate-180' : ''}`} />
-              </button>
+              <h2 className="font-bold text-foreground">Questions and answers</h2>
               {canManageExam && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setRegradeMode((v) => !v);
-                      setQuestionsOpen(true);
+                      setShowFlaggedOnly(false);
                       setRegradeNotice(null);
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${
@@ -2081,52 +2039,17 @@ export default function ExamDetailPage() {
                     }`}
                   >
                     <CheckCircleIcon className="w-3.5 h-3.5" />
-                    {regradeMode ? 'Done Fixing Keys' : 'Fix Answer Keys & Auto-Remark'}
+                    {regradeMode ? 'Stop correcting' : 'Correct the answers'}
                   </button>
                   <Link
                     href={`/dashboard/cbt/${exam.id}/edit`}
                     className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
                   >
-                    <PencilIcon className="w-3.5 h-3.5 text-primary" /> Manage Questions
+                    <PencilIcon className="w-3.5 h-3.5 text-primary" /> Edit the questions
                   </Link>
                 </div>
               )}
             </div>
-
-            {/* Automatic Smart Anomaly Alert */}
-            {canManageExam && examAudit.flaggedCount > 0 && !regradeMode && (
-              <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-amber-950 dark:text-amber-200">
-                      {examAudit.flaggedCount} question{examAudit.flaggedCount === 1 ? '' : 's'} may have a wrong or broken answer key
-                    </p>
-                    <p className="text-xs text-amber-900/80 dark:text-amber-200/80 mt-0.5">
-                      {examAudit.brokenKeyCount > 0
-                        ? `${examAudit.brokenKeyCount} broken key${examAudit.brokenKeyCount === 1 ? '' : 's'} don't match any option. `
-                        : ''}
-                      {examAudit.likelyWrongKeyCount > 0
-                        ? `${examAudit.likelyWrongKeyCount} question${examAudit.likelyWrongKeyCount === 1 ? '' : 's'} had most students pick a different option than the saved key. `
-                        : ''}
-                      You can fix keys, accept multiple options, or give full marks to everyone — and auto-remark all submitted students with zero retakes.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegradeMode(true);
-                    setShowFlaggedOnly(true);
-                    setQuestionsOpen(true);
-                    setRegradeNotice(null);
-                  }}
-                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
-                >
-                  Review &amp; Fix Now →
-                </button>
-              </div>
-            )}
 
             {regradeNotice && (
               <div className={`mx-4 sm:mx-5 mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 ${
@@ -2147,7 +2070,7 @@ export default function ExamDetailPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-black uppercase tracking-wider text-sky-900 dark:text-sky-200">
-                      {regradePreview.preview ? 'Preview: Score Impact (Not Saved Yet)' : 'Updated Student Scores (Saved)'}
+                      {regradePreview.preview ? 'New marks (not saved yet)' : 'New marks (saved)'}
                     </p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Checked {regradePreview.sessionsChecked} student{regradePreview.sessionsChecked === 1 ? '' : 's'} ·{' '}
@@ -2201,14 +2124,23 @@ export default function ExamDetailPage() {
                 <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                        Answer-Key Repair &amp; Zero-Retake Re-Marking
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Fix any wrong key, accept multiple options (so nobody loses marks), give full marks to everyone, or exclude a flawed question. Preview every student&apos;s new score before saving.
-                      </p>
+                      <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">Tap the right answer under each question, then save.</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Every paper is marked again by itself. Nobody sits the exam twice.</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {suggested.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegradePreview(null);
+                            setKeyEdits((prev) => ({ ...prev, ...Object.fromEntries(suggested.map((id) => [id, examAudit.byQuestionId[id].suggestedOption!])) }));
+                            setPolicyEdits((prev) => ({ ...prev, ...Object.fromEntries(suggested.map((id) => [id, { mode: 'single' as const }])) }));
+                          }}
+                          className="min-h-11 rounded-xl bg-amber-800 px-3 text-xs font-bold text-white hover:bg-amber-900"
+                        >
+                          Use the {suggested.length} suggested answer{suggested.length === 1 ? '' : 's'}
+                        </button>
+                      )}
                       {examAudit.flaggedCount > 0 && (
                         <button
                           type="button"
@@ -2219,11 +2151,11 @@ export default function ExamDetailPage() {
                               : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
                           }`}
                         >
-                          {showFlaggedOnly ? `Showing ${examAudit.flaggedCount} Flagged` : `Show Flagged Only (${examAudit.flaggedCount})`}
+                          {showFlaggedOnly ? 'Show all questions' : `Only the ${examAudit.flaggedCount} to check`}
                         </button>
                       )}
                       <span className="rounded-full bg-card border border-border px-2.5 py-1 text-[11px] font-black text-foreground">
-                        {pendingChanges} fix{pendingChanges === 1 ? '' : 'es'} pending
+                        {pendingChanges} changed
                       </span>
                     </div>
                   </div>
@@ -2233,7 +2165,7 @@ export default function ExamDetailPage() {
                       aria-label="Reason for answer key correction"
                       value={regradeReason}
                       onChange={(e) => setRegradeReason(e.target.value)}
-                      placeholder="Optional note (e.g. Fixed Q4 key from A to C, gave full marks on Q9)…"
+                      placeholder="Reason (you may leave this empty)"
                       className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500"
                     />
                     <button
@@ -2243,26 +2175,26 @@ export default function ExamDetailPage() {
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 px-3.5 py-2 text-xs font-black text-sky-900 dark:text-sky-200 disabled:opacity-50"
                     >
                       {previewingRegrade ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <ChartBarIcon className="w-4 h-4" />}
-                      {previewingRegrade ? 'Calculating…' : 'Preview Score Impact'}
+                      {previewingRegrade ? 'Working it out…' : 'See the new marks first'}
                     </button>
                     <button
                       type="button"
                       disabled={regrading || previewingRegrade}
                       onClick={() => void handleSaveKeysAndRegrade()}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       {regrading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
                       {regrading
-                        ? 'Re-marking…'
+                        ? 'Marking again…'
                         : pendingChanges > 0
-                          ? `Save ${pendingChanges} Fix${pendingChanges === 1 ? '' : 'es'} & Auto-Remark`
-                          : 'Re-mark All Submitted Students'}
+                          ? `Save ${pendingChanges} and mark again`
+                          : 'Mark every paper again'}
                     </button>
                   </div>
                 </div>
             )}
 
-            {questionsOpen && (
+            {(
             <div className="divide-y divide-border">
               {visibleQuestions.map((q: any) => {
                 const i = questions.findIndex((item) => item.id === q.id);
@@ -2342,17 +2274,17 @@ export default function ExamDetailPage() {
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           {policyMode === 'award_all' && (
                             <span className="rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
-                              Full Marks to All
+                              Everyone gets the mark
                             </span>
                           )}
                           {policyMode === 'exclude' && (
                             <span className="rounded-full bg-muted border border-border px-2 py-0.5 text-[10px] font-black text-muted-foreground">
-                              Excluded from Total
+                              Left out
                             </span>
                           )}
                           {policyMode === 'multi' && (
                             <span className="rounded-full bg-sky-500/15 border border-sky-500/35 px-2 py-0.5 text-[10px] font-black text-sky-800 dark:text-sky-300">
-                              Multiple Answers Accepted
+                              More than one answer accepted
                             </span>
                           )}
                           {auditItem && auditItem.totalResponses > 0 && auditItem.correctPct !== null && (
@@ -2369,7 +2301,7 @@ export default function ExamDetailPage() {
 
                       {auditItem?.summary && (
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
-                          <span className="font-semibold">⚠ {auditItem.summary}</span>
+                          <span className="font-semibold">{auditItem.summary}</span>
                           {regradeMode && canManageExam && auditItem.suggestedOption && (
                             <button
                               type="button"
@@ -2380,7 +2312,7 @@ export default function ExamDetailPage() {
                               }}
                               className="shrink-0 rounded-lg bg-amber-800 hover:bg-amber-900 px-2.5 py-1 text-[11px] font-black text-white"
                             >
-                              Switch Key to Option {auditItem.suggestedOptionLabel}
+                              Use {auditItem.suggestedOptionLabel}
                             </button>
                           )}
                         </div>
@@ -2390,13 +2322,13 @@ export default function ExamDetailPage() {
                       {regradeMode && canManageExam && (
                         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                           <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
-                            Marking Rule:
+                            How to mark it:
                           </span>
                           {([
-                            { mode: 'single', label: 'Single Answer' },
-                            ...(optionList ? [{ mode: 'multi', label: 'Accept Multiple' }] : []),
-                            { mode: 'award_all', label: 'Give Full Marks to All' },
-                            { mode: 'exclude', label: 'Exclude Question' },
+                            { mode: 'single', label: 'One right answer' },
+                            ...(optionList ? [{ mode: 'multi', label: 'Accept more than one' }] : []),
+                            { mode: 'award_all', label: 'Give everyone the mark' },
+                            { mode: 'exclude', label: 'Leave it out' },
                           ] as Array<{ mode: CbtQuestionKeyPolicyMode; label: string }>).map((btn) => (
                             <button
                               key={btn.mode}
@@ -2418,10 +2350,10 @@ export default function ExamDetailPage() {
                         <div className="mt-2 space-y-1.5">
                           {optionList.map((opt: string, oi: number) => {
                             const statRow = auditItem?.optionStats[oi];
-                            const isPrimaryKey = opt === effectiveAnswer || cbtAnswerMatchesOption(opt, oi, effectiveAnswer);
+                            const isPrimaryKey = cbtOptionPlaces(optionList, effectiveAnswer).includes(oi);
                             const isAcceptedMulti =
                               policyMode === 'multi' &&
-                              (isPrimaryKey || acceptedAlts.some((alt) => opt === alt || cbtAnswerMatchesOption(opt, oi, alt)));
+                              (isPrimaryKey || acceptedAlts.some((alt) => cbtOptionPlaces(optionList, alt).includes(oi)));
                             const isSelectedKey = policyMode === 'multi' ? isAcceptedMulti : isPrimaryKey;
 
                             if (regradeMode && canManageExam) {
@@ -2464,7 +2396,7 @@ export default function ExamDetailPage() {
                                   )}
                                   {isSelectedKey && (
                                     <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 shrink-0">
-                                      {policyMode === 'multi' ? 'Accepted' : 'Correct Key'}
+                                      {policyMode === 'multi' ? 'Accepted' : 'Right answer'}
                                     </span>
                                   )}
                                 </button>
@@ -2488,7 +2420,7 @@ export default function ExamDetailPage() {
                       {regradeMode && canManageExam && !optionList && (
                         <div className="mt-2">
                           <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-                            Expected Answer / Rubric Key
+                            Right answer
                           </label>
                           <input
                             type="text"
@@ -2503,18 +2435,18 @@ export default function ExamDetailPage() {
                         </div>
                       )}
                       <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
-                        <span>{q.points} pts</span>
+                        <span>{q.points} mark{Number(q.points) === 1 ? '' : 's'}</span>
                         <span className="capitalize">{q.question_type?.replace('_', ' ')}</span>
                         <span className="text-emerald-800 dark:text-emerald-400 font-semibold">
                           {policyMode === 'award_all'
-                            ? 'Rule: Full marks awarded to all students'
+                            ? 'Everyone gets the mark'
                             : policyMode === 'exclude'
-                              ? 'Rule: Excluded from total score'
+                              ? 'Left out of the marks'
                               : `Answer: ${effectiveAnswer}`}
                         </span>
                         {isEdited && (
                           <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-200">
-                            Edited — Preview or Save &amp; Auto-Remark
+                            Changed, not saved yet
                           </span>
                         )}
                       </div>

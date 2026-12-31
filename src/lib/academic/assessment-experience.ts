@@ -33,7 +33,7 @@ export function assessmentExperience(
     description:
       'Assignments, projects, CBT and recorded class evidence feed one Rillcod result. Review the evidence before publishing.',
     workLabel: 'Assessment work',
-    cbtLabel: 'CBT assessments',
+    cbtLabel: 'Tests and exams',
     resultsAction: 'Open Rillcod results',
   };
 }

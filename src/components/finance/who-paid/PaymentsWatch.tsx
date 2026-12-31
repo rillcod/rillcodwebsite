@@ -8,6 +8,9 @@ import { fetchActionJson } from '@/lib/async-timeout';
 import type { Watched } from '@/lib/finance/who-paid';
 
 const AT_ONCE = 6;
+type Start = { schools: Array<{ id: string; name: string }>; now: string; terms: Array<{ key: string; label: string }> };
+/** The last answer, kept while the app is open, so coming back shows it at once and it is checked quietly. */
+const last: { start: Start | null; rows: Map<string, Watched[]> } = { start: null, rows: new Map() };
 type Order = 'money' | 'unpaid' | 'old' | 'name';
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -19,10 +22,10 @@ const flags = (r: Watched) => [
 
 /** Every school on one page: who has paid, what the school is holding, and who wrote it down last. */
 export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, term: string, view?: 'papers') => void; /** What needs doing, beside the schools. */ children?: ReactNode }) {
-  const [start, setStart] = useState<{ schools: Array<{ id: string; name: string }>; now: string; terms: Array<{ key: string; label: string }> } | null>(null);
+  const [start, setStart] = useState<Start | null>(() => last.start);
   const [term, setTerm] = useState('');
-  const [rows, setRows] = useState<Watched[]>([]);
-  const [left, setLeft] = useState(0);
+  const [rows, setRows] = useState<Watched[]>(() => (last.start && last.rows.get(last.start.now)) || []);
+  const [reading, setReading] = useState(true);
   const [error, setError] = useState('');
   const [find, setFind] = useState('');
   const [order, setOrder] = useState<Order>('money');
@@ -36,20 +39,20 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
   };
   const load = useCallback(async () => {
     const mine = ++turn.current;
-    setError('');
+    setError(''); setReading(true);
+    if (term) setRows(last.rows.get(term) ?? []);
     try {
-      const first = await get({ schools: '1' });
+      const first: Start = await get({ schools: '1' });
       if (mine !== turn.current) return;
       const wanted = term || first.now;
-      setStart(first); setRows([]); setLeft(first.schools.length);
-      // A few schools at a time, so the page fills quickly however many there are.
-      for (let i = 0; i < first.schools.length; i += AT_ONCE) {
-        const some = first.schools.slice(i, i + AT_ONCE);
-        const next = await get({ watch: some.map((s: { id: string }) => s.id).join(','), term: wanted });
-        if (mine !== turn.current) return;
-        setRows((v) => [...v, ...next.rows]); setLeft(first.schools.length - i - some.length);
-      }
-    } catch (cause) { if (mine === turn.current) setError(cause instanceof Error ? cause.message : 'The payments could not be opened. Please try again.'); }
+      last.start = first; setStart(first);
+      // All the schools are asked for together and shown together, so a total on the page is always the whole total.
+      const parts: string[] = [];
+      for (let i = 0; i < first.schools.length; i += AT_ONCE) parts.push(first.schools.slice(i, i + AT_ONCE).map((s) => s.id).join(','));
+      const all = (await Promise.all(parts.map((watch) => get({ watch, term: wanted })))).flatMap((part) => part.rows as Watched[]);
+      if (mine !== turn.current) return;
+      last.rows.set(wanted, all); setRows(all); setReading(false);
+    } catch (cause) { if (mine === turn.current) { setReading(false); setError(cause instanceof Error ? cause.message : 'The payments could not be opened. Please try again.'); } }
   }, [term]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the schools again when the term changes
   useEffect(() => { void load(); return () => { turn.current++; }; }, [load]);
@@ -68,7 +71,8 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
     try {
       const { response, data } = await fetchActionJson<{ error?: string }>('/api/finance/who-paid', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ school: id, term: term || start?.now, do: 'weekly', on: false }) });
       if (!response.ok) throw new Error(data.error || 'This was not stopped. Please try again.');
-      setRows((v) => v.map((r) => (r.id === id ? { ...r, weekly: null } : r)));
+      const next = rows.map((r) => (r.id === id ? { ...r, weekly: null } : r));
+      setRows(next); last.rows.set(term || start?.now || '', next);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'This was not stopped. Please try again.'); } finally { setStopping(''); }
   };
   const silent = active.filter((r) => !r.received && !r.paid).length;
@@ -79,7 +83,7 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-muted-foreground">All schools</p>
-            <h2 className="mt-1 text-2xl font-bold leading-tight sm:text-5xl">{sum((r) => r.paid)} of {sum((r) => r.payers)} have paid</h2>
+            <h2 className="mt-1 text-2xl font-bold leading-tight sm:text-5xl">{rows.length ? `${sum((r) => r.paid)} of ${sum((r) => r.payers)} have paid` : reading ? 'Adding up…' : 'Nothing to show'}</h2>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             {start && start.schools.length > 0 && (
@@ -97,11 +101,11 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
           </div>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 sm:mt-5 sm:grid-cols-3 sm:gap-4">
-          <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><dt className="text-xs sm:text-sm text-muted-foreground">Received</dt><dd className="mt-0.5 break-words text-lg font-bold tabular-nums sm:text-2xl">{naira(sum((r) => r.received))}</dd></div>
-          <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><dt className="text-xs sm:text-sm text-muted-foreground">Still with schools</dt><dd className="mt-0.5 break-words text-lg font-bold tabular-nums sm:text-2xl">{naira(sum((r) => r.withSchool))}</dd></div>
-          <div className="col-span-2 rounded-xl border border-border/70 bg-muted/30 p-3 sm:col-span-1"><dt className="text-xs sm:text-sm text-muted-foreground">Schools with nothing written</dt><dd className="mt-0.5 text-lg font-bold tabular-nums sm:text-2xl">{silent}</dd></div>
+          <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><dt className="text-xs sm:text-sm text-muted-foreground">Received</dt><dd className="mt-0.5 break-words text-lg font-bold tabular-nums sm:text-2xl">{rows.length ? naira(sum((r) => r.received)) : '…'}</dd></div>
+          <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><dt className="text-xs sm:text-sm text-muted-foreground">Still with schools</dt><dd className="mt-0.5 break-words text-lg font-bold tabular-nums sm:text-2xl">{rows.length ? naira(sum((r) => r.withSchool)) : '…'}</dd></div>
+          <div className="col-span-2 rounded-xl border border-border/70 bg-muted/30 p-3 sm:col-span-1"><dt className="text-xs sm:text-sm text-muted-foreground">Schools with nothing written</dt><dd className="mt-0.5 text-lg font-bold tabular-nums sm:text-2xl">{rows.length ? silent : '…'}</dd></div>
         </dl>
-        {left > 0 && !error && <p role="status" className="mt-4 text-sm text-muted-foreground">Reading {left} more school{left === 1 ? '' : 's'}…</p>}
+        {reading && rows.length > 0 && <p role="status" className="mt-4 text-sm text-muted-foreground">Checking for new payments…</p>}
       </section>
       <div className={children ? 'grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start' : ''}>
       <div className="min-w-0 space-y-4">
@@ -111,7 +115,7 @@ export function PaymentsWatch({ onOpen, children }: { onOpen: (school: string, t
           <input type="search" aria-label="Find a school" placeholder="Find a school" value={find} onChange={(e) => setFind(e.target.value)} className={`${FIELD} sm:flex-1`} />
           <select aria-label="Order" value={order} onChange={(e) => setOrder(e.target.value as Order)} className={`${FIELD} sm:w-64`}><option value="money">Most money still with the school</option><option value="unpaid">Most learners not yet paid</option><option value="old">Longest without a record</option><option value="name">By name</option></select>
         </div>
-        {!shown.length && (left > 0 || !uncounted.length) && <p className="py-10 text-center text-foreground">{left ? 'Opening…' : 'No school matches.'}</p>}
+        {!shown.length && (reading || !uncounted.length) && <p className="py-10 text-center text-foreground">{reading ? 'Opening…' : 'No school matches.'}</p>}
         <ul className="mt-3 divide-y divide-border">
           {shown.map((r) => (
             <li key={r.id} className="py-3 first:pt-1 last:pb-1">

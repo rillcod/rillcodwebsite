@@ -12,6 +12,8 @@ import {
   PrinterIcon, DocumentDuplicateIcon, BuildingOfficeIcon, UserGroupIcon,
   ArrowPathIcon, LockOpenIcon, LockClosedIcon,
 } from '@/lib/icons';
+import { isFinalCbtScore } from '@/lib/cbt/final-score';
+import { saveExam } from '@/lib/cbt/save-exam';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
 import {
@@ -28,31 +30,37 @@ type StatusFilterKey =
   | 'needs_grading'
   | 'active'
   | 'draft'
+  | 'paper'
   | 'expired';
 
 const LIFECYCLE_BADGE: Record<ExamLifecycleState, { label: string; cls: string; bar: string }> = {
   live_now: {
-    label: 'Live Now',
+    label: 'Going on now',
     cls: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40',
     bar: 'bg-emerald-500',
   },
   active: {
-    label: 'Active',
+    label: 'Open',
     cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30',
     bar: 'bg-emerald-600 dark:bg-emerald-500',
   },
   scheduled: {
-    label: 'Scheduled',
+    label: 'Opens later',
     cls: 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30',
     bar: 'bg-sky-500',
   },
   expired: {
-    label: 'Expired',
+    label: 'Closed',
     cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35',
     bar: 'bg-amber-500',
   },
+  paper: {
+    label: 'On paper',
+    cls: 'bg-violet-500/15 text-violet-900 dark:text-violet-200 border-violet-500/35',
+    bar: 'bg-violet-500',
+  },
   draft: {
-    label: 'Draft',
+    label: 'Not open yet',
     cls: 'bg-muted text-muted-foreground border-border',
     bar: 'bg-muted-foreground/30',
   },
@@ -128,14 +136,9 @@ export default function CBTPage() {
     setTogglingId(exam.id);
     try {
       const nextActive = !exam.is_active;
-      const res = await fetch(`/api/cbt/exams/${exam.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: nextActive }),
-      });
+      const res = await saveExam(`/api/cbt/exams/${exam.id}`, 'PATCH', { is_active: nextActive });
       if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        alert(j.error || 'Could not update exam status.');
+        alert(res.json.error || 'Could not update exam status.');
       } else {
         setExams((prev) => prev.map((item) => (item.id === exam.id ? { ...item, is_active: nextActive } : item)));
       }
@@ -175,6 +178,7 @@ export default function CBTPage() {
     let pendingGradingCount = 0;
     let needsAttentionCount = 0;
     let draftCount = 0;
+    let paperCount = 0;
     let expiredCount = 0;
     let totalSessions = 0;
     let busiestLiveExam: any = null;
@@ -186,6 +190,7 @@ export default function CBTPage() {
       totalSessions += intel.attemptCount;
       if (exam.is_active) activeCount += 1;
       if (intel.lifecycle === 'draft') draftCount += 1;
+      if (intel.lifecycle === 'paper') paperCount += 1;
       if (intel.lifecycle === 'expired') expiredCount += 1;
       if (intel.liveCount > 0) {
         liveExamsCount += 1;
@@ -219,6 +224,7 @@ export default function CBTPage() {
       pendingGradingCount,
       needsAttentionCount,
       draftCount,
+      paperCount,
       expiredCount,
       totalSessions,
       busiestLiveExam,
@@ -251,8 +257,8 @@ export default function CBTPage() {
                 ? intel.pendingGradingCount > 0
                 : statusFilter === 'active'
                   ? intel.lifecycle === 'active' || intel.lifecycle === 'live_now' || intel.lifecycle === 'scheduled'
-                  : statusFilter === 'draft'
-                    ? intel.lifecycle === 'draft'
+                  : statusFilter === 'draft' || statusFilter === 'paper'
+                    ? intel.lifecycle === statusFilter
                     : intel.lifecycle === 'expired';
 
       return matchesSearch && matchesType && matchesSchool && matchesStatus;
@@ -271,16 +277,19 @@ export default function CBTPage() {
     const badge = LIFECYCLE_BADGE[intel.lifecycle];
     const studentSession = !isStaff ? getStudentSession(exam.id) : null;
     const available = intel.lifecycle === 'active' || intel.lifecycle === 'live_now';
-    const hasLowAvgAlert = intel.alerts.some((a) => a.code === 'low_avg_check_keys');
+    const checkAnswers = intel.alerts.some((a) => a.code === 'low_avg_check_keys' || a.code === 'wrong_answers');
+    const onPaper = intel.lifecycle === 'paper';
 
     const primaryCtaLabel =
       intel.liveCount > 0
-        ? `Monitor Live (${intel.liveCount})`
+        ? `Watch (${intel.liveCount})`
         : intel.pendingGradingCount > 0
-          ? `Mark Essays (${intel.pendingGradingCount})`
-          : hasLowAvgAlert
-            ? 'Check Keys & Scores'
-            : 'Open & Results';
+          ? `Mark (${intel.pendingGradingCount})`
+          : checkAnswers
+            ? 'Correct the answers'
+            : onPaper && canManageExams
+              ? 'Type marks'
+              : 'Open';
 
     return (
       <div
@@ -360,7 +369,7 @@ export default function CBTPage() {
                         : studentSession.status === 'failed'
                           ? `Failed · ${studentSession.score}%`
                           : studentSession.status === 'pending_grading'
-                            ? 'Pending Review'
+                            ? 'Being marked'
                             : 'Submitted'}
                   </span>
                 )}
@@ -382,7 +391,7 @@ export default function CBTPage() {
                 <span>Pass: {exam.passing_score ?? 70}%</span>
                 {isStaff && (
                   <span className="font-bold text-foreground tabular-nums">
-                    {intel.attemptCount} attempt{intel.attemptCount === 1 ? '' : 's'}
+                    {intel.attemptCount} taken
                     {intel.avgScore !== null ? ` · Avg ${intel.avgScore}%` : ''}
                     {intel.passRate !== null ? ` · ${intel.passRate}% passed` : ''}
                   </span>
@@ -417,9 +426,9 @@ export default function CBTPage() {
                   )}
 
                   <Link
-                    href={`/dashboard/cbt/${exam.id}`}
+                    href={`/dashboard/cbt/${exam.id}${primaryCtaLabel === 'Correct the answers' ? '?fix=1' : ''}`}
                     className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                      hasLowAvgAlert
+                      checkAnswers
                         ? 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25'
                         : intel.liveCount > 0
                           ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25'
@@ -430,12 +439,12 @@ export default function CBTPage() {
                     <span>{primaryCtaLabel}</span>
                   </Link>
 
-                  {canManageExams && (
+                  {canManageExams && !onPaper && (
                     <button
                       type="button"
                       disabled={togglingId === exam.id}
                       onClick={() => void handleToggleActive(exam)}
-                      title={exam.is_active ? 'Pause exam (hide from students)' : 'Publish exam (make live for students)'}
+                      title={exam.is_active ? 'Learners can no longer start it' : 'Learners can start it'}
                       className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
                         exam.is_active
                           ? 'border-border bg-background text-muted-foreground hover:border-amber-500/40 hover:text-amber-700 dark:hover:text-amber-300'
@@ -443,7 +452,7 @@ export default function CBTPage() {
                       }`}
                     >
                       {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5 shrink-0" /> : <LockOpenIcon className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{exam.is_active ? 'Pause' : 'Publish'}</span>
+                      <span>{exam.is_active ? 'Close' : 'Open to learners'}</span>
                     </button>
                   )}
 
@@ -544,7 +553,7 @@ export default function CBTPage() {
           )}
 
           {/* Student score bar */}
-          {!isStaff && studentSession?.score != null && (
+          {!isStaff && studentSession?.score != null && isFinalCbtScore(studentSession) && (
             <div className="border-t border-border pt-3">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Your Score</span>
@@ -600,7 +609,7 @@ export default function CBTPage() {
             <RocketLaunchIcon className="w-4 h-4" /> Projects
           </Link>
           <span className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg bg-primary text-white text-xs sm:text-sm font-black">
-            <CommandLineIcon className="w-4 h-4" /> CBT Exams
+            <CommandLineIcon className="w-4 h-4" /> Tests and exams
           </span>
           {canMark && (
             <>
@@ -629,15 +638,15 @@ export default function CBTPage() {
               </div>
               <div>
                 <span className="inline-block px-2.5 py-0.5 bg-primary/10 text-primary border border-primary/20 text-[10px] font-black uppercase tracking-widest rounded-full mb-1">
-                  {isStaff ? 'CBT Exam Command Center' : 'Computer-Based Exams'}
+                  {isStaff ? 'On a screen or on paper' : 'Your tests'}
                 </span>
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground leading-tight">
-                  CBT Exams
+                  Tests and exams
                 </h1>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                   {isStaff
-                    ? 'Create, monitor, copy, and repair CBT exams across schools and classes.'
-                    : 'View and take your scheduled exams and check your results.'}
+                    ? 'Set it, watch it, mark it and correct it here. Every mark goes to the results.'
+                    : 'Take your tests and see your marks.'}
                 </p>
               </div>
             </div>
@@ -650,14 +659,14 @@ export default function CBTPage() {
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95"
                   >
                     <EyeIcon className="w-4 h-4" />
-                    Monitor Live ({stats.liveSittingsCount})
+                    Watch now ({stats.liveSittingsCount})
                   </Link>
                 )}
                 <Link
                   href="/dashboard/cbt/new"
                   className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-2.5 shadow-sm transition-colors"
                 >
-                  <PlusIcon className="w-4 h-4" /> Create Exam
+                  <PlusIcon className="w-4 h-4" /> New test or exam
                 </Link>
               </div>
             )}
@@ -667,11 +676,11 @@ export default function CBTPage() {
           {isStaff && (
             <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 border-t border-border">
               <div className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total Exams</p>
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">All</p>
                 <p className="text-xl font-black text-foreground tabular-nums">{stats.total}</p>
               </div>
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Active / Live</p>
+                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Open</p>
                 <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {stats.activeCount}
                   {stats.liveSittingsCount > 0 && (
@@ -680,7 +689,7 @@ export default function CBTPage() {
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Student Attempts</p>
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Papers taken</p>
                 <p className="text-xl font-black text-primary tabular-nums">{stats.totalSessions}</p>
               </div>
               <button
@@ -695,12 +704,12 @@ export default function CBTPage() {
                 <p className={`text-[10px] font-black uppercase tracking-wider ${
                   stats.needsAttentionCount > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-muted-foreground'
                 }`}>
-                  Needs Attention
+                  Needs you
                 </p>
                 <p className={`text-xl font-black tabular-nums ${
                   stats.needsAttentionCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'
                 }`}>
-                  {stats.needsAttentionCount > 0 ? `${stats.needsAttentionCount} exam${stats.needsAttentionCount === 1 ? '' : 's'}` : 'All clear ✓'}
+                  {stats.needsAttentionCount > 0 ? `${stats.needsAttentionCount} exam${stats.needsAttentionCount === 1 ? '' : 's'}` : 'Nothing'}
                 </p>
               </button>
             </div>
@@ -752,12 +761,13 @@ export default function CBTPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               {([
                 { key: 'all', label: 'All', count: stats.total },
-                ...(stats.liveExamsCount > 0 ? [{ key: 'live_now' as const, label: 'Live Now', count: stats.liveExamsCount }] : []),
-                ...(stats.needsAttentionCount > 0 ? [{ key: 'needs_attention' as const, label: 'Needs Attention', count: stats.needsAttentionCount }] : []),
-                ...(stats.pendingGradingExams > 0 ? [{ key: 'needs_grading' as const, label: 'Needs Grading', count: stats.pendingGradingExams }] : []),
-                { key: 'active', label: 'Active', count: stats.activeCount },
-                { key: 'draft', label: 'Drafts', count: stats.draftCount },
-                ...(stats.expiredCount > 0 ? [{ key: 'expired' as const, label: 'Expired', count: stats.expiredCount }] : []),
+                ...(stats.liveExamsCount > 0 ? [{ key: 'live_now' as const, label: 'Going on now', count: stats.liveExamsCount }] : []),
+                ...(stats.needsAttentionCount > 0 ? [{ key: 'needs_attention' as const, label: 'Needs you', count: stats.needsAttentionCount }] : []),
+                ...(stats.pendingGradingExams > 0 ? [{ key: 'needs_grading' as const, label: 'To mark', count: stats.pendingGradingExams }] : []),
+                { key: 'active', label: 'Open', count: stats.activeCount },
+                { key: 'draft', label: 'Not open yet', count: stats.draftCount },
+                ...(stats.paperCount > 0 ? [{ key: 'paper' as const, label: 'On paper', count: stats.paperCount }] : []),
+                ...(stats.expiredCount > 0 ? [{ key: 'expired' as const, label: 'Closed', count: stats.expiredCount }] : []),
               ] as Array<{ key: StatusFilterKey; label: string; count: number }>).map((pill) => {
                 const active = statusFilter === pill.key;
                 const isAlertPill = pill.key === 'needs_attention';
@@ -843,7 +853,7 @@ export default function CBTPage() {
             <button
               type="button"
               onClick={() => void loadExams()}
-              aria-label="Refresh CBT exams"
+              aria-label="Refresh"
               title="Refresh exams"
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors shadow-sm"
             >
@@ -857,12 +867,12 @@ export default function CBTPage() {
         {filtered.length === 0 ? (
           <div className="text-center py-16 px-4 rounded-3xl bg-card border border-dashed border-border shadow-sm">
             <AcademicCapIcon className="w-12 h-12 mx-auto text-muted-foreground/60 mb-3" />
-            <p className="text-base font-black text-foreground">No Matching CBT Exams</p>
+            <p className="text-base font-black text-foreground">Nothing here</p>
             <p className="text-sm text-muted-foreground mt-1">
               {search || statusFilter !== 'all' || schoolFilter !== 'all' || typeFilter !== 'all'
-                ? 'Try clearing one of your filters or switching to All Terms.'
+                ? 'Clear a filter, or press Current Term to see all terms.'
                 : isStaff
-                  ? 'Get started by creating your first CBT exam.'
+                  ? 'Press New test or exam to set the first one.'
                   : 'No exams are open for you right now.'}
             </p>
             {(search || statusFilter !== 'all' || schoolFilter !== 'all' || typeFilter !== 'all') && (

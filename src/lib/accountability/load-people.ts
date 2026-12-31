@@ -1,5 +1,7 @@
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { loadStandings, type Standing } from '@/lib/academic/standing';
+import { sameClassName } from '@/lib/reports/term-students';
+import { isValidParentPhone } from '@/lib/parents/contact';
 import { isLearner, missingFor } from './figures';
 import type { Group, Person } from './types';
 
@@ -79,6 +81,35 @@ export function reportMatchesCurrentTerm(
   return false;
 }
 
+type ContactRow = { id: string; user_id: string | null; parent_phone: string | null; parent_email: string | null };
+type FamilyLink = { student_id: string | null; parent_id: string | null };
+/** An address a parent can really read. The learner logins we make up go nowhere. */
+const realEmail = (value: string | null | undefined) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? '').trim()) && !/@rillcod\.com$/i.test(String(value).trim());
+
+/**
+ * Which learners have a parent we can reach, read from the records as they are now: what is
+ * written on the learner's own record, or on the account of a parent joined to them.
+ * Words typed where a number belongs are not a number.
+ */
+export function parentReach(records: readonly ContactRow[], links: readonly FamilyLink[], parents: ReadonlyMap<string, { phone: string | null; email?: string | null }>): { phone: Set<string>; email: Set<string> } {
+  const reach = { phone: new Set<string>(), email: new Set<string>() };
+  const add = (learner: string, phone: string | null | undefined, email: string | null | undefined) => {
+    if (isValidParentPhone(phone)) reach.phone.add(learner);
+    if (realEmail(email)) reach.email.add(learner);
+  };
+  const learnerOf = new Map<string, string>();
+  for (const one of records) {
+    if (!one.user_id) continue;
+    learnerOf.set(one.id, one.user_id);
+    add(one.user_id, one.parent_phone, one.parent_email);
+  }
+  for (const link of links) {
+    const learner = learnerOf.get(link.student_id ?? ''), parent = parents.get(link.parent_id ?? '');
+    if (learner && parent) add(learner, parent.phone, parent.email);
+  }
+  return reach;
+}
+
 const need = <T,>(read: { data: T[] | null; error: { message: string } | null }, what: string): T[] => {
   // Half a list looks like a whole one, so nothing is shown at all.
   if (read.error) throw new Error(`Could not read ${what}: ${read.error.message}`);
@@ -94,13 +125,15 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
   await db.rpc('freshen_accountability_cache');
   const all = <T,>(table: string, columns: string, narrow: (query: any) => any = (query) => query) =>
     fetchAllSupabaseRows<T>((from, to) => narrow(db.from(table).select(columns)).order('id').range(from, to));
-  const [saved, live, schoolRows, classRows, termRows, reportRows] = await Promise.all([
+  const [saved, live, schoolRows, classRows, termRows, reportRows, contactRows, linkRows] = await Promise.all([
     all<any>('accountability_people_mv', '*'),
     all<AccountRow>('portal_users', 'id, full_name, email, role, school_id, class_id, is_active, enrollment_type, created_at, last_login, phone, metadata, grade, gender, date_of_birth', (q) => q.not('is_deleted', 'is', true)),
     all<SchoolRecord>('schools', 'id, name, city, state, status', (q) => q.not('is_deleted', 'is', true)),
     all<ClassRecord>('classes', 'id, name, school_id, teacher_id, status'),
     db.from('academic_terms').select('id, term_label, academic_year, is_current, start_date, end_date'),
     all<LiveReportRow>('student_progress_reports', 'id, student_id, term_id, report_term, report_period, report_date, created_at, is_published'),
+    all<ContactRow>('students', 'id, user_id, parent_phone, parent_email', (q) => q.not('is_deleted', 'is', true).not('user_id', 'is', null)),
+    all<FamilyLink>('parent_student_links', 'id, student_id, parent_id'),
   ]);
   const accounts = new Map(need(live, 'the accounts').map((one) => [one.id, one]));
   const schools = need(schoolRows, 'the schools');
@@ -111,21 +144,22 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
   const standings = await loadStandings(db, [...accounts.values()].filter(isLearner) as any[]);
 
   // Live current-term report counts per learner (never stale, never counts old-year NULL term_id rows, never misses label-matched scores)
-  const termsList: TermMeta[] = Array.isArray(termRows?.data) ? (termRows.data as TermMeta[]) : [];
+  const termsList = need(termRows as { data: TermMeta[] | null; error: { message: string } | null }, 'the terms');
   const termsById = new Map(termsList.map((t) => [t.id, t]));
   const currentTerm = termsList.find((t) => t.is_current === true) ?? null;
   const liveReports = new Map<string, { published: number; draft: number }>();
-  if (!reportRows.error) {
-    for (const rep of reportRows.data ?? []) {
-      if (!rep.student_id) continue;
-      if (!reportMatchesCurrentTerm(rep, currentTerm, termsById)) continue;
-      const slot = liveReports.get(rep.student_id) ?? { published: 0, draft: 0 };
-      if (rep.is_published) slot.published += 1;
-      else slot.draft += 1;
-      liveReports.set(rep.student_id, slot);
-    }
+  /** Every result a learner ever had. An account with one is never an empty account. */
+  const everReports = new Map<string, number>();
+  for (const rep of need(reportRows, 'the results')) {
+    if (!rep.student_id) continue;
+    everReports.set(rep.student_id, (everReports.get(rep.student_id) ?? 0) + 1);
+    if (!reportMatchesCurrentTerm(rep, currentTerm, termsById)) continue;
+    const slot = liveReports.get(rep.student_id) ?? { published: 0, draft: 0 };
+    if (rep.is_published) slot.published += 1;
+    else slot.draft += 1;
+    liveReports.set(rep.student_id, slot);
   }
-  const hasLiveReportQuery = !reportRows.error;
+  const reach = parentReach(need(contactRows, 'the parent details'), need(linkRows, 'the parents joined to learners'), accounts);
 
   const rows = need(saved, 'the saved report');
   const seenIds = new Set<string>();
@@ -133,8 +167,8 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
     const now = account.class_id ? classById.get(account.class_id) : undefined;
     const schoolId = account.school_id ?? now?.school_id ?? (row ? schoolByName.get(String(row.school_name ?? '').trim().toLowerCase()) : undefined) ?? null;
     const liveSlot = liveReports.get(account.id);
-    const reportsPublished = hasLiveReportQuery ? (liveSlot?.published ?? 0) : (Number(row?.reports_published) || 0);
-    const reportsDraft = hasLiveReportQuery ? (liveSlot?.draft ?? 0) : (Number(row?.reports_draft) || 0);
+    // Two different classes only while the saved register line still differs from where they sit today.
+    const mismatch = (row?.flags ?? []).includes('class_mismatch') && !!now && !!row.class_from_roster && !sameClassName(now.name, row.class_from_roster);
     // The register is the one answer. A score written this term already puts the learner on it, so a report is never read as a second answer here.
     const effectiveGroup: Group = isLearner(account)
       ? GROUP[standings.get(account.id) ?? 'carryover_unconfirmed']
@@ -142,26 +176,27 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
     const person: Person = {
       ...(row ?? {
         id: account.id,
-        full_name: account.full_name ?? null,
         email: account.email ?? null,
-        role: account.role,
-        enrollment_type: account.enrollment_type,
-        class_on_profile: now?.name ?? null,
         roster_status: null,
-        has_parent_contact: false,
-        has_parent_email: false,
       }),
+      full_name: account.full_name ?? null,
+      role: account.role,
+      enrollment_type: account.enrollment_type,
+      class_on_profile: now?.name ?? null,
+      has_parent_contact: reach.phone.has(account.id),
+      has_parent_email: reach.email.has(account.id),
+      reports_total: everReports.get(account.id) ?? 0,
       is_active: account.is_active !== false,
       school_id: schoolId,
       school_name: (schoolId && schoolById.get(schoolId)) || row?.school_name || null,
       grade: account.grade,
       class_id: now?.id ?? null,
       // The class they sit in today, not the last line an old register happens to hold.
-      class_from_roster: now?.name ?? row?.class_from_roster ?? null,
+      class_from_roster: mismatch ? row.class_from_roster : now?.name ?? row?.class_from_roster ?? null,
       group: effectiveGroup,
-      reports_published: reportsPublished,
-      reports_draft: reportsDraft,
-      flags: row?.flags ?? [],
+      reports_published: liveSlot?.published ?? 0,
+      reports_draft: liveSlot?.draft ?? 0,
+      flags: [...(mismatch ? ['class_mismatch'] : []), ...(isLearner(account) && !account.enrollment_type ? ['no_enrolment_type'] : [])],
     };
     return { ...person, flags: missingFor(person) };
   };

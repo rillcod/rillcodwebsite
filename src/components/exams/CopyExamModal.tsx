@@ -1,5 +1,6 @@
 'use client';
 
+import { saveExam } from '@/lib/cbt/save-exam';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
@@ -249,16 +250,8 @@ export function CopyExamModal({ exam, onClose, onCopied }: CopyExamModalProps) {
   const publishCopyNow = async (copy: CreatedCopy) => {
     setPublishingId(copy.id);
     try {
-      const res = await fetch(
-        `/api/cbt/exams/${copy.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ is_active: true }),
-        },
-      );
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not publish exam');
+      const res = await saveExam(`/api/cbt/exams/${copy.id}`, 'PATCH', { is_active: true });
+      if (!res.ok) throw new Error(res.json.error || 'Could not publish exam');
       setCreatedCopies((prev) =>
         prev ? prev.map((c) => (c.id === copy.id ? { ...c, is_active: true } : c)) : prev,
       );

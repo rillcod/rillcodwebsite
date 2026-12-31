@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { SiteSwitch } from '@/components/lab/SiteSwitch';
+import { languageName } from '@/lib/lab/work';
 
 type Work = { id: string; kind: 'code' | 'folio'; title: string; about: string; at: string; learner: string; className: string };
 const FIRST = 12;
@@ -24,7 +26,8 @@ export function LearnersOwnWork() {
           <li key={one.id} className="rounded-2xl border border-border bg-card p-4">
             <p className="break-words font-bold">{one.title}</p>
             <p className="text-sm text-muted-foreground">{one.learner}{one.className ? `, ${one.className}` : ''}</p>
-            <p className="text-sm text-muted-foreground">{one.about}{one.at ? `, ${new Date(one.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</p>
+            <p className="text-sm text-muted-foreground">{one.kind === 'code' ? languageName(one.about) : one.about}{one.at ? `, ${new Date(one.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</p>
+            {one.kind === 'code' && <Link href={`/dashboard/playground?project=${one.id}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Open and run it</Link>}
             {one.kind === 'code' && one.about.toLowerCase() === 'html' && <SiteSwitch projectId={one.id} staff />}
           </li>
         ))}

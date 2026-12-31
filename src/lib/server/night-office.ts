@@ -2,6 +2,7 @@ import { applyFill, loadSettling } from '@/lib/classes/settle-server';
 import { updateEveryGoogle } from '@/lib/server/google-contacts';
 import { stillInside } from '@/lib/classes/still-inside';
 import { logAudit } from '@/lib/audit/log';
+import { correctExamAnswers } from '@/lib/cbt/correct-answers';
 import { makeMissingCards } from '@/lib/cards/missing-cards';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { goesNow } from '@/lib/communication/message-timing';
@@ -14,8 +15,9 @@ import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
 
 /**
  * What the office does overnight without being asked, and the one note about it.
- * It only does what can be undone and what the records already prove. Marks,
- * published results, releases and deleting always wait for a person.
+ * It only does what can be undone and what the records already prove. Published
+ * results, releases and deleting always wait for a person. The one mark it touches is
+ * an exam mark that a wrong saved answer took from a child, and it only gives marks back.
  */
 const DAY = 86_400_000;
 export const EMPTY_DAYS = 14;
@@ -153,6 +155,7 @@ export async function mendProgrammeLinks(db: any): Promise<number> {
 export type Counts = Record<string, number>;
 const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const DECISIONS: Array<[string, (n: number) => string]> = [
+  ['examAnswers', (n) => `${some(n, 'exam question', 'exam questions')} may have a wrong answer saved, open Tests and exams to check`],
   ['papers', (n) => `${some(n, 'exam paper has', 'exam papers have')} waited over a week for marking`],
   ['families', (n) => `${some(n, 'child is', 'children are')} joined to more than one parent account`],
   ['noClass', (n) => `${some(n, 'learner has', 'learners have')} no class`],
@@ -199,6 +202,7 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   const { away, tooMany } = await attempt(() => putEmptyClassesAway(db, today), { away: [], tooMany: 0 });
   const finished = await attempt(() => closeFinishedProgrammes(db, today), [] as string[]);
   const mended = await attempt(() => mendProgrammeLinks(db), 0);
+  const exams = await attempt(() => correctExamAnswers(db, now), { corrected: [], ask: 0 });
   const cards = await attempt(() => makeMissingCards(db), 0);
   // Straight first, so a child is never joined through somebody else's line.
   await attempt(() => straightenForms(db), 0);
@@ -221,12 +225,13 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
     away.length ? `put away ${some(away.length, 'empty class', 'empty classes')} (${away.slice(0, 3).join(', ')}${away.length > 3 ? ' and others' : ''})` : '',
     finished.length ? `closed ${some(finished.length, 'class', 'classes')} whose programme has ended (${finished.slice(0, 3).join(', ')}${finished.length > 3 ? ' and others' : ''})` : '',
     mended ? `corrected the programme on ${some(mended, 'record', 'records')}` : '',
+    exams.corrected.length ? `corrected wrong answers in ${some(exams.corrected.length, 'exam', 'exams')} (${exams.corrected.slice(0, 3).map((e) => e.title).join(', ')}${exams.corrected.length > 3 ? ' and others' : ''}) and marked ${some(exams.corrected.reduce((n, e) => n + e.learners, 0), 'paper', 'papers')} again` : '',
     cards ? `made ${some(cards, 'missing card', 'missing cards')}, ready to print` : '',
     joined ? `joined ${some(joined, 'child', 'children')} to the parent who filled their form` : '',
     tidied.siblingsLinked ? `joined ${some(tidied.siblingsLinked, 'child', 'children')} to a parent already on file` : '',
     tidied.gradesRepaired ? `corrected ${some(tidied.gradesRepaired, 'learner’s grade', 'learners’ grades')}` : '',
   ].filter(Boolean);
-  const counts: Counts = { papers, splits, noClass, noCourse, tooMany, askFamilies: ask, callParents, families: Number(tidied.duplicateParentLinks ?? 0) };
+  const counts: Counts = { examAnswers: exams.ask, papers, splits, noClass, noCourse, tooMany, askFamilies: ask, callParents, families: Number(tidied.duplicateParentLinks ?? 0) };
 
   const { data: saved } = await db.from('app_settings').select('value').eq('key', LAST_NOTE).maybeSingle();
   const before: Counts = await attempt(async () => JSON.parse(saved?.value || '{}'), {});

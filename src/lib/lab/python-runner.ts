@@ -3,6 +3,8 @@
  * It also remembers every line that ran, what the program knew then, and what was on the screen,
  * so "Step by step" always shows the learner's own program and never a made-up picture.
  */
+import type { RobotOrder } from './robot';
+
 export type PyStep = { line: number; vars: Array<[string, string]>; out: string };
 export type PyRun = {
   out: string;
@@ -12,6 +14,8 @@ export type PyRun = {
   steps: PyStep[];
   /** It ran for longer than we show. */
   more: boolean;
+  /** What the program told the robot to do, in the Robot part of the Playground. */
+  robot?: RobotOrder[];
 };
 
 const HOME = 'https://cdn.jsdelivr.net/pyodide/v0.26.1/full/';
@@ -20,6 +24,18 @@ export const PYTHON_HELPER = String.raw`
 import sys, json, random, time, types
 class _Asks(BaseException): pass
 class _Endless(BaseException): pass
+class _Robot:
+    def __init__(self): self._did = []
+    def _add(self, what, by):
+        if len(self._did) >= 1500: raise _Endless()
+        self._did.append({'do': what, 'by': by})
+    def forward(self, steps): self._add('move', float(steps))
+    def backward(self, steps): self._add('move', -float(steps))
+    def turnRight(self, degrees): self._add('turn', float(degrees))
+    def turnLeft(self, degrees): self._add('turn', -float(degrees))
+    def penDown(self): self._add('pen', True)
+    def penUp(self): self._add('pen', False)
+    def setColor(self, color): self._add('color', str(color))
 def _rillcod_run(code, answers, seed):
     left, out, events = list(answers), [], []
     state = {'asks': None, 'count': 0, 'size': 0, 'more': False}
@@ -42,7 +58,7 @@ def _rillcod_run(code, answers, seed):
         if frame.f_locals is not frame.f_globals: found.update(frame.f_locals)
         seen = []
         for name, value in found.items():
-            if name.startswith('_') or name == 'input' or isinstance(value, skip): continue
+            if name.startswith('_') or name == 'input' or isinstance(value, (_Robot,) + skip): continue
             try: words = repr(value)
             except Exception: words = '...'
             seen.append([name, words if len(words) <= 90 else words[:87] + '...'])
@@ -55,7 +71,8 @@ def _rillcod_run(code, answers, seed):
             if len(events) < 300: events.append((frame.f_lineno, known(frame), ''.join(out)))
             else: state['more'] = True
         return watch
-    world = {'__name__': '__main__', 'input': ask}
+    world, robot = {'__name__': '__main__', 'input': ask}, _Robot()
+    if 'robot.' in code: world['robot'] = robot
     random.seed(seed)
     error, before, sleep = None, (sys.stdout, sys.stderr), time.sleep
     time.sleep = lambda seconds: None
@@ -82,7 +99,7 @@ def _rillcod_run(code, answers, seed):
     # A line event comes just before the line runs, so what it did is in the next event.
     after = events[1:] + [end]
     steps = [{'line': at[0], 'vars': then[1], 'out': then[2]} for at, then in zip(events, after)]
-    return json.dumps({'out': ''.join(out), 'asks': state['asks'], 'error': error, 'steps': steps, 'more': state['more']})
+    return json.dumps({'out': ''.join(out), 'asks': state['asks'], 'error': error, 'steps': steps, 'more': state['more'], 'robot': robot._did})
 `;
 
 const WORKER = `

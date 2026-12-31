@@ -34,9 +34,9 @@ export async function passScoreToResult(
   admin: Db,
   sitting: { user_id?: string | null; score?: unknown; status?: unknown; needs_grading?: unknown; answers?: unknown },
   examRow: any,
-): Promise<void> {
-  if (!sitting.user_id || waitsForMarking(sitting) || sitting.score == null) return;
-  if (examRow?.metadata?.result_eligible === false) return;
+): Promise<string | undefined> {
+  if (!sitting.user_id || waitsForMarking(sitting) || sitting.score == null) return undefined;
+  if (examRow?.metadata?.result_eligible === false) return undefined;
   try {
     const { syncCbtScoreToDraftReport } = await import('@/lib/reports/auto-sync-cbt');
     const outcome = await syncCbtScoreToDraftReport(admin, {
@@ -46,8 +46,10 @@ export async function passScoreToResult(
       answers: sitting.answers,
     });
     if (outcome.action === 'skipped') console.info('[exam-to-result] not filled:', outcome.reason);
+    return outcome.reason;
   } catch (cause) {
     console.error('[exam-to-result] failed:', cause instanceof Error ? cause.message : cause);
+    return undefined;
   }
 }
 
