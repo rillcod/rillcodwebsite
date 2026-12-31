@@ -4,7 +4,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { upsertBookParent } from '@/lib/crm/contact-book';
+import { migrateCrmActivityToPortal, upsertBookParent } from '@/lib/crm/contact-book';
 import { upsertCrmPipeline } from '@/lib/crm/pipeline';
 import { resolveParentCrmStatus } from '@/lib/crm/resolve-parent-stage';
 import type { CrmPipelineStage } from '@/lib/crm/stages';
@@ -50,7 +50,7 @@ export async function autoPromoteParentPipeline(
     }
   }
 
-  const status = await resolveParentCrmStatus(sb, { email, phone });
+  const status = await resolveParentCrmStatus(sb, { parentId, email, phone });
   if (!status.isKnownParent || !status.portalParentId) {
     return { applied: false, portalParentId: null, stage: null, wasProspect: false };
   }
@@ -66,15 +66,7 @@ export async function autoPromoteParentPipeline(
 
   const wasProspect = !before?.stage || before.stage === 'prospect';
 
-  await upsertCrmPipeline(sb, {
-    contactId: parentId,
-    contactName,
-    contactType: 'parent',
-    stage: status.pipelineStage,
-    promoteOnly: !opts.forceStage,
-  });
-
-  await upsertBookParent(sb, {
+  const bookId = await upsertBookParent(sb, {
     fullName: contactName,
     email,
     phone,
@@ -88,6 +80,16 @@ export async function autoPromoteParentPipeline(
       portal_parent_id: parentId,
       parent_stage_auto_promoted_at: new Date().toISOString(),
     },
+  });
+  // Before the account there was only the card. Its notes, tasks and stage follow the parent, so there is one of each.
+  if (bookId) await migrateCrmActivityToPortal(sb, { bookId, portalId: parentId, linkUserId: false });
+
+  await upsertCrmPipeline(sb, {
+    contactId: parentId,
+    contactName,
+    contactType: 'parent',
+    stage: status.pipelineStage,
+    promoteOnly: !opts.forceStage,
   });
 
   return {

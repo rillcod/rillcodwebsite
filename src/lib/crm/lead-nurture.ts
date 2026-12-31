@@ -46,13 +46,13 @@ export const NURTURE_STEPS: NurtureStep[] = [
   },
   {
     dayThreshold: 21,
-    subject: (c) => `Summer School & classes — options for ${c.childName.split(' ')[0]}`,
+    subject: (c) => `Classes for ${c.childName.split(' ')[0]} at Rillcod`,
     body: (c) => `
       <p style="margin:0 0 12px;">Hi ${c.parentName.split(' ')[0]},</p>
-      <p style="margin:0 0 12px;">Many families ask what else Rillcod offers beyond the regular term. Right now we're enrolling for <strong>Summer School</strong> as well as our Young Innovators and Teen Developers classes.</p>
-      <p style="margin:0 0 12px;">If ${c.childName} joins, they'll build real projects — games, apps, robots — not just sit in front of slides. You'll see progress in the parent portal too.</p>
+      <p style="margin:0 0 12px;">Many families ask what their child will learn with us. Every class brings coding, AI and robotics together, at the right level for the child's age.</p>
+      <p style="margin:0 0 12px;">If ${c.childName} joins, they'll make real projects of their own, not just sit in front of slides. You'll see their progress in your parent account too.</p>
       ${programSpotlightHtml()}
-      <p style="margin:12px 0 0;"><a href="${links().summerSchool}" style="color:#f59e0b;font-weight:700;">View Summer School →</a></p>`,
+      <p style="margin:12px 0 0;"><a href="${links().registration}" style="color:#f59e0b;font-weight:700;">See the classes and prices</a></p>`,
   },
   {
     dayThreshold: 28,

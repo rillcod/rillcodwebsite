@@ -22,8 +22,9 @@ import { sendWhatsApp } from '@/lib/whatsapp/send';
 import { deliverConsentParentWhatsAppAck, type ConsentLeadResponseData } from '@/lib/consent/lead-notifications';
 
 describe('communication templates', () => {
-  it('program spotlight mentions Summer School and age bands', () => {
-    expect(programSpotlightPlain()).toContain('Summer School');
+  it('program spotlight names the courses that run all year', () => {
+    // A programme with dates is never announced as open in a message that goes all year.
+    expect(programSpotlightPlain() + programSpotlightHtml() + NURTURE_STEPS.map((s) => s.body({ parentName: 'A', childName: 'B', programme: null, schoolName: '', appUrl: '', formTitle: '' }) + s.subject({ parentName: 'A', childName: 'B', programme: null, schoolName: '', appUrl: '', formTitle: '' })).join()).not.toMatch(/summer|filling up/i);
     expect(programSpotlightPlain()).toContain('Young Innovators');
     expect(programSpotlightHtml()).toContain('Teen Developers');
   });
@@ -37,7 +38,8 @@ describe('communication templates', () => {
     expect(subject).toContain('Chidi');
     expect(subject).toContain('July 2026');
     expect(html).toContain('Lessons in the last 30 days: 3');
-    expect(html).toContain('Summer School');
+    expect(html).toContain('Teen Developers');
+    expect(html).not.toMatch(/summer/i);
   });
 
   it('WhatsApp templates are warm and programme-focused', () => {
@@ -55,14 +57,14 @@ describe('communication templates', () => {
       childName: 'Chidi',
       programLabel: 'Young Innovators',
     });
-    expect(w1).toContain('Summer School');
+    expect(w1).not.toMatch(/summer/i);
 
     const w3 = buildFormFollowupWhatsAppWeek3({
       parentName: 'Ada',
       childName: 'Chidi',
       programLabel: 'Teen Developers',
     });
-    expect(w3).toContain('Summer School');
+    expect(w3).not.toMatch(/summer/i);
 
     const enrolled = buildLeadEnrolledWhatsApp({
       parentName: 'Ada',
@@ -83,7 +85,7 @@ describe('communication templates', () => {
       appUrl: 'https://www.rillcod.com',
       formTitle: 'Registration',
     });
-    expect(body).toContain('Summer School');
+    expect(body).toContain('coding, AI and robotics');
   });
 
   it('monthly send guard uses 28-day TTL and stable keys', () => {

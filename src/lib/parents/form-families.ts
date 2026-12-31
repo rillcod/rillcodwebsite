@@ -3,6 +3,7 @@ import { canonicalGrade } from '@/lib/classes/naming';
 import { childOnForm, childToday, gradesAgree, misspeltLearner, parentSpelling, slotsForChildren } from '@/lib/consent/child-on-form';
 import { upsertLeadChildLink } from '@/lib/consent/lead-child-links';
 import { saveForm } from '@/lib/consent/save-form';
+import { schoolsOfForm } from '@/lib/consent/typed-school';
 import { logAudit } from '@/lib/audit/log';
 import { isParentLinkConflict, syncExplicitParentStudentLink } from '@/lib/parents/links';
 import { phoneKey, rankLearners, sharedNames } from '@/lib/students/learner-match';
@@ -50,7 +51,7 @@ export function formFamilies(input: {
     const rd = lead.response_data ?? {};
     const parent = byMail.get(mail(rd.parent_email) || mail(lead.email));
     if (!parent) continue;
-    const pool = bySchool.get(String(lead.matched_school_id ?? lead.school_id ?? '')) ?? [];
+    const pool = schoolsOfForm(lead).flatMap((id) => bySchool.get(id) ?? []);
     const lines = Array.isArray(rd.children) && rd.children.length ? rd.children.length : 1;
     for (let i = 0; i < lines; i++) {
       const formName = childOnForm(rd, i).name;

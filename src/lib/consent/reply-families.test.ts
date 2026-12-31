@@ -27,6 +27,10 @@ describe('children waiting on forms', () => {
     expect(list({ leads: [lead('f', kid)], closed: new Set(['f:0']) })).toEqual([]);
     expect(list({ leads: [lead('f', kid, { status: 'lost' })] })).toEqual([]);
   });
+  it('tells staff when the parent wrote another school', () => {
+    const rows = waitingChildren({ leads: [lead('f', [{ name: 'Ikenna Paul Obi', class: 'Basic 2', age: '7' }], { matched_school_id: 't' })], learners: [ada], parents: [], heldBy: new Map(), closed: new Set(), refused: new Set(), joinedAlone: new Set() }, classes, new Map([['s', 'Regila School'], ['t', 'Testa School']]));
+    expect(rows[0].note).toBe('The parent wrote another school: Testa School.');
+  });
   it('brings the starting level from the assessment', () => {
     expect(list({ leads: [lead('f', [{ name: 'Ikenna Paul Obi', class: 'Basic 2', age: '7', reading: 'yes', computer: 'yes', coding: 'yes' }])] })[0].start?.level).toBe(2);
   });

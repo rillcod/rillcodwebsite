@@ -1,6 +1,7 @@
 import { childOnForm, childToday, isBehind } from '@/lib/consent/child-on-form';
 import { placeLearner } from '@/lib/classes/place-learner';
 import type { PromotionClassRow } from '@/lib/classes/class-promotion';
+import { schoolsOfForm } from '@/lib/consent/typed-school';
 import { formFamilies, type Learner, type Lead, type Parent } from '@/lib/parents/form-families';
 import { startingPoint, type StartAnswers, type StartingPoint } from '@/lib/consent/starting-point';
 import { nameWords, rankLearners, sharedNames } from '@/lib/students/learner-match';
@@ -43,6 +44,7 @@ export function waitingChildren(world: World, classes: PromotionClassRow[], scho
     const schoolId = lead.school_id ?? lead.matched_school_id;
     if (!schoolId || lead.status === 'lost') continue;
     const rd = lead.response_data ?? {};
+    const other = lead.matched_school_id && lead.matched_school_id !== schoolId ? schools.get(lead.matched_school_id) : '';
     const parent = String(rd.parent_email || lead.email || rd.parent_whatsapp || lead.id).trim().toLowerCase();
     const count = Array.isArray(rd.children) && rd.children.length ? rd.children.length : 1;
     const mine = Array.from({ length: count }, (_, i) => childOnForm(rd, i));
@@ -56,7 +58,7 @@ export function waitingChildren(world: World, classes: PromotionClassRow[], scho
       asked.add(key);
       const today = childToday(child, lead.submitted_at);
       const { grade } = today;
-      const pool = (bySchool.get(schoolId) ?? []).filter((l) => !world.refused.has(`${lead.id}:${l.id}`));
+      const pool = schoolsOfForm(lead).flatMap((id) => bySchool.get(id) ?? []).filter((l) => !world.refused.has(`${lead.id}:${l.id}`));
       const ranked = rankLearners(child.name, pool, { phone: String(rd.parent_whatsapp ?? '') }).filter((m) => m.level !== 'maybe').map((m) => m.learner);
       // Names copied badly from paper still look like the child.
       const near = pool.filter((l) => !ranked.includes(l) && (sharedNames(child.name, l.full_name) >= 2 || rivals.get(`${lead.id}:${i}`) === l.id));
@@ -72,7 +74,7 @@ export function waitingChildren(world: World, classes: PromotionClassRow[], scho
         parentName: String(rd.parent_name ?? '').trim(), phone: String(rd.parent_whatsapp ?? '').trim(), email: String(rd.parent_email || lead.email || '').trim(),
         hasAccount: Boolean(lead.matched_parent_id),
         start: startingPoint((Array.isArray(rd.children) ? rd.children[i] : null) as StartAnswers ?? {}, !(Array.isArray(rd.devices) && rd.devices.includes('none'))),
-        note: String(rd.special_notes ?? '').trim(), does: looksLike.length ? 'join' : 'add', alone: alone.has(`${lead.id}:${i}`),
+        note: [other ? `The parent wrote another school: ${other}.` : '', String(rd.special_notes ?? '').trim()].filter(Boolean).join(' '), does: looksLike.length ? 'join' : 'add', alone: alone.has(`${lead.id}:${i}`),
         looksLike, classId: place.pick?.id ?? null,
         classes: [...place.fits.map((c) => ({ id: c.id, name: c.name ?? '', fits: true })), ...place.others.map((c) => ({ id: c.id, name: c.name ?? '', fits: false }))],
       });

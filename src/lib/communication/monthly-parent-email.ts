@@ -31,7 +31,7 @@ export function buildMonthlyParentUpdateEmail(input: {
   const html = buildRillcodTransactionalEmailHtml({
     title: `Your Rillcod update — ${input.monthLabel}`,
     bodyHtml: `${bodyHtml}${programSpotlightHtml()}`,
-    cta: { href: links.summerSchool, label: 'See Summer School & programmes →', color: '#f59e0b' },
+    cta: { href: links.home, label: 'Visit Rillcod', color: '#f59e0b' },
     footerNote: 'You get this because your child learns with us. You can turn it off in your notification settings.',
   });
 

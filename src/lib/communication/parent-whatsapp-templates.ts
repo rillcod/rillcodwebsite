@@ -72,5 +72,5 @@ export function buildFormFollowupWhatsAppWeek3(input: {
   childName: string;
   programLabel: string;
 }): string {
-  return `Hi ${input.parentName}! 🌞 Still thinking about ${input.programLabel} for ${input.childName}? Summer School and term classes are open — we'd love to help. Call ${brandContact.phone} or reply here.`;
+  return `Hi ${input.parentName}! 🌞 Still thinking about ${input.programLabel} for ${input.childName}? We'd love to help. Call ${brandContact.phone} or reply here.`;
 }

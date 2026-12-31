@@ -28,6 +28,9 @@ describe('joining a parent to the child on their form', () => {
   it('leaves a child who already has a parent, or is in another school', () => {
     expect(find([form()], ada, [mum], new Map([['r-ada', 'other']]))).toEqual([]);
     expect(find([form({ school_id: 'elsewhere' })])).toEqual([]);
+    // Read as the wrong campus, the child is still found on the form's own school, and the other way round.
+    expect(find([form({ matched_school_id: 'elsewhere' })])).toHaveLength(1);
+    expect(find([form({ school_id: 'elsewhere', matched_school_id: 's' })])).toHaveLength(1);
   });
 });
 

@@ -109,7 +109,7 @@ async function handle(req: NextRequest) {
     }
   } catch { /* non-fatal */ }
 
-  // Week 3 WhatsApp — mentions Summer School and term programmes.
+  // Week 3 WhatsApp — one last friendly question.
   try {
     const { data: leads21d } = await (sb as any)
       .from('form_leads')

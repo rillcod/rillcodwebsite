@@ -77,7 +77,7 @@ export function NumbersToJoin({ given, onChange }: { /** The page around it alre
           const chosen = klass[c.key] ?? c.classId ?? '';
           return (
             <li key={c.key} className="space-y-2 py-3 text-sm">
-              <p className="break-words"><b>{c.parentName || 'A parent'}</b><span className="text-muted-foreground">{[c.phone, c.schoolName].filter(Boolean).map((x) => `, ${x}`).join('')}</span><span className="block">wrote this child on the form: <b>{c.childName}</b>{c.grade ? `, ${c.grade} now` : ''}</span></p>
+              <p className="break-words"><b>{c.parentName || 'A parent'}</b><span className="text-muted-foreground">{[c.phone, c.schoolName].filter(Boolean).map((x) => `, ${x}`).join('')}</span><span className="block">wrote this child on the form: <b>{c.childName}</b>{c.grade ? `, ${c.grade} now` : ''}</span>{c.note && <span className="mt-1 block text-muted-foreground">{c.note}</span>}</p>
               {c.looksLike.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2"><span className="w-full font-semibold">{c.looksLike.length === 1 ? 'Is this the child?' : 'Which one is this child?'}</span>
                   {c.looksLike.map((l) => <button key={l.id} type="button" disabled={!!busy} className={`${c.looksLike.length === 1 ? MAIN_BUTTON : PLAIN_BUTTON} text-left`} onClick={() => void act(c, { action: l.heldBy ? 'already' : 'join', learnerId: l.id }, l.heldBy ? `${l.name} already has a parent, ${l.heldBy}. The form is closed.` : `${l.name} is now with ${c.parentName || 'this parent'}.`)}>{busy === c.key ? 'Saving…' : `Yes, ${l.name}${l.grade ? `, ${l.grade}` : ''}${l.heldBy ? ` (with ${l.heldBy})` : ''}`}</button>)}

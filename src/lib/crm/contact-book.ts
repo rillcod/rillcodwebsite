@@ -284,7 +284,7 @@ export async function repointCrmContactIds(
   }
 
   const { data: sourcePipe } = await sb.from('crm_pipeline').select('*').eq('contact_id', fromId).maybeSingle();
-  const { data: targetPipe } = await sb.from('crm_pipeline').select('id, stage').eq('contact_id', toId).maybeSingle();
+  const { data: targetPipe } = await sb.from('crm_pipeline').select('id, stage, pipeline_notes').eq('contact_id', toId).maybeSingle();
 
   if (sourcePipe && !targetPipe) {
     await sb.from('crm_pipeline').update({
@@ -296,12 +296,14 @@ export async function repointCrmContactIds(
     const keep = crmStageRank(sourcePipe.stage) > crmStageRank(targetPipe.stage)
       ? sourcePipe.stage
       : targetPipe.stage;
-    await sb.from('crm_pipeline').update({
+    const notes = [...new Set([targetPipe.pipeline_notes, sourcePipe.pipeline_notes].filter(Boolean))].join('\n');
+    const { error } = await sb.from('crm_pipeline').update({
       stage: normalizeCrmStage(keep),
+      ...(notes ? { pipeline_notes: notes } : {}),
       contact_name: sourcePipe.contact_name || undefined,
       updated_at: new Date().toISOString(),
     }).eq('contact_id', toId);
-    await sb.from('crm_pipeline').delete().eq('contact_id', fromId);
+    if (!error) await sb.from('crm_pipeline').delete().eq('contact_id', fromId);
   }
 }
 

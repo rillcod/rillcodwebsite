@@ -33,7 +33,20 @@ async function findPortalParent(
   sb: AnySupabase,
   email: string | null,
   phone: string | null,
+  parentId?: string | null,
 ): Promise<{ id: string; full_name: string | null } | null> {
+  // Two parents can share one phone, so an account we already know is never looked up again by number.
+  if (parentId) {
+    const { data } = await sb
+      .from('portal_users')
+      .select('id, full_name')
+      .eq('role', 'parent')
+      .eq('is_deleted', false)
+      .eq('id', parentId)
+      .maybeSingle();
+    return data?.id ? data : null;
+  }
+
   if (email) {
     const { data } = await sb
       .from('portal_users')
@@ -55,8 +68,7 @@ async function findPortalParent(
         .eq('role', 'parent')
         .eq('is_active', true)
         .eq('is_deleted', false)
-        .not('phone', 'is', null)
-        .limit(200);
+        .ilike('phone', `%${canonical.replace(/\D/g, '').slice(-4)}`);
       const match = (data ?? []).find((row: { phone?: string | null }) => phonesMatch(row.phone, canonical));
       if (match?.id) return match;
     }
@@ -82,13 +94,13 @@ async function countLinkedChildren(sb: AnySupabase, parentPortalId: string): Pro
  */
 export async function resolveParentCrmStatus(
   sb: AnySupabase,
-  opts: { email?: string | null; phone?: string | null },
+  opts: { parentId?: string | null; email?: string | null; phone?: string | null },
 ): Promise<ParentCrmStatus> {
   const email = normalizeCrmEmail(opts.email);
   const phone = normalizeCrmPhone(opts.phone);
-  if (!email && !phone) return DEFAULT_STATUS;
+  if (!opts.parentId && !email && !phone) return DEFAULT_STATUS;
 
-  const portalParent = await findPortalParent(sb, email, phone);
+  const portalParent = await findPortalParent(sb, email, phone, opts.parentId);
   if (!portalParent) return DEFAULT_STATUS;
 
   const linkedChildCount = await countLinkedChildren(sb, portalParent.id);

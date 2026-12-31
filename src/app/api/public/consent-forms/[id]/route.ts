@@ -15,6 +15,7 @@ import {
 } from '@/lib/consent/submission-throttle';
 import { loadReplies } from '@/lib/consent/reply-actions';
 import { joinFormFamilies } from '@/lib/parents/form-families';
+import { plainSearch, schoolTheyMeant } from '@/lib/consent/typed-school';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 
 export const dynamic = 'force-dynamic';
@@ -167,14 +168,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
   }
 
-  // ── Fuzzy-match child's current school ───────────────────────────────────
+  // ── The school the parent typed ──────────────────────────────────────────
   let matched_school_id: string | null = null;
   let matchedSchoolName: string | undefined;
   if (child_current_school?.trim()) {
-    const { data: schoolMatch } = await sb.from('schools').select('id, name')
-      .ilike('name', `%${child_current_school.trim()}%`).limit(1).maybeSingle();
-    matched_school_id = (schoolMatch as any)?.id ?? null;
-    matchedSchoolName = (schoolMatch as any)?.name;
+    const { data: hits } = await sb.from('schools').select('id, name')
+      .ilike('name', `%${plainSearch(String(child_current_school))}%`).not('is_deleted', 'is', true).order('name').limit(50);
+    const meant = schoolTheyMeant<{ id: string; name: string }>(form.school_id, (hits ?? []) as Array<{ id: string; name: string }>);
+    matched_school_id = meant?.id ?? null;
+    matchedSchoolName = meant?.name;
   }
 
   // Match suggestions stay in form_lead_child_links only — never echo portal UUIDs

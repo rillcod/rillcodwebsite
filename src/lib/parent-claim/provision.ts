@@ -73,25 +73,26 @@ export async function provisionParentAndLinkChild(admin: Db, input: ProvisionInp
 
   const parentId = provisioned.parentId;
   const childRowId = await resolveOrCreateStudentRowId(admin as any, studentId);
-  if (childRowId) {
-    await admin.from('students').update({
-      parent_email: email, parent_name: fullName, parent_phone: phone,
-      parent_relationship: relationship ?? 'Guardian', updated_at: new Date().toISOString(),
-    }).eq('id', childRowId);
-    try {
-      await syncExplicitParentStudentLink(admin as any, parentId, childRowId, {
-        actorId: parentId,
-        source: 'parent-claim.provision',
-        // The parent reached here by holding the child's card AND passing the name
-        // guard or an OTP on their own email/phone — this is self-verification.
-        parentVerified: true,
-      });
-    } catch (err) {
-      if (isParentLinkConflict(err)) {
-        return { ok: false, status: 409, error: err.message, parentId };
-      }
-      throw err;
+  // Without the child's record nothing can be joined, so the parent is never told that it was.
+  if (!childRowId) return { ok: false, status: 500, error: 'We could not join your child just now. Please try again.', parentId };
+  const { error: contactError } = await admin.from('students').update({
+    parent_email: email, parent_name: fullName, parent_phone: phone,
+    parent_relationship: relationship ?? 'Guardian', updated_at: new Date().toISOString(),
+  }).eq('id', childRowId);
+  if (contactError) return { ok: false, status: 500, error: 'We could not save your details just now. Please try again.', parentId };
+  try {
+    await syncExplicitParentStudentLink(admin as any, parentId, childRowId, {
+      actorId: parentId,
+      source: 'parent-claim.provision',
+      // The parent reached here by holding the child's card AND passing the name
+      // guard or an OTP on their own email/phone — this is self-verification.
+      parentVerified: true,
+    });
+  } catch (err) {
+    if (isParentLinkConflict(err)) {
+      return { ok: false, status: 409, error: err.message, parentId };
     }
+    throw err;
   }
 
   return {
