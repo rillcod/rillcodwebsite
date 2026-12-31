@@ -308,7 +308,7 @@ export function CertificateTemplates({
                     <div className="h-full w-full border-[1px] border-white/10 flex flex-col justify-between py-16 px-16 relative overflow-hidden bg-gradient-to-br from-black to-[#111]">
                         <div className="flex justify-between items-start border-b border-white/5 pb-10">
                             <div>
-                                <h3 className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.6em] mb-4">Elite Specialized Accreditation</h3>
+                                <h3 className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.6em] mb-4">Certificate of Completion</h3>
                                 <h1 className="text-[38px] font-black text-foreground uppercase tracking-tighter leading-none m-0">
                                     OFFICIAL_ <span className="text-muted-foreground">ELITE</span>
                                 </h1>

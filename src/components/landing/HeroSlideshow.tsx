@@ -13,7 +13,7 @@ export const HERO_FRAMES = [
     src: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.02 PM.jpeg",
     alt: "Rillcod students collaborating on autonomous robotics hardware builds",
     tag: "Robotics & Hardware Lab",
-    caption: "Hands-on robotics kits deployed directly to partner schools",
+    caption: "Learners working together on a robotics build",
   },
   {
     src: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.00 PM (1).jpeg",

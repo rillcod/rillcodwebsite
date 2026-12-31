@@ -46,5 +46,5 @@ export const READY_MESSAGES: ReadyMessage[] = [
   { id: 'reengage', label: 'Invite to join', followUp: 5, subject: 'Coding classes are open at Rillcod',
     body: `Hello {parent},\n\nOur coding classes are open for learners from Basic 1 to SS 3.\n\nReply to this message and we will tell you the days, the price and how to start.\n\nRillcod Technologies\n\n${STOP}` },
   { id: 'partnership', label: 'For a school', followUp: 3, subject: 'Coding classes for your school',
-    body: 'Hello,\n\nThank you for speaking with Rillcod Technologies about coding and robotics for {school}.\n\nPlease tell us a good day for a call or a visit. We will bring the plan for the term.\n\nRillcod Technologies' },
+    body: 'Hello,\n\nThank you for speaking with Rillcod Technologies about coding, AI and robotics for {school}.\n\nPlease tell us a good day for a call or a visit. We will bring the plan for the term.\n\nRillcod Technologies' },
 ];

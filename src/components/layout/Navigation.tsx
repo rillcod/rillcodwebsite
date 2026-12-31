@@ -43,7 +43,7 @@ const mainLinksBase = [
 ];
 
 const secondaryLinks = [
-  { href: '/partnership', label: 'Partner Your School', icon: BuildingOffice2Icon, desc: 'Turnkey robotics & ₦0 CapEx' },
+  { href: '/partnership', label: 'Partner Your School', icon: BuildingOffice2Icon, desc: 'Coding, AI & robotics, no equipment to buy' },
   { href: '/testimonials', label: 'Success Stories', icon: ChatBubbleOvalLeftIcon, desc: 'Hear from parents & schools' },
   { href: '/student-projects', label: 'Made by Learners', icon: PhotoIcon, desc: 'Their own websites and films' },
   { href: '/gallery', label: 'Exhibition Gallery', icon: PhotoIcon, desc: 'Classroom & summit photos' },

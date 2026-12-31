@@ -17,6 +17,7 @@ import {
   Award,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { EQUIPMENT } from "@/lib/partnerships/promises";
 import { slugify } from "@/lib/utils";
 import { STUDENT_REGISTRATION_PATH } from "@/lib/registration/enrollment-types";
 
@@ -220,7 +221,7 @@ export default function ProgramExplorer() {
                 <span className="text-[10px] font-black uppercase tracking-wider">Turnkey Setup</span>
               </div>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                All software, hardware kits, and certified facilitators are supplied directly to partner schools at ₦0 CapEx.
+                We bring the software, the lessons and certified facilitators. {EQUIPMENT.short}
               </p>
             </div>
           </div>
@@ -326,7 +327,7 @@ export default function ProgramExplorer() {
 
         </div>
 
-        {/* Accreditation & Quality Badges */}
+        {/* Quality Badges */}
         <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-12 pt-4 opacity-60 text-xs">
           <div className="flex items-center gap-2 font-black uppercase tracking-widest text-foreground">
             <Sparkles className="w-4 h-4 text-brand-red-500" />

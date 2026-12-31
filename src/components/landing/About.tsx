@@ -12,12 +12,13 @@ import {
   Sparkles,
   CheckCircle2,
 } from "lucide-react";
+import { EQUIPMENT } from "@/lib/partnerships/promises";
 
 const pillars = [
   {
     icon: Target,
     title: "Engineering Mastery",
-    desc: "Hands-on robotics hardware, breadboard electronics, and software development in every session.",
+    desc: "Learners build something in every session: code, apps, AI projects, and robot builds made and tested on screen.",
     color: "text-brand-red-500",
     bg: "bg-brand-red-500/10",
     border: "border-brand-red-500/20",
@@ -69,7 +70,7 @@ export const About: React.FC = () => {
             </h2>
 
             <p className="text-sm sm:text-base text-muted-foreground leading-relaxed font-medium border-l-2 border-brand-red-600 pl-4 sm:pl-6 text-left">
-              Rillcod Technologies partners with forward-thinking primary and secondary schools to deliver complete, turnkey STEM ecosystems. We provide certified in-person instructors, robotics equipment kits, and a 12-year progressive curriculum with <strong>zero upfront equipment cost</strong> to the institution.
+              Rillcod Technologies partners with forward-thinking primary and secondary schools to run their STEM classes from start to finish. We provide certified in-person instructors and a 12-year progressive curriculum, with <strong>no equipment to buy</strong>. {EQUIPMENT.short}
             </p>
 
             {/* 3 Core Pillars */}
@@ -175,7 +176,7 @@ export const About: React.FC = () => {
                     100%
                   </p>
                   <p className="text-[9px] sm:text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
-                    Turnkey Kits
+                    Taught by Us
                   </p>
                   <div className="w-full h-1 bg-muted rounded-full mt-2.5 overflow-hidden">
                     <div className="w-full h-full bg-emerald-500 rounded-full" />

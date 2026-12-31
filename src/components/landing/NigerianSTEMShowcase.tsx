@@ -147,7 +147,7 @@ export default function NigerianSTEMShowcase() {
             </h3>
           </div>
           <p className="text-muted-foreground text-sm sm:text-base font-medium leading-relaxed max-w-md border-l-2 border-brand-red-600 pl-4 sm:pl-6 text-left">
-            Every Rillcod scholar completes verified capstone builds with real hardware kits and code repositories — presented at termly exhibitions with automated digital parent reports.
+            Rillcod learners finish projects they can show, and parents receive a progress report every term.
           </p>
         </div>
 
@@ -292,7 +292,7 @@ export default function NigerianSTEMShowcase() {
                 </span>
               </h4>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium max-w-xl">
-                We provide dedicated facilitators, robotics kits, termly parent progress reports, and a 30% direct profit share to the school.
+                We provide dedicated facilitators, the full curriculum, termly parent progress reports, and a 30% direct profit share to the school.
               </p>
             </div>
 

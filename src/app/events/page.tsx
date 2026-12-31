@@ -95,7 +95,7 @@ const events: EventItem[] = [
     id: 3,
     title: "School Proprietors & Principals STEM Lab Open House",
     description:
-      "Live demonstration of Rillcod Technologies's turnkey school STEM partnership: on-site facilitators, structured term curriculum, hardware kits, and automated termly report books.",
+      "Live demonstration of Rillcod Technologies's turnkey school STEM partnership: on-site facilitators, structured term curriculum, robot builds on screen, and termly report books.",
     date: "2027-01-16",
     dateLabel: "January 16, 2027",
     time: "11:00 AM – 2:30 PM WAT",

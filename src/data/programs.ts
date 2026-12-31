@@ -214,7 +214,7 @@ const programs: Program[] = [
     description:
       'An advanced engineering programme covering circuit design, Arduino, IoT systems, ' +
       'smart agriculture & environmental sensors, autonomous robots with computer vision, ' +
-      'and a competition-ready capstone project. Equipment kits are provided.',
+      'and a competition-ready capstone project. Builds are made and tested on screen first.',
     tier: 3,
     tierLabel: 'Intermediate',
     ageRange: '14+ years',

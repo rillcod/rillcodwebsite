@@ -13,7 +13,7 @@ import {
 const stats = [
   { value: "500+", label: "STEM Scholars", hint: "Active learners enrolled" },
   { value: "25+", label: "Partner Schools", hint: "Turnkey delivery" },
-  { value: "100%", label: "Turnkey Setup", hint: "Facilitators + Kits" },
+  { value: "100%", label: "Taught by Us", hint: "Facilitators + Lessons" },
   { value: "₦0", label: "School CapEx", hint: "Zero upfront cost" },
 ];
 
@@ -33,12 +33,12 @@ export const Hero: React.FC = () => {
       </div>
 
       <div className="relative z-10 w-full max-w-screen-2xl mx-auto px-4 sm:px-8 lg:px-20">
-        {/* Top Trust & Accreditation Badge */}
+        {/* Top Trust Badge */}
         <div className="flex justify-center lg:justify-start mb-6">
           <div className="inline-flex items-center gap-2 rounded-full bg-card/90 border border-border/80 px-4 py-1.5 shadow-sm backdrop-blur-md">
             <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-              Accredited STEM &amp; AI Provider · UK &amp; West Africa Benchmarks
+              School STEM &amp; AI Provider · UK &amp; West Africa Benchmarks
             </span>
           </div>
         </div>
@@ -60,11 +60,11 @@ export const Hero: React.FC = () => {
                 the wrapped layout is unchanged.
               */}
               <br className="hidden sm:block" />
-              Through Code &amp; Robotics.
+              Through Code, AI &amp; Robotics.
             </h1>
 
             <p className="text-base sm:text-lg text-muted-foreground max-w-xl mb-8 font-medium leading-relaxed border-l-2 border-brand-red-600 pl-4 sm:pl-6 text-left">
-              Turnkey robotics hardware, certified facilitators, and progressive AI curriculum deployed directly into primary &amp; secondary schools — empowering learners with verified coding portfolios and zero equipment expenditure from the school.
+              Certified facilitators and a progressive coding, AI and robotics curriculum, taught inside primary &amp; secondary schools. Learners write code, build with AI and make robots on screen, and the school has no equipment to buy.
             </p>
 
             {/* Primary Conversion CTAs */}

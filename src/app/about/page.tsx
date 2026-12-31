@@ -37,7 +37,7 @@ const leadership = [
   {
     name: "Engineering & AI Labs",
     role: "Technology Architecture",
-    bio: "Building robust learning platforms, hands-on robotics kits, and real-time student evaluation systems tailored for African schools.",
+    bio: "Building learning platforms, robotics lessons, and student evaluation systems tailored for African schools.",
     tags: ["Platform Architecture", "AI Integration", "Robotics & IoT"],
   },
   {
@@ -107,7 +107,7 @@ export default function About() {
               About <span className="text-primary">Rillcod Technologies</span>
             </h1>
             <p className="text-sm sm:text-base text-muted-foreground max-w-3xl mx-auto font-medium leading-relaxed italic">
-              Empowering the next generation of world-class innovators through an accredited, 12-year progressive STEM curriculum that blends Artificial Intelligence, Robotics, and Software Engineering.
+              Empowering the next generation of world-class innovators through a 12-year progressive STEM curriculum that blends Artificial Intelligence, Robotics, and Software Engineering.
             </p>
           </div>
         </div>
@@ -222,7 +222,7 @@ export default function About() {
               {
                 src: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.02 PM.jpeg",
                 title: "Robotics Hardware Lab",
-                desc: "Classroom build session with autonomous kits",
+                desc: "Learners at a robotics build session",
               },
               {
                 src: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.00 PM (1).jpeg",

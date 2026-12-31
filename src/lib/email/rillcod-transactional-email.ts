@@ -16,6 +16,7 @@
  */
 
 import { brandContact } from '@/config/brand';
+import { EQUIPMENT } from '@/lib/partnerships/promises';
 // Outreach words live in one file, read by the email, the modal and the pitch
 // buttons alike. See the note on buildPartnershipFollowUpEmail.
 import {
@@ -1294,7 +1295,7 @@ export function buildPartnershipProposalEmail(opts: {
       }.${opts.validUntil ? ` Quoted fees hold until ${escapeHtml(opts.validUntil)}.` : ''}
     </p>
     <ul style="margin:0 0 14px;padding-left:18px;color:#e4e4e7;line-height:1.65;">
-      <li><strong>Zero capital outlay:</strong> We supply the curriculum, facilitators, learning platform, and practical kits.</li>
+      <li><strong>${EQUIPMENT.label}:</strong> We supply the curriculum, facilitators and learning platform. ${EQUIPMENT.short}</li>
       <li><strong>Visible parent value:</strong> Every learner builds real projects and receives a verified termly progress report.</li>
       <li><strong>Seamless timetable fit:</strong> Runs on your existing schedule without adding workload to your teachers.</li>
     </ul>

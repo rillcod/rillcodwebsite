@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     template: "%s | Rillcod Technologies",
   },
   description:
-    "Rillcod Technologies is Nigeria's premier tech education and innovation hub. We offer STEM education, coding & robotics training, professional web/app development services, and smart home automation solutions. Serving schools, businesses, and individuals across Benin City, Edo State, and Nigeria.",
+    "Rillcod Technologies is Nigeria's premier tech education and innovation hub. We offer STEM education, coding, AI & robotics training, professional web/app development services, and smart home automation solutions. Serving schools, businesses, and individuals across Benin City, Edo State, and Nigeria.",
   keywords: [
     "STEM education Nigeria",
     "coding academy Nigeria",
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
     siteName: "Rillcod Technologies",
     title: "Rillcod Technologies — Tech Education & Innovation Hub | STEM, Robotics, Web/App Development & IoT",
     description:
-      "Nigeria's premier tech education and innovation hub. STEM education, coding & robotics training, web/app development services, and smart home automation solutions in Benin City, Edo State.",
+      "Nigeria's premier tech education and innovation hub. STEM education, coding, AI & robotics training, web/app development services, and smart home automation solutions in Benin City, Edo State.",
     images: [
       {
         url: "https://www.rillcod.com/opengraph-image",
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
     creator: "@rillcod_",
     title: "Rillcod Technologies — Tech Education & Innovation Hub | STEM, Robotics, Web/App Development & IoT",
     description:
-      "Nigeria's premier tech education and innovation hub. STEM education, coding & robotics training, web/app development services, and smart home automation solutions.",
+      "Nigeria's premier tech education and innovation hub. STEM education, coding, AI & robotics training, web/app development services, and smart home automation solutions.",
     images: ["https://www.rillcod.com/twitter-image"],
   },
   robots: {

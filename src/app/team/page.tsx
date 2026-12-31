@@ -60,10 +60,10 @@ const divisions: DivisionCard[] = [
     division: "Robotics & Hardware",
     image: "/images/EVENTS/WhatsApp Image 2026-08-14 at 7.30.02 PM.jpeg",
     summary:
-      "Equips classrooms with robotics kits, microcontrollers, sensors, and breadboard packs so students test real-world engineering principles physically rather than only reading slides.",
+      "Plans the robotics and electronics lessons. Learners make and test their builds on screen first, and move to robot boards when those join their school.",
     focusAreas: ["Arduino & C++", "Sensor Electronics", "Autonomous Robotics"],
     deliverables: [
-      "Maintainable classroom hardware kits across partner schools",
+      "Robot builds learners can make and test on screen",
       "Supervised circuit building and troubleshooting workshops",
       "Inter-school exhibition & capstone judging coordination",
     ],

@@ -45,7 +45,7 @@ const LEVEL_MAP: Record<string, { label: string; color: string; bar: string }> =
 
 const nigerianStats = [
   { number: "500+", label: "STEM Scholars Trained", icon: <GraduationCap className="w-5 h-5" /> },
-  { number: "25+", label: "Accredited Schools", icon: <MapPin className="w-5 h-5" /> },
+  { number: "25+", label: "Partner Schools", icon: <MapPin className="w-5 h-5" /> },
   { number: "36+", label: "Hardware Capstones", icon: <Award className="w-5 h-5" /> },
   { number: "100%", label: "Practical Lab Projects", icon: <TrendingUp className="w-5 h-5" /> },
 ];
@@ -155,7 +155,7 @@ export default function ProgramsPage() {
         <div className="text-center py-12 sm:py-16 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl shadow-xl px-6 relative overflow-hidden">
           <div className="relative z-10 space-y-4">
             <span className="inline-block px-4 py-1.5 bg-brand-red-600 text-white text-[10px] font-black uppercase tracking-widest rounded-full shadow-sm">
-              Accredited STEM &amp; AI Pathways
+              School STEM &amp; AI Pathways
             </span>
             <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-foreground uppercase tracking-tight leading-tight">
               Our Learning <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-red-600 to-primary">Programs</span>
@@ -421,7 +421,7 @@ export default function ProgramsPage() {
               Ready to Equip Your <span className="text-brand-red-500">Learners?</span>
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground font-medium">
-              Join dozens of accredited schools across Nigeria delivering internationally benchmarked STEM education.
+              Join our partner schools across Nigeria delivering internationally benchmarked STEM education.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">

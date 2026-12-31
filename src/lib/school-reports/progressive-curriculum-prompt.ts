@@ -1,11 +1,11 @@
 /**
  * Shared doctrine for on-spot syllabus generation and school-report delivery.
- * Rillcod runs a 12-year accredited ladder (Basic 1 → SS 3): every week is the
+ * Rillcod runs a 12-year ladder (Basic 1 → SS 3): every week is the
  * next rung, never a repeat of something learners already covered.
  */
 
 export const PROGRESSIVE_12_YEAR_SUMMARY =
-  'Rillcod\'s 12-year accredited STEM ladder (Basic 1 through SS 3): zero-to-hero, step-by-step, with no topic repetition across years or terms.';
+  'Rillcod\'s 12-year STEM ladder (Basic 1 through SS 3): zero-to-hero, step-by-step, with no topic repetition across years or terms.';
 
 const TERM_ARC: Record<number, string> = {
   1: 'Term 1 — foundations: first concepts, guided wins, confidence building',
