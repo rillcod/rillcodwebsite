@@ -12,7 +12,7 @@ export type PersonRow = {
 };
 export type Choice = { value: string; label: string };
 /** One filter. `value` is 'all' when it is not in use. */
-export type PeopleFilter = { key: string; label: string; value: string; choices: Choice[]; onChange: (value: string) => void };
+export type PeopleFilter = { key: string; label: string; value: string; choices: Choice[]; onChange: (value: string) => void; /** What not using it is called. */ all?: string };
 
 const FIELD = 'min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground focus:border-primary focus:outline-none';
 export const PLAIN_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
@@ -67,7 +67,7 @@ export function PeopleTools({ search, onSearch, kinds, labels = MANY, kind, tota
           {[...shown, ...(sorts.length ? [{ key: 'sort', label: 'Order', value: sort, choices: sorts, onChange: onSort }] : [])].map((filter) => (
             <label key={filter.key} className="space-y-1 text-sm font-semibold text-foreground">{filter.label}
               <select className={`${FIELD} font-normal`} value={filter.value} onChange={(e) => filter.onChange(e.target.value)}>
-                {filter.key !== 'sort' && <option value="all">All</option>}
+                {filter.key !== 'sort' && <option value="all">{filter.all ?? 'All'}</option>}
                 {filter.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
               </select>
             </label>

@@ -25,6 +25,8 @@ type InAppMessageRow = {
   recipient: { full_name: string | null } | null;
 };
 
+const VISITS = '(session_active,app_login)';
+
 export async function GET(req: NextRequest) {
   const session = await requireCrmStaffOrNull();
   if (!session) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -44,13 +46,17 @@ export async function GET(req: NextRequest) {
   const normalizedPhone = String(contact?.phone ?? '').replace(/\D/g, '');
   const phoneTail = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone;
 
-  const [crmRes, waConvRes, inappRes] = await Promise.all([
+  const [crmRes, visitRes, waConvRes, inappRes] = await Promise.all([
     admin
       .from('crm_interactions')
       .select('id, type, direction, content, staff_name, created_at')
       .eq('contact_id', contactId)
+      // Opening the app is not something that was said or done, and there are far more of those.
+      .not('type', 'in', VISITS)
       .order('created_at', { ascending: false })
       .limit(200),
+    admin.from('crm_interactions').select('created_at', { count: 'exact' }).eq('contact_id', contactId).filter('type', 'in', VISITS)
+      .order('created_at', { ascending: false }).limit(1),
     normalizedPhone
       ? admin
           .from('whatsapp_conversations')
@@ -122,5 +128,5 @@ export async function GET(req: NextRequest) {
 
   timeline.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   const items = timeline.slice(0, 500);
-  return NextResponse.json({ data: items, timeline: items });
+  return NextResponse.json({ data: items, timeline: items, visits: { count: visitRes.count ?? 0, last: visitRes.data?.[0]?.created_at ?? null } });
 }
