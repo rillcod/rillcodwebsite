@@ -90,19 +90,15 @@ function GradeRing({ pct, letter, color, size = 'md' }: { pct: number; letter: s
 function DistBar({ items }: { items: any[] }) {
     const graded = items.filter(s => s.grade != null && s.assignments?.max_points);
     if (!graded.length) return null;
-    const counts = { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 };
-    graded.forEach(s => {
-        const { letter } = pctInfo(s.grade, s.assignments.max_points);
-        counts[letter as keyof typeof counts]++;
-    });
     const total = graded.length;
+    const inBand = (first: string) => graded.filter(s => pctInfo(s.grade, s.assignments.max_points).letter.startsWith(first)).length;
     const bars: Array<{ label: string; count: number; color: string }> = [
-        { label: 'A+', count: counts['A+'], color: 'bg-emerald-500' },
-        { label: 'A', count: counts.A, color: 'bg-emerald-400' },
-        { label: 'B', count: counts.B, color: 'bg-primary' },
-        { label: 'C', count: counts.C, color: 'bg-amber-500' },
-        { label: 'D', count: counts.D, color: 'bg-primary' },
-        { label: 'F', count: counts.F, color: 'bg-rose-500' },
+        { label: 'A', count: inBand('A'), color: 'bg-emerald-500' },
+        { label: 'B', count: inBand('B'), color: 'bg-emerald-400' },
+        { label: 'C', count: inBand('C'), color: 'bg-primary' },
+        { label: 'D', count: inBand('D'), color: 'bg-amber-500' },
+        { label: 'E', count: inBand('E'), color: 'bg-amber-600' },
+        { label: 'F', count: inBand('F'), color: 'bg-rose-500' },
     ].filter(b => b.count > 0);
 
     return (
@@ -407,7 +403,8 @@ export default function GradesPage() {
                     if (!sessionTermId && liveRow?.id) setSessionTermId(liveRow.id);
                 }
 
-                const includeUntagged = isAllTerms || !selectedId;
+                // Work with no term on it still belongs to the learner who did it, so they always see it.
+                const includeUntagged = !isStaff || isAllTerms || !selectedId;
                 const [subData, progData, courseData, classesRes] = await withTimeoutOrThrow(Promise.all([
                     isStaff
                         ? fetchSubmissionsForGrading({
@@ -423,7 +420,8 @@ export default function GradesPage() {
                         }),
                     db.from('programs').select('id, name').eq('is_active', true).order('name'),
                     db.from('courses').select('id, title, program_id').eq('is_active', true).order('title'),
-                    fetch(profile?.role === 'teacher' ? '/api/classes?mine=true' : '/api/classes', { cache: 'no-store' })
+                    // The class list is for staff only. Asking for it as a learner is refused, and used to empty their page.
+                    !isStaff ? { data: [] } : fetch(profile?.role === 'teacher' ? '/api/classes?mine=true' : '/api/classes', { cache: 'no-store' })
                         .then(async (response) => {
                             const body = await response.json().catch(() => ({}));
                             if (!response.ok) throw new Error(body.error || 'Classes could not be loaded.');
@@ -589,9 +587,9 @@ export default function GradesPage() {
                                 {isStaff ? 'Scores' : 'My Results'}
                             </span>
                         </div>
-                        {!canGrade && <h1 className="text-2xl sm:text-3xl font-extrabold">{isStaff ? 'All scores' : 'My Academic Results'}</h1>}
+                        {!canGrade && <h1 className="text-2xl sm:text-3xl font-extrabold">{isStaff ? 'All scores' : 'My grades'}</h1>}
                         <p className="text-muted-foreground text-sm mt-1">
-                            {isStaff ? 'Every assignment and project learners have handed in, with their scores.' : 'Your official scores, feedback and term progress.'}
+                            {isStaff ? 'Every assignment and project learners have handed in, with their scores.' : 'Marks and comments for the work you handed in.'}
                             {!isStaff && (
                               <>
                                 {' '}
@@ -608,7 +606,7 @@ export default function GradesPage() {
                                 <button onClick={() => exportPDF(filtered, isStaff, profile)}
                                     className="flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 rounded-xl text-sm font-bold text-primary-foreground transition-all shadow-lg shadow-primary/20">
                                     <DocumentTextIcon className="w-4 h-4" />
-                                    <span className="hidden sm:inline">Print / Save PDF</span>
+                                    <span>Print / Save PDF</span>
                                 </button>
                                 {isStaff && (
                                     <Link
@@ -698,7 +696,7 @@ export default function GradesPage() {
                 {!isStaff && items.length > 0 && (
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                         {/* GPA Card */}
-                        <div className="lg:col-span-1 bg-gradient-to-br from-[#1a1a2e] to-[#252545] border border-border rounded-xl p-6 flex flex-col items-center justify-center text-center">
+                        <div className="lg:col-span-1 bg-primary/5 border border-primary/20 rounded-xl p-6 flex flex-col items-center justify-center text-center">
                             {avgPct != null ? (
                                 <>
                                     <GradeRing pct={avgPct} letter={pctInfo(avgPct, 100).letter} color={pctInfo(avgPct, 100).color} size="lg" />
@@ -725,12 +723,12 @@ export default function GradesPage() {
 
                 {/* ── Filters + Sort ────────────────────────────── */}
                 <div className="flex flex-col gap-3">
-                    <AcademicSessionScopeStrip
+                    {isStaff && <AcademicSessionScopeStrip
                       purpose="Grades & submissions"
                       workingSession={workingGradeSession}
                       classSession={filteredClassSession}
                       hint="Assignments, CBT, and classwork shown here attach to this academic session — not automatically to the class label in the dropdown."
-                    />
+                    />}
 
                     {/* 1-Click Status Quick-Filter Pills */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -741,7 +739,7 @@ export default function GradesPage() {
                                 { key: 'graded', label: 'Graded', count: graded, activeCls: 'bg-emerald-700 text-white border-emerald-700' },
                                 { key: 'late', label: 'Late', count: lateCount, activeCls: 'bg-amber-600 text-black border-amber-600' },
                                 { key: 'missing', label: 'Missing', count: missing, activeCls: 'bg-rose-700 text-white border-rose-700' },
-                            ].map(pill => {
+                            ].filter(pill => isStaff || pill.key === 'all' || pill.count > 0).map(pill => {
                                 const isActive = filter === pill.key;
                                 return (
                                     <button
@@ -780,13 +778,12 @@ export default function GradesPage() {
                     <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                         <div className="sm:min-w-[240px]">
                             <select
-                              aria-label="Academic session for LMS grading isolation"
+                              aria-label="Term"
                               value={sessionTermId}
                               onChange={(e) => setSessionTermId(e.target.value)}
                               className="w-full px-3 py-3 bg-card shadow-sm border border-primary/30 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer"
-                              title="Academic session for LMS grading isolation"
                             >
-                              <option value="ALL">All Terms (Include Past &amp; Untagged)</option>
+                              <option value="ALL">All terms</option>
                               {academicTerms.map((term) => (
                                 <option key={term.id} value={term.id}>
                                   {term.academic_year} · {term.term_label}{term.id === liveTermId ? ' · Current' : ''}
@@ -796,7 +793,7 @@ export default function GradesPage() {
                         </div>
                         <div className="relative flex-1">
                             <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                            <input aria-label="Search assignments or students" type="text"
+                            <input aria-label={isStaff ? 'Search assignments or students' : 'Search assignments'} type="text"
                                 placeholder={isStaff ? 'Search by assignment or student…' : 'Search assignments…'}
                                 value={search} onChange={e => setSearch(e.target.value)}
                                 className="w-full pl-10 pr-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors"
@@ -813,7 +810,7 @@ export default function GradesPage() {
                                 ))}
                             </select>
                         )}
-                        {programs.length > 0 && (
+                        {isStaff && programs.length > 0 && (
                             <select aria-label="Filter by programme" value={filterProgram}
                                 onChange={e => { setFilterProgram(e.target.value); setFilterCourse(''); }}
                                 className="sm:w-48 px-3 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
@@ -843,10 +840,13 @@ export default function GradesPage() {
                 {filtered.length === 0 && !error && (
                     <div className="text-center py-20 bg-card shadow-sm border border-border rounded-xl">
                         <ClipboardDocumentCheckIcon className="w-14 h-14 mx-auto text-muted-foreground mb-4" />
-                        <p className="text-lg font-semibold text-muted-foreground">No submissions found</p>
+                        <p className="text-lg font-semibold text-muted-foreground">{isStaff ? 'No submissions found' : search || filter !== 'all' ? 'Nothing matches' : sessionTermId === 'ALL' ? 'No work handed in yet' : 'No work handed in this term yet'}</p>
                         <p className="text-sm text-muted-foreground mt-1">
-                            {search || filter !== 'all' || filterProgram || filterCourse ? 'Try clearing your filters.' : isStaff ? 'No students have submitted yet.' : 'No assignments yet.'}
+                            {search || filter !== 'all' || filterProgram || filterCourse ? 'Try clearing your filters.' : isStaff ? 'No students have submitted yet.' : 'Your marks show here after your teacher marks your work.'}
                         </p>
+                        {!isStaff && !search && filter === 'all' && sessionTermId !== 'ALL' && (
+                            <button type="button" onClick={() => setSessionTermId('ALL')} className="mt-4 min-h-11 rounded-xl border border-border px-5 text-sm font-bold text-primary">See all terms</button>
+                        )}
                         {(search || filter !== 'all' || filterProgram || filterCourse) && (
                             <button onClick={() => { setSearch(''); setFilter('all'); setFilterProgram(''); setFilterCourse(''); }}
                                 className="mt-4 px-4 py-2 bg-muted hover:bg-muted rounded-xl text-sm font-bold text-muted-foreground transition-colors">

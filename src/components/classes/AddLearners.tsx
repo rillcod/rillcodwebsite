@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, XMarkIcon } from '@/lib/icons';
 import { bandCoversGrade, canonicalGrade, joiningRange, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
 import { gradeStep, gradeThatFits, homesFor, looksUntidy, NEW_LEARNER, phonesInList, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type AddRow, type ClassLearner, type SchoolClass } from '@/lib/classes/add-learners';
+import { printClassCards } from '@/lib/cards/class-cards';
 import { GradeSelect } from '@/components/classes/GradeSelect';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 
@@ -443,6 +443,8 @@ if (!failed.length) setLogins((prev) => prev.filter((a) => !gone.has(a.id)));
     void onChanged();
   };
 
+  const printCards = () => printClassCards({ id: classId, className }, logins.map((one) => ({ id: one.id, full_name: one.name, grade: one.grade, email: one.email, temp_password: one.password })))
+    .catch((error) => { toast.error(error instanceof TypeError ? 'No internet. Please try again.' : error?.message || 'The cards could not be prepared. Please try again.'); });
   const copyLogins = async (list: Added[]) => {
     try {
       await navigator.clipboard.writeText(list.map((a) => `${a.name}: ${a.email ?? ''} / ${a.password}`).join('\n'));
@@ -656,7 +658,7 @@ const person = (s: SchoolLearner) => (
             <p className="font-bold text-foreground">New logins</p>
             <span className="flex gap-4">
               <button type="button" onClick={() => void copyLogins(logins)} className={link}>Copy</button>
-              <Link href={`/dashboard/card-studio?type=student&class_id=${classId}`} className={link}>Print cards</Link>
+              <button type="button" onClick={() => void printCards()} className={link}>Print cards</button>
             </span>
           </div>
           {logins.map((a) => <p key={a.id} className="break-all text-xs text-muted-foreground"><strong className="text-foreground">{a.name}</strong> {a.email} / {a.password}</p>)}

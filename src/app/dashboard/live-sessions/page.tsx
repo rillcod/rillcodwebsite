@@ -89,7 +89,9 @@ interface LiveSession {
   /** Set when this class was generated from a recurring series. */
   series_id?: string | null;
   session_url: string | null;
-  platform: 'zoom' | 'google_meet' | 'teams' | 'discord' | 'other';
+  platform: 'zoom' | 'google_meet' | 'teams' | 'discord' | 'other' | 'team_talk';
+  /** The class of a team talk. */
+  class_id?: string | null;
   scheduled_at: string; duration_minutes: number;
   status: 'scheduled' | 'live' | 'completed' | 'cancelled';
   recording_url: string | null; notes: string | null; created_at: string;
@@ -245,6 +247,8 @@ function SessionCard({ session, canManage, role, onEdit, onDelete, onStopSeries,
   onQuestions: (s: LiveSession) => void;
 }) {
   const isLive = session.status === 'live';
+  // A team talk is typed on the team page. It has no video room.
+  const typed = session.platform === 'team_talk';
   const scheduled = session.status === 'scheduled';
   const countdown = scheduled ? getCountdown(session.scheduled_at) : null;
   const tooEarly = role === 'student' && scheduled && new Date(session.scheduled_at).getTime() - Date.now() > JOIN_EARLY_MS;
@@ -264,7 +268,7 @@ function SessionCard({ session, canManage, role, onEdit, onDelete, onStopSeries,
           <p className="mt-1 text-sm text-muted-foreground">{whenText(session.scheduled_at)} · {session.duration_minutes} minutes</p>
           {session.host && <p className="text-sm text-muted-foreground">{session.host.full_name}</p>}
         </div>
-        {canManage && (
+        {canManage && !typed && (
           <div className="flex shrink-0">
             <button type="button" onClick={() => onEdit(session)} aria-label="Change this class" title="Change" className="flex min-h-11 min-w-9 items-center justify-center text-muted-foreground hover:text-primary"><PencilIcon className="h-4 w-4" /></button>
             <button type="button" onClick={() => onDelete(session.id)} aria-label="Delete this class" title="Delete" className="flex min-h-11 min-w-9 items-center justify-center text-muted-foreground hover:text-rose-600"><TrashIcon className="h-4 w-4" /></button>
@@ -274,13 +278,14 @@ function SessionCard({ session, canManage, role, onEdit, onDelete, onStopSeries,
       {session.description && <p className="line-clamp-2 text-sm text-foreground">{session.description}</p>}
 
       <div className="mt-auto space-y-1">
-        {isLive && <button type="button" onClick={() => onJoin(session.id, session.session_url)} className={`${main} bg-emerald-700 text-white hover:bg-emerald-800`}><VideoCameraIcon className="h-5 w-5" /> {canManage ? 'Enter the class' : 'Join the class'}</button>}
-        {scheduled && canManage && <button type="button" onClick={() => onStart(session)} className={`${main} bg-primary text-primary-foreground`}><VideoCameraIcon className="h-5 w-5" /> Start class</button>}
-        {scheduled && !canManage && (tooEarly
+        {typed && (isLive || scheduled) && role !== 'school' && <Link href={role === 'student' ? '/dashboard/projects' : `/dashboard/projects?tab=groups&class=${session.class_id}`} className={`${main} bg-primary text-primary-foreground`}>{role === 'student' ? 'Open my team' : 'Open the teams'}</Link>}
+        {isLive && !typed && <button type="button" onClick={() => onJoin(session.id, session.session_url)} className={`${main} bg-emerald-700 text-white hover:bg-emerald-800`}><VideoCameraIcon className="h-5 w-5" /> {canManage ? 'Enter the class' : 'Join the class'}</button>}
+        {scheduled && canManage && !typed && <button type="button" onClick={() => onStart(session)} className={`${main} bg-primary text-primary-foreground`}><VideoCameraIcon className="h-5 w-5" /> Start class</button>}
+        {scheduled && !canManage && !typed && (tooEarly
           ? <p className="py-2 text-sm text-muted-foreground">You can join 30 minutes before it starts.</p>
           : <button type="button" onClick={() => onJoin(session.id, session.session_url)} className={`${main} bg-primary text-primary-foreground`}>Join the class</button>)}
         {session.status === 'completed' && session.recording_url && <button type="button" onClick={() => onRecording(session)} className={`${main} bg-primary text-primary-foreground`}><FilmIcon className="h-5 w-5" /> Watch again</button>}
-        <div className="flex flex-wrap gap-x-5">
+        <div className={typed ? 'hidden' : 'flex flex-wrap gap-x-5'}>
           {(isLive || session.status === 'completed') && <button type="button" onClick={() => onQuestions(session)} className={more}>Questions</button>}
           {canManage && !scheduled && session.status !== 'cancelled' && <button type="button" onClick={() => onAttendance(session)} className={more}>Who joined</button>}
           {week && <Link href={buildClassTeachingHref({ classId: week.classId, courseId: week.courseId, week: week.week, session: week.session })} className={more}>Class plan, week {week.week}</Link>}
@@ -551,6 +556,9 @@ export default function LiveSessionsPage() {
           const updated = payload.new as LiveSession;
           setSessions(prev => prev.map(s => s.id === updated.id ? { ...s, ...updated } : s));
 
+          // A team talk opens on the team page. The teacher calls that class.
+          if (updated.platform === 'team_talk') return;
+
           // ── Auto-join when a session flips to "live" ──────────────────────
           const wasLive = payload.old?.status === 'live';
           const nowLive = updated.status === 'live';
@@ -622,7 +630,7 @@ export default function LiveSessionsPage() {
     const pad = (n: number) => String(n).padStart(2, '0');
     setEditingSession(s);
     setModalForm({
-      title: s.title, description: s.description ?? '', platform: s.platform,
+      title: s.title, description: s.description ?? '', platform: s.platform === 'team_talk' ? 'other' : s.platform,
       session_url: s.session_url ?? '',
       scheduled_date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
       scheduled_time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,

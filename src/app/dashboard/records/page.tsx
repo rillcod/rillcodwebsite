@@ -344,7 +344,7 @@ export default function RecordsPage() {
         id: r.id, full_name: r.name, email: r.email || null, school_name: r.school || 'Rillcod Technologies', grade: r.klass || null, section_class: null, card_code: r.rcCode || null, temp_password: saved.get(r.id) || null,
       }));
       const html = await buildBulkPrintHtml(holders, { ...cfg, fields }, window.location.origin, {
-        qrHint: 'Scan or type code at rillcod.com/result-check', preserveOrder: true,
+        fixedSize: true, qrHint: 'Scan to verify', preserveOrder: true,
         onProgress: (done, total) => {
           if (preview.closed) throw new Error('Print cancelled');
           preview.document.body.textContent = done < total ? `Getting cards ready: ${done} of ${total}. Please keep this page open.` : 'Cards ready. Arranging the pages...';

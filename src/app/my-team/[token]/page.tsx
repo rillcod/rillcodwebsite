@@ -4,7 +4,9 @@ import { isFilmKey, isSiteKey, sitePath } from '@/lib/lab/site';
 import { classLink, readTeamLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { catchingUp, classLessons, inTerm, stillHere } from '@/lib/teams/term-teams';
+import { TeamBoard } from '@/components/teams/TeamBoard';
 import { TeamWork } from '@/components/teams/TeamWork';
+import { mateKey } from '@/lib/teams/ideas';
 import { answersFor, carriedWork, currentStep } from '@/lib/teams/team-work';
 import { nextGuide, nextStep, readProgress, shortName, TEAM_KINDS, teamRoles } from '@/lib/teams/teams';
 
@@ -63,6 +65,7 @@ export default async function TeamPage({ params }: { params: Promise<{ token: st
               {guide.open && <a href={guide.open} className="inline-flex min-h-11 items-center font-semibold text-primary">Open the Playground (sign in needed)</a>}
             </div>
           )}
+          {step && members.length > 0 && <TeamBoard key={`b-${step}`} token={token} step={step} mates={members.map((one: any) => ({ key: mateKey(one.student_id), name: shortName(one.portal_users?.full_name) }))} />}
           {step && <TeamWork key={step} token={token} step={step} asks={asks} />}
           {guide && <p className="text-sm text-muted-foreground">It is finished when: {guide.ready.charAt(0).toLowerCase() + guide.ready.slice(1)}</p>}
         </section>

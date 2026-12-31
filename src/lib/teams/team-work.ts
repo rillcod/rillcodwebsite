@@ -116,7 +116,7 @@ export function isReady(progress: TeamProgress): boolean {
   const asks = answersFor(progress);
   return asks.length > 0 && asks.every((item) => item.answer);
 }
-export const hasBegun = (value: unknown): boolean => { const progress = readProgress(value); return progress.done.length > 0 || Object.keys(progress.work ?? {}).length > 0; };
+export const hasBegun = (value: unknown): boolean => { const progress = readProgress(value); return progress.done.length > 0 || Object.keys(progress.board?.ideas ?? {}).length > 0 || Object.keys(progress.work ?? {}).length > 0; };
 
 /** Earlier answers that the step they are on is built from. */
 const NEEDS: Record<TeamKind, Record<string, string[]>> = {

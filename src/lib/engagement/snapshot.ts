@@ -26,6 +26,8 @@ export type EngagementSnapshot = {
   nextStep: string;
   streak: { current: number; longest: number };
   activity: {
+    /** Lessons the class register says they came to. */
+    classesAttended: number;
     lessonsCompleted: number;
     assignmentsSubmitted: number;
     quizzesPassed: number;
@@ -48,7 +50,7 @@ export async function buildEngagementSnapshot(
   db: SupabaseClient,
   userId: string,
 ): Promise<EngagementSnapshot> {
-  const [pointsRes, lessonsRes, submissionsRes, sittingsRes, projectsRes] = await Promise.all([
+  const [pointsRes, lessonsRes, submissionsRes, sittingsRes, projectsRes, cameRes] = await Promise.all([
     db.from('user_points').select('total_points, current_streak, longest_streak').eq('portal_user_id', userId).maybeSingle(),
     db.from('lesson_progress').select('id', { count: 'exact', head: true }).eq('portal_user_id', userId).eq('status', 'completed'),
     // Graded work carries the outcomes that evidence a skill, so the rows are
@@ -60,6 +62,7 @@ export async function buildEngagementSnapshot(
       .select('id, score, cbt_exams(learning_outcomes)')
       .eq('user_id', userId),
     db.from('portfolio_projects').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+    db.from('attendance').select('id', { count: 'exact', head: true }).eq('user_id', userId).in('status', ['present', 'late']),
   ]);
 
   const totalPoints = Number(pointsRes.data?.total_points ?? 0);
@@ -93,6 +96,7 @@ export async function buildEngagementSnapshot(
   const skills = skillsFromEvidence(evidence);
 
   const activity = {
+    classesAttended: cameRes.count ?? 0,
     lessonsCompleted: lessonsRes.count ?? 0,
     assignmentsSubmitted: submissions.length,
     quizzesPassed: sittings.filter((s) => (toPercent(s.score) ?? -1) >= QUIZ_PASS).length,

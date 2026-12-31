@@ -56,6 +56,7 @@ const Opening = () => <p role="status" className="p-4 text-sm text-muted-foregro
 // Each of these is fetched when it is first opened, so the class itself shows sooner.
 const AddLearnersWindow = dynamic(() => import('@/components/classes/AddLearnersWindow').then((m) => m.AddLearnersWindow), { loading: Opening });
 const ClassworkMarks = dynamic(() => import('@/components/classes/ClassworkMarks').then((m) => m.ClassworkMarks), { loading: Opening });
+const CardMaker = dynamic(() => import('@/components/classes/CardMaker').then((m) => m.CardMaker), { loading: Opening });
 const ClassListMaker = dynamic(() => import('@/components/classes/ClassListMaker').then((m) => m.ClassListMaker), { loading: Opening });
 const ClassIntakeAndSessionPanel = dynamic(() => import('@/components/classes/ClassIntakeAndSessionPanel').then((m) => m.ClassIntakeAndSessionPanel), { loading: Opening });
 const ClassTeachingWorkspace = dynamic(() => import('@/components/classes/ClassTeachingWorkspace').then((m) => m.ClassTeachingWorkspace), { loading: Opening });
@@ -100,6 +101,8 @@ export default function ClassDetailPage() {
   const [enrollments, setEnrollments] = useState<any[]>([]);
   const [destinationClasses, setDestinationClasses] = useState<any[]>([]);
   const [listMakerOpen, setListMakerOpen] = useState(false);
+  /** Who the card window opens with: everyone, or one learner. */
+  const [cardsFor, setCardsFor] = useState<'everyone' | string | null>(null);
   const [passAroundOpen, setPassAroundOpen] = useState(false);
   const [movingStudent, setMovingStudent] = useState<string | null>(null);
   const [formerEnrollments, setFormerEnrollments] = useState<any[]>([]);
@@ -1580,6 +1583,12 @@ export default function ClassDetailPage() {
       scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
     });
   };
+  /** The learners on the screen: a past term gives its own. */
+  const cardPeople = () => {
+    const past = selectedHistoryTermId && activeOperation === 'roster' ? termSnapshot : null;
+    const rows: any[] = past ? past.students.filter((s) => s.status !== 'withdrawn') : currentTermStudents;
+    return rows.map((s) => ({ id: s.id, full_name: s.full_name, grade: s.grade, email: s.email }));
+  };
   const showLogins = () => {
     openCredSheet();
     window.setTimeout(() => document.getElementById('class-logins')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -1807,7 +1816,7 @@ export default function ClassDetailPage() {
                               <MenuJob name="Class list" about="Names with the columns you choose: phone, result, signature" onClick={() => setListMakerOpen(true)} />
                               <MenuJob name="Empty mark sheet" about="To write marks by hand" onClick={printEmptyMarkSheet} />
                               <MenuJob name="Logins for the class" about="Each learner’s email and password" onClick={showLogins} />
-                              <MenuJob name="ID and login cards" about="Opens the card page for this class" href={`/dashboard/card-studio?type=student&class_id=${id}`} />
+                              <MenuJob name="ID and login cards" about="See them first, choose who, then print" onClick={() => setCardsFor('everyone')} />
                             </MoreMenu>
                             <MoreMenu wide="sm:w-80" className={JOB} label="More jobs">
                               {!viewingLockedTerm && (
@@ -1840,6 +1849,15 @@ export default function ClassDetailPage() {
                         initialIds={[String(id)]}
                         session={currentSessionLabel}
                         onClose={() => setListMakerOpen(false)}
+                      />
+                    )}
+                    {cardsFor && cls && (
+                      <CardMaker
+                        room={{ id: String(id), className: cls.name, school: cls.schools?.name, programme: cls.programs?.name }}
+                        people={cardPeople()}
+                        only={cardsFor === 'everyone' ? undefined : cardsFor}
+                        mayDesign={profile?.role === 'admin'}
+                        onClose={() => setCardsFor(null)}
                       />
                     )}
                     {passAroundOpen && cls && (
@@ -2574,13 +2592,14 @@ export default function ClassDetailPage() {
                                       >
                                         See results
                                       </Link>
-                                      <Link
-                                        href={`/dashboard/card-studio?type=student&class_id=${id}&student_id=${student.id}`}
-                                        title={`Open ID / Access Card for ${student.full_name}`}
+                                      <button
+                                        type="button"
+                                        onClick={() => setCardsFor(student.id)}
+                                        title={`Print the ID and login card of ${student.full_name}`}
                                         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50"
                                       >
                                         ID card
-                                      </Link>
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => beginEditIdentity(student)}

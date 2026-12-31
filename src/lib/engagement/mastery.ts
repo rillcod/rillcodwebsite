@@ -150,7 +150,7 @@ export const MILESTONES: readonly Milestone[] = [
   { key: 'first_project', label: 'First Project', icon: '🛠️', stage: 'beginner', how: 'Save your first project to your portfolio' },
   { key: 'ten_lessons', label: 'Ten Lessons', icon: '📚', stage: 'intermediate', how: 'Finish ten lessons' },
   { key: 'week_streak', label: 'Seven Day Streak', icon: '🔥', stage: 'intermediate', how: 'Work seven days in a row' },
-  { key: 'three_skills', label: 'Three Skills', icon: '🎯', stage: 'intermediate', how: 'Evidence three different skills' },
+  { key: 'three_skills', label: 'Three Skills', icon: '🎯', stage: 'intermediate', how: 'Show three different skills' },
   { key: 'confident_skill', label: 'Confident In A Skill', icon: '🌟', stage: 'intermediate', how: 'Show one skill three times, scoring 70 or more' },
 ] as const;
 

@@ -16,6 +16,8 @@ export type LiveSessionScope = {
   host_id: string | null;
   school_id: string | null;
   program_id: string | null;
+  /** Set for a team talk, which belongs to one class. */
+  class_id?: string | null;
   status?: string | null;
   scheduled_at?: string | null;
   duration_minutes?: number | null;
@@ -124,6 +126,10 @@ export async function canAccessLiveSession(
   }
 
   if (caller.role === 'student') {
+    if (session.class_id) {
+      const { data: me } = await admin.from('portal_users').select('id, class_id').eq('id', caller.id).maybeSingle();
+      return !!me && (await learnerClassIds(admin as any, me as any)).includes(session.class_id);
+    }
     // Open / global session (no school, no programme)
     if (!session.school_id && !session.program_id) return true;
 

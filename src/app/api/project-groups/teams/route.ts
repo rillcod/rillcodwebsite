@@ -9,28 +9,13 @@ import { createClient } from '@/lib/supabase/server';
 import { isClosedClass } from '@/lib/classes/naming';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { nextStep, readProgress, TEAM_KINDS } from '@/lib/teams/teams';
+import { removeSaid, setClosed } from '@/lib/teams/ideas';
+import { openClass } from '@/lib/teams/open-class';
 import { isReady } from '@/lib/teams/team-work';
-import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, classNow, type TeamRoom } from '@/lib/teams/term-teams';
+import { catchingUp, changeProgress, classLessons, clearUnstarted, inTerm, placeClass, startWithLeaders, stillHere, teamsOf, classNow } from '@/lib/teams/term-teams';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-
-/** The class and its term, for an administrator, its own teacher, or a teacher of that school. */
-async function openClass(classId: unknown) {
-  const stop = (error: string, status: number) => ({ problem: reply({ error }, status), db: null as any, me: null as any, room: null as unknown as TeamRoom });
-  if (!isId(classId)) return stop('Choose a class first.', 400);
-  const { data: { user } } = await (await createClient()).auth.getUser();
-  if (!user) return stop('Please sign in.', 401);
-  const db = createAdminClient() as any;
-  const [{ data: me }, { data: found }] = await Promise.all([
-    db.from('portal_users').select('id, role, school_id, is_active, is_deleted').eq('id', user.id).maybeSingle(),
-    db.from('classes').select('id, name, teacher_id, school_id, term_id, schools(name), courses!classes_current_course_id_fkey(title)').eq('id', classId).maybeSingle(),
-  ]);
-  const staff = found && me?.is_active && !me.is_deleted;
-  const allowed = staff && (me.role === 'admin' || (me.role === 'teacher' && (found.teacher_id === me.id || (await getTeacherSchoolIds(me.id, me.school_id)).includes(found.school_id))));
-  if (!allowed) return stop('Only a teacher of this class can do this.', 403);
-  return { problem: null, db, me, room: { id: found.id, name: found.name, school_id: found.school_id, term_id: found.term_id, school: found.schools?.name ?? null, course: found.courses?.title ?? '' } as TeamRoom };
-}
 
 type Person = { id: string; full_name: string | null; grade: string | null; classes: { name: string } | null };
 const learnersOf = (db: any, school: string | null) => db.from('portal_users').select('id, full_name, grade, classes!portal_users_class_id_fkey(name)').eq('school_id', school).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false');
@@ -75,6 +60,7 @@ async function overview() {
     return {
       id: room.id, name: room.name, school: room.schools?.name ?? '', mine: room.teacher_id === me.id, learners: here.filter((one: any) => one.class_id === room.id).length,
       teams: teams.length, percent: steps ? Math.round((teams.reduce((sum, team) => sum + team.done.length, 0) / steps) * 100) : 0, next: last ? nextStep(last) : null, ready: teams.filter(isReady).length,
+      reports: teams.filter((team) => team.report && Date.now() - Date.parse(team.report.at) < 7 * 86_400_000).length,
       projects: projectsOfClass(projects.filter((one) => one.class_id === room.id && one.term_id === (room.academic_terms?.id ?? null)), work.data),
     };
   }).filter((room) => room.learners > 0).sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.teams > 0) - Number(a.teams > 0) || a.name.localeCompare(b.name, 'en', { numeric: true })) });
@@ -146,7 +132,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** PATCH { team, step, done }, { team, name } or { team, learner, action } — tick a step, name the team, or add or remove a learner. */
+/** PATCH { team, step, done }, { team, name }, { team, learner, action }, { team, remove } or { team, closed } — tick a step, name the team, add or remove a learner, or look after the ideas they share. */
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -173,6 +159,10 @@ export async function PATCH(req: NextRequest) {
         : await db.from('project_group_members').insert({ group_id: body.team, student_id: child.id });
       if (error) throw error;
       return reply({ data: { ok: true } });
+    }
+    if (typeof body.remove === 'string' || typeof body.closed === 'boolean') {
+      const { problem: stop } = await changeProgress(db, body.team, (now) => ({ progress: typeof body.remove === 'string' ? removeSaid(now, body.remove) : setClosed(now, body.closed) }));
+      return stop ? reply({ error: stop }, 400) : reply({ data: { ok: true } });
     }
     const change: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (typeof body.name === 'string') {

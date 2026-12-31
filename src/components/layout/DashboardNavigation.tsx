@@ -307,7 +307,6 @@ export default function DashboardNavigation() {
             "Gamification",
             "Leaderboard",
             "Practice & Community",
-            "Study Groups",
           ].includes(e.name)
         )
           return false;
@@ -488,11 +487,6 @@ export default function DashboardNavigation() {
             name: "Code Playground",
             href: "/dashboard/playground",
             icon: CodeBracketIcon,
-          },
-          {
-            name: "Study Groups",
-            href: "/dashboard/study-groups",
-            icon: UserGroupIcon,
           },
           {
             name: "Practice & Community",

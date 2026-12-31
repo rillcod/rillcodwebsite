@@ -285,6 +285,8 @@ export class LiveSessionService {
             .select('id, title, scheduled_at, program_id, school_id, series_id, notes')
             .gte('scheduled_at', now.toISOString())
             .lte('scheduled_at', inFifteen.toISOString())
+            // The teacher tells one class about a team talk. It is not for the whole school.
+            .neq('platform', 'team_talk')
             .eq('status', 'scheduled') as {
                 data: Array<{ id: string; title: string; scheduled_at: string; program_id: string | null; school_id: string | null; series_id: string | null; notes: string | null }> | null;
                 error: { message: string } | null;

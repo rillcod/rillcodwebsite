@@ -5,11 +5,12 @@
  * link, and the teacher looks at the work and ticks the step.
  */
 import { courseFamily } from '@/lib/practice/code-questions';
+import { readBoard, readReport, type Board, type TeamReport } from './board';
 
 export type TeamKind = 'film' | 'project';
 /** `leader` is the learner who chose the team, when leaders chose. */
 /** `work` is what the team wrote on its page, by step and question. `auto` are the finished steps the system checked by itself. `helped` are the questions, as step.key, where they asked for help. `autoDay` is the last day the system opened a step. */
-export type TeamProgress = { kind: TeamKind; done: string[]; auto?: string[]; autoDay?: string; helped?: string[]; leader?: string; work?: Record<string, Record<string, string>> };
+export type TeamProgress = { kind: TeamKind; done: string[]; auto?: string[]; autoDay?: string; helped?: string[]; leader?: string; work?: Record<string, Record<string, string>>; /** The ideas they shared for each step. */ board?: Board; /** The last thing they told their teacher. */ report?: TeamReport };
 export type Teammate = { id: string; full_name: string; grade: string | null };
 
 /** For someone doing it for the first time: what to open, what to do, and how to know it is finished. */
@@ -59,7 +60,9 @@ export function readProgress(value: unknown): TeamProgress {
   const done = known.filter((key) => Array.isArray(raw.done) && raw.done.includes(key));
   const auto = done.filter((key) => Array.isArray(raw.auto) && raw.auto.includes(key));
   const helped = Array.isArray(raw.helped) ? raw.helped.filter((mark) => typeof mark === 'string' && known.includes(mark.split('.')[0])) : [];
-  return { kind, done, ...(typeof raw.autoDay === 'string' ? { autoDay: raw.autoDay } : {}), ...(helped.length ? { helped } : {}), ...(auto.length ? { auto } : {}), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}), ...(Object.keys(work).length ? { work } : {}) };
+  const board = readBoard(raw.board, known);
+  const report = readReport(raw.report, known);
+  return { kind, done, ...(board ? { board } : {}), ...(report ? { report } : {}), ...(typeof raw.autoDay === 'string' ? { autoDay: raw.autoDay } : {}), ...(helped.length ? { helped } : {}), ...(auto.length ? { auto } : {}), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}), ...(Object.keys(work).length ? { work } : {}) };
 }
 const following = ({ kind, done }: TeamProgress) => TEAM_KINDS[kind].steps.find(([key]) => !done.includes(key));
 export const nextStep = (progress: TeamProgress): string | null => following(progress)?.[1] ?? null;

@@ -78,7 +78,8 @@ export async function GET(request: Request) {
     // route never decides any of it for itself.
     engagement: snapshot,
     badges: badges.data ?? [],
-    showPoints,
+    // Old totals with nothing behind them never move, so a level shows only where points are really being earned.
+    showPoints: showPoints && (txRes.data ?? []).length > 0,
   });
 }
 

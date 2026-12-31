@@ -16,7 +16,9 @@ export async function getStudentAttendancePct(admin: AnySupabase, studentId: str
 
   // Past sessions the student was expected at (their school + global broadcasts).
   const nowIso = new Date().toISOString();
-  let sq = admin.from('live_sessions').select('id').lte('scheduled_at', nowIso);
+  let sq = admin.from('live_sessions').select('id').lte('scheduled_at', nowIso)
+    // A team talk is for the project teams of one class and takes no register.
+    .neq('platform', 'team_talk');
   sq = schoolId ? (sq.or(`school_id.eq.${schoolId},school_id.is.null`) as typeof sq) : (sq.is('school_id', null) as typeof sq);
   const { data: applicable } = await sq;
   const applicableIds = new Set((applicable ?? []).map((s: any) => s.id));

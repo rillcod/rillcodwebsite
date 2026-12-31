@@ -133,7 +133,6 @@ export function getLogicalParentRoute(currentPath: string): string {
   if (clean.startsWith('/dashboard/reports/')) return '/dashboard/reports';
   if (clean.startsWith('/dashboard/progression/')) return '/dashboard/learner-progress';
   if (clean.startsWith('/dashboard/projects/')) return '/dashboard/projects';
-  if (clean.startsWith('/dashboard/study-groups/')) return '/dashboard/study-groups';
   if (clean.startsWith('/dashboard/consent-forms/')) return '/dashboard/consent-forms';
 
   // Generic dashboard fallback

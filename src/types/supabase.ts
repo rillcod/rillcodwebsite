@@ -12686,10 +12686,12 @@ export type Database = {
       }
       live_sessions: {
         Row: {
+          class_id: string | null
           created_at: string
           description: string | null
           duration_minutes: number
           host_id: string
+          host_seen_at: string | null
           id: string
           notes: string | null
           platform: string
@@ -12705,10 +12707,12 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          class_id?: string | null
           created_at?: string
           description?: string | null
           duration_minutes?: number
           host_id: string
+          host_seen_at?: string | null
           id?: string
           notes?: string | null
           platform?: string
@@ -12723,10 +12727,12 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          class_id?: string | null
           created_at?: string
           description?: string | null
           duration_minutes?: number
           host_id?: string
+          host_seen_at?: string | null
           id?: string
           notes?: string | null
           platform?: string
@@ -12741,6 +12747,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "live_sessions_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "live_sessions_host_id_fkey"
             columns: ["host_id"]
@@ -20769,6 +20782,86 @@ export type Database = {
           {
             foreignKeyName: "teaching_generation_runs_started_by_fkey"
             columns: ["started_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      team_messages: {
+        Row: {
+          created_at: string
+          group_id: string
+          id: string
+          kind: string
+          session_id: string
+          shown_at: string | null
+          student_id: string | null
+          turn: number | null
+          words: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          group_id: string
+          id?: string
+          kind: string
+          session_id: string
+          shown_at?: string | null
+          student_id?: string | null
+          turn?: number | null
+          words: string
+        }
+        Update: {
+          created_at?: string
+          group_id?: string
+          id?: string
+          kind?: string
+          session_id?: string
+          shown_at?: string | null
+          student_id?: string | null
+          turn?: number | null
+          words?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_messages_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "project_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_messages_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "live_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_messages_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "team_messages_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_messages_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_messages_student_id_fkey"
+            columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "student_performance_summary"
             referencedColumns: ["student_id"]

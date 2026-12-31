@@ -38,6 +38,8 @@ import {
 } from '@/lib/cards/cardHierarchy';
 import { buildBulkPrintHtml, openPrintWindow, sortCardHolders, type CardHolder as PrintCardHolder, type CardConfig as PrintCardConfig } from '@/lib/cards/printCard';
 import { downloadClassCredentialsPdf } from '@/lib/classes/print-credentials-sheet';
+import { buildCardConfig, DEFAULT_CONFIG, DEFAULT_FIELDS, DEFAULT_TYPO, ROLE_PRESETS, type CardConfig, type CardType, type FieldConfig, type FieldKey, type TypoStyle } from '@/lib/cards/card-config';
+import { CardView } from '@/components/cards/CardView';
 import { LocalQr } from '@/components/cards/LocalQr';
 import { HD_QR_EMBED_PX } from '@/lib/qr/hd-qr';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
@@ -59,7 +61,6 @@ import { permanentWipePortalUserClient, bulkPermanentWipeStudentsClient, wipeFai
 // ─── Shared Types ────────────────────────────────────────────────────────────
 
 type TabId = 'design' | 'manage';
-type CardType = 'student' | 'parent' | 'teacher';
 type StatusFilter = CardStatusFilter;
 type GroupMode = 'none' | 'grade' | 'section' | 'hierarchy';
 type ManageSortMode = 'hierarchy' | 'name_asc' | 'name_desc' | 'status_unissued' | 'status_active' | 'report_ready' | 'rc_code';
@@ -153,123 +154,6 @@ async function shareRosterClass(className: string, rows: StudentRosterRow[]) {
   }
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }
-type FieldKey = 'school' | 'className' | 'section' | 'email' | 'password' | 'programme' | 'studentId' | 'qr' | 'expiry';
-
-interface FieldConfig { key: FieldKey; label: string; visible: boolean; }
-interface TypoStyle { fontSize: string; fontWeight: string; color: string; fontFamily: string; }
-
-interface CardConfig {
-  accentColor: string; headerStyle: 'band' | 'border' | 'minimal';
-  orgName: string; orgWebsite: string; cardLabel: string;
-  footerLeft: string; footerRight: string;
-  cornerRadius: 'sharp' | 'rounded' | 'pill';
-  bgColor: string; showLogo: boolean; showPhotoSlot: boolean;
-  cardOrientation: 'portrait' | 'landscape';
-  width: string; height: string; qrScale?: number; logoScale?: number; headerScale?: number; codeScale?: number; showCardLabel?: boolean;
-  /** The printed RC code beside the QR. Hide it when the QR alone is enough. */
-  showCode?: boolean;
-  /** Plain-English "how to check this card" line printed on the back, under the code. */
-  checkNote?: string; showCheckNote?: boolean;
-  badgeMode?: 'class' | 'label' | 'custom'; badgeText?: string;
-  fields: FieldConfig[];
-  typo: {
-    orgName: TypoStyle; orgWebsite: TypoStyle; studentName: TypoStyle;
-    school: TypoStyle; fieldLabel: TypoStyle; fieldValue: TypoStyle;
-    accentValue: TypoStyle; footer: TypoStyle; cardLabel: TypoStyle;
-  };
-}
-
-// ─── Constants ───────────────────────────────────────────────────────────────
-
-const DEFAULT_FIELDS: FieldConfig[] = [
-  { key: 'school',    label: 'School',            visible: true  },
-  { key: 'className', label: 'Class',             visible: true  },
-  { key: 'section',   label: 'Section',           visible: true  },
-  { key: 'email',     label: 'Email',              visible: true  },
-  { key: 'password',  label: 'Temporary Password', visible: true  },
-  { key: 'programme', label: 'Programme',          visible: false },
-  { key: 'studentId', label: 'Student ID',         visible: true  },
-  { key: 'expiry',    label: 'Expiry Date',        visible: false },
-  { key: 'qr',        label: 'QR Code',            visible: true  },
-];
-
-const DEFAULT_TYPO: CardConfig['typo'] = {
-  orgName:     { fontSize: '2.5mm', fontWeight: '900', color: '#ffffff',              fontFamily: 'sans' },
-  orgWebsite:  { fontSize: '1.6mm', fontWeight: '700', color: 'rgba(255,255,255,0.85)', fontFamily: 'sans' },
-  studentName: { fontSize: '3.8mm', fontWeight: '900', color: '#111827',              fontFamily: 'sans' },
-  school:      { fontSize: '1.9mm', fontWeight: '900', color: '#1A3A8F',              fontFamily: 'sans' },
-  fieldLabel:  { fontSize: '1.5mm', fontWeight: '700', color: '#C41E3A',              fontFamily: 'sans' },
-  fieldValue:  { fontSize: '2.1mm', fontWeight: '700', color: '#111827',              fontFamily: 'mono' },
-  accentValue: { fontSize: '2.2mm', fontWeight: '800', color: '#1A3A8F',              fontFamily: 'mono' },
-  footer:      { fontSize: '1.5mm', fontWeight: '600', color: '#9ca3af',              fontFamily: 'sans' },
-  cardLabel:   { fontSize: '1.6mm', fontWeight: '900', color: '#ffffff',              fontFamily: 'sans' },
-};
-
-const DEFAULT_CONFIG: CardConfig = {
-  accentColor: '#1A3A8F', headerStyle: 'band',
-  orgName: 'RILLCOD TECHNOLOGIES', orgWebsite: 'www.rillcod.com',
-  cardLabel: 'Student Access Card', footerLeft: 'rillcod.com/login', footerRight: 'Student ID',
-  cornerRadius: 'sharp', bgColor: '#ffffff', showLogo: true, showPhotoSlot: false, showCardLabel: true,
-  badgeMode: 'label', badgeText: '', logoScale: 1, headerScale: 1, codeScale: 1, showCode: true,
-  checkNote: 'Scan the QR or enter this code at rillcod.com/result-check to confirm this card.',
-  showCheckNote: true,
-  cardOrientation: 'portrait', width: '54mm', height: '85.6mm',
-  fields: DEFAULT_FIELDS, typo: DEFAULT_TYPO,
-};
-
-const ROLE_PRESETS: Record<'student'|'parent'|'teacher', Partial<CardConfig>> = {
-  student: { cardLabel: 'Student Access Card', footerRight: 'Student ID' },
-  parent: {
-    cardLabel: 'Parent Access Card', footerRight: 'Parent ID',
-    fields: DEFAULT_FIELDS.map(f => {
-      if (f.key === 'password')  return { ...f, visible: true, label: 'Temporary Password' };
-      if (f.key === 'studentId') return { ...f, visible: true, label: 'Parent ID' };
-      if (f.key === 'programme') return { ...f, visible: false };
-      if (f.key === 'className') return { ...f, visible: false };
-      if (f.key === 'section')   return { ...f, visible: false };
-      if (f.key === 'school')    return { ...f, visible: true, label: 'Home School' };
-      return f;
-    }),
-  },
-  teacher: {
-    cardLabel: 'Teacher Access Card', footerRight: 'Staff ID',
-    fields: DEFAULT_FIELDS.map(f => {
-      if (f.key === 'password')  return { ...f, visible: true, label: 'Temporary Password' };
-      if (f.key === 'studentId') return { ...f, visible: true, label: 'Staff ID' };
-      if (f.key === 'programme') return { ...f, visible: true, label: 'Department' };
-      if (f.key === 'className') return { ...f, visible: true, label: 'Role' };
-      if (f.key === 'section')   return { ...f, visible: false };
-      return f;
-    }),
-  },
-};
-
-// Single source of truth for turning a saved config (or nothing) into a complete CardConfig.
-// Used by BOTH the Design tab and the Manage tab so their cards render identically — the
-// Manage tab previously used a stripped fallback, which made its cards diverge from Design.
-function buildCardConfig(rawConfig: any, type: CardType): CardConfig {
-  const preset = ROLE_PRESETS[type];
-  if (!rawConfig) {
-    return { ...DEFAULT_CONFIG, ...preset, fields: (preset.fields as FieldConfig[]) ?? DEFAULT_FIELDS };
-  }
-  const parsed: any = { ...rawConfig };
-  if (parsed.fields) {
-    parsed.fields = DEFAULT_FIELDS.map((def) => {
-      const stored = parsed.fields.find((f: FieldConfig) => f.key === def.key);
-      if (!stored) return def;
-      // Saved designs from the brief "Grade Level" label → restore "Class".
-      const label = stored.key === 'className' && stored.label === 'Grade Level' ? 'Class' : stored.label;
-      return { ...def, ...stored, label };
-    });
-  }
-  if (parsed.typo) parsed.typo = { ...DEFAULT_TYPO, ...parsed.typo };
-  return {
-    ...DEFAULT_CONFIG,
-    ...parsed,
-    ...Object.fromEntries(Object.entries(preset).filter(([k]) => !parsed[k])),
-  } as CardConfig;
-}
-
 const TEMPLATES = [
   { name: 'Navy Band',     color: '#1A3A8F', style: 'band'    as const },
   { name: 'Indigo',        color: '#4f46e5', style: 'band'    as const },
@@ -290,35 +174,14 @@ const PRESET_COLORS = [
   '#1e293b','#d97706','#7c3aed','#0f766e','#15803d','#b45309','#1d4ed8',
 ];
 
-const SAMPLE = {
-  name: 'ADAEZE OKONKWO', school: 'KEY TO SUCCESS EDUCATION CENTRE',
-  email: 'adaeze.okonkwo@rillcod.com', password: 'Abc@12345',
-  programme: 'Advanced STEM Track', gradeLevel: 'JSS 1', section: 'Alpha · Teen Dev',
-  id: 'RC-A1B2C3D4',
+/** A made-up learner, for looking at the design. */
+const SAMPLE_HOLDER: PrintCardHolder = {
+  id: 'sample', full_name: 'Testa Learner', school_name: 'Bright Future Academy', email: 'testa.learner@rillcod.com', temp_password: 'Rillcod@1234',
+  programme: 'Young Innovators', grade: 'JSS 1', section_class: 'JSS 1-3 Friday Class', card_code: 'RC-10203040',
+  expires_at: `${new Date().getFullYear() + 1}-07-31`,
 };
 
 // ─── Helper Components ────────────────────────────────────────────────────────
-
-function QrPlaceholder({ size = 60, color = '#374151' }: { size?: number; color?: string }) {
-  return (
-    <svg viewBox="0 0 100 100" width={size} height={size} style={{ display:'block' }}>
-      <rect x="5"  y="5"  width="38" height="38" fill="none" stroke={color} strokeWidth="5"/>
-      <rect x="15" y="15" width="18" height="18" fill={color}/>
-      <rect x="57" y="5"  width="38" height="38" fill="none" stroke={color} strokeWidth="5"/>
-      <rect x="67" y="15" width="18" height="18" fill={color}/>
-      <rect x="5"  y="57" width="38" height="38" fill="none" stroke={color} strokeWidth="5"/>
-      <rect x="15" y="67" width="18" height="18" fill={color}/>
-      <rect x="57" y="57" width="8"  height="8"  fill={color}/>
-      <rect x="70" y="57" width="8"  height="8"  fill={color}/>
-      <rect x="83" y="57" width="8"  height="8"  fill={color}/>
-      <rect x="57" y="70" width="8"  height="8"  fill={color}/>
-      <rect x="83" y="70" width="8"  height="8"  fill={color}/>
-      <rect x="57" y="83" width="8"  height="8"  fill={color}/>
-      <rect x="70" y="83" width="8"  height="8"  fill={color}/>
-      <rect x="83" y="83" width="8"  height="8"  fill={color}/>
-    </svg>
-  );
-}
 
 function SidebarSection({ title, icon, children, open, onToggle }: {
   title: string; icon?: React.ReactNode; children: React.ReactNode; open: boolean; onToggle: () => void;
@@ -331,110 +194,6 @@ function SidebarSection({ title, icon, children, open, onToggle }: {
         {open ? <ChevronUpIcon className="w-3.5 h-3.5 text-muted-foreground/40" /> : <ChevronDownIcon className="w-3.5 h-3.5 text-muted-foreground/40" />}
       </button>
       {open && <div className="px-4 pb-4 space-y-3">{children}</div>}
-    </div>
-  );
-}
-
-// ─── Card Preview (Design tab live preview) ───────────────────────────────────
-
-function CardPreview({ cfg, scale = 1.25 }: { cfg: CardConfig; scale?: number }) {
-  const acc = cfg.accentColor;
-  const vis = (key: FieldKey) => cfg.fields.find(f => f.key === key)?.visible ?? false;
-  const lbl = (key: FieldKey) => cfg.fields.find(f => f.key === key)?.label ?? key;
-  // Class (canonical grade) shows as a body field — except when the header badge already shows it.
-  const infoFields = cfg.fields.filter(f => f.visible && f.key !== 'qr' && !(f.key === 'className' && (cfg.badgeMode ?? 'label') === 'class'));
-  const expDate = new Date(Date.now() + 365*24*60*60*1000).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
-  const sampleVal = (key: FieldKey): string => ({school:SAMPLE.school,className:SAMPLE.gradeLevel,section:SAMPLE.section,email:SAMPLE.email,password:SAMPLE.password,programme:SAMPLE.programme,studentId:SAMPLE.id,qr:'',expiry:expDate}[key]??'');
-  const t = cfg.typo;
-  const badgeMode = cfg.badgeMode ?? 'label';
-  const badge = badgeMode==='class' ? SAMPLE.gradeLevel : badgeMode==='custom' ? (cfg.badgeText||'') : cfg.cardLabel;
-  const showBadge = cfg.showCardLabel!==false && !!badge;
-  const badgeColor = cfg.typo?.cardLabel?.color;
-  const logoScale = cfg.logoScale ?? 1;
-  const headerScale = cfg.headerScale ?? 1;
-  const ff = (fam: string) => fam === 'mono' ? 'monospace' : "'Inter','Segoe UI',system-ui,sans-serif";
-  /** Scale a CSS length that carries its unit, e.g. '2.5mm' * 1.6 -> '4mm'. */
-  const scaleLen = (value: string, factor: number) => {
-    const m = /^\s*([\d.]+)\s*([a-z%]*)\s*$/i.exec(value);
-    return m ? `${Math.round(parseFloat(m[1]) * factor * 100) / 100}${m[2]}` : value;
-  };
-  const ts = (s: TypoStyle, extra?: React.CSSProperties): React.CSSProperties => ({
-    fontSize:s.fontSize, fontWeight:parseInt(s.fontWeight), color:s.color, fontFamily:ff(s.fontFamily), ...extra,
-  });
-  const isAccentField = (k: FieldKey) => ['password','studentId','programme','expiry'].includes(k);
-
-  const Header = () => {
-    if (cfg.headerStyle === 'band') return (
-      <div style={{background:acc,padding:`${8*headerScale}px 12px`,display:'flex',alignItems:'center',gap:7}}>
-        <div style={{width:18*logoScale,height:18*logoScale,background:'rgba(255,255,255,0.3)',borderRadius:2,flexShrink:0}}/>
-        <div>
-          <div style={ts(t.orgName,{textTransform:'uppercase',lineHeight:1})}>{cfg.orgName}</div>
-          <div style={ts(t.orgWebsite,{marginTop:2})}>{cfg.orgWebsite}</div>
-        </div>
-        {showBadge && <div style={{marginLeft:'auto',background:'rgba(0,0,0,0.22)',color:badgeColor||'#fff',padding:'2px 7px',fontSize:8,fontWeight:900,textTransform:'uppercase',flexShrink:0}}>{badge}</div>}
-      </div>
-    );
-    if (cfg.headerStyle === 'border') return (
-      <div style={{display:'flex',alignItems:'center',gap:7,padding:`${7*headerScale}px 10px`,borderBottom:'1px solid #f3f4f6'}}>
-        <div style={{width:16*logoScale,height:16*logoScale,background:'#e5e7eb',borderRadius:2,flexShrink:0}}/>
-        <div>
-          <div style={ts(t.orgName,{textTransform:'uppercase',lineHeight:1,color:'#111'})}>{cfg.orgName}</div>
-          <div style={ts(t.orgWebsite,{marginTop:1,color:acc})}>{cfg.orgWebsite}</div>
-        </div>
-        {showBadge && <div style={{marginLeft:'auto',background:acc,color:badgeColor||'#fff',padding:'2px 7px',fontSize:7,fontWeight:900,textTransform:'uppercase',flexShrink:0}}>{badge}</div>}
-      </div>
-    );
-    return (
-      <div style={{display:'flex',alignItems:'center',gap:7,padding:`${7*headerScale}px 10px`,borderBottom:`2px solid ${acc}`}}>
-        <div style={{width:14*logoScale,height:14*logoScale,background:'#e5e7eb',borderRadius:2,flexShrink:0}}/>
-        <div style={ts(t.orgName,{textTransform:'uppercase',color:'#111'})}>{cfg.orgName}</div>
-        {showBadge && <div style={{marginLeft:'auto',fontSize:7,fontWeight:900,color:badgeColor||acc,textTransform:'uppercase',flexShrink:0}}>{badge}</div>}
-      </div>
-    );
-  };
-
-  const radius = cfg.cornerRadius === 'pill' ? 24 : cfg.cornerRadius === 'rounded' ? 12 : 0;
-
-  return (
-    <div style={{border:'1px solid #d1d5db',borderLeft:cfg.headerStyle==='border'?`4px solid ${acc}`:'1px solid #d1d5db',borderRadius:radius,width:cfg.width,height:cfg.height,display:'flex',flexDirection:'column',overflow:'hidden',background:cfg.bgColor||'#fff',color:'#111827',boxShadow:'0 20px 40px rgba(0,0,0,0.15)',margin:'0 auto',transform:`scale(${scale})`,transformOrigin:'center center'}}>
-      <Header />
-      <div style={{display:'flex',flex:1,overflow:'hidden'}}>
-        <div style={{flex:1,padding:'10px 12px',display:'flex',flexDirection:'column',gap:5,borderRight:vis('qr')?'1px solid #f3f4f6':'none',overflow:'hidden'}}>
-          <div style={{display:'flex',alignItems:'flex-start',gap:8}}>
-            {cfg.showPhotoSlot && (
-              <div style={{width:38,height:48,background:'#f3f4f6',border:'1px solid #e5e7eb',borderRadius:3,display:'flex',alignItems:'center',justifyContent:'center',fontSize:6,fontWeight:900,color:'#9ca3af',letterSpacing:0.5,flexShrink:0}}>PHOTO</div>
-            )}
-            <div style={ts(t.studentName,{textTransform:'uppercase',lineHeight:1.15})}>{SAMPLE.name}</div>
-          </div>
-          <div style={{height:1,background:'#f3f4f6'}}/>
-          <div style={{display:'flex',flexDirection:'column',gap:4,overflow:'hidden'}}>
-            {infoFields.map(f => (
-              <div key={f.key} style={{display:'flex',flexDirection:'column',gap:1}}>
-                <div style={ts(t.fieldLabel,{textTransform:'uppercase',letterSpacing:0.5})}>{f.label}</div>
-                <div style={ts(isAccentField(f.key)?t.accentValue:f.key==='school'?t.school:t.fieldValue,{wordBreak:'break-all',lineHeight:1.1})}>{sampleVal(f.key)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        {vis('qr') && (
-          <div style={{width:'30%',minWidth:'25mm',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:5,padding:'10px 8px',background:'#fafafa',flexShrink:0}}>
-            <QrPlaceholder size={Math.round(54*(cfg.qrScale??1))} color={acc}/>
-            <div style={ts(t.footer,{textTransform:'uppercase',letterSpacing:0.5,textAlign:'center'})}>Scan to verify</div>
-            {cfg.showCode!==false && (
-              <div style={ts(t.accentValue,{textAlign:'center',fontSize:scaleLen(t.accentValue.fontSize,cfg.codeScale??1),lineHeight:1.15,wordBreak:'break-all'})}>{SAMPLE.id}</div>
-            )}
-          </div>
-        )}
-      </div>
-      {cfg.showCheckNote!==false && !!cfg.checkNote && (
-        <div style={{padding:'3px 12px',borderTop:'1px solid #f3f4f6',background:'#fafafa',textAlign:'center'}}>
-          <span style={ts(t.footer,{lineHeight:1.3})}>{cfg.checkNote}</span>
-        </div>
-      )}
-      <div style={{display:'flex',justifyContent:'space-between',padding:'4px 12px',borderTop:'1px solid #f3f4f6',background:'#fafafa'}}>
-        <span style={ts(t.footer)}>{cfg.footerLeft}</span>
-        <span style={ts(t.footer,{fontFamily:'monospace',fontWeight:700,color:'#374151'})}>{cfg.footerRight==='Student ID'?SAMPLE.id:cfg.footerRight}</span>
-      </div>
     </div>
   );
 }
@@ -731,17 +490,7 @@ export default function CardStudioPage() {
     try {
     // Use the exact same shared template as real prints so the sample reflects every
     // setting (badge mode, corners, logo/header/QR scale, card-label colour, etc.).
-    const holder: PrintCardHolder = {
-      id: 'sample',
-      full_name: SAMPLE.name,
-      email: SAMPLE.email,
-      school_name: SAMPLE.school,
-      grade: SAMPLE.gradeLevel,
-      section_class: SAMPLE.section,
-      temp_password: SAMPLE.password,
-      card_code: SAMPLE.id,
-    };
-    const html = await buildBulkPrintHtml([holder], cfg as unknown as PrintCardConfig, window.location.origin, { fixedSize: true, qrHint: 'Scan to verify' });
+    const html = await buildBulkPrintHtml([SAMPLE_HOLDER], cfg as unknown as PrintCardConfig, window.location.origin, { fixedSize: true, qrHint: 'Scan to verify' });
     if (loadingToast) toast.dismiss(loadingToast);
     if (!preview || !preview.closed) openPrintWindow(html, preview ?? undefined);
     } catch {
@@ -1842,7 +1591,7 @@ export default function CardStudioPage() {
             <textarea rows={2} value={cfg.checkNote??''} onChange={e=>update({checkNote:e.target.value})}
               placeholder="Scan the QR or enter this code at rillcod.com/result-check to confirm this card."
               className="w-full px-2 py-1.5 bg-background border border-border text-foreground text-xs md:text-[11px] leading-snug focus:outline-none focus:border-primary rounded-md resize-none"/>
-            <p className="mt-1 text-xs md:text-[10px] leading-snug text-muted-foreground">Printed on the back so anyone holding the card knows how to confirm it.</p>
+            <p className="mt-1 text-xs md:text-[10px] leading-snug text-muted-foreground">Printed at the foot of the card so anyone holding the card knows how to confirm it.</p>
           </div>
           <div>
             <div className="text-xs md:text-[10px] uppercase tracking-widest text-muted-foreground/80 mb-2 font-bold">Header Badge</div>
@@ -2017,8 +1766,8 @@ export default function CardStudioPage() {
             ))}
           </div>
         </div>
-        <div className="flex-1 w-full flex items-center justify-center p-4 sm:p-8 max-w-full overflow-auto touch-pan-x touch-pan-y min-h-[360px]">
-          <CardPreview cfg={cfg} scale={previewZoom}/>
+        <div className="w-full flex items-start justify-center p-4 sm:p-8 max-w-full overflow-auto touch-pan-x touch-pan-y">
+          <CardView holder={SAMPLE_HOLDER} design={cfg as unknown as PrintCardConfig} zoom={previewZoom * 1.25} />
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card/95 backdrop-blur px-3 py-2 shadow-sm">
           <button type="button" onClick={handlePrintSample} className="flex min-h-11 items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition-all rounded-xl shadow-sm">

@@ -77,6 +77,9 @@ export default function LiveSessionWatcher() {
             // Skip if already alerted for this session
             if (alerted.has(updated.id)) return;
 
+            // A team talk is typed on the team page, and the teacher calls that class.
+            if (updated.platform === 'team_talk') return;
+
             // School-scoped: only alert if session is for this user's school or global
             const sessionSchool = updated.school_id;
             if (sessionSchool && profile.school_id && sessionSchool !== profile.school_id) return;

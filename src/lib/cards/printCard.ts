@@ -3,8 +3,9 @@
 
 import { printInFrame } from '@/lib/print/print-document';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
+import { buildCardConfig, DEFAULT_TYPO } from './card-config';
 import { compareClassNames, compareSectionNames } from '@/lib/cards/exportRoster';
-import { qrDataUrl, qrDataUrls } from '@/lib/cards/qr';
+import { qrDataUrls } from '@/lib/cards/qr';
 import { HD_QR_PRINT_PX } from '@/lib/qr/hd-qr';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { normalizeRillcodTempPassword } from '@/lib/utils/password';
@@ -16,7 +17,8 @@ export interface CardFieldConfig {
 }
 
 export interface CardTypoStyle {
-  fontSize?: number;
+  /** Such as 2.5mm. */
+  fontSize?: string;
   fontWeight?: string;
   color?: string;
   fontFamily?: string;
@@ -47,7 +49,12 @@ export interface CardConfig {
   /** Logo + header size regulators (1 = default). */
   logoScale?: number;
   headerScale?: number;
-  /** Typography from the Card Studio design tab — colors are applied to prints. */
+  /** The RC code under the QR, and the line saying how to check the card. */
+  codeScale?: number;
+  showCode?: boolean;
+  checkNote?: string;
+  showCheckNote?: boolean;
+  /** Sizes, weights, colours and letters chosen in Card Studio. */
   typo?: Record<string, CardTypoStyle>;
   fields: CardFieldConfig[];
 }
@@ -76,6 +83,7 @@ export interface CardHolder {
   /** The RC-XXXXXXXX code to print/encode. Defaults to the deterministic student code. */
   card_code?: string | null;
   avatar_url?: string | null;
+  programme?: string | null;
   /** Actual temp password to print (login slips); omitted → "Set on first login". */
   temp_password?: string | null;
   /** e.g. Student / Teacher / Parent — shown under the name when provided. */
@@ -102,10 +110,21 @@ export async function fetchCardConfig(type = 'student'): Promise<CardConfig> {
     const res = await fetch(`/api/admin/settings?type=${type}`, { cache: 'no-store' });
     if (!res.ok) return FALLBACK_CONFIG;
     const data = await res.json();
-    return data.config ? { ...FALLBACK_CONFIG, ...data.config } : FALLBACK_CONFIG;
+    const kind = type === 'parent' || type === 'teacher' ? type : 'student';
+    return buildCardConfig(data.config, kind) as unknown as CardConfig;
   } catch {
     return FALLBACK_CONFIG;
   }
+}
+
+/** One writing style from the design, as CSS. Only plain values pass. */
+export function typoCss(cfg: CardConfig, key: keyof typeof DEFAULT_TYPO, scale = 1): string {
+  const usual = DEFAULT_TYPO[key];
+  const own = cfg.typo?.[key] ?? {};
+  const size = mmOf(own.fontSize, mmOf(usual.fontSize, 2)) * scale;
+  const weight = /^\d{3}$/.test(own.fontWeight ?? '') ? own.fontWeight : usual.fontWeight;
+  const family = (own.fontFamily ?? usual.fontFamily) === 'mono' ? 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace' : 'inherit';
+  return `font-size:${Math.min(8, Math.max(1, size)).toFixed(2)}mm;font-weight:${weight};font-family:${family};`;
 }
 
 export function fieldVisible(cfg: CardConfig, key: string): boolean {
@@ -139,8 +158,6 @@ export function holderSection(h: CardHolder): string | null {
   return sectionLabel || null;
 }
 
-const LEGACY_FOOTER_LEFT = 'rillcod.com/login';
-
 /** Full URL encoded in the card QR (result-check). */
 export function cardVerifyUrl(originUrl: string, holder: CardHolder): string {
   const origin = originUrl.replace(/\/$/, '');
@@ -148,184 +165,9 @@ export function cardVerifyUrl(originUrl: string, holder: CardHolder): string {
   return `${origin}/result-check/${encodeURIComponent(code)}?via=qr`;
 }
 
-/** Compact URL for the card footer (no protocol). */
-export function displayCardUrl(url: string): string {
-  return url.replace(/^https?:\/\//i, '');
-}
-
-/** Footer left text — defaults to the QR URL unless a custom label is saved. */
-export function cardFooterLeft(cfg: CardConfig, verifyUrl: string): string {
-  const custom = (cfg.footerLeft || '').trim();
-  if (custom && custom !== LEGACY_FOOTER_LEFT) return custom;
-  return displayCardUrl(verifyUrl);
-}
-
-// Builds print HTML for a single card (opens in a new window and prints).
-// Async: QR codes are generated locally as data URLs (offline-safe).
-export async function buildSingleCardHtml(
-  holder: CardHolder,
-  cfg: CardConfig,
-  originUrl: string,
-): Promise<string> {
-  const acc = cfg.accentColor;
-  const hs = cfg.headerStyle;
-  const fv = (k: string) => fieldVisible(cfg, k);
-  const fl = (k: string, fb: string) => fieldLabel(cfg, k, fb);
-  const tc = (k: string, fb: string) => typoColor(cfg, k, fb);
-
-  // RC-XXXXXXXX is the single canonical card code — deterministically derived from the
-  // student's unique id (accessCardCodeForStudent). It is the default student ID and the
-  // only source of uniqueness we print/encode; card_number (CARD-…) and the random
-  // verification_code are never used on the card.
-  const code = holder.card_code || holderCode(holder.id);
-  const verifyCode = formatAccessCardCodeDisplay(code);
-  const qrData = cardVerifyUrl(originUrl, holder);
-  const footerLeft = cardFooterLeft(cfg, qrData);
-  const qrSrc = fv('qr') ? await qrDataUrl(qrData, HD_QR_PRINT_PX) : '';
-  const qrScale = cfg.qrScale ?? 1;
-  const qrPx = Math.round(150 * qrScale);
-  const qrpPx = qrPx + 34;
-  const logoScale = cfg.logoScale ?? 1;
-  const headerScale = cfg.headerScale ?? 1;
-  const expiryVal = holder.expires_at
-    ? new Date(holder.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-    : '—';
-  const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  const logoUrl = `${originUrl}/logo.png`;
-
-  const badgeMode = cfg.badgeMode ?? 'label';
-  const gradeLevel = holderGradeLevel(holder);
-  const section = holderSection(holder);
-  const badgeVal = badgeMode === 'class' ? (gradeLevel || '') : badgeMode === 'custom' ? (cfg.badgeText || '') : cfg.cardLabel;
-  const showBadge = cfg.showCardLabel !== false && !!badgeVal;
-  const badgeColor = tc('cardLabel', '#fff');
-
-  const hdrBand = `
-    <div class="chdr">
-      <img src="${logoUrl}" class="logo" />
-      <div><div class="org-name">${cfg.orgName}</div><div class="org-web">${cfg.orgWebsite}</div></div>
-      ${showBadge ? `<div class="cbadge" style="color:${badgeColor}">${badgeVal}</div>` : ''}
-    </div>`;
-  const hdrBorder = `
-    <div class="bhdr">
-      <img src="${logoUrl}" class="logo" />
-      <div><div class="org-name-b">${cfg.orgName}</div><div class="org-web-b">${cfg.orgWebsite}</div></div>
-      ${showBadge ? `<div class="bbadge" style="color:${badgeColor}">${badgeVal}</div>` : ''}
-    </div>`;
-  const hdrMin = `
-    <div class="mhdr">
-      <img src="${logoUrl}" class="logo-m" />
-      <div class="org-name-m">${cfg.orgName}</div>
-      ${showBadge ? `<div class="mbadge" style="color:${badgeColor}">${badgeVal}</div>` : ''}
-    </div>`;
-
-  const hdr = hs === 'band' ? hdrBand : hs === 'border' ? hdrBorder : hdrMin;
-
-  const displayPassword = holder.temp_password
-    ? normalizeRillcodTempPassword(holder.temp_password)
-    : 'Set on first login';
-  const infoRows = [
-    fv('school') && holder.school_name ? `<div class="field"><div class="lbl">${fl('school','School')}</div><div class="val-a" style="color:${acc}">${holder.school_name}</div></div>` : '',
-    fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="field"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${esc(gradeLevel)}</div></div>` : '',
-    fv('section') && section ? `<div class="field"><div class="lbl">${fl('section','Section')}</div><div class="val">${esc(section)}</div></div>` : '',
-    fv('email') && holder.email ? `<div class="field"><div class="lbl">${fl('email','Login Email')}</div><div class="val">${holder.email}</div></div>` : '',
-    fv('password') ? `<div class="field"><div class="lbl">${fl('password','Temp Password')}</div><div class="val-a">${esc(displayPassword)}</div></div>` : '',
-    fv('studentId') ? `<div class="field"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
-    fv('expiry') ? `<div class="field"><div class="lbl">${fl('expiry','Expiry Date')}</div><div class="val-a">${expiryVal}</div></div>` : '',
-  ].filter(Boolean).join('');
-
-  const photoHtml = cfg.showPhotoSlot
-    ? holder.avatar_url
-      ? `<img src="${holder.avatar_url}" class="photo" crossorigin="anonymous" />`
-      : `<div class="photo photo-empty">PHOTO</div>`
-    : '';
-
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Card — ${holder.full_name}</title>
-  <style>
-    @page { size: A4 portrait; margin: 16mm; }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family:'Inter','Segoe UI',system-ui,sans-serif; color:#0f172a; background:#f1f5f9; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:16px 12px 32px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-    .print-toolbar { width:100%; max-width:500px; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; padding:10px 12px; background:#fff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 2px 8px rgba(15,23,42,.06); }
-    .print-toolbar-title { font-size:12px; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .print-toolbar-actions { display:flex; gap:8px; flex-shrink:0; }
-    .pt-btn { appearance:none; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-family:inherit; font-size:12px; font-weight:800; padding:8px 14px; border-radius:9px; cursor:pointer; }
-    .pt-btn-primary { background:${acc}; border-color:${acc}; color:#fff; }
-    .card { border:1.5px solid #cbd5e1; ${hs === 'border' ? `border-left:5px solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 12}px; width:100%; max-width:500px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; box-shadow:0 8px 24px rgba(15,23,42,.08); }
-    .chdr { background:linear-gradient(135deg, ${acc}, ${acc}dd); padding:${(13*headerScale).toFixed(1)}px 18px; display:flex; align-items:center; gap:10px; }
-    .bhdr { display:flex; align-items:center; gap:10px; padding:${(11*headerScale).toFixed(1)}px 16px; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
-    .mhdr { display:flex; align-items:center; gap:10px; padding:${(11*headerScale).toFixed(1)}px 16px; border-bottom:2.5px solid ${acc}; }
-    .logo { width:${(32*logoScale).toFixed(1)}px; height:${(32*logoScale).toFixed(1)}px; object-fit:contain; flex-shrink:0; border-radius:6px; background:rgba(255,255,255,.12); padding:2px; }
-    .logo-m { width:${(28*logoScale).toFixed(1)}px; height:${(28*logoScale).toFixed(1)}px; object-fit:contain; flex-shrink:0; }
-    .org-name { font-size:14px; font-weight:900; color:#fff; text-transform:uppercase; letter-spacing:.4px; line-height:1.05; }
-    .org-web  { font-size:9px; color:rgba(255,255,255,.85); font-weight:700; margin-top:3px; }
-    .org-name-b { font-size:13px; font-weight:900; color:#0f172a; text-transform:uppercase; letter-spacing:.3px; line-height:1.05; }
-    .org-web-b  { font-size:8.5px; color:${acc}; font-weight:700; margin-top:2px; }
-    .org-name-m { font-size:13px; font-weight:900; color:#0f172a; text-transform:uppercase; }
-    .cbadge { margin-left:auto; background:rgba(15,23,42,.26); color:#fff; padding:5px 11px; border-radius:999px; font-size:8.5px; font-weight:900; text-transform:uppercase; letter-spacing:.5px; flex-shrink:0; }
-    .bbadge { margin-left:auto; background:${acc}; color:#fff; padding:4px 10px; border-radius:999px; font-size:8.5px; font-weight:900; text-transform:uppercase; letter-spacing:.4px; flex-shrink:0; }
-    .mbadge { margin-left:auto; font-size:9px; font-weight:900; color:${acc}; text-transform:uppercase; flex-shrink:0; }
-    .cbody { display:flex; min-height:172px; }
-    .info { flex:1; padding:18px 20px; display:flex; flex-direction:column; gap:10px; border-right:1px solid #e2e8f0; overflow:hidden; }
-    .sname { font-size:21px; font-weight:900; color:#0f172a; text-transform:uppercase; letter-spacing:-.2px; line-height:1.15; }
-    .sep { height:1px; background:#e2e8f0; }
-    .field { display:flex; flex-direction:column; gap:2.5px; }
-    .srole { font-size:9.5px; font-weight:800; color:${acc}; text-transform:uppercase; letter-spacing:1px; margin-top:3px; }
-    .lbl { font-size:7.5px; font-weight:800; color:${tc('fieldLabel','#64748b')}; text-transform:uppercase; letter-spacing:.9px; }
-    .val { font-size:12.5px; font-weight:700; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('fieldValue','#0f172a')}; word-break:break-all; }
-    .val-pill { display:inline-block; align-self:flex-start; font-size:11.5px; font-weight:900; color:${acc}; background:${acc}14; border:1px solid ${acc}38; padding:2px 8px; border-radius:6px; letter-spacing:.3px; }
-    .val-a { font-size:12.5px; font-weight:800; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('accentValue', acc)}; word-break:break-all; }
-    .qrp { width:${qrpPx}px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:18px 14px; background:#f8fafc; flex-shrink:0; }
-    .qr  { width:${qrPx}px; height:${qrPx}px; border:1.5px solid #cbd5e1; border-radius:8px; background:#fff; padding:4px; display:block; }
-    .qrl { font-size:7px; color:#64748b; text-transform:uppercase; letter-spacing:.8px; text-align:center; font-weight:700; }
-    .qrc { font-size:9.5px; font-weight:900; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${acc}; background:${acc}12; border:1px solid ${acc}33; padding:3px 8px; border-radius:6px; text-align:center; word-break:break-all; }
-    .photo { width:64px; height:80px; object-fit:cover; border:1.5px solid #cbd5e1; border-radius:8px; flex-shrink:0; }
-    .photo-empty { display:flex; align-items:center; justify-content:center; background:#f1f5f9; color:#94a3b8; font-size:8px; font-weight:900; letter-spacing:1px; }
-    .name-row { display:flex; align-items:flex-start; gap:12px; }
-    .cftr { display:flex; justify-content:space-between; align-items:center; padding:8px 18px; border-top:1px solid #e2e8f0; font-size:7.5px; color:#64748b; font-weight:700; background:#f8fafc; }
-    .cftr-id { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#334155; font-weight:900; font-size:8px; }
-    @media screen and (max-width: 480px) {
-      .cbody { flex-direction:column; }
-      .info { border-right:none; border-bottom:1px solid #e2e8f0; padding:14px; }
-      .qrp { width:100%; padding:14px; flex-direction:row; justify-content:space-between; }
-    }
-    @media print { body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; } .print-toolbar { display:none !important; } .card { box-shadow:none; } }
-  </style>
-  </head><body>
-  <div class="print-toolbar">
-    <span class="print-toolbar-title">${holder.full_name}</span>
-    <div class="print-toolbar-actions">
-      <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
-      <button type="button" class="pt-btn" onclick="window.close()">Close</button>
-    </div>
-  </div>
-  <div class="card">
-    ${hdr}
-    <div class="cbody">
-      <div class="info">
-        <div class="name-row">
-          ${photoHtml}
-          <div>
-            <div class="sname">${holder.full_name}</div>
-            ${holder.role_label ? `<div class="srole">${holder.role_label}</div>` : ''}
-          </div>
-        </div>
-        <div class="sep"></div>
-        ${infoRows}
-      </div>
-      ${fv('qr') ? `
-      <div class="qrp">
-        <img src="${qrSrc}" class="qr" />
-        <div class="qrl">${footerLeft}</div>
-        <div class="qrc">${verifyCode}</div>
-      </div>` : ''}
-    </div>
-    <div class="cftr">
-      <span>${footerLeft} · Keep this card safe</span>
-      <span class="cftr-id">Issued: ${dateStr}</span>
-    </div>
-  </div>
-  <script>window.onload = () => { const imgs=[...document.images]; Promise.all(imgs.map(i=>i.decode().catch(()=>{}))).then(()=>{ setTimeout(()=>{ window.print(); },200); }); }</script>
-  </body></html>`;
+/** One card on its own sheet, the same card as in a class print. */
+export function buildSingleCardHtml(holder: CardHolder, cfg: CardConfig, originUrl: string): Promise<string> {
+  return buildBulkPrintHtml([holder], cfg, originUrl, { fixedSize: true, large: true, qrHint: 'Scan to verify', title: `Card of ${holder.full_name}` });
 }
 
 export interface BulkPrintOptions {
@@ -341,7 +183,33 @@ export interface BulkPrintOptions {
   autoGroupByGrade?: boolean;
   /** Records exports already have an explicit user-selected sort order. */
   preserveOrder?: boolean;
+  /** Make each card as large as it can be without using one more sheet. */
+  large?: boolean;
+  /** To look at on the screen: the first card alone, or the first sheet. No buttons and no printing. */
+  look?: 'card' | 'sheet';
   onProgress?: (completed: number, total: number) => void;
+}
+
+const mmOf = (val: string | undefined, fallback: number): number => {
+  const m = /^\s*([\d.]+)\s*mm\s*$/i.exec(val || '');
+  return m ? parseFloat(m[1]) : fallback;
+};
+
+const PAPER_W = 196; // A4 (210mm) - 2 × 7mm margins
+const PAPER_H = 276; // A4 (297mm) - 2 × 7mm margins - safe buffer
+const STRIP_H = 5;
+
+/** How the cards sit on an A4 sheet. */
+export function cardSheet(cfg: Pick<CardConfig, 'width' | 'height'>, opts: { fixedSize?: boolean; large?: boolean } = {}) {
+  const fixed = Boolean(opts.fixedSize && cfg.width && cfg.height);
+  const gap = fixed ? 4.5 : 6;
+  const width = fixed ? mmOf(cfg.width, 85.6) : 92;
+  const height = fixed ? mmOf(cfg.height, 54) : 60;
+  const cols = fixed ? Math.max(1, Math.floor((PAPER_W + gap) / (width + gap))) : 2;
+  const rows = Math.max(1, Math.floor((PAPER_H - STRIP_H + gap) / (height + gap)));
+  const room = Math.min((PAPER_W - gap * (cols - 1)) / cols / width, (PAPER_H - STRIP_H - gap * (rows - 1)) / rows / height);
+  const zoom = fixed && opts.large ? Math.max(1, Math.floor(room * 100) / 100) : 1;
+  return { fixed, gap, width, height, cols, rows, zoom, perSheet: cols * rows };
 }
 
 export type CardPrintGroup = { label: string; holders: CardHolder[] };
@@ -388,6 +256,9 @@ function resolvePrintGroups(holders: CardHolder[], opts: BulkPrintOptions): Card
 const esc = (value: unknown) => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Long names push the rest down. The details are made a little smaller on that card, and the login only when that is not enough, so a password is never cut off. */
+const FIT_CARDS = "function fitCards(){document.querySelectorAll('.mail').forEach(function(line){var z=1;line.style.zoom=1;while(line.scrollWidth>line.clientWidth+1&&z>0.55){z-=0.04;line.style.zoom=z}});document.querySelectorAll('.left').forEach(function(box){[[box.querySelector('.top'),0.72],[box.firstElementChild,0.5]].forEach(function(step){var z=1;step[0].style.zoom=1;while(box.scrollHeight>box.clientHeight+1&&z>step[1]){z-=0.04;step[0].style.zoom=z}})})}";
+
 // Builds print HTML for a batch of cards (2-up grid, A4).
 // Async: QR codes are generated locally as data URLs (offline-safe).
 export async function buildBulkPrintHtml(
@@ -409,7 +280,8 @@ export async function buildBulkPrintHtml(
   // deterministic student code).
   const allSorted = groups.flatMap((g) => g.holders);
   const qrPayload = (h: CardHolder) => cardVerifyUrl(originUrl, h);
-  const qrMap = fv('qr') ? await qrDataUrls(allSorted.map(qrPayload), HD_QR_PRINT_PX, opts.onProgress) : new Map<string, string>();
+  const plan = cardSheet(cfg, opts);
+  const qrMap = fv('qr') ? await qrDataUrls((opts.look ? allSorted.slice(0, opts.look === 'card' ? 1 : plan.perSheet) : allSorted).map(qrPayload), HD_QR_PRINT_PX, opts.onProgress) : new Map<string, string>();
 
   const badgeMode = cfg.badgeMode ?? 'label';
   const cardHtml = (h: CardHolder) => {
@@ -423,77 +295,71 @@ export async function buildBulkPrintHtml(
     const showBadge = cfg.showCardLabel !== false && !!badgeVal;
     const displayPassword = h.temp_password
       ? normalizeRillcodTempPassword(h.temp_password)
-      : 'Set on first login';
-    const rows = [
-      fv('school') && h.school_name ? `<div class="row"><div class="lbl">${fl('school','School')}</div><div class="val-a">${esc(h.school_name)}</div></div>` : '',
-      fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="row"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${esc(gradeLevel)}</div></div>` : '',
-      fv('section') && section ? `<div class="row"><div class="lbl">${fl('section','Section')}</div><div class="val">${esc(section)}</div></div>` : '',
-      fv('email') && h.email ? `<div class="row"><div class="lbl">${fl('email','Email')}</div><div class="val">${esc(h.email)}</div></div>` : '',
-      fv('password') ? `<div class="row"><div class="lbl">${fl('password','Password')}</div><div class="val-a">${esc(displayPassword)}</div></div>` : '',
-      fv('studentId') ? `<div class="row"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
-      fv('expiry') && h.expires_at ? `<div class="row"><div class="lbl">${fl('expiry','Expiry')}</div><div class="val-a">${new Date(h.expires_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</div></div>` : '',
-    ].filter(Boolean).join('');
-
-    const verifyUrl = qrPayload(h);
-    const footerLeft = cardFooterLeft(cfg, verifyUrl);
+      : h.role_label === 'Student' ? 'Ask your teacher' : 'Set on first login';
+    const fact = (key: string, usual: string, value: string | null | undefined, wide = false, cls = 'val') => (fv(key) && value
+      ? `<div class="fact${wide ? ' wide' : ''}"><div class="lbl">${esc(fl(key, usual))}</div><div class="${cls}">${esc(value)}</div></div>` : '');
+    const programme = h.programme && !(section ?? '').toLowerCase().includes(h.programme.toLowerCase()) ? h.programme : null;
+    const codeByScan = fv('qr') && cfg.showCode !== false;
+    const facts = [
+      fact('school', 'School', h.school_name, !gradeLevel || badgeMode === 'class' || !fv('className'), 'val school'),
+      badgeMode === 'class' ? '' : fact('className', 'Class', gradeLevel, !fv('school') || !h.school_name),
+      fact('section', 'Section', section, true),
+      fact('programme', 'Programme', programme, true),
+      codeByScan ? '' : fact('studentId', 'Card No.', verifyCode),
+      fact('expiry', 'Expiry', h.expires_at ? new Date(h.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : null),
+    ].join('');
+    const login = [fact('email', 'Email', h.email, true, 'val-a mail'), fact('password', 'Password', displayPassword, true, 'val-a')].join('');
+    const note = cfg.showCheckNote !== false ? (cfg.checkNote || '').trim() : '';
+    const footRight = cfg.footerRight && !/ID$/.test(cfg.footerRight) ? cfg.footerRight : codeByScan || fv('studentId') ? '' : verifyCode;
+    const footLeft = (cfg.footerLeft || '').trim();
+    // "Student" under the name says nothing new when the header already says Student Access Card.
+    const role = h.role_label && !(showBadge && String(badgeVal).toLowerCase().includes(h.role_label.toLowerCase())) ? h.role_label : '';
     return `<div class="card">
       <div class="${hdrClass}">
-        ${cfg.showLogo !== false ? `<img class="logo" src="${logoUrl}" />` : ''}
-        <div><div class="org">${cfg.orgName}</div><div class="web">${cfg.orgWebsite}</div></div>
-        ${showBadge ? `<div class="cbadge" style="color:${tc('cardLabel', '#fff')}">${badgeVal}</div>` : ''}
+        ${cfg.showLogo !== false ? `<img class="logo" src="${logoUrl}" alt="" />` : ''}
+        <div class="who"><div class="org">${esc(cfg.orgName)}</div><div class="web">${esc(cfg.orgWebsite)}</div></div>
+        ${showBadge ? `<div class="cbadge">${esc(badgeVal)}</div>` : ''}
       </div>
       <div class="body">
-        <div class="left">
-          <div class="name">${esc(h.full_name)}</div>
-          ${h.role_label ? `<div class="role">${h.role_label}</div>` : ''}
-          <div class="sep"></div>
-          ${rows}
-          ${h.badge && h.badge !== gradeLevel && h.badge !== section ? `<div class="hbadge">${h.badge}</div>` : ''}
-        </div>
-        ${fv('qr') ? `<div class="right"><img class="qr" src="${qrSrc}" />${opts.qrHint ? `<div class="qrhint">${opts.qrHint}</div>` : ''}<div class="code">${verifyCode}</div></div>` : ''}
+        <div class="left"><div>
+          <div class="top">
+            ${cfg.showPhotoSlot ? (h.avatar_url ? `<img class="photo" src="${esc(h.avatar_url)}" alt="" />` : '<div class="photo">Photo</div>') : ''}
+            <div class="who"><div class="name">${esc(h.full_name)}</div>${role ? `<div class="role">${esc(role)}</div>` : ''}<div class="facts">${facts}</div></div>
+          </div>
+          ${login ? `<div class="login">${login}</div>` : ''}
+          ${h.badge && h.badge !== gradeLevel && h.badge !== section ? `<div class="hbadge">${esc(h.badge)}</div>` : ''}
+        </div></div>
+        ${fv('qr') ? `<div class="right"><img class="qr" src="${qrSrc}" alt="" /><div class="scan">${opts.qrHint ? `<div class="qrhint">${esc(opts.qrHint)}</div>` : ''}${codeByScan ? `${fv('studentId') ? `<div class="lbl">${esc(fl('studentId', 'Card No.'))}</div>` : ''}<div class="code">${esc(verifyCode)}</div>` : ''}</div></div>` : ''}
       </div>
-      <div class="ftr"><span>${footerLeft}</span><span>${code}</span></div>
+      ${note || footLeft || footRight ? `<div class="ftr">${note ? `<div class="note">${esc(note)}</div>` : ''}${footLeft || footRight ? `<div class="ends${footLeft && footRight ? '' : ' one'}"><span>${esc(footLeft)}</span><span>${esc(footRight)}</span></div>` : ''}</div>` : ''}
     </div>`;
   };
 
   const qrScale = cfg.qrScale ?? 1;
-  const qrMm = (20 * qrScale).toFixed(1);
-  const rightMm = (parseFloat(qrMm) + 6).toFixed(1);
+  // The scan code may not push the writing off the card, whatever size was chosen.
+  const qrMm = Math.min(20 * qrScale, plan.width * 0.42, plan.height * (plan.width > plan.height ? 0.52 : 0.36)).toFixed(1);
   const logoScale = cfg.logoScale ?? 1;
   const headerScale = cfg.headerScale ?? 1;
   const hdrPadMm = (2.2 * headerScale).toFixed(2);
   const logoMm = (5 * logoScale).toFixed(2);
 
-  const parseMm = (val?: string, fallback = 54): number => {
-    const m = /^\s*([\d.]+)\s*mm\s*$/i.exec(val || '');
-    return m ? parseFloat(m[1]) : fallback;
-  };
-
-  const fixed = Boolean(opts.fixedSize && cfg.width && cfg.height);
-  const gapMm = fixed ? 4.5 : 6;
-  const printableW = 196; // A4 (210mm) - 2 × 7mm margins
-  const printableH = 276; // A4 (297mm) - 2 × 7mm margins - safe buffer
-  const cardW = fixed ? parseMm(cfg.width, 54) : 92;
-  const cardH = fixed ? parseMm(cfg.height, 85.6) : 60;
-  const cols = fixed
-    ? Math.max(1, Math.floor((printableW + gapMm) / (cardW + gapMm)))
-    : 2;
+  const { fixed, gap: gapMm, width: cardW, height: cardH, cols, zoom, perSheet: perPage } = plan;
+  // A card lying down has the width for two facts side by side, and not the height for one under another.
+  const lying = cardW > cardH;
 
   const gridCss = fixed
-    ? `display:grid; grid-template-columns:repeat(${cols},${cardW}mm); gap:${gapMm}mm; justify-content:center;`
+    ? `display:grid; grid-template-columns:repeat(${cols},${(cardW * zoom).toFixed(2)}mm); gap:${gapMm}mm; justify-content:center;`
     : `display:grid; grid-template-columns:repeat(2,1fr); gap:${gapMm}mm;`;
-  const cardSizeCss = fixed ? `width:${cardW}mm; height:${cardH}mm;` : `min-height:${cardH}mm;`;
+  const cardSizeCss = fixed ? `width:${cardW}mm; height:${cardH}mm;${zoom > 1 ? ` zoom:${zoom};` : ''}` : `min-height:${cardH}mm;`;
 
   // Cards are cut out and each one names its class, so they run on without a gap
   // between classes: every sheet is full except the last. The strip on top says
   // which classes are on the sheet.
-  const stripH = 5;
-  const rowsPerPage = Math.max(1, Math.floor((printableH - stripH + gapMm) / (cardH + gapMm)));
-  const perPage = rowsPerPage * cols;
+  const stripH = STRIP_H;
   const flow = groups.flatMap((g) => g.holders.map((holder) => ({ holder, label: g.label })));
   const sheets: Array<typeof flow> = [];
   for (let i = 0; i < flow.length; i += perPage) sheets.push(flow.slice(i, i + perPage));
-  const pageBlocks = sheets.map((sheet, idx) => {
+  const pageBlocks = opts.look === 'card' ? (flow[0] ? cardHtml(flow[0].holder) : '') : (opts.look ? sheets.slice(0, 1) : sheets).map((sheet, idx) => {
     const labels = [...new Set(sheet.map((s) => s.label).filter(Boolean))].join(', ');
     return `
     <div class="print-page${idx > 0 ? ' print-page-break' : ''}">
@@ -517,36 +383,55 @@ export async function buildBulkPrintHtml(
     .print-page { background:#fff; padding:6mm; border-radius:10px; box-shadow:0 2px 12px rgba(15,23,42,.06); }
     .strip { display:flex; justify-content:space-between; gap:3mm; height:${stripH}mm; font-size:2.6mm; line-height:3.4mm; font-weight:700; color:#4b5563; overflow:hidden; white-space:nowrap; }
     .grid { ${gridCss} }
-    .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; break-inside:avoid; page-break-inside:avoid; }
-    .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
-    .hdr-border { padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
-    .hdr-min    { border-bottom:2px solid ${acc}; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
-    .logo { width:${logoMm}mm; height:${logoMm}mm; object-fit:contain; border-radius:1mm; }
-    .org  { font-weight:900; font-size:2.5mm; text-transform:uppercase; letter-spacing:.15mm; line-height:1.05; }
-    .web  { font-size:1.75mm; opacity:.85; margin-top:.4mm; }
-    .cbadge { margin-left:auto; background:rgba(15,23,42,.26); color:#fff; padding:.6mm 1.8mm; border-radius:999px; font-size:1.55mm; font-weight:900; text-transform:uppercase; letter-spacing:.15mm; }
-    .body { display:flex; flex:1; overflow:hidden; }
-    .left { flex:1; padding:2.5mm 3mm; border-right:1px solid #e2e8f0; overflow:hidden; }
-    .name { font-size:3.5mm; font-weight:900; color:#0f172a; text-transform:uppercase; line-height:1.18; margin-bottom:.5mm; }
-    .role { font-size:1.8mm; font-weight:800; color:${acc}; text-transform:uppercase; letter-spacing:.2mm; margin-bottom:1mm; }
-    .sep  { height:.3mm; background:#e2e8f0; margin-bottom:1.5mm; }
-    .row  { margin:.65mm 0; }
-    .lbl  { color:${tc('fieldLabel','#64748b')}; font-size:1.45mm; font-weight:800; text-transform:uppercase; letter-spacing:.15mm; }
-    .val  { font-size:2mm; font-weight:700; color:${tc('fieldValue','#0f172a')}; word-break:break-word; }
-    .val-pill { display:inline-block; margin-top:.3mm; font-size:1.85mm; font-weight:900; color:${acc}; background:${acc}14; border:.25mm solid ${acc}38; padding:.35mm 1.3mm; border-radius:1mm; }
-    .val-a { font-size:2mm; font-weight:800; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('accentValue', acc)}; word-break:break-word; }
-    .hbadge { display:inline-block; background:${acc}15; border:1px solid ${acc}40; color:${acc}; font-size:1.7mm; font-weight:800; padding:.6mm 1.4mm; border-radius:1mm; margin-top:1mm; }
-    .right { width:${rightMm}mm; background:#f8fafc; padding:2mm; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:1mm; }
-    .qr   { width:${qrMm}mm; height:${qrMm}mm; border:.35mm solid #cbd5e1; border-radius:1.4mm; background:#fff; padding:.7mm; }
-    .qrhint { font-size:1.35mm; color:#64748b; text-transform:uppercase; font-weight:900; text-align:center; line-height:1.2; }
-    .code { color:${acc}; background:${acc}12; border:.25mm solid ${acc}33; padding:.35mm 1.2mm; border-radius:1mm; font-size:1.5mm; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:900; text-align:center; word-break:break-all; }
-    .ftr  { border-top:1px solid #e2e8f0; background:#f8fafc; color:#64748b; display:flex; justify-content:space-between; padding:1.2mm 3mm; font-size:1.5mm; font-weight:700; }
-    @media screen and (max-width: 640px) {
+    .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cfg.cornerRadius ? cardRadiusPx(cfg) : 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; break-inside:avoid; page-break-inside:avoid; }
+    .hdr-band, .hdr-border, .hdr-min { display:flex; align-items:center; gap:2.2mm; padding:${hdrPadMm}mm 3.2mm; flex-shrink:0; }
+    .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:${tc('orgName', '#fff')}; }
+    .hdr-border { border-bottom:.3mm solid #e2e8f0; background:#f8fafc; color:#0f172a; }
+    .hdr-min    { border-bottom:.6mm solid ${acc}; background:#fff; color:#0f172a; }
+    .logo { width:${logoMm}mm; height:${logoMm}mm; object-fit:contain; border-radius:1mm; flex-shrink:0; }
+    .who  { min-width:0; }
+    .org  { ${typoCss(cfg, 'orgName')} text-transform:uppercase; line-height:1.1; }
+    .web  { ${typoCss(cfg, 'orgWebsite')} margin-top:.3mm; line-height:1.2; }
+    .hdr-band .web { color:${tc('orgWebsite', 'rgba(255,255,255,.85)')}; }
+    .cbadge { margin-left:auto; flex-shrink:0; max-width:38%; ${typoCss(cfg, 'cardLabel')} text-align:right; text-transform:uppercase; line-height:1.25; }
+    .hdr-band .cbadge { background:rgba(15,23,42,.26); color:${tc('cardLabel', '#fff')}; padding:.7mm 2mm; border-radius:99mm; text-align:center; }
+    .hdr-border .cbadge, .hdr-min .cbadge { color:${acc}; }
+    ${lying ? '' : '.hdr-band, .hdr-border, .hdr-min { flex-wrap:wrap; } .hdr-band .who, .hdr-border .who, .hdr-min .who { flex:1; } .card .cbadge { flex-basis:100%; max-width:none; margin:0; text-align:center; }'}
+    .body { display:flex; flex:1; min-height:0; ${lying ? '' : 'flex-direction:column;'} }
+    .left { flex:1; min-width:0; min-height:0; padding:2.2mm 3.2mm; overflow:hidden; }
+    .top  { display:flex; gap:2.4mm; }
+    .top .who { flex:1; }
+    .photo { width:13mm; height:16mm; flex-shrink:0; object-fit:cover; border:.25mm dashed #94a3b8; border-radius:1mm; display:flex; align-items:center; justify-content:center; font-size:1.8mm; color:#64748b; }
+    .name { ${typoCss(cfg, 'studentName')} color:${tc('studentName', '#0f172a')}; line-height:1.1; overflow-wrap:anywhere; }
+    .role { font-size:1.9mm; font-weight:700; color:${acc}; margin-top:.4mm; }
+    .facts { margin-top:1.2mm; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:1mm 2.4mm; }
+    .fact { min-width:0; }
+    .wide { grid-column:1 / -1; }
+    .lbl  { ${typoCss(cfg, 'fieldLabel')} color:${tc('fieldLabel', '#64748b')}; line-height:1.2; }
+    .val, .val-a { line-height:1.18; overflow-wrap:anywhere; }
+    .val   { ${typoCss(cfg, 'fieldValue')} font-family:inherit; color:${tc('fieldValue', '#0f172a')}; }
+    .school { ${typoCss(cfg, 'school')} color:${tc('school', acc)}; }
+    .val-a { ${typoCss(cfg, 'accentValue')} color:${tc('accentValue', acc)}; }
+    .mail  { white-space:nowrap; min-width:0; }
+    .login { margin-top:1.5mm; padding:1.1mm 1.8mm; display:grid; gap:.8mm; background:${acc}0f; border:.25mm solid ${acc}40; border-radius:1.2mm; }
+    .hbadge { display:inline-block; background:${acc}15; border:.25mm solid ${acc}40; color:${acc}; font-size:1.9mm; font-weight:700; padding:.6mm 1.4mm; border-radius:1mm; margin-top:1mm; }
+    .right { flex-shrink:0; display:flex; align-items:center; justify-content:center; gap:1mm; padding:2mm; ${lying ? 'flex-direction:column; border-left:.25mm solid #e2e8f0;' : 'gap:2.4mm; border-top:.25mm solid #e2e8f0;'} }
+    .scan { text-align:center; }
+    .qr   { width:${qrMm}mm; height:${qrMm}mm; border:.25mm solid #cbd5e1; border-radius:1.2mm; background:#fff; padding:.6mm; }
+    .qrhint { font-size:1.6mm; font-weight:600; color:#475569; line-height:1.3; }
+    .code { ${typoCss(cfg, 'accentValue', cfg.codeScale ?? 1)} color:${tc('accentValue', acc)}; line-height:1.2; white-space:nowrap; }
+    .ftr  { flex-shrink:0; border-top:.25mm solid #e2e8f0; padding:.8mm 3.2mm; ${typoCss(cfg, 'footer')} color:${tc('footer', '#475569')}; line-height:1.3; }
+    .note { text-align:center; }
+    .ends { display:flex; justify-content:space-between; gap:2mm; }
+    .one  { justify-content:center; }
+    ${opts.look === 'card' ? 'body { padding:0; background:transparent; overflow:hidden; }' : ''}
+    ${opts.look === 'sheet' ? 'body { padding:0; } .print-page { padding:7mm; border-radius:0; box-shadow:none; }' : ''}
+    ${opts.look ? '' : `@media screen and (max-width: 640px) {
       body { padding:8px; }
       .print-page { padding:10px; border-radius:8px; }
       .grid { grid-template-columns:1fr !important; gap:12px !important; }
       .card { width:100% !important; max-width:340px; height:auto !important; min-height:0 !important; margin:0 auto !important; }
-    }
+    }`}
     @media print {
       body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
       .print-toolbar { display:none !important; }
@@ -555,7 +440,7 @@ export async function buildBulkPrintHtml(
       .print-page-break { break-before:page; page-break-before:always; }
     }
   </style></head><body>
-  <div class="print-toolbar">
+  ${opts.look ? '' : `<div class="print-toolbar">
     <div>
       <span class="print-toolbar-meta">${docTitle}</span>
       <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'} · ${sheets.length} A4 page${sheets.length === 1 ? '' : 's'})</span>
@@ -564,11 +449,11 @@ export async function buildBulkPrintHtml(
       <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
       <button type="button" class="pt-btn" onclick="window.close()">Close</button>
     </div>
-  </div>
-  <div class="sheet">
+  </div>`}
+  ${opts.look === 'card' ? pageBlocks : `<div class="sheet">
   ${pageBlocks}
-  </div>
-  <script>window.onload=()=>{Promise.all([...document.images].map(i=>i.decode().catch(()=>{}))).then(()=>{setTimeout(()=>{window.print();},200);});};</script>
+  </div>`}
+  <script>${FIT_CARDS}window.onload=()=>{Promise.all([...document.images].map(i=>i.decode().catch(()=>{}))).then(()=>{fitCards();${opts.look ? '' : 'setTimeout(()=>{window.print();},200);'}});};</script>
   </body></html>`;
 }
 
