@@ -579,10 +579,10 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
             Visual page builder
           </p>
           <h2 className="text-sm sm:text-base font-black truncate">
-            {editing ? `Edit: ${form.title || editing.title}` : 'New special programme'}
+            {editing ? `Edit: ${form.title || editing.title}` : form.content.every_term ? 'New online class' : 'New special programme'}
           </h2>
           <p className="text-[11px] text-muted-foreground font-mono truncate">
-            {siteOrigin}{specialProgramPublicPath(form.slug || 'your-slug')}
+            {siteOrigin}{specialProgramPublicPath({ slug: form.slug || 'your-slug', content })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -606,7 +606,7 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
           </button>
           {form.slug ? (
             <a
-              href={specialProgramPublicPath(form.slug)}
+              href={specialProgramPublicPath({ slug: form.slug, content })}
               target="_blank"
               rel="noreferrer"
               className="px-3 py-2 text-[10px] font-black uppercase tracking-widest border border-border rounded-lg hover:bg-muted"
@@ -692,26 +692,22 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
 
             <SectionHit selected={selection === 'hero' || selection === 'basics'} onSelect={() => setSelection('hero')} label="Hero">
               <section className="text-center space-y-6 py-8 bg-background/80 rounded-2xl border border-border/60 px-4">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-yellow-500/15 border border-yellow-500/30 text-yellow-600 dark:text-yellow-400 rounded-full text-[10px] font-black uppercase tracking-widest">
-                  ☀️ {content.season_badge || form.title || 'Season badge'}
-                </div>
-                <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tighter leading-none">
-                  {content.title_line1 || 'Rillcod'} <br />
-                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-500 to-amber-600">
-                    {content.title_line2 || form.title || 'Programme title'}
-                  </span>
+                {content.season_badge && <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-yellow-500/15 border border-yellow-500/30 text-yellow-800 dark:text-yellow-300 rounded-full text-sm font-semibold">{content.season_badge}</div>}
+                {/* The same title families see: the two lines joined, or the programme's name when both are empty. */}
+                <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.08]">
+                  {[content.title_line1, content.title_line2].filter(Boolean).join(' ') || form.title || 'Programme title'}
                 </h1>
                 <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
                   {content.hero_blurb || 'Hero blurb for parents…'}
                 </p>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-3 max-w-4xl mx-auto pt-4">
                   {[
-                    { label: 'Start Date', val: formatSpecialDate(previewPage.starts_on) },
-                    { label: 'Deadline', val: formatSpecialDate(previewPage.registration_deadline), highlight: true },
-                    { label: 'Ending Date', val: formatSpecialDate(previewPage.ends_on) },
-                    { label: 'Duration', val: content.duration_label || 'Cohort' },
+                    { label: 'Start Date', val: previewPage.starts_on && formatSpecialDate(previewPage.starts_on) },
+                    { label: 'Deadline', val: previewPage.registration_deadline && formatSpecialDate(previewPage.registration_deadline), highlight: true },
+                    { label: 'Ending Date', val: previewPage.ends_on && formatSpecialDate(previewPage.ends_on) },
+                    { label: 'Duration', val: content.duration_label },
                     { label: 'Audience', val: content.ages_label || `Ages ${ageMin} – ${ageMax}` },
-                  ].map((m) => (
+                  ].filter((m) => m.val).map((m) => (
                     <div
                       key={m.label}
                       className={`border p-3 rounded-xl ${m.highlight ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-card border-border'}`}
@@ -969,7 +965,11 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
                   Deposit %
                   <input type="number" min={1} max={100} value={form.deposit_percent} onChange={(e) => setForm((f) => ({ ...f, deposit_percent: e.target.value }))} className={fieldCls} />
                 </label>
-                <PrivateLessonFields group={content.group ?? {}} value={content.private} teachers={editing?.school_teachers ?? []} onChange={(value) => patchContent(value ? { private: value, group: { ...content.group, online_only: true } } : { private: undefined })} labelCls={labelCls} fieldCls={fieldCls} />
+                <label className="flex min-h-12 items-start gap-2 rounded-xl border border-border px-4 py-3 text-sm font-semibold text-foreground">
+                  <input type="checkbox" checked={Boolean(content.every_term)} onChange={(e) => patchContent(e.target.checked ? { every_term: true, group: { ...content.group, online_only: true } } : { every_term: undefined })} className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
+                  <span>Online class that runs every term<span className="block font-normal text-muted-foreground">It is then kept under Online Classes. Leave it empty for a holiday class, a short course or lessons paid by the month.</span></span>
+                </label>
+                <PrivateLessonFields group={content.group ?? {}} value={content.private} weeks={editing?.teacher_weeks} onChange={(value) => patchContent(value ? { private: value, group: { ...content.group, online_only: true } } : { private: undefined })} labelCls={labelCls} fieldCls={fieldCls} />
                 <FamilyRulesFields value={content.rules ?? []} onChange={(rules) => patchContent({ rules })} labelCls={labelCls} fieldCls={fieldCls} />
                 <SmallGroupFields group={content.group ?? {}} fee={Number(content.private ? content.private.plans[0]?.fee : form.online_fee) || 0} onChange={(group) => patchContent({ group })} labelCls={labelCls} fieldCls={fieldCls} />
                 <label className={labelCls}>

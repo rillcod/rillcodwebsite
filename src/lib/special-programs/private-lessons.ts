@@ -84,11 +84,42 @@ export function readTimes(raw: unknown, perWeek: number): LessonTime[] | null {
   return times.sort((a, b) => rank(a) - rank(b));
 }
 
-/** The first teacher who is free for all of them. */
+/** A teacher who is free for all of them: the one the child already has, else the one with the least to teach. */
 export function teacherFor(lessons: PrivateLessons, times: readonly LessonTime[], busy: readonly Busy[], prefer?: string | null): string | null {
   const able = freeTimes(lessons, busy, times.length).filter((t) => times.every((x) => t.times.some((y) => key(y) === key(x)))).map((t) => t.teacher);
-  return able.find((id) => id === prefer) ?? able[0] ?? null;
+  const load = (id: string) => busy.reduce((sum, b) => sum + (b.teacher === id ? toMinutes(b.end) - toMinutes(b.start) : 0), 0);
+  return able.find((id) => id === prefer) ?? [...able].sort((a, b) => load(a) - load(b))[0] ?? null;
 }
+
+/** Something on a teacher's week, in words the office knows. */
+export type Taught = { day: string; start: string; end: string; what: string };
+/**
+ * What the system knows about one teacher's week. `sure` is on the timetable. `maybe` is read from past registers or
+ * a typed note. `unknown` are running classes with no time at all: with any of these, nobody may call the teacher free.
+ */
+export type TeacherWeek = { id: string; name: string; sure: Taught[]; maybe: Taught[]; unknown: string[] };
+
+/** Teaching at a school and then online from home needs time between. */
+export const TRAVEL_MINUTES = 30;
+export const withTravel = <T extends { start: string; end: string }>(b: T): T => ({ ...b, start: toTime(Math.max(0, toMinutes(b.start) - TRAVEL_MINUTES)), end: toTime(Math.min(1439, toMinutes(b.end) + TRAVEL_MINUTES)) });
+
+/** The hours the office wants, against one teacher's week. */
+export function matchWeek(week: TeacherWeek, hours: readonly LessonTime[], minutes: number): { free: LessonTime[]; taken: Array<LessonTime & { what: string }>; check: Array<LessonTime & { what: string }> } {
+  const on = (list: readonly Taught[], t: LessonTime) => list.find((b) => overlaps(t, minutes, { teacher: week.id, ...b }))?.what;
+  const out: ReturnType<typeof matchWeek> = { free: [], taken: [], check: [] };
+  for (const t of hours) {
+    const sure = on(week.sure, t);
+    const maybe = sure ? undefined : on(week.maybe, t);
+    if (sure) out.taken.push({ ...t, what: sure });
+    else if (maybe) out.check.push({ ...t, what: maybe });
+    else out.free.push(t);
+  }
+  return out;
+}
+
+/** Who suits best: the most free hours, and among equals the one whose week is fully known. */
+export const bestFirst = (weeks: readonly TeacherWeek[], hours: readonly LessonTime[], minutes: number) => [...weeks].sort((a, b) =>
+  matchWeek(b, hours, minutes).free.length - matchWeek(a, hours, minutes).free.length || a.unknown.length - b.unknown.length || a.name.localeCompare(b.name));
 
 /** The first and last lesson day. `after` is the last day already paid for, when a family carries on. */
 export function lessonDates(times: readonly LessonTime[], months: number, opts: { today?: string; after?: string | null } = {}): { from: string; until: string } {

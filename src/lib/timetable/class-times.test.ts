@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { clashesFor, meetingsProblem, onThatDay, readNote, readRegisters, sayMeetings, type ClassTimes } from './class-times';
+import { clashesFor, meetingsProblem, onThatDay, readNote, readRegisters, sayClash, sayMeetings, type ClassTimes } from './class-times';
 import { timetableHtml } from './print-timetable';
 
-const room = (o: Partial<ClassTimes>): ClassTimes => ({ classId: 'a', name: 'Test · Young Innov · Basic 4-6', schoolId: 's1', school: 'Test School', teacherId: 't', teacher: 'Sample Teacher', termStart: '2027-01-08', termEnd: '2027-04-10', meetings: [{ day: 'Wednesday', start: '14:00', end: '16:00' }], guess: null, ...o });
+const room = (o: Partial<ClassTimes>): ClassTimes => ({ classId: 'a', kind: 'school', name: 'Test · Young Innov · Basic 4-6', schoolId: 's1', school: 'Test School', teacherId: 't', teacher: 'Sample Teacher', termStart: '2027-01-08', termEnd: '2027-04-10', meetings: [{ day: 'Wednesday', start: '14:00', end: '16:00' }], guess: null, ...o });
 
 describe('when a class meets', () => {
   it('reads what teachers typed', () => {
@@ -35,7 +35,16 @@ describe('when a class meets', () => {
   });
   it('tells classes taught together from a teacher in two places', () => {
     const all = [room({}), room({ classId: 'b', name: 'Test · B' }), room({ classId: 'c', name: 'Far · C', schoolId: 's2', meetings: [{ day: 'Wednesday', start: '15:00', end: '17:00' }] }), room({ classId: 'd', meetings: [{ day: 'Wednesday', start: '16:00', end: '17:00' }] }), room({ classId: 'e', teacherId: 'x' })];
-    expect(clashesFor(all[0], all[0].meetings, all).map((x) => [x.other, x.sameSchool])).toEqual([['Test · B', true], ['Far · C', false]]);
+    expect(clashesFor(all[0], all[0].meetings, all).map((x) => [x.other, x.together])).toEqual([['Test · B', true], ['Far · C', false]]);
+  });
+  it('keeps online lessons and the school run apart', () => {
+    const online = (o: Partial<ClassTimes>) => room({ kind: 'online', schoolId: 'on', ...o });
+    const club = online({ classId: 'club', termStart: '2027-01-16', termEnd: '2027-03-13' });
+    expect(clashesFor(club, club.meetings, [club, room({})], '2027-01-02')).toMatchObject([{ together: false }]);
+    expect(clashesFor(club, club.meetings, [online({ classId: 'two', termStart: '2027-01-20', termEnd: '2027-02-20' })])).toMatchObject([{ together: false }]);
+    expect(clashesFor(club, club.meetings, [online({ classId: 'later', termStart: '2027-03-20', termEnd: '2027-04-20' })])).toEqual([]);
+    expect(clashesFor(room({}), room({}).meetings, [online({ classId: 'old', termEnd: '2026-08-28' })], '2027-01-02')).toEqual([]);
+    expect(sayClash('Sample Teacher', clashesFor(room({}), room({}).meetings, [club])[0])).toContain('online on Wednesday, 2:00pm to 4:00pm');
   });
   it('prints names safely, a page for each school', () => {
     const html = timetableHtml([room({ name: 'T · <b>x</b>' }), room({ classId: 'b', school: 'Second' })], { title: 'All', bySchool: true, logo: '/l.png', date: '1 January 2027' });

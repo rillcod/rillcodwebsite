@@ -4,7 +4,7 @@ const saved = vi.hoisted(() => ({ times: [] as any[], asked: [] as any[] }));
 vi.mock('@/lib/timetable/save-class-times', () => ({ saveClassTimes: async (_: unknown, klass: any, meetings: any) => { saved.times.push([klass.id, meetings.map((m: any) => `${m.day} ${m.start}-${m.end}`)]); } }));
 vi.mock('@/lib/programmes/own-learner', () => ({ askOffice: async (_: unknown, q: any) => { saved.asked.push(q.key); return true; } }));
 
-import { allPlans, atPlan, bookingMarks, clashes, classOf, freeTimes, inZone, lessonDates, pickable, plansByLength, publicPage, readBooking, readTimes, teacherFor, withoutOurMarks, type PrivateLessons } from './private-lessons';
+import { allPlans, atPlan, bestFirst, bookingMarks, clashes, classOf, freeTimes, inZone, lessonDates, matchWeek, pickable, plansByLength, publicPage, readBooking, readTimes, teacherFor, withoutOurMarks, withTravel, type PrivateLessons, type TeacherWeek } from './private-lessons';
 import { ensurePrivateClass, teachersBusy, bookingsOf } from './private-bookings';
 import { clockIsAbroad, groupDays, placeOf, placeOfClock, sayFee, groupPrice } from './small-group';
 
@@ -205,5 +205,27 @@ describe('which price a family is shown first', () => {
     expect((['nigeria', 'uk', 'abroad'] as const).map((p) => sayFee(g, 50_000, p))).toEqual(['₦50,000', '£71', '$117']);
     expect(sayFee({ abroad: { abroad: g.abroad.abroad } }, 50_000, 'uk')).toBe('$117');
     expect(sayFee({}, 50_000, 'uk')).toBe('₦50,000');
+  });
+});
+
+describe('choosing a teacher from the timetable', () => {
+  const week = (o: Partial<TeacherWeek>): TeacherWeek => ({ id: 'w', name: 'W', sure: [], maybe: [], unknown: [], ...o });
+  const hours = [t('Tuesday', '16:00'), t('Thursday', '16:00')];
+  const school = { day: 'Tuesday', start: '14:00', end: '16:15', what: 'JSS 2, Test School' };
+  it('names what is in the way, and only warns about a guess', () => {
+    expect(matchWeek(week({ sure: [school] }), hours, 90)).toEqual({ free: [hours[1]], taken: [{ ...hours[0], what: school.what }], check: [] });
+    expect(matchWeek(week({ maybe: [school] }), hours, 90)).toMatchObject({ free: [hours[1]], taken: [], check: [{ what: school.what }] });
+  });
+  it('puts the freest first, and a fully known week before one we are not sure of', () => {
+    const list = [week({ id: 'a', name: 'A', sure: [school] }), week({ id: 'b', name: 'B', unknown: ['JSS 1'] }), week({ id: 'c', name: 'C' })];
+    expect(bestFirst(list, hours, 90).map((w) => w.id)).toEqual(['c', 'b', 'a']);
+  });
+  it('leaves half an hour to get home from school', () => {
+    expect(withTravel({ start: '14:00', end: '15:45' })).toEqual({ start: '13:30', end: '16:15' });
+    expect(withTravel({ start: '00:10', end: '23:50' })).toEqual({ start: '00:00', end: '23:59' });
+  });
+  it('shares lessons fairly between teachers who are both free', () => {
+    const two = { ...lessons, teachers: lessons.teachers.map((x) => ({ ...x, times: lessons.teachers[0].times })) };
+    expect(teacherFor(two, [t('Tuesday', '16:00')], [{ teacher: 'ada', day: 'Friday', start: '09:00', end: '11:00' }])).toBe('ben');
   });
 });

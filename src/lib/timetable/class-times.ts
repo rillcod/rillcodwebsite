@@ -4,9 +4,12 @@
  */
 export const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 export type Meeting = { day: string; start: string; end: string; room?: string | null };
+/** The normal school run, a class taught online, or a special programme such as a holiday class. */
+export type ClassKind = 'school' | 'online' | 'special';
+export const KIND_WORDS: Record<ClassKind, string> = { school: 'School class', online: 'Online class', special: 'Special class' };
 export type ClassTimes = {
-  classId: string; name: string; schoolId: string | null; school: string | null; teacherId: string | null; teacher: string | null;
-  /** The term this class is in now. Lessons are only on inside it. */
+  classId: string; kind: ClassKind; name: string; schoolId: string | null; school: string | null; teacherId: string | null; teacher: string | null;
+  /** The term this class is in now, or the dates of an online or special class. Lessons are only on inside it. */
   termStart: string | null; termEnd: string | null;
   meetings: Meeting[];
   /** What the system already knows when no time is saved. Shown to be checked, never used as fact. */
@@ -86,14 +89,25 @@ export function readRegisters(rows: ReadonlyArray<{ session_date: string; start_
   }).sort(inOrder);
 }
 
-export type Clash = { other: string; school: string | null; day: string; start: string; end: string; sameSchool: boolean };
-/** Lessons of the same teacher at the same time. In one school the classes may be taught together; in two schools it cannot be right. */
-export function clashesFor(target: Pick<ClassTimes, 'classId' | 'teacherId' | 'schoolId'>, meetings: readonly Meeting[], all: readonly ClassTimes[]): Clash[] {
-  if (!target.teacherId) return [];
-  return all.filter((c) => c.classId !== target.classId && c.teacherId === target.teacherId).flatMap((c) => c.meetings
+export type Clash = { other: string; kind: ClassKind; school: string | null; day: string; start: string; end: string; together: boolean };
+type Dated = Pick<ClassTimes, 'kind' | 'termStart' | 'termEnd'>;
+/** A school class goes on term after term. An online or special class stops on its last day. */
+export const isOver = (c: Dated, today: string) => c.kind !== 'school' && Boolean(c.termEnd && c.termEnd < today);
+const neverMeet = (a: Dated, b: Dated) => a.kind !== 'school' && b.kind !== 'school'
+  && Boolean((a.termEnd && b.termStart && a.termEnd < b.termStart) || (b.termEnd && a.termStart && b.termEnd < a.termStart));
+/**
+ * Lessons of the same teacher at the same time. Classes of the normal school run in one school may be taught together;
+ * two schools, or a school class and an online one, cannot be right.
+ */
+export function clashesFor(target: Pick<ClassTimes, 'classId' | 'teacherId' | 'schoolId'> & Dated, meetings: readonly Meeting[], all: readonly ClassTimes[], today = ''): Clash[] {
+  if (!target.teacherId || isOver(target, today)) return [];
+  return all.filter((c) => c.classId !== target.classId && c.teacherId === target.teacherId && !isOver(c, today) && !neverMeet(c, target)).flatMap((c) => c.meetings
     .filter((m) => meetings.some((n) => n.day === m.day && n.start && n.end && minutes(n.start) < minutes(m.end) && minutes(m.start) < minutes(n.end)))
-    .map((m) => ({ other: c.name, school: c.school, day: m.day, start: m.start, end: m.end, sameSchool: c.schoolId === target.schoolId })));
+    .map((m) => ({ other: c.name, kind: c.kind, school: c.school, day: m.day, start: m.start, end: m.end, together: c.schoolId === target.schoolId && c.kind === target.kind && c.kind !== 'online' })));
 }
+/** Why a time cannot be saved, in words. */
+export const sayClash = (teacher: string | null, x: Clash) =>
+  `${teacher ?? 'This teacher'} already teaches ${x.kind === 'online' ? `${x.other} online` : [x.other, x.school].filter(Boolean).join(', ')} on ${x.day}, ${sayTime(x.start)} to ${sayTime(x.end)}. Choose another time, or give one of the classes to another teacher.`;
 
 /** Is there a lesson on this date? Not in the holidays. */
 export function onThatDay(times: ClassTimes, date: string): Meeting[] {

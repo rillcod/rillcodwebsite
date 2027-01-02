@@ -16,7 +16,7 @@ async function brief(full: SpecialProgramPage) {
   return {
     id: page.id,
     slug: page.slug,
-    href: specialProgramPublicPath(page.slug),
+    href: specialProgramPublicPath(page),
     button_label: page.button_label,
     title: page.title,
     banner,

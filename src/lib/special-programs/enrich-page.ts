@@ -1,7 +1,7 @@
 import { specialProgramsAdminClient } from '@/lib/special-programs/queries';
 import { mapSpecialProgramRow } from '@/lib/special-programs/types';
 import { placesTaken, waitingFor } from '@/lib/special-programs/places';
-import { bookingsOf, ofChild } from '@/lib/special-programs/private-bookings';
+import { bookingsOf, ofChild, teacherWeeks } from '@/lib/special-programs/private-bookings';
 import { lagosToday } from '@/lib/special-programs/small-group';
 import { readTeachingLaunchStatus } from '@/lib/special-programs/teaching-launch-status';
 import { buildTeachingReadiness } from '@/lib/special-programs/teaching-readiness';
@@ -52,16 +52,11 @@ export async function enrichPageForAdmin(page: ReturnType<typeof mapSpecialProgr
   // A child who has since booked is no longer waiting.
   const today = lagosToday();
   const waiting = asked.filter((w) => !ofChild(bookings, w).some((b) => b.booking.until >= today));
-  const { data: links } = schoolId ? await sb.from('teacher_schools').select('teacher_id').eq('school_id', schoolId) : { data: [] };
-  const linked = (links ?? []).map((l) => l.teacher_id).filter(Boolean);
-  const { data: people } = linked.length
-    ? await sb.from('portal_users').select('id, full_name').in('id', linked).eq('role', 'teacher').eq('is_active', true).eq('is_deleted', false).order('full_name')
-    : { data: [] };
-  const school_teachers = (people ?? []).map((p) => ({ id: String(p.id), name: String(p.full_name) }));
+  const teacher_weeks = page.content.private ? await teacherWeeks(sb, page, schoolId) : [];
   return {
     ...page,
     bookings,
-    school_teachers,
+    teacher_weeks,
     places_taken,
     waiting,
     academic_offering_id: offeringId,

@@ -71,7 +71,7 @@ export default function SmartWhatsAppWidget() {
   const hiddenRoute = HIDE_ON.some(
     (p) => pathname === p || pathname?.startsWith(`${p}/`),
   );
-  const onSpecialPage = !!pathname?.startsWith("/special/");
+  const onSpecialPage = /^\/(special|online)\//.test(pathname ?? "");
   /** Sit above the summer sticky “Secure a seat” bar on special pages. */
   const bottomClass = onSpecialPage
     ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"

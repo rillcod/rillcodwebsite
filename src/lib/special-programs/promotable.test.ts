@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { isPromotable, isRegistrationOpen } from './types';
+import { isPromotable, isRegistrationOpen, programmesDesk, specialProgramPublicPath } from './types';
 
 /**
  * What the public site is allowed to advertise.
@@ -73,5 +73,14 @@ describe('isPromotable', () => {
     expect(
       isPromotable({ is_published: true, registration_deadline: null, ends_on: 'not-a-date' }),
     ).toBe(true);
+  });
+});
+
+describe('online classes have a place of their own', () => {
+  it('goes by what the office ticked, not by being online or paid by the month', () => {
+    expect(specialProgramPublicPath({ slug: 'club', content: { every_term: true } })).toBe('/online/club');
+    expect(specialProgramPublicPath({ slug: 'one', content: { private: { minutes: 60, per_week: 1, plans: [], teachers: [] } } })).toBe('/special/one');
+    expect(specialProgramPublicPath({ slug: 'holiday', content: { group: { online_only: true } } })).toBe('/special/holiday');
+    expect(programmesDesk({ content: {} })).toBe('/dashboard/special-programs');
   });
 });

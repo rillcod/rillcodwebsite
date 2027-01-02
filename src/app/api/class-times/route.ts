@@ -3,9 +3,11 @@ import { canAccessSchool } from '@/lib/auth/school-scope';
 import { learnerClassIds } from '@/lib/programmes/places';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { meetingsProblem, type Meeting } from '@/lib/timetable/class-times';
+import { clashesFor, meetingsProblem, sayClash, type Meeting } from '@/lib/timetable/class-times';
 import { loadClassTimes } from '@/lib/timetable/load-class-times';
 import { saveClassTimes } from '@/lib/timetable/save-class-times';
+import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
+import { openPrivateHours } from '@/lib/special-programs/private-bookings';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -32,7 +34,8 @@ export async function GET(req: NextRequest) {
       if (!klass || (klass.teacher_id !== me.id && !(await canAccessSchool(me.id, me, klass.school_id)))) return reply({ error: 'That class is not one of yours.' }, 403);
       return reply({ data: await loadClassTimes(db, { classIds: [classId] }, { guesses: true }) });
     }
-    return reply({ data: await loadClassTimes(db, me.role === 'teacher' ? { teacherId: me.id } : {}, { guesses: true }) });
+    const [data, open] = await Promise.all([loadClassTimes(db, me.role === 'teacher' ? { teacherId: me.id } : {}, { guesses: true }), openPrivateHours(db)]);
+    return reply({ data, open: me.role === 'teacher' ? open.filter((h) => h.teacherId === me.id) : open });
   } catch (error) {
     console.error('[class-times] read', error);
     return reply({ error: 'The timetable could not be opened. Please try again.' }, 500);
@@ -55,6 +58,13 @@ export async function PUT(req: NextRequest) {
     try {
       const { data: klass } = await db.from('classes').select('id, name, school_id, teacher_id').eq('id', classId).maybeSingle();
       if (!klass || (klass.teacher_id !== me.id && !(await canAccessSchool(me.id, me, klass.school_id)))) { failed.push({ classId, error: 'That class is not one of yours.' }); continue; }
+      if (klass.teacher_id && meetings.length) {
+        // Read afresh for each class, so two classes saved together are checked against each other too.
+        const week = await loadClassTimes(db, { teacherId: klass.teacher_id });
+        const own = week.find((c) => c.classId === classId);
+        const clash = own && clashesFor(own, meetings, week, schoolCalendarDate()).find((x) => !x.together);
+        if (own && clash) { failed.push({ classId, error: `${own.name} was not saved. ${sayClash(own.teacher, clash)}` }); continue; }
+      }
       await saveClassTimes(db, klass, meetings, me.id);
       saved.push(classId);
     } catch (error) {

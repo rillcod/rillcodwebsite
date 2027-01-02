@@ -9,7 +9,7 @@ const LOOK_BACK_DAYS = 150;
 export async function loadClassTimes(db: any, scope: { schoolId?: string | null; teacherId?: string | null; classIds?: string[] }, options: { guesses?: boolean } = {}): Promise<ClassTimes[]> {
   if (scope.classIds && !scope.classIds.length) return [];
   let query = db.from('classes')
-    .select('id, name, schedule, school_id, teacher_id, schools(name), academic_terms(start_date, end_date)')
+    .select('id, name, schedule, school_id, teacher_id, start_date, end_date, schools(name), academic_terms(start_date, end_date), academic_offerings(enrollment_type, delivery_mode, starts_on, ends_on)')
     .in('status', ['active', 'scheduled']).order('id');
   if (scope.schoolId) query = query.eq('school_id', scope.schoolId);
   if (scope.teacherId) query = query.eq('teacher_id', scope.teacherId);
@@ -39,12 +39,15 @@ export async function loadClassTimes(db: any, scope: { schoolId?: string | null;
   }
 
   return (classes ?? []).map((c: any): ClassTimes => {
-    const term = one(c.academic_terms);
+    const course = one(c.academic_offerings);
+    const kind = !course || course.enrollment_type === 'school' ? 'school' : course.enrollment_type === 'online' || course.delivery_mode === 'virtual' ? 'online' : 'special';
+    // Online and special classes run on their own dates, not on a school term.
+    const term = kind === 'school' ? one(c.academic_terms) : { start_date: c.start_date ?? course.starts_on, end_date: c.end_date ?? course.ends_on };
     const meetings = (byClass.get(c.id) ?? []).map((s) => ({ day: s.day_of_week, start: hhmm(s.start_time), end: hhmm(s.end_time), room: s.room ?? null })).sort(inOrder);
     const seen = meetings.length ? [] : readRegisters(met.get(c.id) ?? []);
     const note = meetings.length || seen.length || !options.guesses ? [] : readNote(c.schedule);
     return {
-      classId: c.id, name: c.name, schoolId: c.school_id ?? null, school: one(c.schools)?.name ?? null,
+      classId: c.id, kind, name: c.name, schoolId: c.school_id ?? null, school: one(c.schools)?.name ?? null,
       teacherId: c.teacher_id ?? null, teacher: teacherName.get(c.teacher_id) ?? null,
       termStart: term?.start_date?.slice(0, 10) ?? null, termEnd: term?.end_date?.slice(0, 10) ?? null,
       meetings, guess: seen.length ? { meetings: seen, from: 'registers' } : note.length ? { meetings: note, from: 'note' } : null,

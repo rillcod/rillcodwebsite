@@ -660,7 +660,7 @@ export async function POST(req: NextRequest) {
         email: emailNorm,
         amount: chargeAmount * 100,
         reference,
-        callback_url: `${baseUrl}${specialPage ? specialProgramPublicPath(specialPage.slug) : '/summer-school'}?payment=success&reference=${encodeURIComponent(reference)}&name=${encodeURIComponent(student_name)}&plan=${payment_plan}&method=paystack`,
+        callback_url: `${baseUrl}${specialPage ? specialProgramPublicPath(specialPage) : '/summer-school'}?payment=success&reference=${encodeURIComponent(reference)}&name=${encodeURIComponent(student_name)}&plan=${payment_plan}&method=paystack`,
         metadata: {
           ...gatewayMeta,
           transaction_id: tx?.id,

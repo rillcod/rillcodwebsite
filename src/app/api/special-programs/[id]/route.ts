@@ -45,6 +45,7 @@ async function requireAdmin() {
 }
 
 import { enrichPageForAdmin } from '@/lib/special-programs/enrich-page';
+import { joinTeachers } from '@/lib/special-programs/private-bookings';
 
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -232,6 +233,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     }
 
     const mapped = mapSpecialProgramRow(data);
+    if (mapped.content.private) await joinTeachers(sb, mapped, admin.id);
     const willPublishLaunch = !mapped.content.private && shouldLaunchTeachingOnPublish({
       wasPublished: Boolean(before?.is_published),
       nowPublished: Boolean(data.is_published),

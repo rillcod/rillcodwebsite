@@ -1,6 +1,6 @@
 /** Types + helpers for special program marketing/registration pages. */
 import type { SmallGroup } from '@/lib/special-programs/small-group';
-import type { PrivateLessons } from '@/lib/special-programs/private-lessons';
+import type { PrivateLessons, TeacherWeek } from '@/lib/special-programs/private-lessons';
 import type { BookedLearner } from '@/lib/special-programs/private-bookings';
 
 export type SpecialProgramTrack = {
@@ -67,6 +67,8 @@ export type SpecialProgramContent = {
   next_path_intro?: string;
   /** Places, class times and family prices, for a programme taught to a small group. */
   group?: SmallGroup;
+  /** An online class that runs term after term. Programmes with an end, such as a holiday class, leave this out. */
+  every_term?: boolean;
   /** One learner with one teacher: the plans, and when each teacher is free. */
   private?: PrivateLessons;
   /** What a family is promised: a missed lesson, money back. */
@@ -164,8 +166,8 @@ export type SpecialProgramPage = {
   waiting?: Array<{ id: string; child: string; parent: string; phone: string; email: string; since: string; wants: string }>;
   /** Private lessons booked on this page. Only for the office. */
   bookings?: BookedLearner[];
-  /** Teachers of the linked school. Only for the office. */
-  school_teachers?: Array<{ id: string; name: string }>;
+  /** Every teacher and what is known of their week. Only for the office. */
+  teacher_weeks?: TeacherWeek[];
   /** School on the linked offering (where teaching sits). */
   school_id?: string | null;
   /** Last teaching prep result for admins. */
@@ -240,8 +242,12 @@ export function slugifySpecialProgram(input: string): string {
     .slice(0, 80) || 'special-program';
 }
 
-export function specialProgramPublicPath(slug: string): string {
-  return `/special/${slug}`;
+/** What the office ticked decides it. Everything else, holiday classes and lessons paid by the month too, is a special programme. */
+export const isOnlineClass = (page: { content?: SpecialProgramContent | null }) => Boolean(page.content?.every_term);
+export const programmesDesk = (page: Parameters<typeof isOnlineClass>[0]) => (isOnlineClass(page) ? '/dashboard/online-classes' : '/dashboard/special-programs');
+
+export function specialProgramPublicPath(page: { slug: string } & Parameters<typeof isOnlineClass>[0]): string {
+  return `${isOnlineClass(page) ? '/online' : '/special'}/${page.slug}`;
 }
 
 export function formatSpecialDate(iso: string | null | undefined): string {

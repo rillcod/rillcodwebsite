@@ -114,9 +114,11 @@ export async function syncOfferingLinks(
 
   const { data: page } = await db
     .from('special_program_pages')
-    .select('academic_offering_id')
+    .select('academic_offering_id, content')
     .eq('id', input.pageId)
     .maybeSingle();
+  // The timetable tells online classes from the others by this.
+  await db.from('academic_offerings').update({ delivery_mode: page?.content?.group?.online_only ? 'virtual' : 'hybrid' }).eq('id', offeringId);
   if (page && page.academic_offering_id !== offeringId) {
     await db
       .from('special_program_pages')

@@ -85,7 +85,7 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
   const group = groupOf(page);
   const lessons = privateOf(page);
 
-  const [appUrl, setAppUrl] = useState(`https://www.rillcod.com${specialProgramPublicPath(page.slug)}`);
+  const [appUrl, setAppUrl] = useState(`https://www.rillcod.com${specialProgramPublicPath(page)}`);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const onlineLabels = specialTuitionLabels(page, 'Online');
   const onsiteLabels = specialTuitionLabels(page, 'Onsite');
@@ -114,7 +114,7 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setAppUrl(window.location.origin + specialProgramPublicPath(page.slug));
+    setAppUrl(window.location.origin + specialProgramPublicPath(page));
 
     const params = new URLSearchParams(window.location.search);
     const reference = params.get("reference")?.trim();

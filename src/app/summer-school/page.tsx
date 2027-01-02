@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function SummerSchoolRedirectPage() {
   const featured = await getFeaturedSpecialProgram();
   if (featured) {
-    redirect(specialProgramPublicPath(featured.slug));
+    redirect(specialProgramPublicPath(featured));
   }
   redirect('/programs');
 }

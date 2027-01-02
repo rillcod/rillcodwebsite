@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PLACE_HELD, RECENTLY_PAYING } from '@/lib/special-programs/places';
-import { asMeetings, clashes, classOf, isFree, isPaid, privateOf, readBooking, sayLessons, type Booking, type Busy } from '@/lib/special-programs/private-lessons';
+import { asMeetings, clashes, classOf, freeTimes, isFree, isPaid, privateOf, readBooking, sayLessons, withTravel, type Booking, type Busy, type Taught, type TeacherWeek } from '@/lib/special-programs/private-lessons';
 import { lagosToday, PRICE_REASON, type Place } from '@/lib/special-programs/small-group';
 import { askOffice } from '@/lib/programmes/own-learner';
 import { saveClassTimes } from '@/lib/timetable/save-class-times';
-import { hhmm } from '@/lib/timetable/class-times';
+import { hhmm, isOver, type Meeting } from '@/lib/timetable/class-times';
+import { loadClassTimes } from '@/lib/timetable/load-class-times';
 import type { SpecialProgramPage } from '@/lib/special-programs/types';
 
 type Db = SupabaseClient<any>;
@@ -41,14 +42,84 @@ export async function teachersBusy(db: Db, page: Page, all: BookedLearner[], own
   const today = lagosToday();
   const booked = all.filter((b) => !mine.has(b.id) && b.booking.until >= today)
     .flatMap((b) => asMeetings(b.booking.times, lessons.minutes).map((m) => ({ teacher: b.booking.teacher, day: m.day, start: m.start, end: m.end })));
-  const { data: classes, error } = await db.from('classes').select('id, teacher_id, end_date')
+  const { data: home, error: homeError } = await db.from('academic_offerings').select('school_id').eq('special_program_page_id', page.id).maybeSingle();
+  if (homeError) throw new Error(`Could not read the online school: ${homeError.message}`);
+  const { data: classes, error } = await db.from('classes').select('id, teacher_id, school_id, end_date')
     .in('teacher_id', lessons.teachers.map((t) => t.id)).in('status', ['active', 'scheduled']).limit(1000);
   if (error) throw new Error(`Could not read the teachers' classes: ${error.message}`);
-  const open = new Map((classes ?? []).filter((c) => !mine.has(c.id) && (!c.end_date || c.end_date >= today)).map((c) => [c.id, String(c.teacher_id)]));
+  const open = new Map((classes ?? []).filter((c) => !mine.has(c.id) && (!c.end_date || c.end_date >= today)).map((c) => [c.id, { teacher: String(c.teacher_id), away: Boolean(home?.school_id && c.school_id && c.school_id !== home.school_id) }]));
   if (!open.size) return booked;
   const { data: slots, error: slotError } = await db.from('timetable_slots').select('class_id, day_of_week, start_time, end_time').in('class_id', [...open.keys()]).limit(1000);
   if (slotError) throw new Error(`Could not read the teachers' timetable: ${slotError.message}`);
-  return [...booked, ...(slots ?? []).filter((s) => hhmm(s.start_time) && hhmm(s.end_time)).map((s) => ({ teacher: open.get(s.class_id)!, day: s.day_of_week, start: hhmm(s.start_time), end: hhmm(s.end_time) }))];
+  return [...booked, ...(slots ?? []).filter((s) => hhmm(s.start_time) && hhmm(s.end_time)).map((s) => {
+    const { teacher, away } = open.get(s.class_id)!;
+    const slot = { teacher, day: s.day_of_week, start: hhmm(s.start_time), end: hhmm(s.end_time) };
+    return away ? withTravel(slot) : slot;
+  })];
+}
+
+/** Every teacher on the platform with what is known of their week, for the office to choose from. */
+export async function teacherWeeks(db: Db, page: Page, schoolId: string | null): Promise<TeacherWeek[]> {
+  const [{ data: people, error }, every, all] = await Promise.all([
+    db.from('portal_users').select('id, full_name').eq('role', 'teacher').eq('is_active', true).eq('is_deleted', false).order('full_name').limit(1000),
+    loadClassTimes(db, {}, { guesses: true }),
+    bookingsOf(db, page),
+  ]);
+  if (error) throw new Error(`Could not read the teachers: ${error.message}`);
+  const today = lagosToday();
+  const times = every.filter((c) => !isOver(c, today));
+  const minutes = privateOf(page)?.minutes ?? 60;
+  // A paid booking has a class of its own on the timetable already.
+  const timed = new Set(times.filter((c) => c.meetings.length).map((c) => c.classId));
+  return (people ?? []).map((p): TeacherWeek => {
+    const own = times.filter((c) => c.teacherId === p.id);
+    const taught = (c: (typeof own)[number], list: Meeting[]): Taught[] => list.filter((m) => m.start && m.end).map((m) => {
+      const at = { day: m.day, start: m.start, end: m.end, what: [c.name, c.school].filter(Boolean).join(', ') };
+      return c.schoolId && c.schoolId !== schoolId ? withTravel(at) : at;
+    });
+    return {
+      id: p.id, name: p.full_name,
+      sure: [
+        ...own.flatMap((c) => taught(c, c.meetings)),
+        ...all.filter((b) => b.booking.teacher === p.id && b.booking.until >= today && !timed.has(b.id)).flatMap((b) => asMeetings(b.booking.times, minutes).map((m) => ({ day: m.day, start: m.start, end: m.end, what: `Lesson with ${b.child}` }))),
+      ],
+      maybe: own.filter((c) => !c.meetings.length).flatMap((c) => taught(c, c.guess?.meetings ?? [])),
+      unknown: own.filter((c) => !c.meetings.length && !taught(c, c.guess?.meetings ?? []).length).map((c) => c.name),
+    };
+  });
+}
+
+export type OpenHour = { teacherId: string; teacher: string; day: string; start: string; end: string; pageId: string; page: string };
+/** Hours families can still book for private lessons, so a teacher's week shows them beside the classes. */
+export async function openPrivateHours(db: Db): Promise<OpenHour[]> {
+  const { data, error } = await db.from('special_program_pages').select('id, title, ends_on, content').eq('is_published', true).not('content->private', 'is', null).limit(100);
+  if (error) throw new Error(`Could not read the private lesson hours: ${error.message}`);
+  const today = lagosToday();
+  const pages = (data ?? []).filter((p) => !p.ends_on || p.ends_on >= today) as Array<Page & { ends_on: string | null }>;
+  return (await Promise.all(pages.map(async (page) => {
+    const lessons = privateOf(page);
+    if (!lessons) return [];
+    return freeTimes(lessons, await teachersBusy(db, page, await bookingsOf(db, page))).flatMap((t) => asMeetings(t.times, lessons.minutes).map((m) => ({
+      teacherId: t.teacher, teacher: lessons.teachers.find((x) => x.id === t.teacher)?.name ?? '', day: m.day, start: m.start, end: m.end, pageId: page.id, page: page.title,
+    })));
+  }))).flat();
+}
+
+/** A teacher chosen for private lessons teaches in the online school too, or their class could not be made when a family pays. */
+export async function joinTeachers(db: Db, page: Pick<Page, 'id' | 'content'>, actorId: string): Promise<void> {
+  const ids = (privateOf(page)?.teachers ?? []).map((t) => t.id);
+  if (!ids.length) return;
+  const { data: offering, error: offeringError } = await db.from('academic_offerings').select('school_id').eq('special_program_page_id', page.id).maybeSingle();
+  if (offeringError) throw new Error(`Could not read the online school: ${offeringError.message}`);
+  const schoolId = offering?.school_id;
+  if (!schoolId) return;
+  const { data, error } = await db.from('teacher_schools').select('teacher_id').eq('school_id', schoolId).in('teacher_id', ids);
+  if (error) throw new Error(`Could not read the online teachers: ${error.message}`);
+  const there = new Set((data ?? []).map((r) => r.teacher_id));
+  const missing = ids.filter((id) => !there.has(id));
+  if (!missing.length) return;
+  const { error: joinError } = await db.from('teacher_schools').insert(missing.map((teacher_id) => ({ teacher_id, school_id: schoolId, assigned_by: actorId })));
+  if (joinError) throw new Error(`Could not add the teacher to the online school: ${joinError.message}`);
 }
 
 /**

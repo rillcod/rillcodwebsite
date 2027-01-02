@@ -232,6 +232,7 @@ export const Navigation = () => {
                 const isSpecial =
                   href === cta.href ||
                   href.startsWith('/special/') ||
+                  href.startsWith('/online/') ||
                   href === '/summer-school';
                 return (
                   <Link

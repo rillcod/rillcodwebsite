@@ -9,6 +9,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   HomeIcon,
+  GlobeAltIcon,
   UserGroupIcon,
   AcademicCapIcon,
   BookOpenIcon,
@@ -431,6 +432,11 @@ export default function DashboardNavigation() {
             name: "Live Sessions",
             href: "/dashboard/live-sessions",
             icon: VideoCameraIcon,
+          },
+          {
+            name: "Online Classes",
+            href: "/dashboard/online-classes",
+            icon: GlobeAltIcon,
           },
           {
             name: "Special Programmes",
