@@ -6,8 +6,8 @@ import { resolveSessionStudents } from '@/lib/live-sessions/notify';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 import { sendPushNotification } from '@/lib/push';
 import { getR2Client, r2Delete, R2_BUCKET } from '@/lib/r2/client';
-import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
+import { storedBytes } from './keep-in-library';
 import { keepUntil, MOST_STORED_BYTES, typeOf, whoMissed, type Ext } from './recording-rules';
 
 /**
@@ -23,10 +23,7 @@ export class RecordingProblem extends Error {}
 export async function startRecording(db: any, session: { id: string; title: string | null; school_id: string | null; program_id: string | null }, by: string, ext: Ext, now = new Date()) {
   // A teacher who reloaded the page starts a second piece; the first is closed with what had arrived.
   for (const old of await openOnes(db, session.id)) await finishRecording(db, old, now);
-  const { data: sizes, error } = await allRows<any>(db.from('session_recordings').select('id, size_bytes').eq('status', 'ready').order('id'));
-  if (error) throw new Error(error.message);
-  const stored = (sizes ?? []).reduce((sum: number, row: any) => sum + (Number(row.size_bytes) || 0), 0);
-  if (stored > MOST_STORED_BYTES) throw new RecordingProblem('There is no free space left for recordings. Delete some old ones first. The class itself goes on.');
+  if (await storedBytes(db) > MOST_STORED_BYTES) throw new RecordingProblem('There is no free space left for recordings. Delete some old ones first. The class itself goes on.');
   const { recording_keep_days: days } = await loadRules(db, 'lms.ops.online');
   const key = `live-recordings/${session.id}/${now.getTime()}.${ext}`;
   const made = await getR2Client().send(new CreateMultipartUploadCommand({ Bucket: R2_BUCKET, Key: key, ContentType: typeOf(key) }));

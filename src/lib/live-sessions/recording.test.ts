@@ -22,6 +22,7 @@ function table(rows: any[]) {
       return hit;
     };
     const q: any = { select: () => q, order: () => q, limit: () => q, range: () => q,
+      like: (k: string, v: string) => (tests.push((r) => String(r[k]).startsWith(v.slice(0, -1))), q),
       eq: (k: string, v: unknown) => (tests.push((r) => r[k] === v), q), not: (k: string) => (tests.push((r) => r[k] != null), q),
       update: (v: any) => ((act = { update: v }), q), insert: (v: any) => ((act = { insert: v }), q), delete: () => ((act = { remove: true }), q),
       single: async () => ({ data: run()[0], error: null }), maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),

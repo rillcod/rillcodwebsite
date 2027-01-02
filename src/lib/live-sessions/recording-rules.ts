@@ -25,6 +25,14 @@ export function keepUntil(today: string, days: number): string {
   return new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** A lesson recorded in a browser does not say how long it is. Looking at its far end once makes the player find out, so the bar can be dragged. */
+export function findLength(video: HTMLVideoElement) {
+  if (Number.isFinite(video.duration)) return;
+  const back = () => { video.removeEventListener('durationchange', back); if (Number.isFinite(video.duration)) video.currentTime = 0; };
+  video.addEventListener('durationchange', back);
+  video.currentTime = 1e7;
+}
+
 /** Who was expected and never came in. A class nobody joined was a test, or did not hold, so nobody is told. */
 export function whoMissed<T extends { id: string }>(expected: readonly T[], came: ReadonlySet<string>): T[] {
   return expected.some((p) => came.has(p.id)) ? expected.filter((p) => !came.has(p.id)) : [];

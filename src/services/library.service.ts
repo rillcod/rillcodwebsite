@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { AppError } from '@/lib/errors';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { dropKeptFile } from '@/lib/live-sessions/keep-in-library';
 import { notificationsService } from './notifications.service';
 import type { Database } from '@/types/supabase';
 
@@ -222,7 +224,7 @@ export class LibraryService {
         const supabase = await createClient();
         const { data: row, error: fetchErr } = await supabase
             .from('content_library')
-            .select('id, school_id')
+            .select('id, school_id, file_id')
             .eq('id', contentId)
             .single();
         if (fetchErr || !row) throw new AppError('Content not found', 404);
@@ -232,6 +234,8 @@ export class LibraryService {
 
         const { error } = await supabase.from('content_library').delete().eq('id', contentId);
         if (error) throw new AppError(error.message, 500);
+        // The item is gone either way; space that could not be freed is only noted.
+        await dropKeptFile(createAdminClient(), row.file_id).catch((cause) => console.error('[library] kept lesson not removed', cause));
         return true;
     }
 

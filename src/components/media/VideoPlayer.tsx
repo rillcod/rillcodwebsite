@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
+import { findLength } from '@/lib/live-sessions/recording-rules';
 
 // ─── URL helpers ────────────────────────────────────────────────────────────
 
@@ -230,7 +231,8 @@ function R2Player({ url, title, autoPlay }: VideoPlayerProps) {
                     playsInline
                     onPlay={() => { setPlaying(true); revealControls(); }}
                     onPause={() => { setPlaying(false); setShowControls(true); }}
-                    onLoadedMetadata={e => { setDuration((e.target as HTMLVideoElement).duration); setLoading(false); }}
+                    onLoadedMetadata={e => { const v = e.currentTarget; if (Number.isFinite(v.duration)) setDuration(v.duration); else findLength(v); setLoading(false); }}
+                    onDurationChange={e => { if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration); }}
                     onTimeUpdate={e => {
                         const v = e.target as HTMLVideoElement;
                         setCurrentTime(v.currentTime);

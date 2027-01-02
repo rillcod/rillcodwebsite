@@ -85,6 +85,7 @@ const ACTION_PHRASES: Record<string, string> = {
 
   // Learning
   delete_recording: 'Deleted a class recording',
+  keep_recording: 'Kept a class recording in the Library',
   delete_submission: 'Deleted a submission',
   delete_lesson_plan_keep_learner_work: 'Removed a lesson plan and kept learner work',
   delete_consent_form: 'Deleted consent form through cleanup policy',

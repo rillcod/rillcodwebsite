@@ -9,6 +9,7 @@ import {
 } from '@/lib/live-sessions/authz';
 import { r2SignedUrl } from '@/lib/r2/client';
 import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-link';
+import { keptItems } from '@/lib/live-sessions/keep-in-library';
 import { getParentLinkScope } from '@/lib/parents/links';
 
 export const dynamic = 'force-dynamic';
@@ -84,6 +85,8 @@ export async function GET(req: NextRequest) {
     for (const row of (inside ?? []) as any[]) came.add(`${row.session_id}|${row.portal_user_id}`);
   }
 
+  const mayKeep = caller.role === 'admin' || caller.role === 'teacher';
+  const kept = mayKeep ? await keptItems(admin, (data ?? []).map((r: any) => r.id)).catch((e) => { console.error('[recordings] library', e); return new Map<string, string>(); }) : new Map<string, string>();
   const out = [];
   for (const rec of data ?? []) {
     const session = (rec as any).live_sessions;
@@ -108,6 +111,8 @@ export async function GET(req: NextRequest) {
       size_bytes: rec.size_bytes,
       started_at: rec.started_at,
       can_manage: !!canManage,
+      can_keep: !!canManage && mayKeep && rec.status === 'ready',
+      library_item: kept.get(rec.id) ?? null,
       keep_until: (rec as any).keep_until ?? null,
       missed: family && may.some((l) => !came.has(`${rec.session_id}|${l.id}`)),
       children: caller.role === 'parent' ? may.map((l) => String(l.full_name ?? '').split(' ')[0]).filter(Boolean) : [],

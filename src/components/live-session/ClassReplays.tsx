@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { findLength } from '@/lib/live-sessions/recording-rules';
 import {
   PlayCircleIcon, VideoCameraIcon, XMarkIcon,
   PencilSquareIcon, TrashIcon, BookOpenIcon,
@@ -18,6 +20,9 @@ type Replay = {
   session_date: string | null;
   duration_seconds: number | null;
   can_manage?: boolean;
+  can_keep?: boolean;
+  /** Its place in the Library, when somebody kept it. */
+  library_item?: string | null;
   playback_url: string | null;
   /** The day it is removed. */
   keep_until?: string | null;
@@ -40,14 +45,6 @@ function fmtDate(d: string | null) {
 
 // Student replays + teacher management (rename / attach-to-lesson / delete), all host-scoped
 // server-side. Mobile-first grid + inline player. Renders nothing when there are no replays.
-/** A lesson recorded in a browser does not say how long it is. Looking at its far end once makes the player find out, so the bar can be dragged. */
-function findLength(video: HTMLVideoElement) {
-  if (Number.isFinite(video.duration)) return;
-  const back = () => { video.removeEventListener('durationchange', back); if (Number.isFinite(video.duration)) video.currentTime = 0; };
-  video.addEventListener('durationchange', back);
-  video.currentTime = 1e7;
-}
-
 export default function ClassReplays({ heading = 'Class Replays' }: { heading?: string }) {
   const [replays, setReplays] = useState<Replay[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,13 +91,25 @@ export default function ClassReplays({ heading = 'Class Replays' }: { heading?: 
   }, []);
 
   const remove = useCallback(async (id: string) => {
-    if (!confirm('Delete this recording permanently? It will be removed from the cloud (R2) and can\'t be recovered.')) return;
+    if (!confirm('Delete this recording? It cannot be brought back. A copy kept in the Library stays there.')) return;
     setBusy(true);
     try {
       const r = await fetch(`/api/live-sessions/recordings/${id}`, { method: 'DELETE' });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'Delete failed');
       setReplays(prev => prev.filter(x => x.id !== id));
       setManageId(null);
+    } catch (e: any) { alert(e.message); }
+    finally { setBusy(false); }
+  }, []);
+
+  const keep = useCallback(async (r: Replay) => {
+    if (!confirm(`Keep "${r.title}" in the Library?\n\nWatch all of it first. Children's voices may be in it, and other teachers and learners will be able to watch it. It stays until somebody deletes it from the Library.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/live-sessions/recordings/${r.id}`, { method: 'POST' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'The lesson was not added to the Library. Please try again.');
+      setReplays(prev => prev.map(x => x.id === r.id ? { ...x, library_item: j.library_item } : x));
     } catch (e: any) { alert(e.message); }
     finally { setBusy(false); }
   }, []);
@@ -162,36 +171,39 @@ export default function ClassReplays({ heading = 'Class Replays' }: { heading?: 
                 {/* Teacher / admin management */}
                 {r.can_manage && (
                   <div className="mt-2 border-t border-border pt-2">
+                    {r.library_item
+                      ? <Link href={`/dashboard/library?item=${r.library_item}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><BookOpenIcon className="h-4 w-4" /> Kept in the Library. Open it</Link>
+                      : r.can_keep && <button type="button" onClick={() => void keep(r)} disabled={busy} className="min-h-11 inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-semibold text-foreground disabled:opacity-50 w-full justify-center"><BookOpenIcon className="h-4 w-4" /> Keep in Library</button>}
                     {manageId === r.id ? (
                       <div className="space-y-2">
                         <div className="flex flex-wrap gap-1.5">
-                          <button onClick={() => rename(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-1 text-[10px] font-black uppercase tracking-wide text-foreground hover:border-primary/50 disabled:opacity-50">
-                            <PencilSquareIcon className="h-3 w-3" /> Rename
+                          <button onClick={() => rename(r)} disabled={busy} className="min-h-11 inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-semibold text-foreground disabled:opacity-50">
+                            <PencilSquareIcon className="h-4 w-4" /> Rename
                           </button>
-                          <button onClick={() => remove(r.id)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-600/10 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-rose-700 dark:text-rose-300 hover:bg-rose-600/20 disabled:opacity-50">
-                            <TrashIcon className="h-3 w-3" /> Delete
+                          <button onClick={() => remove(r.id)} disabled={busy} className="min-h-11 inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-semibold text-rose-700 dark:text-rose-300 disabled:opacity-50">
+                            <TrashIcon className="h-4 w-4" /> Delete
                           </button>
-                          <button onClick={() => setManageId(null)} className="ml-auto px-2 py-1 text-[10px] font-black uppercase tracking-wide text-muted-foreground hover:text-foreground">Done</button>
+                          <button onClick={() => setManageId(null)} className="min-h-11 px-2 text-sm font-semibold text-primary">Close</button>
                         </div>
                         {/* Attach to lesson */}
                         <label className="block">
-                          <span className="mb-1 block text-[9px] font-black uppercase tracking-widest text-muted-foreground">Attach to lesson</span>
+                          <span className="mb-1 block text-sm text-foreground">Show it inside a lesson</span>
                           <select
                             value={r.lesson_id ?? ''}
                             onFocus={() => loadLessons(r.program_id)}
                             onChange={(e) => void patch(r.id, { lessonId: e.target.value || null })}
                             disabled={busy || !r.program_id}
-                            className="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none disabled:opacity-50"
+                            className="min-h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none disabled:opacity-50 sm:text-sm"
                           >
-                            <option value="">— No lesson (general) —</option>
+                            <option value="">No lesson</option>
                             {(lessonList ?? []).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
                             {r.lesson_id && !(lessonList ?? []).some(l => l.id === r.lesson_id) && <option value={r.lesson_id}>Currently attached lesson</option>}
                           </select>
                         </label>
                       </div>
                     ) : (
-                      <button onClick={() => { setManageId(r.id); loadLessons(r.program_id); }} className="text-[10px] font-black uppercase tracking-widest text-primary hover:opacity-80">
-                        Manage ▾
+                      <button onClick={() => { setManageId(r.id); loadLessons(r.program_id); }} className="min-h-11 text-sm font-semibold text-primary">
+                        Rename, move or delete
                       </button>
                     )}
                   </div>
