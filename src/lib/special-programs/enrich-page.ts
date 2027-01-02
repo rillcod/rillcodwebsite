@@ -1,5 +1,7 @@
 import { specialProgramsAdminClient } from '@/lib/special-programs/queries';
 import { mapSpecialProgramRow } from '@/lib/special-programs/types';
+import { placesTaken, waitingFor } from '@/lib/special-programs/places';
+import { bookingsOf } from '@/lib/special-programs/private-bookings';
 import { readTeachingLaunchStatus } from '@/lib/special-programs/teaching-launch-status';
 import { buildTeachingReadiness } from '@/lib/special-programs/teaching-readiness';
 import {
@@ -40,8 +42,21 @@ export async function enrichPageForAdmin(page: ReturnType<typeof mapSpecialProgr
     startsOn: page.starts_on,
     cohortClass: cohort_class,
   });
+  const grouped = Boolean(page.content.group?.places);
+  const [places_taken, waiting] = grouped ? await Promise.all([placesTaken(sb, page), waitingFor(sb, page)]) : [null, []];
+  const bookings = page.content.private ? await bookingsOf(sb, page) : [];
+  const { data: links } = schoolId ? await sb.from('teacher_schools').select('teacher_id').eq('school_id', schoolId) : { data: [] };
+  const linked = (links ?? []).map((l) => l.teacher_id).filter(Boolean);
+  const { data: people } = linked.length
+    ? await sb.from('portal_users').select('id, full_name').in('id', linked).eq('role', 'teacher').eq('is_active', true).eq('is_deleted', false).order('full_name')
+    : { data: [] };
+  const school_teachers = (people ?? []).map((p) => ({ id: String(p.id), name: String(p.full_name) }));
   return {
     ...page,
+    bookings,
+    school_teachers,
+    places_taken,
+    waiting,
     academic_offering_id: offeringId,
     school_id: schoolId,
     finished,

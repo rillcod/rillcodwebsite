@@ -12,7 +12,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   BookOpenIcon,
-  ChatBubbleOvalLeftIcon,
   UserIcon,
   BuildingOffice2Icon,
   HomeIcon,
@@ -44,7 +43,6 @@ const mainLinksBase = [
 
 const secondaryLinks = [
   { href: '/partnership', label: 'Partner Your School', icon: BuildingOffice2Icon, desc: 'Coding, AI & robotics, no equipment to buy' },
-  { href: '/testimonials', label: 'Success Stories', icon: ChatBubbleOvalLeftIcon, desc: 'Hear from parents & schools' },
   { href: '/student-projects', label: 'Made by Learners', icon: PhotoIcon, desc: 'Their own websites and films' },
   { href: '/gallery', label: 'Exhibition Gallery', icon: PhotoIcon, desc: 'Classroom & summit photos' },
   { href: '/result-check', label: 'Verify Report Card', icon: DocumentCheckIcon, desc: 'Parent report & result lookup' },
@@ -69,7 +67,7 @@ export const Navigation = () => {
             mainLinksBase[0],
             {
               href: cta.href,
-              label: cta.button_label || '☀️ Special Programme',
+              label: cta.button_label || (cta.fees?.content.group?.online_only ? 'Online classes' : 'Special programme'),
               icon: Rocket,
               desc: `${cta.title} · Now Enrolling`,
             },

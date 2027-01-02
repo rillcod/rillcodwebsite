@@ -1,5 +1,8 @@
 'use client';
 
+import { FamilyRulesFields } from '@/components/special-programs/FamilyRulesFields';
+import { PrivateLessonFields } from '@/components/special-programs/PrivateLessonFields';
+import { SmallGroupFields } from '@/components/special-programs/SmallGroupFields';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Sparkles } from 'lucide-react';
@@ -966,6 +969,9 @@ export default function SpecialProgramVisualBuilder({ editing, initialForm, onCl
                   Deposit %
                   <input type="number" min={1} max={100} value={form.deposit_percent} onChange={(e) => setForm((f) => ({ ...f, deposit_percent: e.target.value }))} className={fieldCls} />
                 </label>
+                <PrivateLessonFields value={content.private} teachers={editing?.school_teachers ?? []} onChange={(value) => patchContent(value ? { private: value, group: { ...content.group, online_only: true } } : { private: undefined })} labelCls={labelCls} fieldCls={fieldCls} />
+                <FamilyRulesFields value={content.rules ?? []} onChange={(rules) => patchContent({ rules })} labelCls={labelCls} fieldCls={fieldCls} />
+                <SmallGroupFields group={content.group ?? {}} onChange={(group) => patchContent({ group })} labelCls={labelCls} fieldCls={fieldCls} />
                 <label className={labelCls}>
                   Programme (required for teaching)
                   <span className="block font-normal text-muted-foreground normal-case tracking-normal mt-0.5">

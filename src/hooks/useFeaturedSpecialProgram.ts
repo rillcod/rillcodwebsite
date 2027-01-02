@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import { parseJsonResponse } from '@/lib/async-timeout';
 import { formatNaira } from '@/lib/summer-school/pricing';
+import type { PrivateLessons } from '@/lib/special-programs/private-lessons';
+import type { SmallGroup } from '@/lib/special-programs/small-group';
 
-type FeaturedProgramPayload = {
-  data?: {
+type ProgramBrief = {
     href?: string;
     button_label?: string;
     title?: string;
@@ -21,9 +22,11 @@ type FeaturedProgramPayload = {
     duration_label?: string | null;
     age_min?: number;
     age_max?: number;
-  };
-  open?: boolean;
+    group?: SmallGroup | null;
+    private?: PrivateLessons | null;
+    places_left?: number | null;
 };
+type FeaturedProgramPayload = { data?: ProgramBrief | null; others?: ProgramBrief[]; open?: boolean };
 
 export type FeaturedSpecialCta = {
   href: string;
@@ -40,7 +43,9 @@ export type FeaturedSpecialCta = {
   startsLabel: string | null;
   endsLabel: string | null;
   /** What this programme costs, so a form never falls back on last year's price. */
-  fees: { online_fee: number; onsite_fee: number; deposit_percent: number } | null;
+  fees: { online_fee: number; onsite_fee: number; deposit_percent: number; content: { group?: SmallGroup; private?: PrivateLessons } } | null;
+  /** Null when the programme has no limit. */
+  placesLeft: number | null;
   /**
    * The programme's own season badge and duration, or null.
    *
@@ -73,6 +78,7 @@ const FALLBACK: FeaturedSpecialCta = {
   startsLabel: null,
   endsLabel: null,
   fees: null,
+  placesLeft: null,
   batchLabel: null,
   classDays: null,
   ageMin: 8,
@@ -101,6 +107,40 @@ function shortDeadline(iso: string | null | undefined): string | null {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+function toCta(data: ProgramBrief): FeaturedSpecialCta {
+  const href = data.href || FALLBACK.href;
+  const onlineFee = Number(data.online_fee);
+  const onsiteFee = Number(data.onsite_fee);
+  const depositPct = Number(data.deposit_percent) || 50;
+  // A fee that was not set stays empty; another programme's price is never shown in its place.
+  const totalOnline = onlineFee > 0 ? onlineFee : 0;
+  const group = data.group ?? undefined;
+  const totalOnsite = onsiteFee > 0 && !group?.online_only ? onsiteFee : 0;
+  const label = (n: number) => (n > 0 ? formatNaira(n) : '');
+  const deposit = Math.round((totalOnline * depositPct) / 100);
+  return {
+    href,
+    registerHref: `${href}#register`,
+    button_label: data.button_label || FALLBACK.button_label,
+    title: data.title || FALLBACK.title,
+    banner: data.banner ?? null,
+    slug: data.slug ?? FALLBACK.slug,
+    onlineFeeLabel: label(totalOnline),
+    onsiteFeeLabel: label(totalOnsite),
+    depositLabel: label(deposit),
+    deadlineLabel: shortDeadline(data.registration_deadline),
+    startsLabel: shortDeadline(data.starts_on),
+    endsLabel: shortDeadline(data.ends_on),
+    fees: { online_fee: totalOnline, onsite_fee: totalOnsite, deposit_percent: depositPct, content: { group, private: data.private ?? undefined } },
+    placesLeft: data.places_left ?? null,
+    // From this programme's record, never from the summer constants.
+    batchLabel: data.season_badge || dateRange(data.starts_on, data.ends_on),
+    classDays: data.duration_label || null,
+    ageMin: Number(data.age_min) || FALLBACK.ageMin,
+    ageMax: Number(data.age_max) || FALLBACK.ageMax,
+  };
+}
+
 /**
  * Loads the featured special programme for homepage / nav CTAs.
  *
@@ -113,6 +153,8 @@ function shortDeadline(iso: string | null | undefined): string | null {
  */
 export function useFeaturedSpecialProgram() {
   const [cta, setCta] = useState<FeaturedSpecialCta>(FALLBACK);
+  /** Everything a family can join today, this one first. */
+  const [all, setAll] = useState<FeaturedSpecialCta[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -126,40 +168,14 @@ export function useFeaturedSpecialProgram() {
         // copy for any surface that still wants a link.
         if (!j?.data) return;
         setOpen(j.open === true);
-        const href = j.data.href || FALLBACK.href;
-        const onlineFee = Number(j.data.online_fee);
-        const onsiteFee = Number(j.data.onsite_fee);
-        const depositPct = Number(j.data.deposit_percent) || 50;
-        // A fee that was not set stays empty; another programme's price is never shown in its place.
-        const totalOnline = onlineFee > 0 ? onlineFee : 0;
-        const totalOnsite = onsiteFee > 0 ? onsiteFee : 0;
-        const label = (n: number) => (n > 0 ? formatNaira(n) : '');
-        const deposit = Math.round((totalOnline * depositPct) / 100);
-        setCta({
-          href,
-          registerHref: `${href}#register`,
-          button_label: j.data.button_label || FALLBACK.button_label,
-          title: j.data.title || FALLBACK.title,
-          banner: j.data.banner ?? null,
-          slug: j.data.slug ?? FALLBACK.slug,
-          onlineFeeLabel: label(totalOnline),
-          onsiteFeeLabel: label(totalOnsite),
-          depositLabel: label(deposit),
-          deadlineLabel: shortDeadline(j.data.registration_deadline),
-          startsLabel: shortDeadline(j.data.starts_on),
-          endsLabel: shortDeadline(j.data.ends_on),
-          fees: { online_fee: totalOnline, onsite_fee: totalOnsite, deposit_percent: depositPct },
-          // From this programme's record, never from the summer constants.
-          batchLabel: j.data.season_badge || dateRange(j.data.starts_on, j.data.ends_on),
-          classDays: j.data.duration_label || null,
-          ageMin: Number(j.data.age_min) || FALLBACK.ageMin,
-          ageMax: Number(j.data.age_max) || FALLBACK.ageMax,
-        });
+        const featured = toCta(j.data);
+        setCta(featured);
+        setAll([...(j.open === true ? [featured] : []), ...(j.others ?? []).map(toCta)]);
       })
       .catch(() => { /* keep fallback, stay closed */ })
       .finally(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
   }, []);
 
-  return { cta, loaded, open };
+  return { cta, all, loaded, open };
 }

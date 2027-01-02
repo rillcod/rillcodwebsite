@@ -32,6 +32,25 @@ export function SummerSchoolSuccessTicket({
   dates,
 }: Props) {
   const slip = useRef<HTMLDivElement>(null);
+  if (successInfo.freeLesson) {
+    return (
+      <div className="space-y-4">
+        <h3 className="text-xl font-bold text-foreground">{successInfo.studentName}&apos;s free lesson is booked</h3>
+        <p className="text-lg font-semibold text-foreground">{successInfo.freeLesson} <span className="block text-base font-normal text-muted-foreground">Nigerian time</span></p>
+        <p className="text-base text-muted-foreground">We will send the link to your WhatsApp before it starts. There is nothing to pay.</p>
+        <button type="button" onClick={onRegisterAnother} className="min-h-12 rounded-xl border border-border px-5 text-sm font-semibold text-foreground">Add another child</button>
+      </div>
+    );
+  }
+  if (successInfo.waiting) {
+    return (
+      <div className="space-y-4">
+        <h3 className="text-xl font-bold text-foreground">{successInfo.studentName} is on the waiting list</h3>
+        <p className="text-base text-muted-foreground">You have not paid anything. We will write to you on WhatsApp when a place opens in {programmeTitle}, or when the next group starts.</p>
+        <button type="button" onClick={onRegisterAnother} className="min-h-12 rounded-xl border border-border px-5 text-sm font-semibold text-foreground">Add another child</button>
+      </div>
+    );
+  }
   const isBank = successInfo.method === 'bank_transfer';
   const paid = successInfo.paymentVerified === true;
   const balance = typeof successInfo.balanceDue === 'number' ? successInfo.balanceDue : 0;
@@ -40,7 +59,7 @@ export function SummerSchoolSuccessTicket({
   const status = paid ? 'Paid' : isBank ? 'We are checking your transfer' : 'Not paid yet';
   const rows: Array<[string, string]> = [
     ['Learner', successInfo.studentName],
-    ['Programme', programmeTitle],
+    ['Joining', programmeTitle],
     ...(dates ? [['Dates', dates] as [string, string]] : []),
     ...(successInfo.amountPaid ? [[paid ? 'Amount paid' : 'Amount', formatNairaAmount(successInfo.amountPaid)] as [string, string]] : []),
     ...(balance > 0 ? [['Left to pay', formatNairaAmount(balance)] as [string, string]] : []),

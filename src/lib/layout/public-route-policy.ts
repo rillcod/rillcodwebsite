@@ -46,7 +46,6 @@ export const PUBLIC_MARKETING_ROUTE_PREFIXES = [
   '/services',
   '/implementation',
   '/team',
-  '/testimonials',
   '/gallery',
   '/media',
   '/events',

@@ -2,7 +2,6 @@ import { Camera, Award, Users, Newspaper } from "lucide-react";
 
 const news = [
   { date: "2024-05-01", title: "Rillcod Technologies Launches AI-Integrated Curriculum in 10 New Schools", summary: "Rillcod Technologies expands its reach, bringing AI and robotics education to thousands of students across Nigeria.", type: "Press Release" },
-  { date: "2024-04-15", title: "Students Win National Robotics Competition", summary: "Rillcod Technologies students take first place at the National Robotics Challenge, showcasing their skills in AI and engineering.", type: "Success Story" },
   { date: "2024-03-20", title: "Tech Fair Attracts 2,000+ Parents and Students", summary: "Annual AI & Robotics Showcase draws record crowds and media attention.", type: "Event" }
 ];
 

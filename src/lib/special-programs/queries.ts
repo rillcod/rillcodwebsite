@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import {
+  isPromotable,
   mapSpecialProgramRow,
   type SpecialProgramPage,
 } from '@/lib/special-programs/types';
@@ -42,6 +43,14 @@ export async function getFeaturedSpecialProgram(): Promise<SpecialProgramPage | 
     console.warn('getFeaturedSpecialProgram failed', e);
     return null;
   }
+}
+
+/** Everything a family can join today, the featured one first. */
+export async function listOpenSpecialPrograms(): Promise<SpecialProgramPage[]> {
+  const { data, error } = await adminClient().from('special_program_pages').select(SELECT_COLS).eq('is_published', true)
+    .order('is_featured', { ascending: false }).order('updated_at', { ascending: false });
+  if (error) { console.warn('open programmes lookup:', error.message); return []; }
+  return (data ?? []).map(mapSpecialProgramRow).filter(isPromotable);
 }
 
 export async function getSpecialProgramBySlug(

@@ -1,4 +1,7 @@
 /** Types + helpers for special program marketing/registration pages. */
+import type { SmallGroup } from '@/lib/special-programs/small-group';
+import type { PrivateLessons } from '@/lib/special-programs/private-lessons';
+import type { BookedLearner } from '@/lib/special-programs/private-bookings';
 
 export type SpecialProgramTrack = {
   id: string;
@@ -62,6 +65,14 @@ export type SpecialProgramContent = {
   register_heading?: string;
   next_path_heading?: string;
   next_path_intro?: string;
+  /** Places, class times and family prices, for a programme taught to a small group. */
+  group?: SmallGroup;
+  /** One learner with one teacher: the plans, and when each teacher is free. */
+  private?: PrivateLessons;
+  /** What a family is promised: a missed lesson, money back. */
+  rules?: Array<{ title: string; text: string }>;
+  /** A picture on our own site. */
+  photo?: string;
 };
 
 /** Clamp sessions/week to a teachable range. */
@@ -148,6 +159,13 @@ export type SpecialProgramPage = {
   academic_offering_id?: string | null;
   /** The office has closed this programme and its classes. */
   finished?: boolean;
+  /** How many places are gone and who is waiting. Only for the office. */
+  places_taken?: number | null;
+  waiting?: Array<{ id: string; child: string; parent: string; phone: string; since: string }>;
+  /** Private lessons booked on this page. Only for the office. */
+  bookings?: BookedLearner[];
+  /** Teachers of the linked school. Only for the office. */
+  school_teachers?: Array<{ id: string; name: string }>;
   /** School on the linked offering (where teaching sits). */
   school_id?: string | null;
   /** Last teaching prep result for admins. */

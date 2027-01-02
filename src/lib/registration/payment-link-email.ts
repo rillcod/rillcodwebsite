@@ -17,6 +17,12 @@ export type RegistrationPaymentEmailInput = {
   studentName: string;
   programmeTitle?: string | null;
   schedule?: string | null;
+  /** Everything else the family should be able to check: days, first lesson, teacher, what to bring. */
+  details?: Array<{ label: string; value: string }>;
+  /** A family outside Nigeria pays by card, so our bank accounts are left out. */
+  cardOnly?: boolean;
+  /** How long the chosen times are kept, in words. */
+  heldFor?: string | null;
   amount: number;
   paymentUrl?: string | null;
   paymentMethod?: 'paystack' | 'bank_transfer';
@@ -150,6 +156,7 @@ export async function sendRegistrationPaymentEmail(
           { label: 'Learner', value: input.studentName },
           { label: 'Programme', value: programme },
           ...(input.schedule ? [{ label: 'Schedule', value: input.schedule }] : []),
+          ...(input.details ?? []),
           { label: 'Amount submitted', value: amountLabel },
           ...(input.totalTuition != null
             ? [{ label: 'Total tuition', value: `NGN ${Number(input.totalTuition).toLocaleString()}` }]
@@ -191,7 +198,7 @@ export async function sendRegistrationPaymentEmail(
         </div>`
       : '';
 
-    const bankDetails = Array.isArray(bankAccounts) && bankAccounts.length > 0
+    const bankDetails = !input.cardOnly && Array.isArray(bankAccounts) && bankAccounts.length > 0
       ? `<div style="margin-top:22px;padding:18px;background:#1e1e2f;border:1px solid #3b3b4f;border-radius:8px;">
           <p style="margin:0 0 12px;color:#fff;font-size:12px;font-weight:800;text-transform:uppercase;">Bank transfer option</p>
           ${bankAccounts.map((account: any) => `
@@ -213,6 +220,7 @@ export async function sendRegistrationPaymentEmail(
           We received the registration for <strong style="color:#fff;">${escapeHtml(input.studentName)}</strong>.
           Complete payment to secure the learner's place in <strong style="color:#fff;">${escapeHtml(programme)}</strong>.
         </p>
+        ${input.heldFor ? `<p style="margin:0 0 16px;color:#fff;font-size:13px;line-height:1.65;">${escapeHtml(input.heldFor)}</p>` : ''}
         ${paymentButton}
         ${bankDetails}
         ${renderBalanceDueHtml(input)}
@@ -221,6 +229,7 @@ export async function sendRegistrationPaymentEmail(
         { label: 'Learner', value: input.studentName },
         { label: 'Programme', value: programme },
         ...(input.schedule ? [{ label: 'Schedule', value: input.schedule }] : []),
+          ...(input.details ?? []),
         { label: 'Amount due', value: amountLabel },
         ...(input.totalTuition != null
           ? [{ label: 'Total tuition', value: `NGN ${Number(input.totalTuition).toLocaleString()}` }]
@@ -235,7 +244,7 @@ export async function sendRegistrationPaymentEmail(
 
     await notificationsService.sendExternalEmail({
       to,
-      subject: `Complete registration for ${input.studentName} ? Rillcod Technologies`,
+      subject: `Complete registration for ${input.studentName} | Rillcod Technologies`,
       fromName: 'Rillcod Technologies',
       fromEmail: SMTP_FROM_EMAIL,
       html: emailHtml,

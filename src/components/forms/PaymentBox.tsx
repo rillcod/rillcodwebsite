@@ -32,6 +32,8 @@ export function PaymentBox(p: {
   uploading: boolean;
   onReceipt: (file: File) => void;
   attempted: boolean;
+  /** A family outside Nigeria cannot send to our bank account. */
+  cardOnly?: boolean;
 }) {
   const id = useId();
   const sent = /^(https?:|\/)/.test(p.reference);
@@ -45,13 +47,13 @@ export function PaymentBox(p: {
             { value: 'part', label: 'Part now', note: `${naira(p.deposit)}, the rest later` },
           ]} />
       )}
-      <Choices label="How will you pay?" name="method" value={p.method} onChange={(v) => p.onMethod(v as 'paystack' | 'bank_transfer')} columns={1}
+      {p.cardOnly ? <p className="text-sm text-muted-foreground">You pay by card on the next page.</p> : <Choices label="How will you pay?" name="method" value={p.method} onChange={(v) => p.onMethod(v as 'paystack' | 'bank_transfer')} columns={1}
         options={[
           { value: 'paystack', label: 'Pay online now', note: 'Card, bank transfer or USSD. It is confirmed at once.' },
           { value: 'bank_transfer', label: 'I will send it to your bank account', note: 'Send it, then add your receipt here. We check it before the login is sent.' },
-        ]} />
+        ]} />}
 
-      {p.method === 'bank_transfer' && p.total > 0 && (
+      {!p.cardOnly && p.method === 'bank_transfer' && p.total > 0 && (
         <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
           {p.accounts?.map((a) => (
             <div key={a.account_number} className="flex items-center justify-between gap-3">

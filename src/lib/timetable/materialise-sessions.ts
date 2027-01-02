@@ -58,7 +58,7 @@ export async function materialiseTimetableSessions(
   const classIds = Array.from(new Set(slots.map((row: any) => row.class_id).filter(Boolean)));
   const { data: classes, error: classError } = await db
     .from('classes')
-    .select('id, term_id, status, academic_terms(start_date, end_date)')
+    .select('id, term_id, status, start_date, end_date, academic_terms(start_date, end_date)')
     .in('id', classIds);
   if (classError) {
     report.errors.push(`Could not read the classes: ${classError.message}`);
@@ -81,7 +81,9 @@ export async function materialiseTimetableSessions(
   // Grouped by class because the term window differs per class.
   for (const classId of classIds) {
     const klass: any = classById.get(classId);
-    const term = Array.isArray(klass?.academic_terms) ? klass.academic_terms[0] : klass?.academic_terms;
+    const inTerm = Array.isArray(klass?.academic_terms) ? klass.academic_terms[0] : klass?.academic_terms;
+    // An online or holiday class has no school term; its own first and last day say when it runs.
+    const term = inTerm ?? (klass?.term_id ? null : { start_date: klass?.start_date, end_date: klass?.end_date });
     if (!klass || !['active', 'scheduled'].includes(klass.status)) continue;
     if (!term?.start_date || !term?.end_date) {
       report.skipped.push({

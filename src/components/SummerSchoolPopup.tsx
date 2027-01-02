@@ -18,7 +18,7 @@ interface SummerSchoolPopupProps {
 }
 
 export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopupProps) {
-  const { cta, open: specialOpen } = useFeaturedSpecialProgram();
+  const { cta, all, open: specialOpen } = useFeaturedSpecialProgram();
   const registerUrl = typeof window !== 'undefined'
     ? `${window.location.origin}${cta.href}`
     : `${brandContact.siteUrl}${cta.href}`;
@@ -28,6 +28,7 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
     receiptInputId: "popup-receipt-upload",
     specialProgramSlug: cta.slug || undefined,
     pricingPage: cta.fees ?? undefined,
+    placesLeft: cta.placesLeft,
     ageMin: cta.ageMin,
     ageMax: cta.ageMax,
   });
@@ -140,7 +141,8 @@ export default function SummerSchoolPopup({ isOpen, onClose }: SummerSchoolPopup
             {[cta.startsLabel && `Starts ${cta.startsLabel}`, cta.deadlineLabel && `register before ${cta.deadlineLabel}`].filter(Boolean).join(', ')}{cta.startsLabel || cta.deadlineLabel ? '. ' : ''}
             <Link href={cta.href} onClick={handleClose} className="font-semibold text-primary underline underline-offset-2">See what learners will do</Link>
           </p>
-          <SpecialRegisterForm registration={reg} title={cta.title} onlineFee={cta.onlineFeeLabel} onsiteFee={cta.onsiteFeeLabel} ageMin={cta.ageMin} ageMax={cta.ageMax} />
+          <SpecialRegisterForm registration={reg} title={cta.title} onlineFee={cta.onlineFeeLabel} onsiteFee={cta.onsiteFeeLabel} ageMin={cta.ageMin} ageMax={cta.ageMax}
+            other={all.filter((c) => c.slug !== cta.slug && c.fees?.content.group?.online_only).map((c) => ({ title: c.title, href: c.href, isPrivate: Boolean(c.fees?.content.private), ages: [c.ageMin, c.ageMax] as [number, number] }))[0]} />
           <details className="rounded-xl border border-border px-4">
             <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold text-foreground">Share this with another parent</summary>
             <div className="flex flex-col items-center gap-4 pb-4">

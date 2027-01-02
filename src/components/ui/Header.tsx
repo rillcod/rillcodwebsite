@@ -47,7 +47,6 @@ export default function Header() {
       { href: "/student-projects", label: "Student Projects" },
     ],
     support: [
-      { href: "/testimonials", label: "Testimonials" },
       { href: "/team", label: "Our Team" },
       { href: "/faq", label: "FAQ" },
       { href: "/contact", label: "Contact" },

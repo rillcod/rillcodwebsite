@@ -149,6 +149,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        // What learners really made stands in for quotes. Saved links still arrive.
+        source: '/testimonials',
+        destination: '/student-projects',
+        permanent: false,
+      },
+      {
         // Pages folded into the one that already did the job; saved links still arrive.
         source: '/dashboard/customer-book',
         has: [{ type: 'query', key: 'q', value: '(?<q>.*)' }],

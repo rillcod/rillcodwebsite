@@ -4,6 +4,7 @@ import {
   listSpecialProgramsAdmin,
   specialProgramsAdminClient,
 } from '@/lib/special-programs/queries';
+import { publicPage } from '@/lib/special-programs/private-lessons';
 import { slugifySpecialProgram } from '@/lib/special-programs/types';
 import { shouldLaunchTeachingOnPublish } from '@/lib/special-programs/bridge-offering';
 import { queuePrepareTeaching } from '@/lib/academic/prepare-teaching';
@@ -31,14 +32,14 @@ export async function GET(request: NextRequest) {
     if (featured) {
       const { getFeaturedSpecialProgram } = await import('@/lib/special-programs/queries');
       const page = await getFeaturedSpecialProgram();
-      return NextResponse.json({ data: page });
+      return NextResponse.json({ data: page && publicPage(page) });
     }
 
     if (slug) {
       const { getSpecialProgramBySlug } = await import('@/lib/special-programs/queries');
       const page = await getSpecialProgramBySlug(slug, { requirePublished: true });
       if (!page) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-      return NextResponse.json({ data: page });
+      return NextResponse.json({ data: publicPage(page) });
     }
 
     const admin = await requireAdmin();
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
       ends_on: body.ends_on || null,
       registration_deadline: body.registration_deadline || null,
       online_fee: Number(body.online_fee) || 50000,
-      onsite_fee: Number(body.onsite_fee) || 40000,
+      onsite_fee: body.onsite_fee == null || body.onsite_fee === '' ? 40000 : Number(body.onsite_fee) || 0,
       deposit_percent: Number(body.deposit_percent) || 50,
       content: body.content && typeof body.content === 'object' ? body.content : {},
       updated_at: new Date().toISOString(),
@@ -126,7 +127,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const launch = shouldLaunchTeachingOnPublish({
+    // Private lessons have no shared class to prepare; each child gets their own when the family pays.
+    const launch = !payload.content?.private && shouldLaunchTeachingOnPublish({
       wasPublished: false,
       nowPublished: Boolean(data.is_published),
     });

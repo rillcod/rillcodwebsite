@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/contexts/auth-context";
@@ -16,6 +16,8 @@ import { validateEmail } from "@/lib/validation";
 import { useKeptForm } from "@/hooks/useKeptForm";
 import { isAllowedReceiptFile, receiptAcceptAttribute } from "@/lib/summer-school/receipt-upload";
 import { resolveBankTransferSettlement } from "@/lib/summer-school/bank-transfer-amount";
+import { allPlans, atPlan, isFree, perWeek, planKey, privateOf, type LessonTime, type PrivateLessons } from "@/lib/special-programs/private-lessons";
+import { atPrice, clockIsAbroad, groupOf, groupPrice, type GroupPrice, type SmallGroup } from "@/lib/special-programs/small-group";
 import { getSpecialTotalTuition, getSpecialDepositAmount, specialTuitionLabels } from "@/lib/special-programs/types";
 import { useIsNativeApp } from "@/hooks/useIsNativeApp";
 import { useContactCapture } from "@/hooks/useContactCapture";
@@ -33,6 +35,8 @@ export type SummerFormState = {
   age: string;
   gender: string;
   preferredMode: string;
+  /** "nigeria" or "abroad", asked only when a programme has its own price for families outside Nigeria. */
+  lives: string;
   hearAboutUs: string;
   trackInterest: string;
   additionalInfo: string;
@@ -55,6 +59,7 @@ export const EMPTY_SUMMER_FORM: SummerFormState = {
   age: "",
   gender: "",
   preferredMode: "",
+  lives: "",
   hearAboutUs: "",
   trackInterest: "all",
   additionalInfo: "",
@@ -73,6 +78,10 @@ export type SummerSuccessInfo = {
   method: string;
   reference: string;
   paymentVerified?: boolean;
+  /** The group was full, so this family waits for a place. Nothing was paid. */
+  waiting?: boolean;
+  /** When the free first lesson is, in words. Nothing was paid. */
+  freeLesson?: string;
   parentEmail?: string;
   paymentEmailSent?: boolean;
   paymentEmailError?: string | null;
@@ -91,7 +100,10 @@ type UseSummerSchoolRegistrationOptions = {
     online_fee: number;
     onsite_fee: number;
     deposit_percent: number;
+    content?: { group?: SmallGroup; private?: PrivateLessons } | null;
   };
+  /** Places left when the page was opened. Null when there is no limit. */
+  placesLeft?: number | null;
   ageMin?: number;
   ageMax?: number;
 };
@@ -101,13 +113,52 @@ export function useSummerSchoolRegistration({
   receiptInputId = "ss-receipt-upload",
   specialProgramId,
   specialProgramSlug,
-  pricingPage,
+  pricingPage: pageGiven,
+  placesLeft = null,
   ageMin = 8,
   ageMax = 99,
 }: UseSummerSchoolRegistrationOptions) {
   const { user, profile } = useAuth();
   const isNativeApp = useIsNativeApp();
-  const [form, setForm] = useState<SummerFormState>(EMPTY_SUMMER_FORM);
+  const [typed, setForm] = useState<SummerFormState>(EMPTY_SUMMER_FORM);
+  // Private lessons: how many months, which times, and the booking a family is carrying on.
+  const lessons = privateOf({ content: pageGiven?.content });
+  const [planChosen, setPlanChosen] = useState<string | null>(null);
+  const [times, setTimes] = useState<LessonTime[]>([]);
+  const [again, setAgain] = useState<{ id: string; child: string; abroad: boolean; until: string; months: number; times: LessonTime[] } | null>(null);
+  const [timesGone, setTimesGone] = useState(0);
+  /** A family carrying on has had their free lesson. */
+  const plans = lessons ? allPlans(lessons).filter((p) => !again || !isFree(p)) : [];
+  const plan = lessons ? plans.find((p) => planKey(lessons, p) === planChosen) 
+    // A family carrying on starts from the plan they have now.
+    ?? (again ? plans.find((p) => p.months === again.months && perWeek(lessons, p) === again.times.length) ?? plans.find((p) => perWeek(lessons, p) === again.times.length) : undefined)
+    ?? plans[0] ?? null : null;
+  const need = lessons ? perWeek(lessons, plan) : 0;
+  const freeLesson = isFree(plan);
+  const setPlan = (key: string) => {
+    setPlanChosen(key);
+    const next = lessons && plans.find((p) => planKey(lessons, p) === key);
+    if (lessons && next) setTimes((now) => now.slice(0, perWeek(lessons, next)));
+  };
+  const listPage = useMemo(() => (pageGiven && plan ? atPlan({ ...pageGiven, content: pageGiven.content ?? {} }, plan) : pageGiven), [pageGiven, plan]);
+  const group = groupOf({ content: listPage?.content });
+  const quick = Boolean(group.online_only);
+  // Each family sees the price for where they live: what they tell us first, then their phone number, then their own clock.
+  const [clockAbroad, setClockAbroad] = useState(false);
+  useEffect(() => { setClockAbroad(clockIsAbroad()); }, []);
+  const form = useMemo(() => {
+    if (!quick) return typed;
+    const phone = typed.phone.trim() ? formatWhatsApp(typed.phone) : "";
+    return { ...typed, preferredMode: "Online", lives: again ? (again.abroad ? "abroad" : "nigeria") : typed.lives || ((phone && !phone.startsWith("+234")) || clockAbroad ? "abroad" : "nigeria") };
+  }, [typed, quick, again, clockAbroad]);
+  const livesAbroad = quick && form.lives === "abroad";
+  const setLivesAbroad = (yes: boolean) => setForm((p) => ({ ...p, lives: yes ? "abroad" : "nigeria", transferAmount: "", paymentMethod: "paystack" }));
+  const asksCountry = Boolean(group.abroad_fee) && form.preferredMode === "Online";
+  const abroad = asksCountry && form.lives === "abroad";
+  const [left, setLeft] = useState<number | null>(placesLeft);
+  useEffect(() => setLeft(placesLeft), [placesLeft]);
+  const full = left === 0;
+  const [told, setTold] = useState<{ for: string; price: GroupPrice } | null>(null);
   const [loading, setLoading] = useState(false);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -119,6 +170,33 @@ export function useSummerSchoolRegistration({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [submitLocked, setSubmitLocked] = useState(false);
   const [whatsappGroupLink, setWhatsappGroupLink] = useState<string | null>(null);
+
+  // The family price is looked up once we know who is asking; until then the page's own price is shown.
+  const phoneNow = form.phone.trim() ? formatWhatsApp(form.phone) : "";
+  const askable = Boolean(group.family_fee) && !abroad && Boolean(specialProgramSlug) && isValidWhatsApp(phoneNow) && validateEmail(form.email);
+  const askKey = askable ? [form.preferredMode, phoneNow, form.email.trim().toLowerCase(), form.studentName.trim().toLowerCase()].join("|") : "";
+  useEffect(() => {
+    if (!askKey) return;
+    const timer = window.setTimeout(() => {
+      const [mode, phone, email, student_name] = askKey.split("|");
+      fetch("/api/summer-school/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: specialProgramSlug, mode, phone, email, student_name }) })
+        .then(async (r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          setLeft(d.left ?? null);
+          setTold({ for: askKey, price: { fee: d.fee, usual: d.usual, reason: d.reason } });
+        })
+        .catch(() => { /* The usual price stays on the screen; the right one is worked out again when they send. */ });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [askKey, specialProgramSlug]);
+
+  const price = useMemo<GroupPrice | null>(() => {
+    if (!listPage || !form.preferredMode) return null;
+    if (told && told.for === askKey) return told.price;
+    return groupPrice({ ...listPage, content: { group } }, { mode: form.preferredMode, abroad });
+  }, [listPage, form.preferredMode, abroad, told, askKey, group]);
+  const pricingPage = useMemo(() => (listPage && price ? atPrice(listPage, price, form.preferredMode) : listPage), [listPage, price, form.preferredMode]);
 
   const tuition = pricingPage
     ? specialTuitionLabels(pricingPage, form.preferredMode)
@@ -159,11 +237,12 @@ export function useSummerSchoolRegistration({
   const problems = useMemo(() => {
     const p: Partial<Record<keyof SummerFormState, string>> = {};
     const age = parseInt(form.age, 10);
+    if (again) return p;
     if (!form.studentName.trim()) p.studentName = "Type the learner's full name.";
-    if (!form.currentClass) p.currentClass = "Choose the class.";
+    if (!quick && !form.currentClass) p.currentClass = "Choose the class.";
     if (!form.age) p.age = "Type the learner's age.";
     else if (!(age >= ageMin && age <= ageMax)) p.age = `This programme is for ages ${ageMin} to ${ageMax}.`;
-    if (!form.gender) p.gender = "Choose one.";
+    if (!quick && !form.gender) p.gender = "Choose one.";
     if (!isAdult && !form.parentName.trim()) p.parentName = "Type the parent's or guardian's name.";
     if (!form.phone.trim()) p.phone = "Type a phone number.";
     else if (!isValidWhatsApp(formatWhatsApp(form.phone))) p.phone = "Check this number. A Nigerian number has 11 digits, such as 08012345678.";
@@ -171,14 +250,16 @@ export function useSummerSchoolRegistration({
     if (!form.email.trim()) p.email = "Type an email. The login details are sent there.";
     else if (!validateEmail(form.email)) p.email = "This email does not look complete.";
     if (!form.preferredMode) p.preferredMode = "Choose how the learner will attend.";
+    if (asksCountry && !form.lives) p.lives = "Choose one.";
     if (!form.parentConsent) p.parentConsent = "Please tick this to go on.";
-    if (!isNativeApp && form.paymentMethod === "bank_transfer") {
+    if (!isNativeApp && !full && !freeLesson && form.paymentMethod === "bank_transfer") {
       if (!bankTransferAmountOk) p.transferAmount = "Type the amount you sent.";
       if (!form.paymentReference.trim()) p.paymentReference = "Add your receipt, or type the transfer reference.";
     }
     return p;
-  }, [form, isAdult, ageMin, ageMax, isNativeApp, bankTransferAmountOk]);
-  const canSubmit = Object.keys(problems).length === 0 && !uploadingReceipt;
+  }, [form, isAdult, ageMin, ageMax, isNativeApp, bankTransferAmountOk, asksCountry, full, quick, again, freeLesson]);
+  const timesReady = !lessons || times.length === need;
+  const canSubmit = Object.keys(problems).length === 0 && !uploadingReceipt && timesReady;
 
   const getCapturePayload = useCallback(() => ({
     parentName: contactName,
@@ -221,10 +302,14 @@ export function useSummerSchoolRegistration({
     }
   }, [profile, user]);
 
+  const filledFor = useRef("");
   useEffect(() => {
     if (form.paymentMethod !== "bank_transfer" || !tuitionNumbers) return;
+    const ours = filledFor.current;
+    filledFor.current = String(tuitionNumbers.suggested);
     setForm((prev) => {
-      if (prev.transferAmount.trim()) return prev;
+      // An amount we filled in follows the price; one the family typed is theirs.
+      if (prev.transferAmount.trim() && prev.transferAmount !== ours) return prev;
       return { ...prev, transferAmount: String(tuitionNumbers.suggested) };
     });
   }, [form.paymentMethod, form.paymentPlan, form.preferredMode, tuitionNumbers?.suggested]);
@@ -364,8 +449,11 @@ export function useSummerSchoolRegistration({
       phone: prev.phone,
       email: prev.email,
       preferredMode: prev.preferredMode,
+      lives: prev.lives,
       whatsappConsent: prev.whatsappConsent,
     }));
+    setTimes([]);
+    setAgain(null);
     setAttempted(false);
     setEmailHint(null);
     setSuccessInfo(null);
@@ -386,11 +474,12 @@ export function useSummerSchoolRegistration({
     }
     setLoading(true);
     setSubmitLocked(true);
-    captureSubmitted();
+    // A family joining the waiting list owes nothing, so they are not saved as somebody about to pay.
+    if (!full && !freeLesson) captureSubmitted();
     try {
       const effectivePaymentMethod = isNativeApp ? "paystack" : form.paymentMethod;
       const consentNotes = `[Parental Consent: Yes] [WhatsApp Opt-in: ${form.whatsappConsent ? "Yes" : "No"}]`;
-      const fullNotes = `[Track Choice: Full AI Explorer (All Tracks)] [Plan: ${form.paymentPlan}] [Method: ${effectivePaymentMethod}] ${form.paymentReference ? `[Ref: ${form.paymentReference}]` : ""} ${consentNotes} ${form.additionalInfo}`;
+      const fullNotes = `[Plan: ${form.paymentPlan}] [Method: ${effectivePaymentMethod}] ${form.paymentReference ? `[Ref: ${form.paymentReference}]` : ""} ${consentNotes} ${form.additionalInfo}`;
 
       const { response, data } = await fetchActionJson<{
         error: string;
@@ -402,6 +491,11 @@ export function useSummerSchoolRegistration({
         amountPaid: number;
         totalTuition: number;
         balanceDue: number;
+        full: boolean;
+        places_left: number | null;
+        waiting: boolean;
+        times_gone: boolean;
+        free_lesson: string;
       }>("/api/summer-school", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -422,18 +516,42 @@ export function useSummerSchoolRegistration({
           payment_plan: form.paymentPlan,
           payment_reference: form.paymentReference || undefined,
           transfer_amount: form.paymentMethod === "bank_transfer" ? form.transferAmount : undefined,
-          parent_consent: form.parentConsent,
+          // A family carrying on agreed when they first joined, and the server checks that booking.
+          parent_consent: form.parentConsent || Boolean(again),
           whatsapp_consent: form.whatsappConsent,
+          lives_abroad: abroad,
+          waiting_list: full,
+          months: plan?.months,
+          per_week: plan ? need : undefined,
+          times: lessons ? times : undefined,
+          again: again?.id,
           is_app_enrolment: isNativeApp,
           special_program_id: specialProgramId || undefined,
           special_program_slug: specialProgramSlug || undefined,
         }),
       }, "Registration is taking longer than expected. Your draft is saved, so please try again.");
       if (!response.ok) {
+        if (data.times_gone) { setTimes([]); setTimesGone((n) => n + 1); }
+        if (data.full) setLeft(0);
+        else if (data.places_left !== undefined) setLeft(data.places_left);
         if (response.status >= 500) console.error("Summer registration failed", { status: response.status, data });
         toast.error(response.status < 500 && typeof data.error === "string"
           ? data.error
           : "We could not complete registration just now. Your draft is saved; please try again.");
+        return;
+      }
+
+      if (data.free_lesson) {
+        forget();
+        setSuccessInfo({ studentName: form.studentName, parentPhone: form.phone, plan: "", method: "", reference: "", freeLesson: data.free_lesson });
+        setIsSuccess(true);
+        return;
+      }
+
+      if (data.waiting) {
+        forget();
+        setSuccessInfo({ studentName: form.studentName, parentPhone: form.phone, plan: "", method: "", reference: "", waiting: true });
+        setIsSuccess(true);
         return;
       }
 
@@ -442,7 +560,7 @@ export function useSummerSchoolRegistration({
         console.warn("Registration payment email was not delivered", data.paymentEmailError);
       }
       const savedRegistration: SummerSuccessInfo = {
-        studentName: form.studentName,
+        studentName: form.studentName || again?.child || "",
         parentPhone: form.phone,
         plan: data.effectivePlan || form.paymentPlan,
         method: effectivePaymentMethod,
@@ -526,6 +644,27 @@ export function useSummerSchoolRegistration({
     whatsappGroupLink,
     tuition,
     tuitionNumbers,
+    quick,
+    slug: specialProgramSlug ?? "",
+    lessons,
+    plan,
+    plans,
+    setPlan,
+    need,
+    freeLesson,
+    times,
+    setTimes,
+    timesGone,
+    again,
+    setAgain,
+    group,
+    price,
+    asksCountry,
+    abroad,
+    livesAbroad,
+    setLivesAbroad,
+    left,
+    full,
     bankTransferSettlement,
     canSubmit,
     handleChange,

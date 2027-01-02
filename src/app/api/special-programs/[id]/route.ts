@@ -6,6 +6,7 @@ import {
   specialProgramsAdminClient,
 } from '@/lib/special-programs/queries';
 import { mapSpecialProgramRow, slugifySpecialProgram } from '@/lib/special-programs/types';
+import { publicPage } from '@/lib/special-programs/private-lessons';
 import { shouldLaunchTeachingOnPublish } from '@/lib/special-programs/bridge-offering';
 import {
   formatSpecialPrepBlock,
@@ -60,7 +61,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     if (admin) {
       return NextResponse.json({ data: await enrichPageForAdmin(page) });
     }
-    return NextResponse.json({ data: page });
+    return NextResponse.json({ data: publicPage(page) });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || 'Failed' }, { status: 500 });
   }
@@ -126,7 +127,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
         .maybeSingle();
       await setFeaturedSpecialProgram(id);
       const page = await enrichPageForAdmin(await getSpecialProgramById(id));
-      const launch = shouldLaunchTeachingOnPublish({
+      const launch = !page?.content.private && shouldLaunchTeachingOnPublish({
         wasPublished: Boolean(beforeFeature?.is_published),
         nowPublished: true,
       });
@@ -231,7 +232,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     }
 
     const mapped = mapSpecialProgramRow(data);
-    const willPublishLaunch = shouldLaunchTeachingOnPublish({
+    const willPublishLaunch = !mapped.content.private && shouldLaunchTeachingOnPublish({
       wasPublished: Boolean(before?.is_published),
       nowPublished: Boolean(data.is_published),
     });

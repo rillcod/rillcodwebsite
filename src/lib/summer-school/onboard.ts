@@ -8,6 +8,7 @@ import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
 import { buildClassName, gradeBand, bandForGrade, bandCoversGrade, canonicalTier, classGradeRange, type BandGranularity } from '@/lib/classes/naming';
 import { askOffice, fillLearnerBlanks, findOwnLearner, sameNameElsewhere, tagLearner } from '@/lib/programmes/own-learner';
+import { ensurePrivateClass } from '@/lib/special-programs/private-bookings';
 import { joinBeside, keepsHome } from '@/lib/programmes/join';
 import { SPECIAL_SOURCE } from '@/lib/registration/enrollment-types';
 import { LEGACY_SUMMER_CLASS_NAME } from '@/lib/registration/programme-label';
@@ -404,13 +405,14 @@ export type SpecialCohortPlacement = {
 export async function resolveSpecialCohortPlacement(
   admin: AnySupabase,
   notes: string | null | undefined,
+  who?: { id: string; full_name?: string | null; parent_email?: string | null; email?: string | null },
 ): Promise<SpecialCohortPlacement | null> {
   const tagged = String(notes || '').match(/\[SpecialPage:\s*([0-9a-f-]{36})\]/i);
   if (!tagged?.[1]) return null;
 
   const { data: page, error: pageError } = await admin
     .from('special_program_pages')
-    .select('academic_offering_id')
+    .select('id, title, content, program_id, academic_offering_id')
     .eq('id', tagged[1])
     .maybeSingle();
   if (pageError) {
@@ -423,7 +425,7 @@ export async function resolveSpecialCohortPlacement(
   // guard_portal_student_class_pathway trigger rejects the placement.
   const { data: offering, error: offeringError } = await admin
     .from('academic_offerings')
-    .select('id, school_id')
+    .select('id, school_id, programme_id')
     .eq('id', offeringId)
     .maybeSingle();
   if (offeringError) {
@@ -432,7 +434,17 @@ export async function resolveSpecialCohortPlacement(
   const schoolId = offering?.school_id ? String(offering.school_id) : null;
   if (!schoolId) return null;
 
-  const { data: classes, error: classError } = await admin
+  const isPrivate = Boolean((page as any)?.content?.private);
+  const own = isPrivate && who
+    ? await ensurePrivateClass(admin, {
+        page: page as any, prospectId: who.id, child: who.full_name ?? '', email: String(who.parent_email || who.email || '').trim().toLowerCase(),
+        offeringId, schoolId, programmeId: (offering as any)?.programme_id ?? (page as any)?.program_id ?? null,
+      })
+    : null;
+  // One child's private class is never somebody else's fallback.
+  if (isPrivate && !own) throw new Error('This private booking has no lesson times, so its class could not be made.');
+
+  const { data: classes, error: classError } = own ? { data: [{ ...own, status: 'active' }], error: null } : await admin
     .from('classes')
     .select('id, name, status, created_at')
     .eq('academic_offering_id', offeringId)
@@ -480,7 +492,7 @@ export async function onboardSummerStudent(
   // where the curriculum, lessons and assignments for this programme were
   // built. Only when the prospect carries no page tag (legacy rows) do we fall
   // back to the shared summer class.
-  const placement = await resolveSpecialCohortPlacement(admin, prospect.notes);
+  const placement = await resolveSpecialCohortPlacement(admin, prospect.notes, prospect);
 
   const school = placement
     ? await resolveOnlineSchool(admin, { id: placement.schoolId, name: placement.schoolName })

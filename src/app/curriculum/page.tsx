@@ -253,33 +253,6 @@ const nigerianStats = [
   { number: "100+", label: "Projects Built", icon: <Code className="w-6 h-6" /> }
 ];
 
-const successStories = [
-  {
-    name: "Oluwaseun Adebayo",
-    location: "Lagos",
-    grade: "SS3 Graduate",
-    story: "Started with Basic 1 and now runs a successful tech startup",
-    achievement: "Won ₦5M in startup funding",
-    image: "👨‍💼"
-  },
-  {
-    name: "Amina Hassan",
-    location: "Kano",
-    grade: "JSS3 Student",
-    story: "Created smart farming solutions for her community",
-    achievement: "Featured in national newspapers",
-    image: "👩‍🌾"
-  },
-  {
-    name: "Chinedu Okonkwo",
-    location: "Enugu",
-    grade: "SS2 Student",
-    story: "Developed AI-powered educational games",
-    achievement: "International coding competition winner",
-    image: "👨‍🎓"
-  }
-];
-
 const learningLevels = [
   {
     name: "Primary Level",
@@ -501,27 +474,6 @@ export default function Curriculum() {
           </div>
         </div>
 
-        {/* Success Stories */}
-        <div className="bg-card border border-border rounded-none p-12 mb-16 shadow-2xl border-l-4 border-l-blue-500">
-          <h2 className="text-xl font-black text-foreground mb-12 text-left uppercase tracking-widest italic flex items-center gap-4">
-             <span className="w-12 h-[1px] bg-blue-500"></span>
-             Student Success Stories
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {successStories.map((story, index) => (
-              <div key={index} className="bg-background border border-border p-8 rounded-none hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-sm">
-                <div className="absolute top-0 right-0 p-4 text-4xl opacity-20 group-hover:opacity-40 transition-opacity">{story.image}</div>
-                <h3 className="text-lg font-black text-foreground mb-2 uppercase italic tracking-tight">{story.name}</h3>
-                <p className="text-[9px] font-black text-blue-500 uppercase tracking-widest mb-6">{story.location} • {story.grade}</p>
-                <p className="text-xs text-muted-foreground font-bold italic mb-6 leading-relaxed relative z-10">{story.story}</p>
-                <div className="inline-block bg-blue-500/10 border border-blue-500/20 px-4 py-2 text-[10px] font-black text-blue-400 uppercase tracking-widest shadow-sm">
-                  {story.achievement}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
         {/* Curriculum Sessions */}
         <div className="space-y-6 mb-16">
           {filteredSessions.map((session) => (
@@ -668,7 +620,7 @@ export default function Curriculum() {
           <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 blur-[100px] pointer-events-none"></div>
           <h2 className="text-2xl sm:text-4xl font-black mb-6 uppercase tracking-tight text-foreground">Start Your <span className="text-primary italic">Journey.</span></h2>
           <p className="text-sm sm:text-lg mb-12 opacity-60 max-w-2xl mx-auto font-medium italic text-muted-foreground leading-relaxed">
-            Join thousands of Nigerian students already building their future with our comprehensive 12-year AI curriculum at Rillcod Technologies.
+            One learning path from Basic 1 to SS3 in coding, AI and robotics.
           </p>
           <div className="flex flex-col sm:flex-row gap-8 justify-center items-center">
             <Link

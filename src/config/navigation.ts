@@ -6,7 +6,6 @@ import {
   Handshake,
   Phone,
   Info,
-  Star,
   MessageSquare,
 } from "lucide-react";
 
@@ -20,7 +19,6 @@ export const mainNavItems = [
 export const educationItems = [
   { href: "/programs", label: "Programs", icon: BookOpen },
   { href: "/curriculum", label: "Curriculum", icon: GraduationCap },
-  { href: "/testimonials", label: "Testimonials", icon: Star },
 ];
 
 // Programs dropdown items

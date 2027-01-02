@@ -3,6 +3,9 @@
  */
 import { selectAutomaticClassTeacher } from '@/lib/classes/teacher-allocation';
 import { cleanClassName } from '@/lib/classes/naming';
+import { saveClassTimes } from '@/lib/timetable/save-class-times';
+import { lessonEnd } from '@/lib/special-programs/private-lessons';
+import { groupDays, type SmallGroup } from '@/lib/special-programs/small-group';
 import type { CohortClassSummary } from '@/lib/special-programs/teaching-readiness';
 
 type AnySupabase = any;
@@ -171,10 +174,11 @@ export async function ensureCohortClass(
 ): Promise<{ cohort: CohortClassSummary | null; created: boolean; error?: string }> {
   const { data: page } = await db
     .from('special_program_pages')
-    .select('id,title,program_id,academic_offering_id,starts_on,ends_on,is_published')
+    .select('id,title,program_id,academic_offering_id,starts_on,ends_on,is_published,content')
     .eq('id', input.pageId)
     .maybeSingle();
   if (!page) return { cohort: null, created: false, error: 'Page not found' };
+  if (page.content?.private) return { cohort: null, created: false, error: 'Private lessons need no shared class. Each child gets their own class when the family pays.' };
 
   const offeringId = page.academic_offering_id ? String(page.academic_offering_id) : null;
   const { data: offering } = offeringId
@@ -330,6 +334,16 @@ export async function ensureCohortClass(
     p_preferred_offering_id: offeringId,
     p_actor_id: input.actorId,
   });
+  // The page already says when the group meets, so nobody types it again on the class.
+  const group = page.content?.group as SmallGroup | undefined;
+  const days = group?.start_time && group.hours ? groupDays(group.days) : [];
+  if (days.length) {
+    try {
+      await saveClassTimes(db, { id: created.id, name: created.name, school_id: schoolId }, days.map((day) => ({ day, start: group!.start_time!, end: lessonEnd(group!.start_time!, group!.hours! * 60) })), teacher.id);
+    } catch (timeError) {
+      console.error('[ensureCohortClass] lesson times not saved:', timeError);
+    }
+  }
   if (pathwayError) {
     return {
       cohort: toCohortSummary(created, await teacherName(db, created.teacher_id)),

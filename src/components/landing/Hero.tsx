@@ -95,8 +95,7 @@ export const Hero: React.FC = () => {
                     {" · "}
                   </>
                 ) : null}
-                <span className="font-bold text-foreground">In-person {cta.onsiteFeeLabel}</span>
-                {" · "}Online {cta.onlineFeeLabel}
+                <span className="font-bold text-foreground">{[cta.onsiteFeeLabel && `In-person ${cta.onsiteFeeLabel}`, cta.onlineFeeLabel && `Online ${cta.onlineFeeLabel}`].filter(Boolean).join(" · ")}</span>
                 {cta.classDays ? <>{" · "}{cta.classDays}</> : null}
                 {cta.deadlineLabel ? (
                   <> · Closes <span className="font-bold text-brand-red-600 dark:text-brand-red-500">{cta.deadlineLabel}</span></>
@@ -164,14 +163,14 @@ export const Hero: React.FC = () => {
                     >
                       <div className="min-w-0 text-left">
                         <p className="text-[10px] font-black text-amber-400 group-hover/cta:text-white uppercase tracking-wider mb-0.5 transition-colors truncate">
-                          ☀️ {cta.title}
+                          {cta.title}
                         </p>
                         <p className="text-xs sm:text-sm font-black text-white uppercase tracking-tight transition-colors">
                           View Program Intake
                         </p>
                         <p className="text-[10px] text-slate-300 group-hover/cta:text-white/90 mt-0.5 font-semibold transition-colors truncate">
                           {cta.batchLabel ? `${cta.batchLabel} · ` : ""}
-                          In-person {cta.onsiteFeeLabel} · Online {cta.onlineFeeLabel}
+                          {[cta.onsiteFeeLabel && `In-person ${cta.onsiteFeeLabel}`, cta.onlineFeeLabel && `Online ${cta.onlineFeeLabel}`].filter(Boolean).join(" · ")}
                         </p>
                       </div>
                       <div className="w-8 h-8 bg-amber-500 group-hover/cta:bg-white flex items-center justify-center flex-shrink-0 transition-colors rounded-xl ml-3">

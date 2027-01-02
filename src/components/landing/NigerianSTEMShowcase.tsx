@@ -89,30 +89,6 @@ const achievements = [
   },
 ];
 
-const scholarVoices = [
-  {
-    id: 1,
-    name: "Amina Hassan",
-    school: "Rillcod Partner School · Benin City",
-    quote: "Building autonomous robots and writing Python code gave me the confidence to design software that solves problems in our community!",
-    badge: "National Coding Winner",
-  },
-  {
-    id: 2,
-    name: "Chukwu Okoro",
-    school: "Rillcod Partner School · Secondary Cohort",
-    quote: "Working with real circuit breadboards and Arduino microcontrollers helped me understand engineering better than any textbook.",
-    badge: "Robotics Team Lead",
-  },
-  {
-    id: 3,
-    name: "Fatima Adebayo",
-    school: "Rillcod Primary STEM Track",
-    quote: "I created my first interactive animated game in Scratch and demoed it to my parents at the annual school STEM exhibition.",
-    badge: "Junior Scholar Fellow",
-  },
-];
-
 export default function NigerianSTEMShowcase() {
   const [activeVideo, setActiveVideo] = useState<string | null>(null);
 
@@ -221,56 +197,6 @@ export default function NigerianSTEMShowcase() {
               </div>
             </div>
           ))}
-        </div>
-
-        {/* Scholar Voices Testimonial Section */}
-        <div className="mb-24">
-          <div className="flex items-center gap-6 mb-12 text-center">
-            <div className="h-px flex-1 bg-border/80" />
-            <h4 className="text-xs sm:text-sm font-black text-foreground uppercase tracking-[0.4em] flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-brand-red-500" />
-              <span>Scholar &amp; Leadership Testimonials</span>
-            </h4>
-            <div className="h-px flex-1 bg-border/80" />
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {scholarVoices.map((t) => (
-              <div
-                key={t.id}
-                className="bg-card/90 backdrop-blur-xl border border-border/80 rounded-3xl p-6 sm:p-8 hover:bg-card transition-all relative group shadow-2xl border-l-2 border-l-brand-red-600 flex flex-col justify-between"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-2xl bg-brand-red-600/10 border border-brand-red-500/20 flex items-center justify-center text-sm font-black text-brand-red-500 shadow-inner">
-                      {t.name[0]}
-                    </div>
-                    <div className="min-w-0">
-                      <h5 className="font-black text-foreground uppercase text-xs sm:text-sm tracking-wider">
-                        {t.name}
-                      </h5>
-                      <p className="text-[10px] text-muted-foreground font-semibold truncate mt-0.5">
-                        {t.school}
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-sm font-medium text-foreground/90 leading-relaxed italic">
-                    &ldquo;{t.quote}&rdquo;
-                  </p>
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-border/60">
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted/60 border border-border rounded-xl">
-                    <Trophy className="w-3.5 h-3.5 text-brand-red-500" />
-                    <span className="text-[9px] font-black uppercase text-foreground tracking-wider font-mono">
-                      {t.badge}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
 
         {/* Turnkey Institutional Network CTA */}

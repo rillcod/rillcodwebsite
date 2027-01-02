@@ -105,7 +105,6 @@ export const PUBLIC_MARKETING_PATHS = new Set([
   '/team',
   '/careers',
   '/faq',
-  '/testimonials',
   '/gallery',
   '/privacy-policy',
   '/terms-of-service',

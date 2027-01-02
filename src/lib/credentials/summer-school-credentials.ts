@@ -3,6 +3,8 @@ import { deliverPortalCredentials } from '@/lib/credentials/deliver-portal-crede
 import { buildReceiptEmailExtras, buildSummerWhatsAppBlock } from '@/lib/credentials/receipt-email-blocks';
 import { portalAppUrl } from '@/lib/credentials/app-url';
 import type { SummerOnboardResult } from '@/lib/summer-school/onboard';
+import { readBooking } from '@/lib/special-programs/private-lessons';
+import { sayTime } from '@/lib/timetable/class-times';
 import { registeredProgrammeName } from '@/lib/registration/programme-label';
 
 type AnySupabase = SupabaseClient<any>;
@@ -17,7 +19,10 @@ type ProspectLike = {
   course_interest?: string | null;
 };
 
-function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappStep: string, startsOn: string | null): string {
+function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappStep: string, startsOn: string | null, isPrivate = false): string {
+  const first = isPrivate
+    ? `<strong style="color:#fff;">Get ready</strong>: a laptop, good internet and earphones, in a quiet place.`
+    : `<strong style="color:#fff;">Join the class WhatsApp group</strong> — daily class link, schedule, and announcements.<br/>${whatsappStep}`;
   return `
 <div style="margin:22px 0 6px;">
   <p style="margin:0 0 12px;font-size:13px;color:#10b981;text-transform:uppercase;letter-spacing:1.2px;font-weight:800;">Your Next Steps</p>
@@ -25,7 +30,7 @@ function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappSte
     <tr>
       <td valign="top" style="width:34px;font-size:20px;">1️⃣</td>
       <td style="font-size:14px;color:#d4d4d8;line-height:1.6;">
-        <strong style="color:#fff;">Join the class WhatsApp group</strong> — daily class link, schedule, and announcements.<br/>${whatsappStep}
+        ${first}
       </td>
     </tr>
   </table>
@@ -58,6 +63,12 @@ function buildSummerNextStepsHtml(firstName: string, appUrl: string, whatsappSte
 }
 
 async function programmeStart(admin: AnySupabase, notes: string | null | undefined): Promise<string | null> {
+  // Private lessons start on this child's own day, at the times the family chose.
+  const lesson = readBooking(notes);
+  if (lesson) {
+    const day = new Date(`${lesson.from}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+    return `${day}. Lessons are ${lesson.times.map((t) => `${t.day} ${sayTime(t.start)}`).join(' and ')}, Nigerian time`;
+  }
   const page = String(notes ?? '').match(/\[SpecialPage:\s*([0-9a-f-]{36})\]/i)?.[1];
   if (!page) return null;
   const { data } = await admin.from('special_program_pages').select('starts_on').eq('id', page).maybeSingle();
@@ -114,7 +125,7 @@ export async function deliverSummerSchoolCredentials(
 
   const receiptExtras = await buildReceiptEmailExtras(admin, result.student.id, prospect.full_name || 'Student');
   const summerWaBlock = await buildSummerWhatsAppBlock();
-  const nextSteps = buildSummerNextStepsHtml(firstName, appUrl, whatsappStep, await programmeStart(admin, prospect.notes));
+  const nextSteps = buildSummerNextStepsHtml(firstName, appUrl, whatsappStep, await programmeStart(admin, prospect.notes), Boolean(readBooking(prospect.notes)));
 
   const parentUserId = hasParentAccount && result.parent?.id
     ? result.parent.id

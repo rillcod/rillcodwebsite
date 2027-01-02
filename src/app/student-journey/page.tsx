@@ -137,30 +137,6 @@ const careerPaths = [
   }
 ];
 
-const testimonials = [
-  {
-    name: "Sarah Johnson",
-    age: "17",
-    stage: "Leadership",
-    quote: "Rillcod Technologies transformed me from a curious beginner to a confident tech entrepreneur. I'm now building my own AI startup!",
-    achievement: "Launched AI-powered educational app with 10,000+ users"
-  },
-  {
-    name: "David Chen",
-    age: "16", 
-    stage: "Innovation",
-    quote: "The AI and Smart Devices projects here are incredible. I never thought I could build smart home systems at my age!",
-    achievement: "Created smart home automation system for local businesses"
-  },
-  {
-    name: "Aisha Patel",
-    age: "15",
-    stage: "Development", 
-    quote: "Learning web development with AI integration opened so many doors. I'm already getting freelance projects!",
-    achievement: "Built e-commerce platform generating $5,000+ monthly revenue"
-  }
-];
-
 export default function StudentJourney() {
   const [activeStage, setActiveStage] = useState(0);
   const [activeCareer, setActiveCareer] = useState(0);
@@ -371,45 +347,6 @@ export default function StudentJourney() {
         </div>
       </div>
 
-      {/* Student Testimonials */}
-      <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-gray-800 dark:to-gray-700 py-16">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">Student Success Stories</h2>
-            <p className="text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
-              Real students, real achievements, real transformations
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {testimonials.map((testimonial, index) => (
-              <div key={index} className="bg-white dark:bg-gray-800 rounded-2xl p-8 shadow-lg hover:shadow-xl transition-all duration-300">
-                <div className="flex items-center mb-6">
-                  <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center mr-4">
-                    <Users className="w-8 h-8 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-bold text-gray-900 dark:text-white">{testimonial.name}</h3>
-                    <p className="text-gray-600 dark:text-gray-300">{testimonial.age} years • {testimonial.stage}</p>
-                  </div>
-                </div>
-                
-                <blockquote className="text-gray-700 dark:text-gray-300 mb-6 italic leading-relaxed">
-                  "{testimonial.quote}"
-                </blockquote>
-                
-                <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4">
-                  <div className="flex items-center">
-                    <Award className="w-5 h-5 text-green-600 dark:text-green-400 mr-2" />
-                    <span className="text-green-800 dark:text-green-200 font-medium">{testimonial.achievement}</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Call to Action */}
       <div className="bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 py-20">
         <div className="max-w-4xl mx-auto text-center px-4">
@@ -417,8 +354,7 @@ export default function StudentJourney() {
             Ready to Start Your Journey?
           </h2>
           <p className="text-xl text-white/90 mb-8 max-w-2xl mx-auto">
-            Join thousands of students who have transformed their lives through technology education. 
-            Your future as an AI-powered innovator starts here.
+            Start with one class. Your child learns coding, AI and robotics one step at a time.
           </p>
           
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">

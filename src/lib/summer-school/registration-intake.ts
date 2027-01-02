@@ -93,7 +93,7 @@ export function classifyRegistrationDuplicate(
   if (settled) return { kind: 'block_settled', studentName: name };
   const owing = childRegs.find((row) => row.status === 'partially_paid');
   if (owing) return { kind: 'block_balance', studentName: name };
-  const reusable = childRegs.find((row) => ['unpaid', 'pending_verification'].includes(row.status));
+  const reusable = childRegs.find((row) => ['unpaid', 'pending_verification', 'enquiry'].includes(row.status));
   if (reusable) return { kind: 'reuse', row: reusable };
   return { kind: 'create' };
 }
@@ -164,6 +164,8 @@ export function buildProspectNotesString(params: {
   isAppEnrolment?: boolean;
   specialPageId?: string | null;
   programTitle: string;
+  /** Extra marks for the office, such as the waiting list. */
+  marks?: string[];
 }): string {
   const studentPhoneStr = params.studentPhone ? `[Student Phone: ${params.studentPhone}]` : '';
   let notesStr = `${studentPhoneStr} ${params.additionalInfo || ''}`.trim();
@@ -180,7 +182,7 @@ export function buildProspectNotesString(params: {
     const safeProgrammeTitle = params.programTitle.replace(/[\[\]]/g, '').trim();
     notesStr = `${notesStr} [Programme: ${safeProgrammeTitle}]`.trim();
   }
-  return notesStr;
+  return [notesStr, ...(params.marks ?? [])].join(' ');
 }
 
 export function buildSpecialProgramGatewayMeta(params: {

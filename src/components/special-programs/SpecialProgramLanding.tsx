@@ -1,18 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import {
-  Calendar, MapPin, Clock, Phone, Mail, Sparkles,
-  ShieldCheck, ArrowRight, CheckCircle, Loader2,
-  QrCode, BookOpen, Award, Terminal, Flame, Gamepad2, Laptop, X
-} from "lucide-react";
+import Image from "next/image";
+import { ArrowRight, BookOpen, Calendar, CheckCircle, Clock, Laptop, Loader2, MapPin, QrCode, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { HdQrCode } from "@/components/qr/HdQrCode";
 import { downloadHdQrPng, HD_QR_DISPLAY_PX } from "@/lib/qr/hd-qr";
 import Link from "next/link";
 import { useSummerSchoolRegistration } from "@/hooks/useSummerSchoolRegistration";
 import { SummerSchoolSuccessTicket } from "@/components/summer-school/SummerSchoolSuccessTicket";
-import { brandContact } from '@/config/brand';
+import { classTimes, groupOf, lagosToday, placesWords, startElsewhere } from '@/lib/special-programs/small-group';
 
 import type { SpecialProgramPage } from '@/lib/special-programs/types';
 import {
@@ -35,15 +32,22 @@ import {
   AFTER_COHORT_BANNER,
 } from '@/lib/special-programs/learner-path';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
+import type { OtherClass } from '@/components/special-programs/OnlineSteps';
+import { lessonsIn, perWeek, privateOf, sayLessons, sayPlan, timesAWeek } from '@/lib/special-programs/private-lessons';
 import { SpecialRegisterForm } from '@/components/special-programs/SpecialRegisterForm';
 import {
   ensureSummerPaymentOnboarded,
   verifySummerPaymentWithRetry,
 } from '@/lib/summer-school/client-payment-return';
 
-type Props = { page: SpecialProgramPage };
+type Props = { page: SpecialProgramPage; /** Null when the programme has no limit. */ placesLeft?: number | null; /** The other online class, when one is open. */ other?: OtherClass };
 
-export default function SpecialProgramLanding({ page }: Props) {
+const PHOTO = '/images/EVENTS/WhatsApp Image 2026-08-14 at 7.29.57 PM.jpeg';
+/** Where most families abroad who ask us live. */
+const ABROAD = [{ city: 'London', zone: 'Europe/London' }, { city: 'New York', zone: 'America/New_York' }, { city: 'Dubai', zone: 'Asia/Dubai' }];
+const shortDay = (iso: string | null | undefined) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }) : '');
+
+export default function SpecialProgramLanding({ page, placesLeft = null, other }: Props) {
   const isNativeApp = useIsNativeApp();
   const content = page.content || {};
   const TRACKS = content.tracks || [];
@@ -67,16 +71,40 @@ export default function SpecialProgramLanding({ page }: Props) {
     specialProgramId: page.id,
     specialProgramSlug: page.slug,
     pricingPage: page,
+    placesLeft,
     ageMin,
     ageMax,
   });
-  const { form, isSuccess, setIsSuccess, successInfo, setSuccessInfo, whatsappGroupLink, nextLearner } = reg;
+  const { form, isSuccess, setIsSuccess, successInfo, setSuccessInfo, whatsappGroupLink, nextLearner, left, full } = reg;
+  const group = groupOf(page);
+  const lessons = privateOf(page);
 
   const [appUrl, setAppUrl] = useState(`https://www.rillcod.com${specialProgramPublicPath(page.slug)}`);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const onlineLabels = specialTuitionLabels(page, 'Online');
   const onsiteLabels = specialTuitionLabels(page, 'Onsite');
-  const showStickyCta = registrationOpen && !isSuccess && !verifyingPayment;
+  /** Shown only to somebody whose clock is not Nigeria's. */
+  const [here, setHere] = useState('');
+  useEffect(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const at = startElsewhere(group, page.starts_on, page.starts_on, zone)?.time;
+    const home = startElsewhere(group, page.starts_on, page.starts_on, 'Africa/Lagos')?.time;
+    setHere(at && at !== home ? at : '');
+  }, [group, page.starts_on]);
+  // The form is much taller than the answer, so without this a phone is left looking at the bottom of the page.
+  useEffect(() => {
+    if (isSuccess) document.getElementById('register')?.scrollIntoView({ block: 'start' });
+  }, [isSuccess]);
+  // The bar leads to the form, so it steps aside once the form is on the screen.
+  const [atForm, setAtForm] = useState(false);
+  useEffect(() => {
+    const form = document.getElementById('register');
+    if (!form) return;
+    const seen = new IntersectionObserver(([entry]) => setAtForm(entry.isIntersecting), { rootMargin: '0px 0px -35% 0px' });
+    seen.observe(form);
+    return () => seen.disconnect();
+  }, [isNativeApp]);
+  const showStickyCta = registrationOpen && !isSuccess && !verifyingPayment && !atForm;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -133,14 +161,14 @@ export default function SpecialProgramLanding({ page }: Props) {
   };
 
   const registerForm = (
-    <SpecialRegisterForm registration={reg} title={page.title} onlineFee={onlineLabels.total} onsiteFee={onsiteLabels.total} ageMin={ageMin} ageMax={ageMax} />
+    <SpecialRegisterForm registration={reg} title={page.title} onlineFee={onlineLabels.total} onsiteFee={onsiteLabels.total} ageMin={ageMin} ageMax={ageMax} other={other} />
   );
   const ticket = isSuccess && successInfo ? (
     <SummerSchoolSuccessTicket
       successInfo={successInfo}
       whatsappGroupLink={whatsappGroupLink}
       programmeTitle={page.title}
-      dates={[formatSpecialDate(page.starts_on), formatSpecialDate(page.ends_on)].filter(Boolean).join(' to ')}
+      dates={lessons ? (reg.times.length ? `${sayLessons(reg.times, lessons.minutes)}, Nigerian time` : '') : page.starts_on ? `${shortDay(page.starts_on)} to ${shortDay(page.ends_on)}` : ''}
       learnerAge={form.age ? parseInt(form.age, 10) : null}
       learnerGrade={form.currentClass || null}
       onRegisterAnother={() => {
@@ -165,252 +193,184 @@ export default function SpecialProgramLanding({ page }: Props) {
       <div className="min-h-screen bg-background px-5 pb-16 pt-28 text-foreground">
         <div className="mx-auto max-w-xl space-y-6">
           <h1 className="text-3xl font-bold tracking-tight">{page.title}</h1>
+          {left != null && !isSuccess && registrationOpen && <p className="text-base font-semibold text-foreground">{classTimes(group)}. {placesWords(left)}.</p>}
           {ticket ?? (registrationOpen ? registerForm : closed)}
         </div>
       </div>
     );
   }
 
+  const facts = lessons ? [
+    { label: 'Lessons', value: `${[...new Set(lessons.plans.map((p) => perWeek(lessons, p)))].sort().map(timesAWeek).join(' or ').replace(/^o/, 'O').replace(/^t/, 'T')}, ${lessons.minutes / 60} hours each`, icon: Clock },
+    { label: 'Days and times', value: 'You choose from the free ones', icon: Calendar },
+    { label: 'Who teaches', value: 'One teacher, only for your child', icon: ShieldCheck },
+    { label: 'Who it is for', value: content.ages_label || `Ages ${ageMin} to ${ageMax}`, icon: Users },
+    { label: 'What you need', value: group.needs ?? '', icon: Laptop },
+    { label: 'Where', value: 'Online, from home', icon: MapPin },
+  ].filter((f) => f.value) : [
+    { label: 'Class times', value: classTimes(group), icon: Clock },
+    { label: 'Dates', value: page.starts_on ? `${shortDay(page.starts_on)} to ${shortDay(page.ends_on)}` : '', icon: Calendar },
+    { label: 'How long', value: content.duration_label ?? '', icon: BookOpen },
+    { label: 'Who it is for', value: content.ages_label || `Ages ${ageMin} to ${ageMax}`, icon: Users },
+    { label: 'Group size', value: group.places ? `${group.places} learners, no more` : '', icon: ShieldCheck },
+    { label: 'What you need', value: group.needs ?? '', icon: Laptop },
+    { label: 'Where', value: group.online_only ? 'Online, from home' : 'Online, or at our centre', icon: MapPin },
+  ].filter((f) => f.value);
+  const abroadTimes = ABROAD.map((c) => ({ city: c.city, at: startElsewhere(group, page.starts_on, page.ends_on, c.zone) })).filter((c) => c.at);
+  const earlyOn = Boolean(group.early_fee && group.early_until && lagosToday() <= group.early_until);
+  const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
+  const sayFee = (fee: number, abroad?: number, usd?: number) => (reg.livesAbroad && abroad ? (usd ? `$${usd}` : naira(abroad)) : naira(fee));
+  const hasAbroad = lessons ? lessons.plans.some((p) => p.abroad_fee) : Boolean(group.online_only && group.abroad_fee);
+  /** Like most services sold in many countries, each family sees the price for where they live. */
+  const prices: Array<{ label: string; fee: string; note: string }> = lessons ? lessons.plans.map((p) => ({
+    label: `${sayPlan(p)}, ${timesAWeek(perWeek(lessons, p))} (${lessonsIn(lessons, p)} lessons)`, fee: sayFee(p.fee, p.abroad_fee, p.abroad_usd), note: '',
+  })) : hasAbroad && reg.livesAbroad ? [{ label: 'One child', fee: sayFee(0, group.abroad_fee, group.abroad_usd), note: 'You can pay in two parts' }] : [
+    ...(group.online_only ? [] : [{ label: 'At our centre', fee: onsiteLabels.total, note: '' }]),
+    { label: group.online_only ? 'One child' : 'Online', fee: onlineLabels.total, note: group.online_only && (page.deposit_percent || 50) < 100 ? 'You can pay in two parts' : '' },
+    ...(earlyOn ? [{ label: `Paid by ${shortDay(group.early_until)}`, fee: naira(group.early_fee!), note: '' }] : []),
+    ...(group.family_fee ? [{ label: 'Brother or sister, or a child at a Rillcod partner school', fee: naira(group.family_fee), note: '' }] : []),
+    ...(group.abroad_fee && !hasAbroad ? [{ label: 'Families outside Nigeria', fee: group.abroad_usd ? `$${group.abroad_usd}` : naira(group.abroad_fee), note: group.abroad_usd ? `Charged as ${naira(group.abroad_fee)}` : '' }] : []),
+  ];
+  const lowest = lessons ? (lessons.plans[0] ? `${sayFee(lessons.plans[0].fee, lessons.plans[0].abroad_fee, lessons.plans[0].abroad_usd)}${lessons.plans[0].months === 1 ? ' a month' : ''}` : '') : group.online_only ? (reg.livesAbroad && hasAbroad ? prices[0].fee : onlineLabels.total) : [onsiteLabels, onlineLabels].map((l) => l.total).sort((x, y) => x.length - y.length || x.localeCompare(y))[0];
+  const callToAction = full ? 'Join the waiting list' : lessons ? (lessons.trial_minutes ? 'Book a free lesson' : 'Pick your times') : 'Register now';
+  const mainButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2';
+  const heading = 'text-2xl font-bold tracking-tight text-foreground sm:text-3xl';
+
   return (
-    <div className={`min-h-screen bg-background text-foreground pt-24 relative overflow-hidden public-page-root overflow-x-clip ${showStickyCta ? 'pb-[calc(var(--app-sticky-actions-height)+1rem)] sm:pb-24' : 'pb-16'}`}>
-      <div className="pointer-events-none absolute inset-0 overflow-hidden no-print">
-        <div className="absolute top-20 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px]" />
-        <div className="absolute top-[800px] left-0 w-[400px] h-[400px] bg-emerald-500/5 rounded-full blur-[100px]" />
-      </div>
-
-      <div className="max-w-6xl mx-auto px-6 relative z-10 space-y-16">
-        {/* Hero Section */}
-        <section className="text-center space-y-6 p-8 sm:p-14 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl shadow-xl relative overflow-hidden no-print">
-          <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-          <div className="relative z-10 space-y-6">
-            <span className="inline-block px-4 py-1.5 bg-brand-red-accent text-white text-[10px] font-black uppercase tracking-widest rounded-full shadow-sm">
-              {content.season_badge || page.title}
-            </span>
-            <h1 className="text-4xl sm:text-6xl md:text-7xl font-black uppercase tracking-tighter leading-none">
-              {content.title_line1 || 'Rillcod'} <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-500 to-amber-600 dark:from-amber-400 dark:to-amber-500">
-                {content.title_line2 || page.title}
-              </span>
+    <div className={`public-page-root min-h-screen overflow-x-clip bg-background pt-24 text-foreground sm:pt-28 ${showStickyCta ? 'pb-[calc(var(--app-sticky-actions-height)+1rem)] sm:pb-24' : 'pb-16'}`}>
+      <div className="mx-auto max-w-6xl space-y-16 px-5 sm:space-y-20 sm:px-6">
+        <section className="no-print grid items-center gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-12">
+          <div>
+            <h1 className="text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+              {[content.title_line1, content.title_line2].filter(Boolean).join(' ') || page.title}
             </h1>
-            <p className="text-sm sm:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed italic">
-              {content.hero_blurb || page.title}
-            </p>
-
-            {/* Price and closing date, from this programme's own record */}
-            <div className="flex flex-col items-center justify-center gap-2 max-w-2xl mx-auto pt-2">
-              <p className="text-xs sm:text-sm font-bold text-foreground text-center">
-                <span className="text-emerald-600 dark:text-emerald-400">In-person {onsiteLabels.total}</span>
-                <span className="text-muted-foreground"> · </span>
-                Online {onlineLabels.total}
-              </p>
-              <p className="text-[10px] sm:text-[11px] text-muted-foreground font-medium text-center">
-                {content.duration_label}
-                {registrationOpen && page.registration_deadline ? (
-                  <>{content.duration_label ? ' · ' : ''}Closes <span className="text-rose-600 dark:text-rose-400 font-bold">{formatSpecialDate(page.registration_deadline)}</span></>
-                ) : null}
-              </p>
-            </div>
-
-            {registrationOpen && (
-              <div className="pt-2">
-                <a
-                  href="#register"
-                  className="inline-flex items-center justify-center gap-2 px-8 py-4 bg-gradient-to-r from-amber-700 via-orange-700 to-orange-700 text-white text-[11px] font-black uppercase tracking-[0.2em] rounded-xl shadow-xl shadow-orange-500/20 hover:opacity-95 transition-all"
-                >
-                  Secure a seat
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-                <p className="text-[10px] text-muted-foreground mt-3 font-medium">
-                  Receipt sent instantly · Seat reserved on payment · WhatsApp group after confirmation
-                </p>
-              </div>
-            )}
-
-            {!registrationOpen && (
-              <div className="max-w-xl mx-auto rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-600 dark:text-rose-400">
-                Registration is closed for this programme.
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 max-w-4xl mx-auto pt-6">
-              {[
-                { label: "Start Date", val: formatSpecialDate(page.starts_on) },
-                { label: "Deadline", val: formatSpecialDate(page.registration_deadline), highlight: true },
-                { label: "Ending Date", val: formatSpecialDate(page.ends_on) },
-                { label: "Duration", val: content.duration_label || "Cohort" },
-                { label: "Audience", val: content.ages_label || `Ages ${ageMin} – ${ageMax}` }
-              ].map(m => (
-                <div key={m.label} className={`border p-4 rounded-xl transition-all ${m.highlight ? 'bg-rose-500/15 border-rose-500/30 text-rose-500 dark:text-rose-400' : 'bg-card border-border text-foreground'}`}>
-                  <p className={`text-[9px] uppercase font-black tracking-widest ${m.highlight ? 'text-rose-500 dark:text-rose-400' : 'text-muted-foreground'}`}>{m.label}</p>
-                  <p className={`text-xs sm:text-sm font-black mt-1 ${m.highlight ? 'animate-pulse' : ''}`}>{m.val}</p>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">{content.hero_blurb || page.title}</p>
+            {registrationOpen ? (
+              <>
+                <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+                  <a href="#register" className={mainButton}>{callToAction} <ArrowRight className="h-5 w-5" /></a>
+                  <p className="text-base text-foreground">
+                    <strong className="text-xl tabular-nums">{prices.length > 1 && (lessons || !group.online_only) ? 'From ' : ''}{lowest}</strong>
+                    {left != null && <span className={`ml-3 font-semibold ${full ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{placesWords(left)}</span>}
+                  </p>
                 </div>
-              ))}
-            </div>
+                {earlyOn && <p className="mt-3 text-base text-foreground"><strong className="tabular-nums">{naira(group.early_fee!)}</strong> if you pay by {shortDay(group.early_until)}.</p>}
+                {other && (
+                  <p className="mt-3 text-base text-muted-foreground">{other.isPrivate ? 'Want a teacher just for your child?' : 'Rather learn with other children?'} <Link href={other.href} className="font-semibold text-primary underline underline-offset-4">See {other.title}</Link></p>
+                )}
+                {page.registration_deadline && <p className="mt-3 text-sm text-muted-foreground">Registration closes on {formatSpecialDate(page.registration_deadline)}.</p>}
+              </>
+            ) : (
+              <p className="mt-7 inline-block rounded-xl bg-muted px-4 py-3 text-base font-semibold text-foreground">Registration is closed for this programme.</p>
+            )}
+          </div>
+          <div className="relative aspect-[4/3] overflow-hidden rounded-3xl bg-muted">
+            <Image src={content.photo || PHOTO} alt="Learners coding on a laptop in a Rillcod class" fill priority sizes="(min-width: 1024px) 44vw, 92vw" className="object-cover" />
           </div>
         </section>
 
-
-        {/* Tracks Overview */}
-        <section className="space-y-8 no-print">
-          <div className="text-center space-y-2">
-            <h2 className="text-2xl sm:text-4xl font-black uppercase">{content.curriculum_heading || 'Curriculum'}</h2>
-            <p className="text-xs sm:text-sm text-muted-foreground max-w-xl mx-auto">
-              {content.curriculum_intro || ''}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {TRACKS.map(t => (
-              <div key={t.id} className="bg-card border border-border p-6 rounded-2xl flex flex-col justify-between hover:border-primary/40 transition-all">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-3xl">{t.icon}</span>
-                    <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full uppercase tracking-wider">
-                      {t.week}
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-black text-foreground uppercase">{t.title}</h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{t.desc}</p>
-
-                  <div className="space-y-2 pt-2">
-                    <p className="text-[9px] font-black text-muted-foreground uppercase tracking-wider">Core Topics Covered:</p>
-                    <ul className="grid grid-cols-1 gap-1.5">
-                      {t.topics.map(topic => (
-                        <li key={topic} className="text-xs text-foreground/80 flex items-start gap-2">
-                          <span className="w-1.5 h-1.5 bg-amber-500 rounded-full mt-1.5 shrink-0" />
-                          <span>{topic}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+        <section className="no-print" aria-label="Class times and dates">
+          <dl className="grid gap-x-8 gap-y-6 rounded-3xl border border-border bg-card p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-3">
+            {facts.map((f) => (
+              <div key={f.label} className="flex gap-3">
+                <f.icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                <div>
+                  <dt className="text-sm text-muted-foreground">{f.label}</dt>
+                  <dd className="text-base font-semibold text-foreground">{f.value}</dd>
                 </div>
               </div>
             ))}
-          </div>
+          </dl>
+          {abroadTimes.length > 0 && (
+            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+              {here && <><strong className="text-foreground">Where you are, class starts at {here}.</strong>{' '}</>}
+              In other places it starts at {abroadTimes.map((c, i) => (
+                <span key={c.city}>{i ? (i === abroadTimes.length - 1 ? ' and ' : ', ') : ''}<strong className="text-foreground">{c.at!.time}</strong> in {c.city}{c.at!.then ? ` (${c.at!.then.time} from ${c.at!.then.from}, when clocks change)` : ''}</span>
+              ))}.
+            </p>
+          )}
         </section>
 
-        {/* Bonus Video Module */}
-        {bonus.enabled && (
-          <section className="bg-gradient-to-r from-amber-500/5 to-emerald-500/5 border border-amber-500/20 rounded-3xl p-6 sm:p-10 space-y-6 no-print">
-            <div className="flex items-center gap-3">
-              <span className="text-3xl">{bonus.icon}</span>
-              <div>
-                <p className="text-[9px] text-amber-600 dark:text-amber-400 uppercase font-black tracking-widest">{bonus.badge}</p>
-                <h3 className="text-xl sm:text-2xl font-black uppercase text-foreground">{bonus.title}</h3>
-              </div>
-            </div>
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-3xl">
-              {bonus.desc}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              {bonus.items.map((b) => (
-                <div key={b.label} className="bg-card/50 border border-border/50 p-4 rounded-xl">
-                  <p className="text-xs font-black text-foreground">{b.label}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1">{b.desc}</p>
-                </div>
+        {TRACKS.length > 0 && (
+          <section className="no-print">
+            <h2 className={heading}>{content.curriculum_heading || 'What learners will do'}</h2>
+            {content.curriculum_intro && <p className="mt-2 max-w-2xl text-base text-muted-foreground">{content.curriculum_intro}</p>}
+            <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {TRACKS.map((t) => (
+                <article key={t.id} className="rounded-2xl border border-border bg-card p-6">
+                  {t.week && <p className="text-sm font-semibold text-primary">{t.week}</p>}
+                  <h3 className="mt-1 text-lg font-bold text-foreground">{t.title}</h3>
+                  {t.desc && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t.desc}</p>}
+                  <ul className="mt-4 space-y-2">
+                    {t.topics.filter(Boolean).map((topic) => (
+                      <li key={topic} className="flex gap-2.5 text-sm text-foreground"><CheckCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />{topic}</li>
+                    ))}
+                  </ul>
+                </article>
               ))}
             </div>
           </section>
         )}
 
-        {/* Schedule */}
-        <section className="space-y-8 no-print">
-          <div className="text-center space-y-2">
-            <h2 className="text-2xl sm:text-4xl font-black uppercase">{weeksHeading}</h2>
-            <p className="text-xs sm:text-sm text-muted-foreground max-w-xl mx-auto">
-              {weeksIntro}
-            </p>
-          </div>
+        {bonus.enabled && (
+          <section className="no-print rounded-3xl bg-primary/5 p-6 sm:p-8">
+            <p className="text-sm font-semibold text-primary">{bonus.badge}</p>
+            <h2 className="mt-1 text-xl font-bold text-foreground sm:text-2xl">{bonus.title}</h2>
+            <p className="mt-2 max-w-3xl text-base leading-relaxed text-muted-foreground">{bonus.desc}</p>
+            <ul className="mt-5 grid gap-4 sm:grid-cols-3">
+              {bonus.items.map((b) => (
+                <li key={b.label}><p className="font-semibold text-foreground">{b.label}</p><p className="text-sm text-muted-foreground">{b.desc}</p></li>
+              ))}
+            </ul>
+          </section>
+        )}
 
-          <div className="border border-border rounded-2xl overflow-hidden divide-y divide-border bg-card">
-            {WEEKS.map(w => (
-              <div key={w.num} className="p-6 grid grid-cols-1 md:grid-cols-4 gap-4 items-start hover:bg-muted/30 transition-colors">
-                <div className="space-y-1.5">
-                  <span className="text-xs font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">{w.num}</span>
-                  <div className="text-[9px] font-black text-foreground/50 bg-muted border border-border w-fit px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                    {w.tag}
+        {WEEKS.length > 0 && (
+          <section className="no-print">
+            <h2 className={heading}>{weeksHeading}</h2>
+            <p className="mt-2 max-w-2xl text-base text-muted-foreground">{weeksIntro}</p>
+            <ol className="mt-6 divide-y divide-border rounded-2xl border border-border bg-card">
+              {WEEKS.map((w, i) => (
+                <li key={`${w.num}-${i}`} className="grid gap-1 p-5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6">
+                  <p className="text-sm font-semibold text-primary">{w.num}{w.tag && <span className="block font-normal text-muted-foreground">{w.tag}</span>}</p>
+                  <div>
+                    <h3 className="text-base font-bold text-foreground">{w.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{w.desc}</p>
                   </div>
-                </div>
-                <div className="md:col-span-3 space-y-1">
-                  <h4 className="text-sm font-black text-foreground uppercase">{w.title}</h4>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{w.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
 
-        {/* Outcomes */}
-        <section className="space-y-8 no-print">
-          <div className="text-center space-y-2">
-            <h2 className="text-2xl sm:text-4xl font-black uppercase">{outcomesHeading}</h2>
-            <p className="text-xs sm:text-sm text-muted-foreground max-w-xl mx-auto">
-              {outcomesIntro}
-            </p>
-          </div>
+        {outcomes.length > 0 && (
+          <section className="no-print">
+            <h2 className={heading}>{outcomesHeading}</h2>
+            <p className="mt-2 max-w-2xl text-base text-muted-foreground">{outcomesIntro}</p>
+            <ul className="mt-6 grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+              {outcomes.map((o) => (
+                <li key={o.title} className="flex gap-3">
+                  <CheckCircle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <div><p className="font-semibold text-foreground">{o.title}</p><p className="text-sm text-muted-foreground">{o.desc}</p></div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            {outcomes.map(o => (
-              <div key={o.title} className="bg-card border border-border p-5 rounded-xl text-center space-y-2">
-                <span className="text-3xl block">{o.icon}</span>
-                <h4 className="text-xs font-black text-foreground uppercase tracking-wider">{o.title}</h4>
-                <p className="text-[11px] text-muted-foreground leading-normal">{o.desc}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* After cohort / matriculation path */}
-        <section className="space-y-4 no-print rounded-3xl border border-primary/20 bg-primary/5 p-6 sm:p-8">
-          <div className="text-center space-y-2 max-w-3xl mx-auto">
-            <h2 className="text-2xl sm:text-3xl font-black uppercase">{nextPathHeading}</h2>
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{nextPathIntro}</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-4xl mx-auto pt-2">
-            {[
-              { title: 'Kids (~8–10)', path: 'Young Innovators → Teen Developers' },
-              { title: 'Teens', path: 'Teen Developers → Web / AI / Design / Robotics' },
-              { title: 'Adults & individuals', path: 'Foundations or specialist track by goal' },
-            ].map((row) => (
-              <div key={row.title} className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl text-center">
-                <p className="text-[10px] font-black uppercase tracking-widest text-primary">{row.title}</p>
-                <p className="text-xs font-bold text-foreground mt-2">{row.path}</p>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-4">
-            <a
-              href="/student-registration"
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-white text-[10px] font-black uppercase tracking-widest hover:opacity-90"
-            >
-              Continue with term enrolment
-            </a>
-            {registrationOpen && (
-              <a
-                href="#register"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 border border-border text-[10px] font-black uppercase tracking-widest hover:bg-muted"
-              >
-                Register for {page.title}
-              </a>
-            )}
-          </div>
-        </section>
-
-        {/* Form + QR Code Grid */}
-        <section id="register" className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start pt-8">
-          {/* Form / Success Ticket Column */}
+        <section id="register" className="grid scroll-mt-24 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
           {verifyingPayment ? (
-            <div className="lg:col-span-2 flex items-center justify-center gap-3 py-16 text-muted-foreground bg-card border border-border rounded-2xl">
-              <Loader2 className="w-6 h-6 animate-spin text-primary" />
-              <p className="text-sm font-semibold">Checking your payment…</p>
+            <div className="flex items-center justify-center gap-3 rounded-2xl border border-border bg-card py-16 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <p className="text-base font-semibold">Checking your payment…</p>
             </div>
           ) : (
-            <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8 lg:col-span-2">
+            <div className="min-w-0 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
               {ticket ?? (registrationOpen ? (
                 <>
-                  <h3 className="text-2xl font-bold text-foreground">{registerHeading}</h3>
-                  <p className="mb-6 mt-1 text-sm text-muted-foreground">
-                    It takes about two minutes.{page.registration_deadline ? ` Registration closes on ${formatSpecialDate(page.registration_deadline)}.` : ''}
+                  <h2 className="text-2xl font-bold text-foreground">{full ? 'This group is full' : registerHeading}</h2>
+                  <p className="mb-6 mt-1 text-base text-muted-foreground">
+                    {full ? 'Leave your details and we will write to you when a place opens. You pay nothing now.' : reg.again ? 'Check the times, then pay.' : lessons?.trial_minutes ? 'Start with a free lesson, or pay by the month or the term.' : group.online_only ? 'A few short questions, then you pay.' : 'It takes about two minutes.'}
                   </p>
                   {registerForm}
                 </>
@@ -418,88 +378,77 @@ export default function SpecialProgramLanding({ page }: Props) {
             </div>
           )}
 
-          {/* QR Code Scan Card */}
-          <div className="bg-card border border-border p-6 rounded-2xl flex flex-col items-center justify-center text-center space-y-6 shadow-2xl h-full lg:sticky lg:top-24 overflow-hidden relative no-print">
-            <style>{`
-              @keyframes rillcodScan {
-                0% { transform: translateY(0); opacity: 0.3; }
-                50% { transform: translateY(160px); opacity: 0.9; }
-                100% { transform: translateY(0); opacity: 0.3; }
-              }
-              .rillcod-scan-line {
-                animation: rillcodScan 3s infinite ease-in-out;
-              }
-            `}</style>
-
-            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-xl text-primary">📱</div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm font-black uppercase text-foreground">Scan to Share or Open</h3>
-              <p className="text-xs text-muted-foreground max-w-xs leading-relaxed font-medium">
-                Scan this barcode to instantly open this registration form on your phone or share it with others on WhatsApp.
-              </p>
-            </div>
-
-            <div className="relative p-4 bg-white dark:bg-zinc-950 border-2 border-primary/30 rounded-2xl shadow-[0_0_30px_-5px_rgba(245,158,11,0.25)] flex items-center justify-center overflow-hidden w-72 h-72 select-none">
-              {/* Target bracket corners */}
-              <div className="absolute top-2.5 left-2.5 w-4.5 h-4.5 border-t-2 border-l-2 border-primary rounded-tl-md" />
-              <div className="absolute top-2.5 right-2.5 w-4.5 h-4.5 border-t-2 border-r-2 border-primary rounded-tr-md" />
-              <div className="absolute bottom-2.5 left-2.5 w-4.5 h-4.5 border-b-2 border-l-2 border-primary rounded-bl-md" />
-              <div className="absolute bottom-2.5 right-2.5 w-4.5 h-4.5 border-b-2 border-r-2 border-primary rounded-br-md" />
-
-              <div className="relative z-30 p-3 bg-white rounded-xl shadow-sm">
-                <HdQrCode id="summer-school-page-qr-svg" value={appUrl} size={HD_QR_DISPLAY_PX} />
+          <aside className="no-print space-y-6 lg:sticky lg:top-24">
+            {registrationOpen && (
+              <div className="rounded-2xl border border-border bg-card p-5">
+                <h2 className="text-lg font-bold text-foreground">What it costs</h2>
+                {group.online_only && !lessons && <p className="text-sm text-muted-foreground">For the whole course{content.duration_label ? `: ${content.duration_label}` : ''}</p>}
+                <dl className="mt-3 divide-y divide-border">
+                  {prices.map((p) => (
+                    <div key={p.label} className="flex items-start justify-between gap-4 py-3">
+                      <dt className="text-sm text-foreground">{p.label}</dt>
+                      <dd className="text-right text-base font-bold tabular-nums text-foreground">{p.fee}{p.note && <span className="block text-xs font-normal text-muted-foreground">{p.note}</span>}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {hasAbroad && !reg.again && (
+                  <p className="border-t border-border pt-2 text-sm text-muted-foreground">
+                    {reg.livesAbroad ? 'Price for families outside Nigeria.' : 'Price for families in Nigeria.'}{' '}
+                    <button type="button" onClick={() => reg.setLivesAbroad(!reg.livesAbroad)} className="min-h-11 font-semibold text-primary underline underline-offset-4">{reg.livesAbroad ? 'We live in Nigeria' : 'We live outside Nigeria'}</button>
+                  </p>
+                )}
+                {(group.family_fee || group.early_fee) && !(hasAbroad && reg.livesAbroad) ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">You get the lowest price that fits you. The form works it out.</p> : null}
               </div>
-            </div>
+            )}
+            {(content.rules ?? []).some((r) => r.title && r.text) && (
+              <div className="rounded-2xl border border-border bg-card p-5">
+                <h2 className="text-lg font-bold text-foreground">Our rules, in plain words</h2>
+                <dl className="mt-3 space-y-3">
+                  {content.rules!.filter((r) => r.title && r.text).map((r) => (
+                    <div key={r.title}><dt className="text-sm font-semibold text-foreground">{r.title}</dt><dd className="text-sm leading-relaxed text-muted-foreground">{r.text}</dd></div>
+                  ))}
+                </dl>
+              </div>
+            )}
+            <details className="group rounded-2xl border border-border bg-card px-5">
+              <summary className="flex min-h-14 cursor-pointer items-center justify-between text-base font-semibold text-foreground">Share this page <QrCode aria-hidden className="h-5 w-5 text-primary" /></summary>
+              <div className="space-y-4 pb-5">
+                <div className="mx-auto w-fit max-w-full overflow-hidden rounded-xl border border-border bg-white p-3">
+                  <HdQrCode id="summer-school-page-qr-svg" value={appUrl} size={HD_QR_DISPLAY_PX} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={downloadQRCode} className="min-h-12 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted">Save the code</button>
+                  <button type="button" onClick={copyRegisterLink} className="min-h-12 rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90">Copy the link</button>
+                </div>
+              </div>
+            </details>
+          </aside>
+        </section>
 
-            <div className="flex gap-2 w-full">
-              <button
-                type="button"
-                onClick={downloadQRCode}
-                className="flex-1 py-3 bg-muted hover:bg-muted/80 border border-border text-foreground font-black text-[10px] uppercase tracking-wider rounded-xl transition-colors cursor-pointer"
-              >
-                📥 Download
-              </button>
-              <button
-                type="button"
-                onClick={copyRegisterLink}
-                className="flex-1 py-3 bg-primary text-primary-foreground hover:opacity-90 font-black text-[10px] uppercase tracking-wider rounded-xl transition-colors cursor-pointer"
-              >
-                🔗 Copy Link
-              </button>
-            </div>
-
-            <div className="text-[10px] text-muted-foreground font-mono select-all break-all w-full px-2 py-1 bg-background rounded border border-border">
-              {appUrl}
-            </div>
-          </div>
+        <section className="no-print rounded-3xl border border-border bg-card p-6 sm:p-8">
+          <h2 className="text-xl font-bold text-foreground sm:text-2xl">{nextPathHeading}</h2>
+          <p className="mt-2 max-w-3xl text-base leading-relaxed text-muted-foreground">{nextPathIntro}</p>
+          <dl className="mt-5 grid gap-4 sm:grid-cols-3">
+            {[
+              { who: 'Children, 8 to 10', path: 'Young Innovators, then Teen Developers' },
+              { who: 'Teenagers', path: 'Teen Developers, then web, AI, design or robotics' },
+              { who: 'Grown-ups', path: 'The basics first, or straight to one skill' },
+            ].map((row) => (
+              <div key={row.who}><dt className="text-sm text-muted-foreground">{row.who}</dt><dd className="font-semibold text-foreground">{row.path}</dd></div>
+            ))}
+          </dl>
+          <Link href="/student-registration" className="mt-5 inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary underline underline-offset-4">See the term classes</Link>
         </section>
       </div>
 
       {showStickyCta && (
-        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-amber-500/30 bg-background/95 backdrop-blur-md shadow-[0_-8px_30px_rgba(0,0,0,0.25)] no-print pb-[env(safe-area-inset-bottom)]">
-          <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="min-w-0 text-center sm:text-left">
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 truncate">
-                {page.title}
-              </p>
-              <p className="text-xs font-bold text-foreground">
-                In-person {onsiteLabels.total}
-                {' · '}Online {onlineLabels.total}
-                {page.registration_deadline ? (
-                  <span className="text-rose-600 dark:text-rose-400">
-                    {' · '}Closes {formatSpecialDate(page.registration_deadline)}
-                  </span>
-                ) : null}
-              </p>
+        <div className="no-print fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-foreground">{page.title}</p>
+              <p className="text-sm text-muted-foreground"><span className="font-bold tabular-nums text-foreground">{lowest}</span>{left != null && <>, {placesWords(left).toLowerCase()}</>}</p>
             </div>
-            <a
-              href="#register"
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-amber-700 via-orange-700 to-orange-700 text-white text-[11px] font-black uppercase tracking-[0.18em] rounded-xl shadow-lg shadow-orange-500/20 hover:opacity-95 transition-all shrink-0"
-            >
-              Secure a seat
-              <ArrowRight className="w-4 h-4" />
-            </a>
+            <a href="#register" className={`${mainButton} shrink-0 px-5`}>{full ? 'Waiting list' : lessons ? (lessons.trial_minutes ? 'Free lesson' : 'Pick times') : 'Register'}</a>
           </div>
         </div>
       )}

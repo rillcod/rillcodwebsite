@@ -33,6 +33,7 @@ import { useFeaturedSpecialProgram, type FeaturedSpecialCta } from '@/hooks/useF
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { useContactCapture } from '@/hooks/useContactCapture';
 import { consumeStudentPrefill } from '@/lib/whatsapp/mini-intake';
+import { classTimes, clockIsAbroad, placesWords } from '@/lib/special-programs/small-group';
 import { USUAL_OFFERS, type TermOffers } from '@/lib/registration/schedules';
 
 type EnrollmentType = TermEnrollmentType | '';
@@ -88,8 +89,18 @@ function Welcome({ app }: { app: boolean }) {
 
 /** The third way to join. It has its own page and dates, so it opens that page. With none open, a parent can ask for the next one. */
 function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecialCta; app: boolean }) {
-  const fees = [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
-  const tag = open && !app && fees.length ? `${fees.length > 1 && fees[0] !== fees[1] ? 'From ' : ''}₦${Math.min(...fees).toLocaleString('en-NG')}` : '';
+  const group = cta.fees?.content.group;
+  const lessons = cta.fees?.content.private;
+  // The price for where they live, the same rule as on the page itself.
+  const [abroad, setAbroad] = useState(false);
+  useEffect(() => { setAbroad(clockIsAbroad()); }, []);
+  const away = abroad ? lessons?.plans[0] ?? group : undefined;
+  const fees = away?.abroad_usd ? [away.abroad_usd] : lessons ? lessons.plans.slice(0, 1).map((p) => p.fee) : [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
+  const tag = open && !app && fees.length ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? 'From ' : ''}${away?.abroad_usd ? '$' : '₦'}${Math.min(...fees).toLocaleString('en-NG')}${lessons?.plans[0]?.months === 1 ? ' a month' : ''}` : '';
+  // Online classes are called what they are. "Special programme" is only for the ones with their own season.
+  const words = lessons ? 'Online, one learner with one teacher. You choose the days and times.'
+    : group?.online_only ? `Online classes${group.places ? ` in a small group of ${group.places}` : ' in a small group'}. ${classTimes(group) ? `${classTimes(group)}.` : ''}`
+      : 'Special programme, online or at our centre. Any school can join.';
   const dates = cta.startsLabel && cta.endsLabel ? `${cta.startsLabel} to ${cta.endsLabel}` : '';
   const look = '-mt-2 flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-4 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-3.5';
   const inside = (
@@ -98,10 +109,12 @@ function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecial
       <span className="min-w-0 flex-1">
         <span className="block text-base font-bold text-foreground">{open ? cta.title : 'A special programme'}</span>
         <span className="block text-sm text-muted-foreground">
-          {open ? `Special programme, online or at our centre. Any school can join.${dates ? ` ${dates}.` : ''}` : 'Short courses with their own dates, open to every school. None is open today.'}
+          {open ? `${words}${dates ? ` ${dates}.` : ''}` : 'Short courses with their own dates, open to every school. None is open today.'}
         </span>
         <span className="mt-2 flex flex-wrap gap-2 text-sm font-bold">
           {tag && <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 tabular-nums text-emerald-800 dark:text-emerald-200">{tag}</span>}
+          {open && lessons?.trial_minutes ? <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-primary">Free first lesson</span> : null}
+          {open && cta.placesLeft != null && <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-primary">{placesWords(cta.placesLeft)}</span>}
           {open && cta.deadlineLabel && <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200">Closes {cta.deadlineLabel}</span>}
           {!open && <span className="text-primary">Tell me when the next one opens</span>}
         </span>
@@ -123,7 +136,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
   const [emailHint, setEmailHint] = useState<string | null>(null);
   /** True once the parent chose a programme themselves; until then it follows the class. */
   const [ownProgramme, setOwnProgramme] = useState(false);
-  const { cta: specialCta, loaded: specialLoaded, open: specialOpen } = useFeaturedSpecialProgram();
+  const { cta: specialCta, all: openClasses, loaded: specialLoaded, open: specialOpen } = useFeaturedSpecialProgram();
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [err, setErr] = useState('');
@@ -735,7 +748,9 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               { value: 'school', label: 'At their own school', icon: <School className="size-5" />, tag: feeTag(offers?.school.slice(0, 1)), note: 'For schools that already work with Rillcod.' },
               ...(offers && !offers.online.length ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
             ]} />
-          {specialLoaded && <SpecialChoice open={specialOpen && Boolean(specialCta.slug)} cta={specialCta} app={isNativeApp} />}
+          {specialLoaded && (openClasses.length
+            ? openClasses.map((c) => <SpecialChoice key={c.slug ?? c.href} open cta={c} app={isNativeApp} />)
+            : <SpecialChoice open={false} cta={specialCta} app={isNativeApp} />)}
         </FormPart>
 
         {et && (

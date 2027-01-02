@@ -52,7 +52,7 @@ const stats = [
   { number: "500+", label: "Active STEM Learners", icon: <Users className="w-6 h-6" /> },
   { number: "12-Year", label: "Structured Framework", icon: <BookOpen className="w-6 h-6" /> },
   { number: "95%", label: "Curriculum Mastery", icon: <Award className="w-6 h-6" /> },
-  { number: "50+", label: "Partner Schools", icon: <Building2 className="w-6 h-6" /> }
+  { number: "25+", label: "Partner Schools", icon: <Building2 className="w-6 h-6" /> }
 ];
 
 const achievements = [
@@ -76,7 +76,7 @@ const achievements = [
   },
   {
     year: "2022",
-    title: "50+ Institutional Partnerships",
+    title: "25+ Partner Schools",
     description: "Formalized 70/30 revenue-sharing STEM partnership models with top private schools.",
     icon: <Building2 className="w-5 h-5 text-emerald-500" />
   }

@@ -52,7 +52,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/programs`,             lastModified: now, changeFrequency: 'weekly',  priority: 0.9 },
     { url: `${baseUrl}/curriculum`,           lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${baseUrl}/contact`,              lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
-    { url: `${baseUrl}/testimonials`,         lastModified: now, changeFrequency: 'weekly',  priority: 0.7 },
     { url: `${baseUrl}/faq`,                  lastModified: now, changeFrequency: 'monthly', priority: 0.6 },
 
     // Registration — one student door + institution partnership (special programmes are /special/[slug])

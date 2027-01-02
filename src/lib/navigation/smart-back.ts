@@ -28,7 +28,6 @@ const NATIVE_PATH_PREFIXES = [
   '/about',
   '/contact',
   '/student-journey',
-  '/testimonials',
   '/gallery',
   '/dashboard',
   '/login',
