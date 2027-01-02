@@ -112,8 +112,17 @@ export async function GET(request: NextRequest) {
     // True only for unauthenticated public visitors hitting the active catalog
     const isPublicVisitor = !user && publicCatalog;
 
+    // A programme with a page of its own is joined there, so the public list leaves it out.
+    const paged = new Set<string>();
+    if (isPublicVisitor) {
+      const { data: pages, error: pagesError } = await adminClient().from('special_program_pages').select('program_id').not('program_id', 'is', null);
+      if (pagesError) return NextResponse.json({ error: pagesError.message }, { status: 500 });
+      for (const p of pages ?? []) paged.add(p.program_id);
+    }
+
     const rows = (data ?? [])
       .filter((row: any) => {
+        if (paged.has(row.id)) return false;
         if (isTeacher && teacherClassProgramIds.has(row.id)) return true;
         if (row.is_active === false) return false;
         if (isAdmin) return true;

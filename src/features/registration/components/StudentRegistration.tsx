@@ -748,9 +748,10 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
         {kept && <KeptNote onClear={() => { forget(); setForm({ ...defaultForm, enrollmentType: et, preferredSchedule: et === 'school' ? 'Termly Programme' : '' }); setOwnProgramme(false); setAttempted(false); }} />}
 
         <FormPart step={1} done={answered('enrollmentType')} title="Where will the learner join?">
+          {/* The school fee is left out here on purpose, so it is not compared with the online classes. It shows where the family pays. */}
           <Choices label="Where will the learner join?" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
             options={[
-              { value: 'school', label: 'At their own school', icon: <School className="size-5" />, tag: feeTag(offers?.school.slice(0, 1)), note: 'For schools that already work with Rillcod.' },
+              { value: 'school', label: 'At their own school', icon: <School className="size-5" />, note: 'For schools that already work with Rillcod.' },
               ...(noPlainOnline ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
             ]} />
           {specialLoaded && (openClasses.length
@@ -832,7 +833,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               )}
               <Choices label={et === 'school' ? 'When?' : 'Class time'} name="time" columns={1} value={form.preferredSchedule} onChange={(v) => { put('preferredSchedule', v); setTransferAmount(''); }} problem={bad.preferredSchedule}
                 options={schedules.map((s) => {
-                  const price = isNativeApp ? '' : `₦${(fromCourse?.price || s.fee).toLocaleString('en-NG')}`;
+                  const price = isNativeApp || et === 'school' ? '' : `₦${(fromCourse?.price || s.fee).toLocaleString('en-NG')}`;
                   const covers = s.value === 'Termly Programme' ? 'It covers the lessons at school and the learner’s online account.' : s.value === 'Holiday Programme' ? 'Only for learners who already have a Rillcod ID card.' : '';
                   return { value: s.value, label: s.label, note: [price && (covers ? `${price}.` : `${price} for a term`), covers].filter(Boolean).join(' ') || undefined };
                 })} />

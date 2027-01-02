@@ -13,8 +13,6 @@ import {
   BookOpen,
   GraduationCap,
   MapPin,
-  Sun,
-  Calendar,
   ChevronDown,
   TrendingUp,
   Sparkles,
@@ -22,7 +20,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useFeaturedSpecialProgram } from "@/hooks/useFeaturedSpecialProgram";
-import { formatSpecialDate } from "@/lib/special-programs/types";
+import { classTimes } from "@/lib/special-programs/small-group";
 import { STUDENT_REGISTRATION_PATH } from "@/lib/registration/enrollment-types";
 
 const LEVEL_MAP: Record<string, { label: string; color: string; bar: string }> = {
@@ -104,34 +102,13 @@ export default function ProgramsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedLevel, setSelectedLevel] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const { cta, open: specialOpen } = useFeaturedSpecialProgram();
-  const [featuredMeta, setFeaturedMeta] = useState<{
-    starts_on?: string | null;
-    ends_on?: string | null;
-    registration_deadline?: string | null;
-    title?: string;
-  }>({});
-
+  const { all: joinable } = useFeaturedSpecialProgram();
   useEffect(() => {
     fetch("/api/programs?is_active=true", { cache: "no-store" })
       .then((r) => r.json())
       .then((json) => setPrograms(json.data ?? []))
       .catch(() => {})
       .finally(() => setLoading(false));
-
-    fetch("/api/special-programs/featured", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        if (j?.data) {
-          setFeaturedMeta({
-            starts_on: j.data.starts_on,
-            ends_on: j.data.ends_on,
-            registration_deadline: j.data.registration_deadline,
-            title: j.data.title,
-          });
-        }
-      })
-      .catch(() => {});
   }, []);
 
   const filtered = programs.filter((p) => {
@@ -166,45 +143,26 @@ export default function ProgramsPage() {
           </div>
         </div>
 
-        {/* Summer / Special Program Banner */}
-        {specialOpen && (
-          <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl shadow-2xl border-t-4 border-t-amber-500 p-6 sm:p-10 relative overflow-hidden">
-            <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-6">
-              <div className="flex-1 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Sun className="w-5 h-5 text-amber-500" />
-                  <span className="text-lg sm:text-xl font-black uppercase text-foreground">{featuredMeta.title || cta.title}</span>
-                  <span className="bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase text-amber-500">
-                    Open Intake
-                  </span>
+        {/* What a family can join today, in each programme's own words */}
+        {joinable.length > 0 && (
+          <section aria-label="Open now" className="grid gap-4 md:grid-cols-2">
+            {joinable.map((p) => {
+              const group = p.fees?.content.group, lessons = p.fees?.content.private;
+              const facts = [
+                lessons ? 'One teacher, only for your child' : group?.places ? `${group.places} learners, no more` : null,
+                lessons ? 'You choose the days and times' : group ? classTimes(group) : null,
+                p.startsLabel && p.endsLabel ? `${p.startsLabel} to ${p.endsLabel}` : null,
+                group?.online_only ? 'Online, from home' : 'Online, or at our centre',
+              ].filter(Boolean);
+              return (
+                <div key={p.href} className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-8">
+                  <h2 className="text-xl font-bold text-foreground sm:text-2xl">{p.title}</h2>
+                  <ul className="mt-3 flex-1 space-y-1 text-base text-muted-foreground">{facts.map((f) => <li key={f}>{f}</li>)}</ul>
+                  <Link href={p.href} className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground hover:opacity-90 sm:self-start">See it and register</Link>
                 </div>
-                <h2 className="text-xl sm:text-3xl font-black uppercase text-foreground">
-                  Accelerate Your Tech Journey This Term!
-                </h2>
-                <p className="text-xs sm:text-sm text-muted-foreground font-medium">
-                  Hands-on cohort starting <strong>{formatSpecialDate(featuredMeta.starts_on || null)}</strong>. Both in-person school lab sessions and interactive online cohorts available.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                  {[
-                    { icon: <Calendar className="w-4 h-4 text-amber-500" />, text: `Cohort: ${formatSpecialDate(featuredMeta.starts_on || null)}` },
-                    { icon: <MapPin className="w-4 h-4 text-amber-500" />, text: "School Lab & Live Interactive Online" },
-                  ].map((item, i) => (
-                    <div key={i} className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-                      {item.icon}<span>{item.text}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="pt-2">
-                  <Link
-                    href={cta.href}
-                    className="inline-flex items-center justify-center px-8 py-3 bg-amber-700 hover:bg-amber-800 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-amber-500/20 min-h-[44px]"
-                  >
-                    Register for Cohort
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
+              );
+            })}
+          </section>
         )}
 
         {/* Institutional Stats */}

@@ -30,6 +30,7 @@ function titleCaseWord(w: string): string {
   if (w.includes('-') && !/^\d/.test(w)) {
     return w.split('-').map(titleCaseWord).join('-');
   }
+  if (lower === 'ai') return 'AI';
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 

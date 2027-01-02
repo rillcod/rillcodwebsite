@@ -7,6 +7,7 @@ describe('cleanClassName', () => {
     ['gabus high · teen developers · jss 1-3', 'Gabus High · Teen Developers · JSS 1-3'],
     ['BASIC 1-3', 'Basic 1-3'],
     ['ss 2', 'SS 2'],
+    ['Saturday Coding, AI and Robotics Club', 'Saturday Coding, AI and Robotics Club'],
     ['  young   innovators  ', 'Young Innovators'],
     ['Word of Faith · Teen Dev · JSS 1-3', 'Word of Faith · Teen Dev · JSS 1-3'],
   ])('normalises %s → %s', (input, expected) => {
