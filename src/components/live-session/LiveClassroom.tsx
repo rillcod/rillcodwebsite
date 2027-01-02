@@ -7,16 +7,17 @@ import { useAuth } from '@/contexts/auth-context';
 import { XMarkIcon } from '@/lib/icons';
 import LiveClassPanel, { useClassQuestions } from './LiveClassPanel';
 
-const TOPIC = 'rillcod-class';
+export const CLASS_TOPIC = 'rillcod-class';
 const HAND_AGAIN_MS = 10_000;
 const HAND_GONE_MS = 25_000;
 const REACTIONS = ['👍', '👏', '❓'] as const;
-type Signal = { kind: 'changed' } | { kind: 'hand'; up: boolean } | { kind: 'react'; emoji: string } | { kind: 'lower'; identity: string };
+type Signal = { kind: 'changed' } | { kind: 'hand'; up: boolean } | { kind: 'react'; emoji: string } | { kind: 'lower'; identity: string } | { kind: 'recording' };
 
 export function readSignal(payload: Uint8Array): Signal | null {
   try {
     const value = JSON.parse(new TextDecoder().decode(payload));
     if (value?.kind === 'changed') return { kind: 'changed' };
+    if (value?.kind === 'recording') return { kind: 'recording' };
     if (value?.kind === 'hand') return { kind: 'hand', up: value.up === true };
     if (value?.kind === 'react' && REACTIONS.includes(value.emoji)) return { kind: 'react', emoji: value.emoji };
     if (value?.kind === 'lower' && typeof value.identity === 'string') return { kind: 'lower', identity: value.identity };
@@ -40,10 +41,11 @@ export default function LiveClassroom({ sessionId, isModerator, host, children }
   const [myHand, setMyHand] = useState(false);
   const [hands, setHands] = useState<Record<string, { name: string; at: number }>>({});
   const [floating, setFloating] = useState<Array<{ id: number; emoji: string; name: string }>>([]);
+  const [recordedAt, setRecordedAt] = useState(0);
   const next = useRef(0);
 
   const tell = useCallback((signal: Signal) => {
-    void room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(signal)), { reliable: true, topic: TOPIC }).catch(() => {});
+    void room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(signal)), { reliable: true, topic: CLASS_TOPIC }).catch(() => {});
   }, [room]);
   const float = useCallback((emoji: string, name: string) => {
     const id = ++next.current;
@@ -54,14 +56,15 @@ export default function LiveClassroom({ sessionId, isModerator, host, children }
   useEffect(() => {
     let soon: ReturnType<typeof setTimeout> | null = null;
     const heard = (payload: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
-      if (topic !== TOPIC || !from) return;
+      if (topic !== CLASS_TOPIC || !from) return;
       const signal = readSignal(payload);
       if (!signal) return;
       const name = from.name || 'Learner';
       if (signal.kind === 'changed') {
         // A whole class answering together is one reload, not forty.
         soon ??= setTimeout(() => { soon = null; void reload(); }, 400 + Math.random() * 1200);
-      } else if (signal.kind === 'react') float(signal.emoji, name);
+      } else if (signal.kind === 'recording') setRecordedAt(Date.now());
+      else if (signal.kind === 'react') float(signal.emoji, name);
       else if (signal.kind === 'lower') { if (signal.identity === room.localParticipant.identity) setMyHand(false); }
       else setHands((all) => {
         const rest = { ...all };
@@ -81,10 +84,13 @@ export default function LiveClassroom({ sessionId, isModerator, host, children }
     return () => { clearInterval(timer); tell({ kind: 'hand', up: false }); };
   }, [myHand, tell]);
   useEffect(() => {
-    const timer = setInterval(() => setHands((all) => {
-      const kept = Object.entries(all).filter(([, hand]) => Date.now() - hand.at < HAND_GONE_MS);
-      return kept.length === Object.keys(all).length ? all : Object.fromEntries(kept);
-    }), 5000);
+    const timer = setInterval(() => {
+      setHands((all) => {
+        const kept = Object.entries(all).filter(([, hand]) => Date.now() - hand.at < HAND_GONE_MS);
+        return kept.length === Object.keys(all).length ? all : Object.fromEntries(kept);
+      });
+      setRecordedAt((at) => (at && Date.now() - at > HAND_GONE_MS ? 0 : at));
+    }, 5000);
     return () => clearInterval(timer);
   }, []);
 
@@ -109,6 +115,11 @@ export default function LiveClassroom({ sessionId, isModerator, host, children }
           </>
         )}
       </div>
+      {!isModerator && recordedAt > 0 && (
+        <p className="flex shrink-0 items-center gap-2 bg-black/70 px-3 py-1 text-xs text-white">
+          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />The teacher’s screen and voice are being recorded. You are not.
+        </p>
+      )}
       {isModerator && up.length > 0 && (
         <div className="flex shrink-0 items-center gap-2 overflow-x-auto bg-amber-400 px-3 py-1 text-xs font-semibold text-black">
           <span className="shrink-0">✋ Hands up:</span>

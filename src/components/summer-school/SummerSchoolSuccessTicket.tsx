@@ -7,6 +7,7 @@ import type { SummerSuccessInfo } from '@/hooks/useSummerSchoolRegistration';
 import { formatNairaAmount } from '@/lib/summer-school/bank-transfer-amount';
 import { suggestNextProgramme } from '@/lib/special-programs/learner-path';
 import { printElements } from '@/lib/print/print-element';
+import { sayDue } from '@/lib/special-programs/small-group';
 
 type Props = {
   successInfo: SummerSuccessInfo;
@@ -46,7 +47,7 @@ export function SummerSchoolSuccessTicket({
     return (
       <div className="space-y-4">
         <h3 className="text-xl font-bold text-foreground">{successInfo.studentName} is on the waiting list</h3>
-        <p className="text-base text-muted-foreground">You have not paid anything. We will write to you on WhatsApp when a place opens in {programmeTitle}, or when the next group starts.</p>
+        <p className="text-base text-muted-foreground">You have not paid anything. {successInfo.waitingForTime ? 'We will write to you on WhatsApp when a lesson time opens that suits you.' : `We will write to you on WhatsApp when a place opens in ${programmeTitle}, or when the next group starts.`}</p>
         <button type="button" onClick={onRegisterAnother} className="min-h-12 rounded-xl border border-border px-5 text-sm font-semibold text-foreground">Add another child</button>
       </div>
     );
@@ -104,7 +105,7 @@ export function SummerSchoolSuccessTicket({
       )}
       {balance > 0 && (
         <p className="text-sm text-muted-foreground">
-          Please pay the remaining {formatNairaAmount(balance)} before week 3. <Link href="/summer-school/pay-balance" className="font-semibold text-primary underline underline-offset-2">Pay the balance</Link>
+          Please pay the remaining {formatNairaAmount(balance)}{successInfo.balanceDueOn ? ` by ${sayDue(successInfo.balanceDueOn)}` : ''}. <Link href="/summer-school/pay-balance" className="font-semibold text-primary underline underline-offset-2">Pay the balance</Link>
         </p>
       )}
       {whatsappGroupLink && (

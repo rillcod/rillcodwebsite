@@ -12,9 +12,13 @@ import { loadOfficeAutomationControls } from '@/lib/communication/automation-con
 import { goesNow, loadTermDates, NOT_THIS_WEEK, termWeekOn } from '@/lib/communication/message-timing';
 import { loadTermWindow, watToday } from '@/lib/notifications/term-window';
 import { optionalStudentPortalUserId, studentDisplayName } from '@/lib/supabase/id-contract';
-import { measuredAttendancePercentage } from '@/lib/attendance/policy';
+import { hasNews, monthFacts, type MonthFacts } from '@/lib/communication/month-facts';
+import { loadRules } from '@/lib/config/platform-rules';
+import { helpHoursFor } from '@/lib/special-programs/help-hour-server';
 
 export const dynamic = 'force-dynamic';
+
+const webLink = (value: string) => (/^https:\/\/\S+$/.test(value.trim()) ? value.trim() : '');
 
 function adminClient() {
   return createClient(
@@ -96,114 +100,64 @@ async function handleRequest(req: NextRequest) {
   let sent = 0;
   let skippedAlreadySent = 0;
   let skippedNothingToReport = 0;
+  let failed = 0;
   const DEADLINE = Date.now() + 50_000;
+  const googleLink = await loadRules(supabase as any, 'lms.ops.office').then((r) => webLink(r.google_review_link)).catch(() => '');
 
-  for (const parent of parents ?? []) {
-    if (Date.now() > DEADLINE) break;
-    const portalUser = parent.portal_users as { email?: string; full_name?: string } | null;
+  const one = async (parent: (typeof parents)[number]) => {
+    const portalUser = parent.portal_users;
     const parentEmail = portalUser?.email;
-    if (!parentEmail) continue;
+    if (!parentEmail) return;
+    if (await wasSentThisMonth('monthly_summary', parentEmail, periodKey)) { skippedAlreadySent++; return; }
 
-    if (await wasSentThisMonth('monthly_summary', parentEmail, periodKey)) {
-      skippedAlreadySent++;
-      continue;
+    const scope = await getParentLinkScope(supabase as any, { id: parent.portal_user_id, email: parentEmail });
+    if (!scope.studentIds.length) return;
+    const { data: studentRows, error } = await supabase.from('students').select('id, full_name, name, user_id').in('id', scope.studentIds);
+    if (error) throw new Error(error.message);
+    const children = (studentRows ?? []).flatMap((s) => { const userId = optionalStudentPortalUserId(s); return userId ? [{ studentId: s.id, userId, name: studentDisplayName(s) }] : []; });
+    if (!children.length) return;
+    const { data: accounts, error: accountsError } = await supabase.from('portal_users').select('id, class_id, is_active').in('id', children.map((c) => c.userId));
+    if (accountsError) throw new Error(accountsError.message);
+    // A child who has left is not written about.
+    const here = new Map((accounts ?? []).filter((x) => x.is_active).map((x) => [x.id, x.class_id as string | null]));
+    const facts: MonthFacts[] = [];
+    for (const child of children) {
+      if (!here.has(child.userId)) continue;
+      const month = await monthFacts(supabase as any, { ...child, classId: here.get(child.userId) ?? null }, monthStart);
+      // A child with nothing on record is a gap in our records, and it would read as "did nothing".
+      if (hasNews(month)) facts.push(month);
     }
+    if (!facts.length) { skippedNothingToReport++; return; }
 
-    const scope = await getParentLinkScope(supabase as any, {
-      id: parent.portal_user_id,
-      email: parentEmail,
-    });
-    if (!scope.studentIds.length) continue;
+    const help = await helpHoursFor(supabase as any, [...here.keys()], now).catch(() => []);
+    const { subject, html } = buildMonthlyParentUpdateEmail({ parentFirstName: (portalUser?.full_name || 'there').split(' ')[0], monthLabel, students: facts, help, googleLink });
 
-    const { data: studentRows } = await supabase
-      .from('students')
-      .select('id, full_name, name, user_id')
-      .in('id', scope.studentIds);
-
-    const studentSummaries: Array<{ name: string; lessons: number; assignments: number; attendanceRate: number | null; xp: number }> = [];
-    for (const student of studentRows ?? []) {
-      const portalUserId = optionalStudentPortalUserId(student);
-      if (!portalUserId) continue;
-      const sName = studentDisplayName(student);
-
-      const [lessons, assignments, attendance, points] = await Promise.all([
-        supabase.from('lesson_progress').select('id', { count: 'exact', head: true }).eq('portal_user_id', portalUserId).gte('last_accessed_at', monthStart),
-        supabase.from('assignment_submissions').select('id', { count: 'exact', head: true }).eq('portal_user_id', portalUserId).gte('submitted_at', monthStart),
-        supabase.from('attendance').select('status').eq('student_id', student.id).gte('created_at', monthStart),
-        supabase.from('point_transactions').select('points').eq('portal_user_id', portalUserId).gte('created_at', monthStart),
-      ]);
-
-      // Every number below goes into an email a parent reads as fact. A failed query
-      // returns count/data null, which renders as a confident "0 lessons, 0 XP" — so
-      // drop the child from this month's update rather than report a false zero.
-      const readFailure = [lessons, assignments, attendance, points].find((r) => r.error);
-      if (readFailure) {
-        console.error('[cron/weekly-summary] stat read failed for student', student.id, readFailure.error);
-        continue;
-      }
-
-      const measuredAttendance = measuredAttendancePercentage(
-        attendance.data?.map((a: { status: string }) => a.status) ?? [],
-      );
-      const attendanceRate = measuredAttendance == null ? null : Math.round(measuredAttendance);
-      const xp = (points.data ?? []).reduce((s: number, p: { points?: number }) => s + (Number(p.points) || 0), 0);
-
-      studentSummaries.push({
-        name: sName,
-        lessons: lessons.count ?? 0,
-        assignments: assignments.count ?? 0,
-        attendanceRate,
-        xp,
-      });
-    }
-
-    if (!studentSummaries.length) continue;
-
-    // An update where every child shows zero lessons, zero assignments, zero XP and no
-    // attendance is not a progress report — it is a data gap wearing one, and it reads to a
-    // parent as "your child did nothing this month". The master plan (§8.3) requires flagging
-    // the gap rather than narrating it, so stay silent until there is something real to say.
-    const hasSomethingToReport = studentSummaries.some(
-      (s) => s.lessons > 0 || s.assignments > 0 || s.xp > 0 || s.attendanceRate !== null,
-    );
-    if (!hasSomethingToReport) {
-      skippedNothingToReport++;
-      continue;
-    }
-
-    const firstName = (portalUser?.full_name || 'there').split(' ')[0];
-    const { subject, html } = buildMonthlyParentUpdateEmail({
-      parentFirstName: firstName,
-      monthLabel,
-      students: studentSummaries,
-    });
-
-    // Claim the slot before SMTP so a concurrent fanout cannot double-send.
-    await markSentThisMonth('monthly_summary', parentEmail, periodKey);
-
+    // Claimed before it is sent, so two runs cannot both send. No claim on record, no email.
+    if (!(await markSentThisMonth('monthly_summary', parentEmail, periodKey))) { failed++; return; }
     const delivered = await notificationsService.sendCategorisedEmail({
-      userId: parent.portal_user_id,
-      to: parentEmail,
-      subject,
-      html,
-      category: 'weekly_summary',
-      eventType: 'monthly_summary',
-      referenceId: `${parentEmail}:${periodKey}`,
+      userId: parent.portal_user_id, to: parentEmail, subject, html, category: 'weekly_summary', eventType: 'monthly_summary', referenceId: `${parentEmail}:${periodKey}`,
     });
+    // Turned off by the parent, or held: the claim stays, so we do not keep trying.
+    if (delivered) sent++; else skippedAlreadySent++;
+  };
 
-    if (delivered) {
-      sent++;
-    } else {
-      // Preference-blocked / suppressed — leave the durable mark so we do not keep
-      // retrying a monthly mail the parent has turned off.
-      skippedAlreadySent++;
+  // Four families at a time. What does not fit in this run goes on the next morning.
+  const queue = [...parents];
+  let left = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let parent = queue.shift(); parent; parent = queue.shift()) {
+      if (Date.now() > DEADLINE) { left++; continue; }
+      // One family that cannot be read never stops the others, and is tried again the next morning.
+      try { await one(parent); } catch (cause) { failed++; console.error('[cron/weekly-summary]', parent.portal_user_id, cause); }
     }
-  }
+  }));
 
   return NextResponse.json({
     sent,
     skippedAlreadySent,
     skippedNothingToReport,
+    failed,
+    left,
     audience: parents.length,
     cadence: 'monthly',
     periodKey,

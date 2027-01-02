@@ -1,15 +1,17 @@
 "use client";
 
+import { brandContact } from '@/config/brand';
 import { useState, useEffect } from "react";
 import Image from "next/image";
-import { ArrowRight, BookOpen, Calendar, CheckCircle, Clock, Laptop, Loader2, MapPin, QrCode, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Calendar, CheckCircle, Clock, Laptop, Loader2, MapPin, MessageCircle, PlayCircle, QrCode, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { HdQrCode } from "@/components/qr/HdQrCode";
 import { downloadHdQrPng, HD_QR_DISPLAY_PX } from "@/lib/qr/hd-qr";
 import Link from "next/link";
 import { useSummerSchoolRegistration } from "@/hooks/useSummerSchoolRegistration";
 import { SummerSchoolSuccessTicket } from "@/components/summer-school/SummerSchoolSuccessTicket";
-import { classTimes, groupOf, lagosToday, placesWords, startElsewhere } from '@/lib/special-programs/small-group';
+import { WhereYouLive } from '@/components/special-programs/WhereYouLive';
+import { abroadRule, classTimes, groupOf, hasAbroadPrice, PRICE_REASON, sayFee, sayMoney, lagosToday, placesWords, sayDue, startElsewhere } from '@/lib/special-programs/small-group';
 
 import type { SpecialProgramPage } from '@/lib/special-programs/types';
 import {
@@ -31,6 +33,9 @@ import {
   SPECIAL_LEARNER_AGE_MAX,
   AFTER_COHORT_BANNER,
 } from '@/lib/special-programs/learner-path';
+import { ParentWords } from '@/components/reviews/ParentWords';
+import type { Review } from '@/lib/reviews/reviews';
+import { HELP_WHERE, readHelp, sayHelp } from '@/lib/special-programs/help-hour';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import type { OtherClass } from '@/components/special-programs/OnlineSteps';
 import { lessonsIn, perWeek, privateOf, sayLessons, sayPlan, timesAWeek } from '@/lib/special-programs/private-lessons';
@@ -40,14 +45,15 @@ import {
   verifySummerPaymentWithRetry,
 } from '@/lib/summer-school/client-payment-return';
 
-type Props = { page: SpecialProgramPage; /** Null when the programme has no limit. */ placesLeft?: number | null; /** The other online class, when one is open. */ other?: OtherClass };
+type Props = { page: SpecialProgramPage; /** Null when the programme has no limit. */ placesLeft?: number | null; /** The other online class, when one is open. */ other?: OtherClass;
+  /** True of every teacher here, from the office's own record. */ checks?: string[]; reviews?: Review[]; /** How long a recorded lesson is kept. 0 when lessons are not recorded. */ recordedDays?: number };
 
 const PHOTO = '/images/EVENTS/WhatsApp Image 2026-08-14 at 7.29.57 PM.jpeg';
 /** Where most families abroad who ask us live. */
 const ABROAD = [{ city: 'London', zone: 'Europe/London' }, { city: 'New York', zone: 'America/New_York' }, { city: 'Dubai', zone: 'Asia/Dubai' }];
 const shortDay = (iso: string | null | undefined) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
-export default function SpecialProgramLanding({ page, placesLeft = null, other }: Props) {
+export default function SpecialProgramLanding({ page, placesLeft = null, other, checks = [], reviews = [], recordedDays = 0 }: Props) {
   const isNativeApp = useIsNativeApp();
   const content = page.content || {};
   const TRACKS = content.tracks || [];
@@ -219,19 +225,29 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other }
   const abroadTimes = ABROAD.map((c) => ({ city: c.city, at: startElsewhere(group, page.starts_on, page.ends_on, c.zone) })).filter((c) => c.at);
   const earlyOn = Boolean(group.early_fee && group.early_until && lagosToday() <= group.early_until);
   const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
-  const sayFee = (fee: number, abroad?: number, usd?: number) => (reg.livesAbroad && abroad ? (usd ? `$${usd}` : naira(abroad)) : naira(fee));
-  const hasAbroad = lessons ? lessons.plans.some((p) => p.abroad_fee) : Boolean(group.online_only && group.abroad_fee);
+  const own = (fee: number) => sayFee(group, fee, reg.place);
+  const hasAbroad = Boolean(group.online_only && hasAbroadPrice(group));
+  const away = hasAbroad && Boolean(abroadRule(group, reg.place));
+  const inParts = reg.monthly ? `Or ${sayMoney(group, reg.monthly.now, reg.place)} now and ${sayMoney(group, reg.monthly.later, reg.place)} ${reg.monthly.due ? `on ${sayDue(reg.monthly.due)}` : 'next month'}` : (page.deposit_percent || 50) < 100 ? 'You can pay in two parts' : '';
   /** Like most services sold in many countries, each family sees the price for where they live. */
   const prices: Array<{ label: string; fee: string; note: string }> = lessons ? lessons.plans.map((p) => ({
-    label: `${sayPlan(p)}, ${timesAWeek(perWeek(lessons, p))} (${lessonsIn(lessons, p)} lessons)`, fee: sayFee(p.fee, p.abroad_fee, p.abroad_usd), note: '',
-  })) : hasAbroad && reg.livesAbroad ? [{ label: 'One child', fee: sayFee(0, group.abroad_fee, group.abroad_usd), note: 'You can pay in two parts' }] : [
+    label: `${sayPlan(p)}, ${timesAWeek(perWeek(lessons, p))} (${lessonsIn(lessons, p)} lessons)`, fee: own(p.fee), note: '',
+  })) : away ? [{ label: 'One child', fee: own(page.online_fee), note: inParts }] : [
     ...(group.online_only ? [] : [{ label: 'At our centre', fee: onsiteLabels.total, note: '' }]),
-    { label: group.online_only ? 'One child' : 'Online', fee: onlineLabels.total, note: group.online_only && (page.deposit_percent || 50) < 100 ? 'You can pay in two parts' : '' },
+    { label: group.online_only ? 'One child' : 'Online', fee: onlineLabels.total, note: group.online_only ? inParts : '' },
     ...(earlyOn ? [{ label: `Paid by ${shortDay(group.early_until)}`, fee: naira(group.early_fee!), note: '' }] : []),
     ...(group.family_fee ? [{ label: 'Brother or sister, or a child at a Rillcod partner school', fee: naira(group.family_fee), note: '' }] : []),
-    ...(group.abroad_fee && !hasAbroad ? [{ label: 'Families outside Nigeria', fee: group.abroad_usd ? `$${group.abroad_usd}` : naira(group.abroad_fee), note: group.abroad_usd ? `Charged as ${naira(group.abroad_fee)}` : '' }] : []),
+    ...(!hasAbroad ? (['uk', 'abroad'] as const).flatMap((place) => { const rule = abroadRule(group, place); return rule?.place === place ? [{ label: PRICE_REASON[place].replace('Price for families', 'Families'), fee: sayFee(group, page.online_fee, place), note: '' }] : []; }) : []),
   ];
-  const lowest = lessons ? (lessons.plans[0] ? `${sayFee(lessons.plans[0].fee, lessons.plans[0].abroad_fee, lessons.plans[0].abroad_usd)}${lessons.plans[0].months === 1 ? ' a month' : ''}` : '') : group.online_only ? (reg.livesAbroad && hasAbroad ? prices[0].fee : onlineLabels.total) : [onsiteLabels, onlineLabels].map((l) => l.total).sort((x, y) => x.length - y.length || x.localeCompare(y))[0];
+  const lowest = lessons ? (lessons.plans[0] ? `${own(lessons.plans[0].fee)}${lessons.plans[0].months === 1 ? ' a month' : ''}` : '') : group.online_only ? (away ? prices[0].fee : onlineLabels.total) : [onsiteLabels, onlineLabels].map((l) => l.total).sort((x, y) => x.length - y.length || x.localeCompare(y))[0];
+  const help = readHelp(group.help);
+  const care = [
+    ...(recordedDays ? [{ icon: PlayCircle, title: 'Missed a class? Watch it', text: `Classes are recorded and kept for ${recordedDays} days. The recording has only the teacher’s screen and voice. Your child is not in it.` }] : []),
+    ...(help ? [{ icon: MessageCircle, title: 'Help between classes', text: `${sayHelp(help)}, ${HELP_WHERE[help.where]}. Your child can ask the teacher anything about the lessons.` }]
+      : group.online_only ? [{ icon: MessageCircle, title: 'Help between classes', text: `${brandContact.hours}, Nigerian time, ${HELP_WHERE.whatsapp}. Ask us anything about the lessons.` }] : []),
+    ...(checks.length ? [{ icon: ShieldCheck, title: lessons ? 'Teachers we have checked' : 'A teacher we have checked', text: `${checks.join('. ')}.` }] : []),
+    ...(group.online_only ? [{ icon: BookOpen, title: 'A note to you every month', text: 'You read what your child learnt, the classes they joined and what comes next.' }] : []),
+  ];
   const callToAction = full ? 'Join the waiting list' : lessons ? (lessons.trial_minutes ? 'Book a free lesson' : 'Pick your times') : 'Register now';
   const mainButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2';
   const heading = 'text-2xl font-bold tracking-tight text-foreground sm:text-3xl';
@@ -358,6 +374,22 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other }
           </section>
         )}
 
+        {care.length > 0 && (
+          <section className="no-print">
+            <h2 className={heading}>How we look after your child</h2>
+            <dl className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+              {care.map((c) => (
+                <div key={c.title} className="flex gap-3">
+                  <c.icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                  <div><dt className="font-semibold text-foreground">{c.title}</dt><dd className="text-sm leading-relaxed text-muted-foreground">{c.text}</dd></div>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+
+        <ParentWords reviews={reviews} />
+
         <section id="register" className="grid scroll-mt-24 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
           {verifyingPayment ? (
             <div className="flex items-center justify-center gap-3 rounded-2xl border border-border bg-card py-16 text-muted-foreground">
@@ -368,9 +400,9 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other }
             <div className="min-w-0 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
               {ticket ?? (registrationOpen ? (
                 <>
-                  <h2 className="text-2xl font-bold text-foreground">{full ? 'This group is full' : registerHeading}</h2>
+                  <h2 className="text-2xl font-bold text-foreground">{reg.waitsForTime ? 'Join the waiting list' : full ? 'This group is full' : registerHeading}</h2>
                   <p className="mb-6 mt-1 text-base text-muted-foreground">
-                    {full ? 'Leave your details and we will write to you when a place opens. You pay nothing now.' : reg.again ? 'Check the times, then pay.' : lessons?.trial_minutes ? 'Start with a free lesson, or pay by the month or the term.' : group.online_only ? 'A few short questions, then you pay.' : 'It takes about two minutes.'}
+                    {reg.waitsForTime ? 'Leave your details and we will write to you when a time opens. You pay nothing now.' : full ? 'Leave your details and we will write to you when a place opens. You pay nothing now.' : reg.again ? 'Check the times, then pay.' : lessons?.trial_minutes ? 'Start with a free lesson, or pay by the month or the term.' : group.online_only ? 'A few short questions, then you pay.' : 'It takes about two minutes.'}
                   </p>
                   {registerForm}
                 </>
@@ -392,12 +424,9 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other }
                   ))}
                 </dl>
                 {hasAbroad && !reg.again && (
-                  <p className="border-t border-border pt-2 text-sm text-muted-foreground">
-                    {reg.livesAbroad ? 'Price for families outside Nigeria.' : 'Price for families in Nigeria.'}{' '}
-                    <button type="button" onClick={() => reg.setLivesAbroad(!reg.livesAbroad)} className="min-h-11 font-semibold text-primary underline underline-offset-4">{reg.livesAbroad ? 'We live in Nigeria' : 'We live outside Nigeria'}</button>
-                  </p>
+                  <div className="border-t border-border pt-3"><WhereYouLive place={reg.place} onChange={reg.setPlace} /></div>
                 )}
-                {(group.family_fee || group.early_fee) && !(hasAbroad && reg.livesAbroad) ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">You get the lowest price that fits you. The form works it out.</p> : null}
+                {(group.family_fee || group.early_fee) && !away ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">You get the lowest price that fits you. The form works it out.</p> : null}
               </div>
             )}
             {(content.rules ?? []).some((r) => r.title && r.text) && (

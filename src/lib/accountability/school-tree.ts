@@ -1,7 +1,7 @@
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { resultWord } from '@/lib/classes/class-list';
 import { shortClass } from '@/lib/timetable/class-times';
-import { countFigures, isLearner } from './figures';
+import { countFigures, expected, isLearner } from './figures';
 import type { ClassFigures, Figures, Person } from './types';
 
 /** The class is JSS 1 or Basic 4. The section is the teaching group they sit in. */
@@ -20,6 +20,7 @@ const WORD = { published: 'Published', waiting: 'Draft', none: 'None' } as const
 export function fits(p: Person, show: Show): boolean {
   if (!isLearner(p) || p.group !== (show === 'check' ? 'check' : 'here')) return false;
   if (show === 'contact') return !p.has_parent_contact && !p.has_parent_email;
+  if (show === 'none' && p.after_term) return false;
   return show === 'here' || show === 'check' || resultWord(p.reports_published, p.reports_draft) === WORD[show];
 }
 
@@ -63,7 +64,8 @@ export function inPlainWords(f: Figures): string[] {
   const out: string[] = [];
   if (f.here) {
     out.push(`${kids(f.here)} ${f.here === 1 ? 'is' : 'are'} here this term.`);
-    out.push(f.published === f.here ? 'Every one has a published result.' : f.published ? `Families of ${f.published.toLocaleString()} can see a result.` : 'No family can see a result yet.');
+    if (!expected(f)) out.push('This school joined after the term ended, so no result is expected yet.');
+    else out.push(f.published === expected(f) ? 'Every one has a published result.' : f.published ? `Families of ${f.published.toLocaleString()} can see a result.` : 'No family can see a result yet.');
     if (f.waiting) out.push(`${f.waiting.toLocaleString()} ${f.waiting === 1 ? 'result is written and only needs' : 'results are written and only need'} publishing.`);
     if (f.none) out.push(`${f.none.toLocaleString()} still ${f.none === 1 ? 'has' : 'have'} no result written.`);
   } else out.push('Nobody has been marked as here this term.');

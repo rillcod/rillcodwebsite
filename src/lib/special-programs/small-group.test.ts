@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { atPrice, classTimes, groupPrice, placesLeft, placesWords, startElsewhere, type SmallGroup } from './small-group';
+import { atPrice, classTimes, groupPrice, placesLeft, placesWords, startElsewhere, restDueOn, sayDue, type SmallGroup } from './small-group';
 import { isFamily, leftIn, placesTaken, waitingFor } from './places';
 import { classifyRegistrationDuplicate, resolveProgramTuitionContext } from '@/lib/summer-school/registration-intake';
 
-const group: SmallGroup = { places: 8, online_only: true, days: 'Saturdays', start_time: '16:00', hours: 2, family_fee: 45_000, early_fee: 45_000, early_until: '2027-01-16', abroad_fee: 138_000, abroad_usd: 99 };
+const group: SmallGroup = { places: 8, online_only: true, days: 'Saturdays', start_time: '16:00', hours: 2, family_fee: 45_000, early_fee: 45_000, early_until: '2027-01-16', abroad: { uk: { times: 2.5, rate: 1_762 }, abroad: { times: 3.25, rate: 1_389 } } };
 const page = { id: '11111111-1111-4111-8111-111111111111', online_fee: 50_000, onsite_fee: 0, deposit_percent: 50, content: { group } };
 
 describe('what a family pays', () => {
@@ -14,10 +14,10 @@ describe('what a family pays', () => {
   });
   it('never adds two discounts together', () => expect(on('2027-01-10', { family: true }).fee).toBe(45_000));
   it('gives the family price after the early day', () => expect(on('2027-02-01', { family: true })).toMatchObject({ fee: 45_000, reason: 'family' }));
-  it('charges the abroad price whatever else is true', () => expect(on('2027-01-10', { abroad: true, family: true }).fee).toBe(138_000));
+  it('charges the abroad price whatever else is true', () => expect(on('2027-01-10', { place: 'abroad', family: true }).fee).toBe(162_500));
   it('leaves a programme without group settings as it was', () => {
-    expect(groupPrice({ online_fee: 50_000, onsite_fee: 40_000 }, { mode: 'Onsite', family: true, abroad: true }).fee).toBe(40_000);
-    expect(groupPrice({ online_fee: 50_000, onsite_fee: 40_000 }, { mode: 'Hybrid', abroad: true }).fee).toBe(50_000);
+    expect(groupPrice({ online_fee: 50_000, onsite_fee: 40_000 }, { mode: 'Onsite', family: true, place: 'abroad' }).fee).toBe(40_000);
+    expect(groupPrice({ online_fee: 50_000, onsite_fee: 40_000 }, { mode: 'Hybrid', place: 'abroad' }).fee).toBe(50_000);
   });
   it('carries the price into the part payment', () => {
     const t = resolveProgramTuitionContext(atPrice(page, on('2027-01-10'), 'Online'), 'Online', 'installment');
@@ -91,5 +91,14 @@ describe('the family price', () => {
   });
   it('cannot be won with search signs', async () => {
     expect(await ask({ prospective_students: [row('Brother', 'paid')] }, { email: '%@%', phoneTail: '%%%%%%%%%%' })).toBe(false);
+  });
+});
+
+describe('paying by the month', () => {
+  const page = { starts_on: '2027-01-23', ends_on: '2027-03-20', content: { group: { pay_monthly: true } } } as any;
+  it('asks for the rest four weeks after the class starts, or after joining late, never after the last class', () => {
+    expect([restDueOn(page, '2027-01-05'), restDueOn(page, '2027-02-06'), restDueOn(page, '2027-03-13')]).toEqual(['2027-02-20', '2027-03-06', '2027-03-20']);
+    expect(restDueOn({ ...page, content: { group: {} } } as any, '2027-01-05')).toBeNull();
+    expect(sayDue('2027-02-20')).toBe('20 February');
   });
 });

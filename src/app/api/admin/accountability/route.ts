@@ -127,7 +127,7 @@ export async function GET() {
   const nameOf = new Map(people.map((p) => [p.id, p.full_name || p.email || 'Somebody']));
   const teaching = [...accounts.values()].filter((a) => a.role === 'teacher');
   const [week, system, seen, reminded] = await Promise.all([
-    loadWeek(db, nameOf, termsRes.data ?? []).catch((e: Error): Week | null => { warnings.push(`The last 7 days could not be read: ${e.message}`); return null; }),
+    loadWeek(db, nameOf, termsRes.data ?? [], new Map(found.schools.map((s) => [s.id, s.name]))).catch((e: Error): Week | null => { warnings.push(`The last 7 days could not be read: ${e.message}`); return null; }),
     loadSystemState(db).catch((e: Error): SystemState | null => { warnings.push(`The automatic jobs could not be checked: ${e.message}`); return null; }),
     loadLastSeen(db, teaching),
     loadLastReminders(db, teaching.map((a) => a.id)).catch((e: Error) => { warnings.push(`Reminders already sent could not be read: ${e.message}`); return new Map<string, string>(); }),

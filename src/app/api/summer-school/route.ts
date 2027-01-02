@@ -16,8 +16,8 @@ import {
   specialProgramPublicPath,
   type SpecialProgramPage,
 } from '@/lib/special-programs/types';
-import { classTimes, atPrice, groupOf, groupPrice, PRICE_REASON } from '@/lib/special-programs/small-group';
-import { isFamily, leftIn, WAITING_TAG, PAYING_MINUTES } from '@/lib/special-programs/places';
+import { abroadRule, type Place, classTimes, atPrice, groupOf, groupPrice, PRICE_REASON, restDueOn, sayDue } from '@/lib/special-programs/small-group';
+import { isFamily, leftIn, WAITING_TAG, PAYING_MINUTES, wantsMark } from '@/lib/special-programs/places';
 import { bookingsOf, ofChild, teachersBusy, type BookedLearner } from '@/lib/special-programs/private-bookings';
 import { tellAboutFreeLesson } from '@/lib/special-programs/free-lesson';
 import { sayTime } from '@/lib/timetable/class-times';
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       special_program_id,
       special_program_slug,
       is_app_enrolment,
-      lives_abroad,
+      lives,
       waiting_list,
       again,
     } = body;
@@ -96,7 +96,10 @@ export async function POST(req: NextRequest) {
     }
 
     // Private lessons: a family carrying on is already known, so their details come from our own record.
-    const lessons = privateOf(specialPage);
+    const offered = privateOf(specialPage);
+    /** No time suited them, so they only leave their name: no plan, no times and no money. */
+    const waitsForTime = Boolean(offered && waiting);
+    const lessons = waitsForTime ? null : offered;
     const plan = (lessons && allPlans(lessons).find((p) => p.months === Number(body.months) && (body.per_week == null || perWeek(lessons, p) === Number(body.per_week)))) || null;
     const need = lessons ? perWeek(lessons, plan) : 0;
     /** The free first lesson: one time, one day, nothing to pay. */
@@ -144,7 +147,8 @@ export async function POST(req: NextRequest) {
     if (group.online_only && preferred_mode !== 'Online') {
       return NextResponse.json({ error: `${programTitle} is taught online only.` }, { status: 400 });
     }
-    const abroad = (before ? before.abroad : lives_abroad === true) && Boolean(group.abroad_fee);
+    const place: Place = before ? before.place : lives === 'uk' || lives === 'abroad' ? lives : 'nigeria';
+    const abroad = Boolean(abroadRule(group, place));
     if (abroad && payment_method === 'bank_transfer' && !waiting) {
       return NextResponse.json({ error: 'Families outside Nigeria pay online by card.' }, { status: 400 });
     }
@@ -277,8 +281,8 @@ export async function POST(req: NextRequest) {
     if (lastDay && Date.parse(lastDay) - Date.parse(lagosToday()) > RENEW_DAYS * 86_400_000) {
       return NextResponse.json({ error: `${studentNameTrimmed} already has lessons until ${lastDay}. You can pay for the next ones in the last two weeks.` }, { status: 409 });
     }
-    const regs = lessons ? childRegs.filter((r) => !free && ['unpaid', 'enquiry'].includes(r.status) && !isFree(readBooking(r.notes))) : childRegs;
-    const duplicate = classifyRegistrationDuplicate(regs, lessons || groupOf(specialPage).online_only ? null : enrolledChild?.id ?? null, studentNameTrimmed);
+    const regs = offered ? childRegs.filter((r) => !free && ['unpaid', 'enquiry'].includes(r.status) && !isFree(readBooking(r.notes))) : childRegs;
+    const duplicate = classifyRegistrationDuplicate(regs, offered || groupOf(specialPage).online_only ? null : enrolledChild?.id ?? null, studentNameTrimmed);
     if (duplicate.kind === 'block_settled') {
       return NextResponse.json(
         { error: `${duplicate.studentName} is already registered for ${programTitle}. Please log in. There is no need to register again.` },
@@ -310,14 +314,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'The last place has just gone. Join the waiting list and we will tell you when one opens.', full: true }, { status: 409 });
     }
     // A place opened while they were asking to wait: offer it instead.
-    if (waiting && left !== 0) {
+    if (waiting && !waitsForTime && left !== 0) {
       return NextResponse.json({ error: 'Good news: there is a place now. You can register and pay.', places_left: left }, { status: 409 });
     }
 
     const price = groupPrice(specialPage, {
       mode: preferred_mode,
-      abroad,
+      place,
       family: await isFamily(supabase, specialPage, { email: emailNorm, phoneTail, studentName: studentNameTrimmed }),
+      monthly: payment_plan === 'installment',
     });
     const tuition = resolveProgramTuitionContext(atPrice(specialPage, price, preferred_mode), preferred_mode, payment_plan);
     const chargeResult = resolveRegistrationCharge({
@@ -330,6 +335,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: chargeResult.error }, { status: 400 });
     }
     const { chargeAmount, balanceDue, effectivePaymentPlan, totalTuition } = chargeResult.charge;
+    // The early and family prices are for paying at once, whichever way the money is sent.
+    if (group.pay_monthly && payment_plan !== 'installment' && balanceDue > 0) {
+      return NextResponse.json({ error: `Paying for the term is ₦${totalTuition.toLocaleString('en-NG')} at once. To pay in two parts, choose Monthly.` }, { status: 400 });
+    }
+    const restDue = balanceDue > 0 ? restDueOn(specialPage) : null;
 
     const courseInterest = `${current_class ? current_class + ' ' : ''}${programLabel}`;
     const initialStatus = waiting || free ? 'enquiry' : payment_method === 'paystack' ? 'unpaid' : 'pending_verification';
@@ -341,7 +351,7 @@ export async function POST(req: NextRequest) {
       isAppEnrolment: is_app_enrolment,
       specialPageId: specialPage?.id,
       programTitle,
-      marks: [...(booking ? bookingMarks(booking) : []), waiting ? WAITING_TAG : '', price.reason === 'usual' ? '' : `[${PRICE_REASON[price.reason]}]`].filter(Boolean),
+      marks: [...(booking ? bookingMarks(booking) : []), waiting ? WAITING_TAG : '', waitsForTime ? wantsMark(body.wants) : '', price.reason === 'usual' ? '' : `[${PRICE_REASON[price.reason]}]`].filter(Boolean),
     });
 
     const prospectPayload = {
@@ -414,6 +424,7 @@ export async function POST(req: NextRequest) {
     // The same facts in every email about this registration: when, from what day, with whom, and what to have ready.
     const emailFacts = {
       cardOnly: abroad,
+      balanceDueOn: restDue ? sayDue(restDue) : null,
       schedule: booking ? null : classTimes(group) || null,
       details: [
         ...(booking && lessons ? bookingRows(lessons, booking) : []),
@@ -495,6 +506,7 @@ export async function POST(req: NextRequest) {
           amountPaid: chargeAmount,
           totalTuition,
           balanceDue,
+          balanceDueOn: restDue,
           effectivePlan: effectivePaymentPlan,
           message: 'Registration already submitted. Our team is verifying your payment.',
           idempotent: true,
@@ -571,6 +583,7 @@ export async function POST(req: NextRequest) {
         amountPaid: chargeAmount,
         totalTuition,
         balanceDue,
+        balanceDueOn: restDue,
         effectivePlan: effectivePaymentPlan,
         message: parsedRef.receiptUrl
           ? 'Registration submitted with receipt. Our team will verify your payment shortly.'

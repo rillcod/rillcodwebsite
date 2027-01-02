@@ -8,7 +8,7 @@ import type { SpecialProgramPage } from '@/lib/special-programs/types';
 
 export type LessonTime = { day: string; start: string };
 /** `per_week` is left out when the plan follows the page's usual number. Nought months is the free first lesson. */
-export type PrivatePlan = { months: number; per_week?: number; fee: number; abroad_fee?: number; abroad_usd?: number };
+export type PrivatePlan = { months: number; per_week?: number; fee: number };
 export type PrivateTeacher = { id: string; name: string; times: LessonTime[] };
 export type PrivateLessons = { minutes: number; per_week: number; /** Minutes of a free first lesson. Left out when there is none. */ trial_minutes?: number; plans: PrivatePlan[]; teachers: PrivateTeacher[] };
 /** Something a teacher is already doing: a booked lesson, or a class on their timetable. */
@@ -103,7 +103,7 @@ export function lessonDates(times: readonly LessonTime[], months: number, opts: 
 
 /** The same page at one plan's price, so the rest of the money rules need no second copy. */
 export function atPlan<T extends SpecialProgramPage | Pick<SpecialProgramPage, 'online_fee' | 'onsite_fee' | 'deposit_percent' | 'content'>>(page: T, plan: PrivatePlan): T {
-  const group: SmallGroup = { ...page.content.group, online_only: true, places: undefined, family_fee: undefined, early_fee: undefined, abroad_fee: plan.abroad_fee, abroad_usd: plan.abroad_usd };
+  const group: SmallGroup = { ...page.content.group, online_only: true, places: undefined, family_fee: undefined, early_fee: undefined };
   return { ...page, online_fee: plan.fee, deposit_percent: 100, content: { ...page.content, group } };
 }
 
@@ -148,7 +148,7 @@ export function readBooking(notes: string | null | undefined): Booking | null {
 
 /** A typed note must not be able to pass for one of ours. */
 export const withoutOurMarks = (text: unknown) =>
-  String(text ?? '').replace(/\[(SpecialPage|Programme|Learner|Lessons|Teacher|Months|From|Until|Waiting list|Family price|Early price)\b[^\]]*\]/gi, '').trim();
+  String(text ?? '').replace(/\[(SpecialPage|Programme|Learner|Lessons|Teacher|Months|From|Until|Wants|Waiting list|Family price|Early price|Price for families)\b[^\]]*\]/gi, '').trim();
 
 /** What a booking is, in rows a parent can check at a glance. Used in every message about it, so none is ever half filled. */
 export function bookingRows(lessons: PrivateLessons, b: Booking): Array<{ label: string; value: string }> {

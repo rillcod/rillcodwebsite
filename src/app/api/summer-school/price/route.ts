@@ -21,14 +21,13 @@ export async function POST(req: NextRequest) {
     const page = await getSpecialProgramBySlug(String(body.slug ?? ''), { requirePublished: true });
     if (!page) return NextResponse.json({ error: 'This programme is not open.' }, { status: 404 });
     const db = specialProgramsAdminClient();
-    const abroad = body.abroad === true;
     const [left, family] = await Promise.all([
       leftIn(db, page),
-      !abroad && body.email && body.phone
+      body.email && body.phone
         ? isFamily(db, page, { email: String(body.email), phoneTail: parentPhoneTail(body.phone), studentName: String(body.student_name ?? '') })
         : false,
     ]);
-    return NextResponse.json({ left, ...groupPrice(page, { mode: String(body.mode || 'Online'), abroad, family }) });
+    return NextResponse.json({ left, ...groupPrice(page, { mode: String(body.mode || 'Online'), family }) });
   } catch (error) {
     console.error('[programme price]', error);
     return NextResponse.json({ error: 'The price could not be checked.' }, { status: 500 });

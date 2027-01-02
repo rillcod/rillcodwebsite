@@ -1,4 +1,4 @@
-import { inGroup, isLearner, shareOf } from './figures';
+import { expected, inGroup, isLearner, shareOf } from './figures';
 import type { ClassFigures, DraftPile, Figures, Person, SchoolFigures } from './types';
 import { FLAG_LABEL, normalizeRole } from './types';
 
@@ -47,7 +47,7 @@ export async function generateAccountabilityPdf(input: AccountabilityReportInput
   const here = inGroup(input.people, 'here');
   const teachers = input.people.filter((p) => normalizeRole(p.role) === 'teacher' && p.group === 'here');
   const reachPct = shareOf(f.reach, f);
-  const publishedPct = shareOf(f.published, f);
+  const publishedPct = expected(f) ? Math.round((f.published / expected(f)) * 100) : 0;
 
   const today = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
@@ -144,7 +144,7 @@ export async function generateAccountabilityPdf(input: AccountabilityReportInput
   const kpiW = (contentW - 9) / 4;
   const kpis: Array<{ label: string; value: string; sub: string; rgb: [number, number, number] }> = [
     { label: 'Learners here', value: String(f.here), sub: `${f.check} not checked, ${f.left} left`, rgb: [17, 24, 39] },
-    { label: 'Results published', value: `${f.published} of ${f.here}`, sub: `${f.waiting} not published, ${f.none} not written`, rgb: [17, 24, 39] },
+    { label: 'Results published', value: `${f.published} of ${expected(f)}`, sub: `${f.waiting} not published, ${f.none} not written`, rgb: [17, 24, 39] },
     { label: 'Parents we can reach', value: `${f.reach} of ${f.here}`, sub: `${f.phone} phones, ${f.email} emails`, rgb: [17, 24, 39] },
     { label: 'Score', value: f.score === null ? 'None yet' : `${f.score}`, sub: 'Out of 100', rgb: f.score === null ? [17, 24, 39] : f.score >= 80 ? [4, 120, 87] : f.score >= 50 ? [180, 83, 9] : [185, 28, 28] },
   ];
@@ -177,7 +177,7 @@ export async function generateAccountabilityPdf(input: AccountabilityReportInput
     `How the ${f.here} learners here this session stand`,
     [
       { label: 'In a class', pct: shareOf(f.placed, f), detail: `${f.placed} of ${f.here}`, rgb: barTone(shareOf(f.placed, f)) },
-      { label: 'Result published', pct: publishedPct, detail: `${f.published} of ${f.here}`, rgb: barTone(publishedPct) },
+      { label: 'Result published', pct: publishedPct, detail: `${f.published} of ${expected(f)}`, rgb: barTone(publishedPct) },
       { label: 'Parent we can reach', pct: reachPct, detail: `${f.reach} of ${f.here}`, rgb: barTone(reachPct) },
     ],
     y,

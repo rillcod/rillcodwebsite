@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { between, taughtBy, teacherBefore, termTotals, trust, type ClassLearner, type ClassStory, type ClassTerm, type TermName } from '@/lib/accountability/class-story';
+import { between, sessionTotals, taughtBy, teacherBefore, termTotals, trust, type ClassLearner, type ClassStory, type ClassTerm, type TermName } from '@/lib/accountability/class-story';
 import type { Group, Person } from '@/lib/accountability/types';
 import { ArrowPathIcon, ChevronDownIcon } from '@/lib/icons';
 import LearnerStory from './LearnerStory';
@@ -10,7 +10,7 @@ import { BTN, CARD, FIELD, ResultBar, Section, SplitBar, TONE, learners } from '
 
 type Payload = { terms: TermName[]; classes: ClassStory[] };
 export type TermAddress = { term?: string; school?: string; teacher?: string };
-type Want = 'all' | 'unsure' | 'changed' | 'waiting' | 'none' | 'gone';
+type Want = 'all' | 'weeks' | 'unsure' | 'changed' | 'waiting' | 'none' | 'gone';
 type Row = { c: ClassStory; t: ClassTerm; before: ReturnType<typeof teacherBefore> };
 
 const WANTS: Record<Want, { label: string; test: (r: Row) => boolean }> = {
@@ -19,6 +19,7 @@ const WANTS: Record<Want, { label: string; test: (r: Row) => boolean }> = {
   changed: { label: 'Teacher changed', test: (r) => r.before !== null },
   waiting: { label: 'Results not published', test: (r) => r.t.waiting > 0 },
   none: { label: 'Someone has no result', test: (r) => r.t.sure > r.t.published + r.t.waiting },
+  weeks: { label: 'Past weeks not ticked', test: (r) => (r.t.weeks?.open ?? 0) > 0 },
   gone: { label: 'Someone left or moved', test: (r) => r.t.left + r.t.moved > 0 },
 };
 const ORDERS = {
@@ -32,6 +33,11 @@ const STATES: Record<ClassLearner['state'], { label: string; tone: keyof typeof 
   sure: { label: 'On the list, and shown to be there', tone: 'good' }, unsure: { label: 'Only a name, nobody checked', tone: 'bad' }, moved: { label: 'Moved to another class', tone: 'plain' }, left: { label: 'Taken off, or left', tone: 'plain' },
 };
 const day = (at: string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' });
+const sessionLine = (terms: ReadonlyArray<{ id: string; classes: ClassStory[] }>) => {
+  const sum = sessionTotals([...new Map(terms.flatMap((t) => t.classes.map((c) => [c.id, c] as const))).values()], terms.map((t) => t.id));
+  return `${sum.published.toLocaleString()} result${sum.published === 1 ? '' : 's'} published. ${sum.total ? `${sum.taught} of ${sum.total} weeks ticked as taught.` : 'No scheme of work was kept here.'}`;
+};
+const weeksLine = (t: ClassTerm) => (t.weeks ? `Scheme: ${t.weeks.taught} of ${t.weeks.total} weeks ticked as taught` : 'Scheme: no topics were published');
 const bar = (t: ClassTerm) => ({ here: t.sure, published: t.published, waiting: t.waiting, none: t.sure - t.published - t.waiting });
 
 function Trust({ t }: { t: ClassTerm }) {
@@ -72,6 +78,7 @@ function ClassHistory({ c, t, people }: { c: ClassStory; t: ClassTerm; people: R
                 <p className="font-bold text-foreground">{one.label}{one.current ? ', now' : ''}</p>
                 <p className="text-foreground">{taughtBy(c, one) ? <>Taught by <b>{taughtBy(c, one)}</b></> : 'No teacher saved'}{was && <span className={`block font-semibold ${TONE.warn}`}>Changed. It was {was.name}.</span>}</p>
                 <p className="text-foreground">{learners(one.sure + one.unsure)}{one.left ? `, ${one.left} left` : ''}{one.moved ? `, ${one.moved} moved class` : ''}</p>
+                <p className={one.weeks?.open ? `font-semibold ${TONE.warn}` : 'text-muted-foreground'}>{weeksLine(one)}</p>
                 <Trust t={one} />
               </li>
             );
@@ -114,7 +121,7 @@ function ClassRow({ row: { c, t, before }, people }: { row: Row; people: Readonl
           <span className="flex flex-wrap items-center gap-2"><b className="text-sm tabular-nums text-foreground">{learners(t.sure + t.unsure)}</b><Trust t={t} /></span>
           <span className="block text-xs text-muted-foreground">{first ? `Put there by ${first.name}${rest > 0 ? ` and ${rest} more` : ''}, ${day(first.to)}` : t.sure ? 'No name saved for who put them there' : t.unsure ? 'Names carried over from before' : ''}{t.left + t.moved > 0 && `${first || t.sure || t.unsure ? '. ' : ''}${[t.left && `${t.left} left`, t.moved && `${t.moved} moved class`].filter(Boolean).join(', ')}`}</span>
         </span>
-        <span className="min-w-0">{t.sure > 0 ? <ResultBar f={bar(t)} /> : <span className="text-sm text-muted-foreground">No results to show</span>}</span>
+        <span className="min-w-0">{t.sure > 0 ? <ResultBar f={bar(t)} /> : <span className="text-sm text-muted-foreground">No results to show</span>}<span className="mt-1 block text-xs text-muted-foreground">{weeksLine(t)}</span></span>
         <ChevronDownIcon aria-hidden className={`absolute right-4 top-5 h-5 w-5 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && <ClassHistory c={c} t={t} people={people} />}
@@ -178,7 +185,8 @@ export default function TermExplorer({ at, go, people }: { at: TermAddress; go: 
         <div className="space-y-4">
           {years.map((year) => (
             <div key={year}>
-              <h3 className="mb-1.5 text-sm font-bold text-foreground">{year}</h3>
+              <h3 className="text-sm font-bold text-foreground">{year} session</h3>
+              <p className="mb-1.5 text-xs text-muted-foreground">{sessionLine(terms.filter((t) => t.year === year))}</p>
               <ul className={`${CARD} divide-y divide-border overflow-hidden`}>
                 {terms.filter((t) => t.year === year).map((t) => (
                   <li key={t.id}>

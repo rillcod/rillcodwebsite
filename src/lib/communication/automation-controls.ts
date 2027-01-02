@@ -17,6 +17,8 @@ export interface OfficeAutomationControls {
   newsletter_auto_publish_enabled: boolean;
   parent_update_enabled: boolean;
   week_done_enabled: boolean;
+  missed_class_enabled: boolean;
+  help_hour_enabled: boolean;
   assignment_reminders_enabled: boolean;
   /** The weeks of the term, and the day, each kind of message may go. */
   timings: Record<TimedMessage, Timing>;
@@ -35,6 +37,8 @@ export const DEFAULT_OFFICE_AUTOMATION_CONTROLS: OfficeAutomationControls = {
   newsletter_auto_publish_enabled: true,
   parent_update_enabled: true,
   week_done_enabled: true,
+  missed_class_enabled: true,
+  help_hour_enabled: true,
   assignment_reminders_enabled: true,
   timings: parseTimings(undefined),
 };

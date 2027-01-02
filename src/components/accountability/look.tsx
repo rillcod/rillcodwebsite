@@ -64,11 +64,12 @@ export function SplitBar({ of, parts }: { of: number; parts: Array<{ says: strin
 }
 
 /** Published, waiting and not written, drawn to size and written beside it. The three add up to the learners here. */
-export function ResultBar({ f }: { f: Pick<Figures, 'here' | 'published' | 'waiting' | 'none'> }) {
+export function ResultBar({ f }: { f: Pick<Figures, 'here' | 'published' | 'waiting' | 'none'> & { fresh?: number } }) {
   const parts = [
     { key: 'published', n: f.published, says: 'published', fill: 'bg-emerald-600' },
     { key: 'waiting', n: f.waiting, says: 'written, not published', fill: 'bg-amber-500' },
     { key: 'none', n: f.none, says: 'no result yet', fill: 'bg-rose-500' },
+    { key: 'fresh', n: f.fresh ?? 0, says: 'joined after the term, none expected', fill: 'bg-sky-600' },
   ].filter((part) => part.n > 0);
   if (!f.here) return null;
   return (

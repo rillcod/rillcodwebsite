@@ -28,6 +28,8 @@ export type RegistrationPaymentEmailInput = {
   paymentMethod?: 'paystack' | 'bank_transfer';
   totalTuition?: number | null;
   balanceDue?: number | null;
+  /** The day the rest is due, in words. */
+  balanceDueOn?: string | null;
   /** Public URL when the parent uploaded a transfer receipt screenshot. */
   receiptUrl?: string | null;
   /** Plain-text bank transfer reference / depositor name when no receipt file was uploaded. */
@@ -52,14 +54,14 @@ function renderBalanceDueHtml(input: RegistrationPaymentEmailInput): string {
     return `<p style="margin:0 0 12px;color:#f59e0b;font-size:13px;line-height:1.65;">
       After this payment is verified, your remaining programme balance will be
       <strong style="color:#fff;">${balanceLabel}</strong>.
-      Pay before week 3 on the
+      ${input.balanceDueOn ? `Pay it by ${escapeHtml(input.balanceDueOn)}` : 'Pay it'} on the
       <a href="${escapeHtml(balanceUrl)}" style="color:#38bdf8;font-weight:700;">balance payment page</a>.
     </p>`;
   }
   return `<p style="margin:0 0 12px;color:#f59e0b;font-size:13px;line-height:1.65;">
     After this payment is verified, your remaining programme balance will be
     <strong style="color:#fff;">${balanceLabel}</strong>.
-    You can pay the balance before week 3 from the balance payment page.
+    You can pay the balance from the balance payment page.
   </p>`;
 }
 

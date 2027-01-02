@@ -6,11 +6,11 @@ vi.mock('@/lib/programmes/own-learner', () => ({ askOffice: async (_: unknown, q
 
 import { allPlans, atPlan, bookingMarks, clashes, classOf, freeTimes, inZone, lessonDates, pickable, plansByLength, publicPage, readBooking, readTimes, teacherFor, withoutOurMarks, type PrivateLessons } from './private-lessons';
 import { ensurePrivateClass, teachersBusy, bookingsOf } from './private-bookings';
-import { clockIsAbroad, groupDays, groupPrice } from './small-group';
+import { clockIsAbroad, groupDays, placeOf, placeOfClock, sayFee, groupPrice } from './small-group';
 
 const t = (day: string, start: string) => ({ day, start });
 const lessons: PrivateLessons = {
-  minutes: 90, per_week: 2, plans: [{ months: 1, fee: 90_000, abroad_fee: 168_000, abroad_usd: 120 }, { months: 3, fee: 255_000 }],
+  minutes: 90, per_week: 2, plans: [{ months: 1, fee: 90_000 }, { months: 3, fee: 255_000 }],
   teachers: [{ id: 'ada', name: 'Ada', times: [t('Thursday', '16:00'), t('Tuesday', '16:00'), t('Tuesday', '17:30')] }, { id: 'ben', name: 'Ben', times: [t('Tuesday', '16:00'), t('Saturday', '10:00')] }],
 };
 
@@ -85,10 +85,11 @@ describe('what is kept and shown', () => {
     expect(readBooking('nothing')).toBeNull();
   });
   it('never sends out which teacher works when', () => expect(JSON.stringify(publicPage({ content: { private: lessons } } as any))).not.toContain('Ada'));
-  it('uses the plan price, and the abroad price only when there is one', () => {
+  it('uses the plan price, and the price elsewhere only when the office set a rule', () => {
     const page: any = { id: 'x', online_fee: 1, onsite_fee: 0, deposit_percent: 50, content: { private: lessons } };
-    expect(groupPrice(atPlan(page, lessons.plans[1]), { mode: 'Online', abroad: true }).fee).toBe(255_000);
-    expect(groupPrice(atPlan(page, lessons.plans[0]), { mode: 'Online', abroad: true }).fee).toBe(168_000);
+    expect(groupPrice(atPlan(page, lessons.plans[1]), { mode: 'Online', place: 'uk' }).fee).toBe(255_000);
+    page.content.group = { abroad: { uk: { times: 2.5, rate: 1_762 }, abroad: { times: 3.25, rate: 1_389 } } };
+    expect(groupPrice(atPlan(page, lessons.plans[0]), { mode: 'Online', place: 'uk' }).fee).toBe(225_000);
     expect(atPlan(page, lessons.plans[0]).deposit_percent).toBe(100);
   });
   it('understands the days the office typed', () => {
@@ -195,5 +196,14 @@ describe('which price a family is shown first', () => {
   it('is the price at home for a clock in Africa, and the price abroad elsewhere', () => {
     expect(['Africa/Lagos', 'Africa/Accra', 'UTC', ''].map(clockIsAbroad)).toEqual([false, false, false, false]);
     expect(['Europe/London', 'America/New_York', 'Asia/Dubai'].map(clockIsAbroad)).toEqual([true, true, true]);
+  });
+  it('follows the phone number before the clock', () => {
+    expect([placeOf('', placeOfClock('Europe/London')), placeOf('+447000000000', 'nigeria'), placeOf('+12025550100', 'uk'), placeOf('+2348010000001', 'nigeria')]).toEqual(['uk', 'uk', 'abroad', 'nigeria']);
+  });
+  it('reads 1 to 2.5 to 3.25 in each family\'s own money', () => {
+    const g = { abroad: { uk: { times: 2.5, rate: 1_762 }, abroad: { times: 3.25, rate: 1_389 } } };
+    expect((['nigeria', 'uk', 'abroad'] as const).map((p) => sayFee(g, 50_000, p))).toEqual(['₦50,000', '£71', '$117']);
+    expect(sayFee({ abroad: { abroad: g.abroad.abroad } }, 50_000, 'uk')).toBe('$117');
+    expect(sayFee({}, 50_000, 'uk')).toBe('₦50,000');
   });
 });

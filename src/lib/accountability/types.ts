@@ -25,14 +25,16 @@ export type Person = {
   has_parent_contact: boolean;
   has_parent_email?: boolean;
   flags: string[] | null;
+  /** The school joined after this term ended, so nobody owes this child a result for it. */
+  after_term?: boolean;
 };
 
 /** Counts of learners. Everything after `left` is about learners who are here. */
 export type Figures = {
   here: number; check: number; left: number;
   placed: number;
-  /** Result published, written but not published, and not written. The three add up to `here`. */
-  published: number; waiting: number; none: number;
+  /** Result published, written but not published, not written, and not expected. The four add up to `here`. */
+  published: number; waiting: number; none: number; fresh: number;
   /** This term's results for learners who are not counted as here. With the ones above, they make every result saved. */
   apart_published: number; apart_waiting: number;
   phone: number; email: number; reach: number;
@@ -49,7 +51,7 @@ export type SchoolFigures = Figures & {
 export type ClassFigures = Figures & { id: string; name: string; open: boolean; school_id: string | null; school: string | null; teacher_id: string | null; teacher: string | null };
 
 /** What waits in one teacher's open classes. `days` is how long since they signed in; null means never. */
-export type TeacherFigures = { id: string; name: string; here: number; check: number; published: number; waiting: number; none: number; days: number | null; phone: string | null; /** Days since the office last reminded them; null when never. */ reminded: number | null };
+export type TeacherFigures = { id: string; name: string; here: number; check: number; published: number; waiting: number; none: number; fresh: number; days: number | null; phone: string | null; /** Days since the office last reminded them; null when never. */ reminded: number | null };
 
 export type DraftPile = { teacher: string; term: string; current: boolean; courses: string[]; results: number; /** Of these, for learners not here now. */ not_here: number; oldest_days: number | null };
 

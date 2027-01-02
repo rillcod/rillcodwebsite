@@ -16,8 +16,8 @@ import { validateEmail } from "@/lib/validation";
 import { useKeptForm } from "@/hooks/useKeptForm";
 import { isAllowedReceiptFile, receiptAcceptAttribute } from "@/lib/summer-school/receipt-upload";
 import { resolveBankTransferSettlement } from "@/lib/summer-school/bank-transfer-amount";
-import { allPlans, atPlan, isFree, perWeek, planKey, privateOf, type LessonTime, type PrivateLessons } from "@/lib/special-programs/private-lessons";
-import { atPrice, clockIsAbroad, groupOf, groupPrice, type GroupPrice, type SmallGroup } from "@/lib/special-programs/small-group";
+import { allPlans, atPlan, isFree, perWeek, planKey, privateOf, sayPlan, timesAWeek, type LessonTime, type PrivateLessons } from "@/lib/special-programs/private-lessons";
+import { abroadRule, atPrice, groupOf, groupPrice, hasAbroadPrice, placeOf, placeOfClock, type Place, restDueOn, type GroupPrice, type SmallGroup } from "@/lib/special-programs/small-group";
 import { getSpecialTotalTuition, getSpecialDepositAmount, specialTuitionLabels } from "@/lib/special-programs/types";
 import { useIsNativeApp } from "@/hooks/useIsNativeApp";
 import { useContactCapture } from "@/hooks/useContactCapture";
@@ -35,7 +35,7 @@ export type SummerFormState = {
   age: string;
   gender: string;
   preferredMode: string;
-  /** "nigeria" or "abroad", asked only when a programme has its own price for families outside Nigeria. */
+  /** "nigeria", "uk" or "abroad". It matters only when a programme has its own price for families elsewhere. */
   lives: string;
   hearAboutUs: string;
   trackInterest: string;
@@ -80,6 +80,8 @@ export type SummerSuccessInfo = {
   paymentVerified?: boolean;
   /** The group was full, so this family waits for a place. Nothing was paid. */
   waiting?: boolean;
+  /** They wait for a private lesson time, not for a place in a group. */
+  waitingForTime?: boolean;
   /** When the free first lesson is, in words. Nothing was paid. */
   freeLesson?: string;
   parentEmail?: string;
@@ -88,6 +90,8 @@ export type SummerSuccessInfo = {
   amountPaid?: number;
   totalTuition?: number;
   balanceDue?: number;
+  /** The day the rest is due, for a family paying by the month. */
+  balanceDueOn?: string | null;
   effectivePlan?: string;
 };
 
@@ -125,7 +129,7 @@ export function useSummerSchoolRegistration({
   const lessons = privateOf({ content: pageGiven?.content });
   const [planChosen, setPlanChosen] = useState<string | null>(null);
   const [times, setTimes] = useState<LessonTime[]>([]);
-  const [again, setAgain] = useState<{ id: string; child: string; abroad: boolean; until: string; months: number; times: LessonTime[] } | null>(null);
+  const [again, setAgain] = useState<{ id: string; child: string; place: Place; until: string; months: number; times: LessonTime[] } | null>(null);
   const [timesGone, setTimesGone] = useState(0);
   /** A family carrying on has had their free lesson. */
   const plans = lessons ? allPlans(lessons).filter((p) => !again || !isFree(p)) : [];
@@ -134,7 +138,10 @@ export function useSummerSchoolRegistration({
     ?? (again ? plans.find((p) => p.months === again.months && perWeek(lessons, p) === again.times.length) ?? plans.find((p) => perWeek(lessons, p) === again.times.length) : undefined)
     ?? plans[0] ?? null : null;
   const need = lessons ? perWeek(lessons, plan) : 0;
-  const freeLesson = isFree(plan);
+  /** No free time suits them, so they leave their name and what they would like. */
+  const [waitsForTime, setWaitsForTime] = useState(false);
+  const [wants, setWants] = useState("");
+  const freeLesson = isFree(plan) && !waitsForTime;
   const setPlan = (key: string) => {
     setPlanChosen(key);
     const next = lessons && plans.find((p) => planKey(lessons, p) === key);
@@ -144,20 +151,20 @@ export function useSummerSchoolRegistration({
   const group = groupOf({ content: listPage?.content });
   const quick = Boolean(group.online_only);
   // Each family sees the price for where they live: what they tell us first, then their phone number, then their own clock.
-  const [clockAbroad, setClockAbroad] = useState(false);
-  useEffect(() => { setClockAbroad(clockIsAbroad()); }, []);
+  const [clock, setClock] = useState<Place>("nigeria");
+  useEffect(() => { setClock(placeOfClock()); }, []);
   const form = useMemo(() => {
     if (!quick) return typed;
     const phone = typed.phone.trim() ? formatWhatsApp(typed.phone) : "";
-    return { ...typed, preferredMode: "Online", lives: again ? (again.abroad ? "abroad" : "nigeria") : typed.lives || ((phone && !phone.startsWith("+234")) || clockAbroad ? "abroad" : "nigeria") };
-  }, [typed, quick, again, clockAbroad]);
-  const livesAbroad = quick && form.lives === "abroad";
-  const setLivesAbroad = (yes: boolean) => setForm((p) => ({ ...p, lives: yes ? "abroad" : "nigeria", transferAmount: "", paymentMethod: "paystack" }));
-  const asksCountry = Boolean(group.abroad_fee) && form.preferredMode === "Online";
-  const abroad = asksCountry && form.lives === "abroad";
+    return { ...typed, preferredMode: "Online", lives: again ? again.place : typed.lives || placeOf(phone, clock) };
+  }, [typed, quick, again, clock]);
+  const place: Place = form.lives === "uk" || form.lives === "abroad" ? form.lives : "nigeria";
+  const setPlace = (to: Place) => setForm((p) => ({ ...p, lives: to, transferAmount: "", paymentMethod: "paystack" }));
+  const asksCountry = hasAbroadPrice(group) && form.preferredMode === "Online";
+  const abroad = asksCountry && Boolean(abroadRule(group, place));
   const [left, setLeft] = useState<number | null>(placesLeft);
   useEffect(() => setLeft(placesLeft), [placesLeft]);
-  const full = left === 0;
+  const full = left === 0 || waitsForTime;
   const [told, setTold] = useState<{ for: string; price: GroupPrice } | null>(null);
   const [loading, setLoading] = useState(false);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
@@ -191,11 +198,19 @@ export function useSummerSchoolRegistration({
     return () => window.clearTimeout(timer);
   }, [askKey, specialProgramSlug]);
 
-  const price = useMemo<GroupPrice | null>(() => {
+  /** The price for paying at once, and the one they have chosen. They differ when a programme can be paid by the month. */
+  const atOnce = useMemo<GroupPrice | null>(() => {
     if (!listPage || !form.preferredMode) return null;
     if (told && told.for === askKey) return told.price;
-    return groupPrice({ ...listPage, content: { group } }, { mode: form.preferredMode, abroad });
-  }, [listPage, form.preferredMode, abroad, told, askKey, group]);
+    return groupPrice({ ...listPage, content: { group } }, { mode: form.preferredMode, place });
+  }, [listPage, form.preferredMode, place, told, askKey, group]);
+  const byMonth = useMemo(() => (listPage && group.pay_monthly && form.preferredMode ? groupPrice({ ...listPage, content: { group } }, { mode: form.preferredMode, place, monthly: true }) : null), [listPage, form.preferredMode, place, group]);
+  const price = byMonth && form.paymentPlan === "installment" ? byMonth : atOnce;
+  const monthly = useMemo(() => {
+    if (!listPage || !byMonth || !atOnce) return null;
+    const now = getSpecialDepositAmount(atPrice(listPage, byMonth, form.preferredMode), form.preferredMode);
+    return now < byMonth.fee ? { term: atOnce.fee, now, later: byMonth.fee - now, due: restDueOn(listPage) } : null;
+  }, [listPage, byMonth, atOnce, form.preferredMode]);
   const pricingPage = useMemo(() => (listPage && price ? atPrice(listPage, price, form.preferredMode) : listPage), [listPage, price, form.preferredMode]);
 
   const tuition = pricingPage
@@ -258,7 +273,7 @@ export function useSummerSchoolRegistration({
     }
     return p;
   }, [form, isAdult, ageMin, ageMax, isNativeApp, bankTransferAmountOk, asksCountry, full, quick, again, freeLesson]);
-  const timesReady = !lessons || times.length === need;
+  const timesReady = !lessons || waitsForTime || times.length === need;
   const canSubmit = Object.keys(problems).length === 0 && !uploadingReceipt && timesReady;
 
   const getCapturePayload = useCallback(() => ({
@@ -491,6 +506,7 @@ export function useSummerSchoolRegistration({
         amountPaid: number;
         totalTuition: number;
         balanceDue: number;
+        balanceDueOn: string | null;
         full: boolean;
         places_left: number | null;
         waiting: boolean;
@@ -519,11 +535,12 @@ export function useSummerSchoolRegistration({
           // A family carrying on agreed when they first joined, and the server checks that booking.
           parent_consent: form.parentConsent || Boolean(again),
           whatsapp_consent: form.whatsappConsent,
-          lives_abroad: abroad,
+          lives: place,
           waiting_list: full,
           months: plan?.months,
           per_week: plan ? need : undefined,
-          times: lessons ? times : undefined,
+          times: lessons && !waitsForTime ? times : undefined,
+          wants: waitsForTime ? [plan && !isFree(plan) && lessons ? `${sayPlan(plan)}, ${timesAWeek(need)}` : "", wants.trim()].filter(Boolean).join(". ") : undefined,
           again: again?.id,
           is_app_enrolment: isNativeApp,
           special_program_id: specialProgramId || undefined,
@@ -550,7 +567,9 @@ export function useSummerSchoolRegistration({
 
       if (data.waiting) {
         forget();
-        setSuccessInfo({ studentName: form.studentName, parentPhone: form.phone, plan: "", method: "", reference: "", waiting: true });
+        setSuccessInfo({ studentName: form.studentName, parentPhone: form.phone, plan: "", method: "", reference: "", waiting: true, waitingForTime: waitsForTime });
+        setWaitsForTime(false);
+        setWants("");
         setIsSuccess(true);
         return;
       }
@@ -573,6 +592,7 @@ export function useSummerSchoolRegistration({
         amountPaid: typeof data.amountPaid === "number" ? data.amountPaid : undefined,
         totalTuition: typeof data.totalTuition === "number" ? data.totalTuition : undefined,
         balanceDue: typeof data.balanceDue === "number" ? data.balanceDue : undefined,
+        balanceDueOn: data.balanceDueOn ?? null,
         effectivePlan: typeof data.effectivePlan === "string" ? data.effectivePlan : form.paymentPlan,
       };
 
@@ -657,12 +677,19 @@ export function useSummerSchoolRegistration({
     timesGone,
     again,
     setAgain,
+    /** The page's own group, before a plan is chosen. */
+    pageGroup: groupOf({ content: pageGiven?.content }),
+    waitsForTime,
+    setWaitsForTime,
+    wants,
+    setWants,
+    monthly,
     group,
     price,
     asksCountry,
     abroad,
-    livesAbroad,
-    setLivesAbroad,
+    place,
+    setPlace,
     left,
     full,
     bankTransferSettlement,

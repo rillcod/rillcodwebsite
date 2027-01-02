@@ -8,13 +8,13 @@ const intake = { enrollmentType: 'online', fullName: 'Testa Learner', dateOfBirt
 
 describe('what families can join', () => {
   it('takes fees, class days and what is open from Settings', () => {
-    const offers = termOffers(readRules('lms.ops.registration', { school_term_fee: 40000, school_holiday_open: false, online_live_times: 'Monday, 5:00pm', online_weekend_open: false }));
+    const offers = termOffers(readRules('lms.ops.registration', { school_term_fee: 40000, school_holiday_open: false }));
     expect(offers.school).toEqual([{ value: 'Termly Programme', label: 'During the school term', fee: 40000 }]);
-    expect(offers.online).toEqual([{ value: 'Online Live Classes', label: 'Monday, 5:00pm', fee: 35000 }]);
     expect(offers.fees['Weekday Afternoons']).toBe(40000);
-    expect(offers.fees['Online Weekend']).toBe(25000);
-    expect(validateTermRegistrationIntake(intake)).toBeNull();
-    expect(validateTermRegistrationIntake(intake, offers)).toMatch(/no longer open/);
+  });
+  it('joins an online class from its own page only', () => {
+    expect(USUAL_OFFERS.online).toEqual([]);
+    expect(validateTermRegistrationIntake(intake)).toMatch(/no longer open/);
   });
   it('uses the first part the office set', () => {
     const paid = resolveTermRegistrationCharge({ paymentMethod: 'paystack', paymentPlan: 'instalment', totalTuition: 40000, partPercent: 60 });

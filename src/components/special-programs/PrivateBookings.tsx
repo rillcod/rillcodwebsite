@@ -4,13 +4,15 @@ import { sayTime } from '@/lib/timetable/class-times';
 import { clashes, isFree, isPaid, sayLessons, type PrivateLessons } from '@/lib/special-programs/private-lessons';
 import type { BookedLearner } from '@/lib/special-programs/private-bookings';
 import { lagosToday } from '@/lib/special-programs/small-group';
+import type { SpecialProgramPage } from '@/lib/special-programs/types';
+import { WaitingList } from '@/components/special-programs/WaitingList';
 import { manualWhatsAppUrl } from '@/lib/whatsapp/approval';
 
 const say = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const near = (iso: string, today: string) => (Date.parse(iso) - Date.parse(today)) / 86_400_000 <= 14;
 
 /** Who has private lessons, and whose are nearly over. Writing to a family is always done by a person. */
-export function PrivateBookings({ lessons, bookings, link }: { lessons: PrivateLessons; bookings: BookedLearner[]; link: string }) {
+export function PrivateBookings({ lessons, bookings, waiting, link }: { lessons: PrivateLessons; bookings: BookedLearner[]; waiting: NonNullable<SpecialProgramPage['waiting']>; link: string }) {
   const today = lagosToday();
   const teacher = (id: string) => lessons.teachers.find((t) => t.id === id)?.name ?? 'A teacher no longer listed';
   const paid = bookings.filter(isPaid);
@@ -66,6 +68,7 @@ export function PrivateBookings({ lessons, bookings, link }: { lessons: PrivateL
           </li>
         ))}
       </ul>
+      <WaitingList waiting={waiting} what="lesson time" link={link} />
     </div>
   );
 }

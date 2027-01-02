@@ -8,6 +8,9 @@ export type ParsedLogQuery = {
   resourceType: string | null;
   from: string | null;
   to: string | null;
+  schoolId: string | null;
+  /** Words typed in the search box, safe to put in a filter. */
+  words: string | null;
 };
 
 export type ParsedLogQueryResult =
@@ -18,8 +21,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const EVENT_PATTERN = /^[a-zA-Z0-9_.:*\-]{1,100}$/;
 const RESOURCE_TYPE = /^[a-zA-Z0-9_.-]{1,64}$/;
 
-function validDate(value: string | null, field: string) {
-  if (!value) return { ok: true as const, value: null };
+/** A day picked on the screen is a whole day in Nigeria: it ends at midnight, not when it begins. */
+function validDate(given: string | null, field: 'from' | 'to') {
+  if (!given) return { ok: true as const, value: null };
+  const value = /^\d{4}-\d{2}-\d{2}$/.test(given) ? `${given}T${field === 'from' ? '00:00:00.000' : '23:59:59.999'}+01:00` : given;
   if (Number.isNaN(new Date(value).getTime())) {
     return { ok: false as const, error: `${field} must be a valid date` };
   }
@@ -34,7 +39,7 @@ export function parseLogQuery(searchParams: URLSearchParams): ParsedLogQueryResu
 
   const rawPatterns = searchParams.get('event_type') || '';
   const eventPatterns = rawPatterns.split(',').map((value) => value.trim()).filter(Boolean);
-  if (eventPatterns.length > 20 || eventPatterns.some((value) => !EVENT_PATTERN.test(value))) {
+  if (eventPatterns.length > 40 || eventPatterns.some((value) => !EVENT_PATTERN.test(value))) {
     return { ok: false, error: 'event_type contains an unsupported filter pattern' };
   }
 
@@ -60,9 +65,15 @@ export function parseLogQuery(searchParams: URLSearchParams): ParsedLogQueryResu
     return { ok: false, error: 'from cannot be later than to' };
   }
 
+  const schoolId = searchParams.get('school_id')?.trim() || null;
+  if (schoolId && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(schoolId)) return { ok: false, error: 'school_id must be a valid id' };
+  // Signs that mean something to the database are taken out. Letters of every language stay.
+  const typed = (searchParams.get('q') ?? '').replace(/[^\p{L}\p{N}@.' -]+/gu, ' ').replace(/'/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const words = typed.length > 1 ? typed : null;
+
   return {
     ok: true,
-    value: { type, userId, eventPatterns, accessMethod, resourceType, from: from.value, to: to.value },
+    value: { type, userId, eventPatterns, accessMethod, resourceType, from: from.value, to: to.value, schoolId, words },
   };
 }
 

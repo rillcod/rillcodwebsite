@@ -13,8 +13,10 @@ export type TimedMessage = keyof typeof TIMED_MESSAGES;
 
 /** `day: 'from'` goes once in a picked week, starting that day. `false` has its own reason for the day. */
 export const TIMED_MESSAGES = {
-  parent_update: { label: 'How your child is doing', when: 'On the 1st of each month', day: 'from' },
+  parent_update: { label: 'How your child is doing', when: 'In the first days of each month', day: 'from' },
   week_done: { label: 'Your child finished a week', when: 'When the teacher marks a week as taught', day: false },
+  missed_class: { label: 'A class your child missed', when: 'When its recording is ready', day: false },
+  help_hour: { label: 'The help hour is starting', when: 'When the help hour starts', day: false },
   family_fees: { label: 'Fee reminders to families', when: 'When a fee is due', day: 'on' },
   school_fees: { label: 'Fee reminders to schools', when: 'Weeks 6, 7 and 8 of that school’s term', day: false },
   assignment_reminders: { label: 'Assignment and exam reminders', when: 'The day before', day: false },

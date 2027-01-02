@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
+import { joinedAfter, reportMatchesCurrentTerm } from '@/lib/accountability/load-people';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/supabase';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { auditContent, contentVerdict, type ContentAuditInput } from '@/lib/academic/content-inventory';
 import { loadStandings } from '@/lib/academic/standing';
+import { schemeOverview } from '@/lib/server/scheme-overview';
 import { isOpenClass } from '@/lib/accountability/figures';
 import { loadLastSeen } from '@/lib/accountability/week';
+import { belongsToTerm } from '@/lib/accountability/term-work';
 import type { WeekPackageAsset } from '@/lib/academic/week-package';
 import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
@@ -49,8 +52,11 @@ export type ContentAccountability = {
 export type TeacherClassDetail = {
   class_id: string;
   class_name: string;
+  school_id: string | null;
   school_name: string | null;
   content: ContentAccountability;
+  /** The class against its scheme of work, as the Scheme of Work page counts it. Null when it could not be read. */
+  scheme: { taught: number; total: number; /** Weeks gone by that nobody ticked. */ open: number; words: string; no_topics: boolean } | null;
   true_students: number;
   /** Learners the roster marks as gone this term — shown, never quietly dropped. */
   withdrawn: number;
@@ -67,7 +73,7 @@ export type TeacherClassDetail = {
     id: string;
     full_name: string | null;
     email: string | null;
-    report_status: 'published' | 'draft' | 'missing';
+    report_status: 'published' | 'draft' | 'missing' | 'not_due';
     overall_grade: string | null;
     published_at: string | null;
   }>;
@@ -93,6 +99,11 @@ export type TeacherWorkloadCard = {
   all_classes_complete: boolean;
   all_published: boolean;
   has_true_students: boolean;
+  /** Weeks of the scheme ticked as taught, in classes that have learners. Null when it could not be read. */
+  weeks_taught: number | null;
+  weeks_total: number;
+  weeks_open: number;
+  classes_without_topics: number;
   /** Classes with no teaching content prepared at all. */
   classes_without_content: number;
   /** Classes holding prepared content that no student can see. */
@@ -129,7 +140,7 @@ export async function GET() {
 
   const { data: term, error: termError } = await db
     .from('academic_terms')
-    .select('id, academic_year, term_label')
+    .select('id, academic_year, term_label, start_date, end_date, is_current')
     .eq('is_current', true)
     .order('updated_at', { ascending: false })
     .limit(1)
@@ -159,10 +170,14 @@ export async function GET() {
   }
 
   const teacherIds = teacherList.map((t) => t.id);
+  /** A report belongs here only when it is this term's of this session, by the one rule the whole page uses. */
+  const ofThisTerm = (r: unknown) => reportMatchesCurrentTerm(r as never, term as never, new Map(term ? [[term.id, term as never]] : []));
+  // The same count the Scheme of Work page shows. A failed read is said, and never shown as "taught nothing".
+  const schemeRead = schemeOverview(db, null, { nextTerm: false }).catch((cause) => { console.error('[accountability] scheme', cause); return null; });
 
   const { data: classes, error: classError } = await fetchAllSupabaseRows((from, to) => db
     .from('classes')
-    .select('id, name, teacher_id, school_id, status, schools(name)')
+    .select('id, name, teacher_id, school_id, status, schools(name, created_at)')
     .in('teacher_id', teacherIds)
     .order('id')
     .range(from, to));
@@ -218,23 +233,27 @@ export async function GET() {
   if (classIds.length > 0) {
     for (let i = 0; i < classIds.length; i += 100) {
       const chunk = classIds.slice(i, i + 100);
-      const [lessons, slides, flashcards, assignments, examsRes] = await Promise.all([
-        fetchAllSupabaseRows((from, to) => db.from('lessons').select('class_id, status, curriculum_week_number, metadata').in('class_id', chunk).range(from, to)),
-        fetchAllSupabaseRows((from, to) => db.from('lesson_materials').select('class_id, curriculum_week_number').in('class_id', chunk).range(from, to)),
-        fetchAllSupabaseRows((from, to) => db.from('flashcard_decks').select('class_id, is_public, curriculum_week_number').in('class_id', chunk).range(from, to)),
-        fetchAllSupabaseRows((from, to) => db.from('assignments').select('class_id, assignment_type, is_active, curriculum_week_number, metadata').in('class_id', chunk).range(from, to)),
-        fetchAllSupabaseRows((from, to) => db.from('cbt_exams').select('id, class_id, is_active').in('class_id', chunk).eq('is_active', true).order('id').range(from, to)),
+      const [lessons, slides, flashcards, assignments, examsRes, plans] = await Promise.all([
+        fetchAllSupabaseRows((from, to) => db.from('lessons').select('class_id, lesson_plan_id, status, curriculum_week_number, metadata').in('class_id', chunk).range(from, to)),
+        fetchAllSupabaseRows((from, to) => db.from('lesson_materials').select('class_id, lesson_plan_id, curriculum_week_number').in('class_id', chunk).range(from, to)),
+        fetchAllSupabaseRows((from, to) => db.from('flashcard_decks').select('class_id, lesson_plan_id, term_id, is_public, curriculum_week_number').in('class_id', chunk).range(from, to)),
+        fetchAllSupabaseRows((from, to) => db.from('assignments').select('class_id, lesson_plan_id, term_id, assignment_type, is_active, curriculum_week_number, metadata').in('class_id', chunk).range(from, to)),
+        fetchAllSupabaseRows((from, to) => db.from('cbt_exams').select('id, class_id, lesson_plan_id, term_id, is_active').in('class_id', chunk).eq('is_active', true).order('id').range(from, to)),
+        fetchAllSupabaseRows((from, to) => db.from('lesson_plans').select('id, term_id').in('class_id', chunk).order('id').range(from, to)),
       ]);
-      const contentError = lessons.error || slides.error || flashcards.error || assignments.error || examsRes.error;
+      const contentError = lessons.error || slides.error || flashcards.error || assignments.error || examsRes.error || plans.error;
       if (contentError) return NextResponse.json({ error: `Load teacher content evidence: ${contentError.message}` }, { status: 500 });
-      for (const row of lessons.data ?? []) bucket(row.class_id)?.lessons.push(row as never);
-      for (const row of slides.data ?? []) {
+      // Last term's lessons and exams stay with last term.
+      const planTerm = new Map((plans.data ?? []).map((p) => [p.id, p.term_id]));
+      const now = <T extends { lesson_plan_id?: string | null }>(rows: T[] | null) => (rows ?? []).filter((row) => belongsToTerm(row, planTerm, term?.id ?? null));
+      for (const row of now(lessons.data)) bucket(row.class_id)?.lessons.push(row as never);
+      for (const row of now(slides.data)) {
         bucket(row.class_id)?.slides.push(row as never);
         if (row.class_id) materialsByClass.set(row.class_id, (materialsByClass.get(row.class_id) ?? 0) + 1);
       }
-      for (const row of flashcards.data ?? []) bucket(row.class_id)?.flashcards.push(row as never);
-      for (const row of assignments.data ?? []) bucket(row.class_id)?.assignments.push(row as never);
-      for (const row of examsRes.data ?? []) {
+      for (const row of now(flashcards.data)) bucket(row.class_id)?.flashcards.push(row as never);
+      for (const row of now(assignments.data)) bucket(row.class_id)?.assignments.push(row as never);
+      for (const row of now(examsRes.data)) {
         if (!row.class_id) continue;
         cbtExamsByClass.set(row.class_id, (cbtExamsByClass.get(row.class_id) ?? 0) + 1);
       }
@@ -319,14 +338,14 @@ export async function GET() {
       const { data, error } = await fetchAllSupabaseRows((from, to) => {
         let rq = db
           .from('student_progress_reports')
-          .select('id, student_id, teacher_id, class_id, course_name, is_published, overall_grade, published_at')
+          .select('id, student_id, teacher_id, class_id, course_name, is_published, overall_grade, published_at, term_id, report_term, report_period, report_date, created_at')
           .in('student_id', chunk)
           .range(from, to);
         if (term?.id) rq = rq.or(`term_id.eq.${term.id},term_id.is.null`);
         return rq;
       });
       if (error) return NextResponse.json({ error: `Load student progress reports: ${error.message}` }, { status: 500 });
-      for (const r of data ?? []) reports.push(r as ReportRow);
+      for (const r of data ?? []) if (ofThisTerm(r)) reports.push(r as ReportRow);
     }
   }
 
@@ -336,7 +355,7 @@ export async function GET() {
     const { data, error } = await fetchAllSupabaseRows((from, to) => {
       let rq = db
         .from('student_progress_reports')
-        .select('id, student_id, teacher_id, class_id, course_name, is_published, overall_grade, published_at')
+        .select('id, student_id, teacher_id, class_id, course_name, is_published, overall_grade, published_at, term_id, report_term, report_period, report_date, created_at')
         .in('teacher_id', chunk)
         .range(from, to);
       if (term?.id) rq = rq.or(`term_id.eq.${term.id},term_id.is.null`);
@@ -345,15 +364,18 @@ export async function GET() {
     if (error) return NextResponse.json({ error: `Load teacher-authored reports: ${error.message}` }, { status: 500 });
     const seen = new Set(reports.map((r) => r.id));
     for (const r of data ?? []) {
-      if (!seen.has(r.id)) reports.push(r as ReportRow);
+      if (!seen.has(r.id) && ofThisTerm(r)) reports.push(r as ReportRow);
     }
   }
 
   const schoolNameById = new Map<string, string>();
+  /** Schools that joined after this term ended. No result is due from them. */
+  const newSchools = new Set<string>();
   for (const c of classList) {
     const school = Array.isArray(c.schools) ? c.schools[0] : c.schools;
     if (c.school_id && school && typeof school === 'object' && 'name' in school && school.name) {
       schoolNameById.set(c.school_id, String(school.name));
+      if (joinedAfter((school as { created_at?: string }).created_at, (term as { end_date?: string } | null)?.end_date)) newSchools.add(c.school_id);
     }
   }
 
@@ -370,6 +392,14 @@ export async function GET() {
       return published.sort((a, b) => String(b.published_at || '').localeCompare(String(a.published_at || '')))[0];
     }
     return rows[0];
+  };
+
+  const overview = await schemeRead;
+  const schemeOf = (classId: string): TeacherClassDetail['scheme'] => {
+    if (!overview) return null;
+    const rows = overview.rows.filter((row) => row.classId === classId), planned = rows.filter((row) => row.progress);
+    const sum = (pick: (row: (typeof rows)[number]) => number) => planned.reduce((all, row) => all + pick(row), 0);
+    return { taught: sum((row) => row.progress!.taught), total: sum((row) => row.progress!.total), open: sum((row) => row.progress!.confirm.length), words: rows[0]?.coverage.words ?? '', no_topics: rows.length > 0 && !planned.length };
   };
 
   const cards: TeacherWorkloadCard[] = teacherList.map((teacher) => {
@@ -391,7 +421,7 @@ export async function GET() {
         // Any result this term counts, whoever wrote it and whichever class it was written in,
         // so a learner stands the same here as everywhere else on the page.
         const best = pickBestReport(reports.filter((r) => r.student_id === sid));
-        let report_status: 'published' | 'draft' | 'missing' = 'missing';
+        let report_status: 'published' | 'draft' | 'missing' | 'not_due' = newSchools.has(klass.school_id ?? '') ? 'not_due' : 'missing';
         if (best?.is_published) report_status = 'published';
         else if (best) report_status = 'draft';
         return {
@@ -417,7 +447,7 @@ export async function GET() {
         : 0;
 
       let status: TeacherClassDetail['status'] = 'empty';
-      if (true_students === 0) status = 'empty';
+      if (true_students === 0 || students.every((s) => s.report_status === 'not_due')) status = 'empty';
       else if (missing === 0 && drafts === 0) status = 'complete';
       else if (missing === 0 && drafts > 0) status = 'drafts';
       else status = 'incomplete';
@@ -427,6 +457,7 @@ export async function GET() {
       return {
         class_id: klass.id,
         class_name: klass.name,
+        school_id: klass.school_id ?? null,
         school_name: schoolName,
         content: {
           prepared: audit.preparedCount,
@@ -439,6 +470,7 @@ export async function GET() {
           prepared_but_invisible: audit.preparedButInvisible,
           verdict: contentVerdict(audit),
         },
+        scheme: schemeOf(klass.id),
         withdrawn: withdrawnByClass.get(klass.id) ?? 0,
         to_check: toCheckByClass.get(klass.id) ?? 0,
         true_students,
@@ -465,7 +497,7 @@ export async function GET() {
     const all_classes_complete = classDetails.length > 0
       && classDetails.every((c) => c.status === 'complete' || c.status === 'empty')
       && classDetails.some((c) => c.status === 'complete');
-    const all_published = true_students > 0 && missing === 0 && drafts === 0;
+    const all_published = published > 0 && missing === 0 && drafts === 0;
     const has_true_students = true_students > 0;
 
     const courses = [...new Set(
@@ -488,6 +520,8 @@ export async function GET() {
       ? Math.round(classDetails.reduce((s, c) => s + c.content.released_pct, 0) / classDetails.length)
       : 0;
 
+    // An empty class owes no lessons.
+    const taughtTo = classDetails.filter((c) => c.true_students > 0);
     const attendance_days_14d = attendanceDatesByTeacher.get(teacher.id)?.size ?? 0;
     let cbt_exams_count = 0;
     let study_materials_count = 0;
@@ -528,6 +562,10 @@ export async function GET() {
       all_classes_complete: all_classes_complete && all_published,
       all_published,
       has_true_students,
+      weeks_taught: overview ? taughtTo.reduce((n, c) => n + (c.scheme?.taught ?? 0), 0) : null,
+      weeks_total: taughtTo.reduce((n, c) => n + (c.scheme?.total ?? 0), 0),
+      weeks_open: taughtTo.reduce((n, c) => n + (c.scheme?.open ?? 0), 0),
+      classes_without_topics: taughtTo.filter((c) => c.scheme?.no_topics).length,
       classes_without_content: classDetails.filter((c) => c.content.prepared === 0).length,
       classes_withholding_content: classDetails.filter((c) => c.content.prepared_but_invisible).length,
       content_prepared_pct,

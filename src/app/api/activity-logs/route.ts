@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
-import { parseLogQuery, postgrestEventFilter } from '@/lib/audit/log-query';
+import { parseLogQuery } from '@/lib/audit/log-query';
+import { applyLogFilters, findForSearch, nameTheLines, type Found } from '@/lib/audit/log-read';
 import { resolveLogScope } from '@/lib/audit/log-scope';
 
 async function requireStaff() {
@@ -63,30 +64,17 @@ export async function GET(request: Request) {
   if (access.scope === 'none') return NextResponse.json({ data: [], total: 0, page, limit });
 
   const cfg = filters.type === 'audit'
-    ? { table: 'audit_logs', select: '*, portal_users!audit_logs_user_id_fkey(id, full_name, email, role)', eventCol: 'action' }
-    : { table: 'activity_logs', select: '*, portal_users!activity_logs_user_id_fkey(id, full_name, email, role)', eventCol: 'event_type' };
+    ? { table: 'audit_logs', select: '*, portal_users!audit_logs_user_id_fkey(id, full_name, email, role)' }
+    : { table: 'activity_logs', select: '*, portal_users!activity_logs_user_id_fkey(id, full_name, email, role)' };
 
-  const applyFilters = (query: any) => {
-    let output = query;
-    if (access.scope === 'schools') output = output.in('school_id', access.schoolIds);
-    if (filters.userId) output = output.eq('user_id', filters.userId);
-    if (filters.eventPatterns.length > 1) {
-      output = output.or(postgrestEventFilter(cfg.eventCol, filters.eventPatterns).join(','));
-    } else if (filters.eventPatterns[0]?.includes('*')) {
-      output = output.like(cfg.eventCol, filters.eventPatterns[0].replace(/\*/g, '%'));
-    } else if (filters.eventPatterns[0]) {
-      output = output.eq(cfg.eventCol, filters.eventPatterns[0]);
-    }
-    if (filters.type === 'audit' && filters.accessMethod) {
-      output = output.filter('new_values->>access_method', 'eq', filters.accessMethod);
-    }
-    if (filters.type === 'audit' && filters.resourceType) {
-      output = output.eq('resource_type', filters.resourceType);
-    }
-    if (filters.from) output = output.gte('created_at', filters.from);
-    if (filters.to) output = output.lte('created_at', filters.to);
-    return output;
-  };
+  let found: Found;
+  try {
+    found = await findForSearch(db, filters.words);
+  } catch (error) {
+    console.error('[activity-logs] search failed', error);
+    return NextResponse.json({ error: 'The search did not work just now. Please try again.' }, { status: 500 });
+  }
+  const applyFilters = (query: any) => applyLogFilters(query, filters, access, found);
 
   const [countResult, rowsResult] = await Promise.all([
     applyFilters(db.from(cfg.table as any).select('id', { count: 'exact', head: true })),
@@ -104,7 +92,7 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
-    data: rowsResult.data ?? [],
+    data: filters.type === 'audit' ? await nameTheLines(db, (rowsResult.data ?? []) as any[]) : rowsResult.data ?? [],
     total: countResult.count ?? 0,
     page,
     limit,

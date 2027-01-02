@@ -8,7 +8,7 @@ import type { useSummerSchoolRegistration } from '@/hooks/useSummerSchoolRegistr
 import { SPECIAL_LEARNER_GRADE_OPTIONS } from '@/lib/special-programs/learner-path';
 import { REGISTRATION_HEAR_ABOUT_OPTIONS } from '@/lib/registration/programme-map';
 import { OnlineSteps, type OtherClass } from '@/components/special-programs/OnlineSteps';
-import { PRICE_REASON } from '@/lib/special-programs/small-group';
+import { PRICE_REASON, sayMoney } from '@/lib/special-programs/small-group';
 import { SUMMER_CENTRE } from '@/lib/summer-school/venue';
 
 /** The one door for every programme: its own page, the pop-up on the home page and the phone app. Online classes ask in short steps. */
@@ -86,8 +86,8 @@ function FullForm({ registration: r, title, onlineFee, onsiteFee, ageMin, ageMax
           ]} />}
         {r.asksCountry && (
           <Choices label="Where do you live?" name="lives" value={form.lives} problem={bad.lives}
-            onChange={(v) => setForm((p) => ({ ...p, lives: v, transferAmount: '', paymentMethod: v === 'abroad' ? 'paystack' : p.paymentMethod }))}
-            options={[{ value: 'nigeria', label: 'In Nigeria' }, { value: 'abroad', label: 'Outside Nigeria' }]} />
+            onChange={(v) => setForm((p) => ({ ...p, lives: v, transferAmount: '', paymentMethod: v === 'nigeria' ? p.paymentMethod : 'paystack' }))}
+            options={[{ value: 'nigeria', label: 'In Nigeria' }, { value: 'uk', label: 'In the UK' }, { value: 'abroad', label: 'In another country' }]} />
         )}
         {(form.preferredMode === 'Onsite' || form.preferredMode === 'Hybrid') && (
           <p className="text-sm text-muted-foreground"><strong className="text-foreground">{SUMMER_CENTRE.name}</strong>, {SUMMER_CENTRE.address}. {SUMMER_CENTRE.landmark}</p>
@@ -95,7 +95,7 @@ function FullForm({ registration: r, title, onlineFee, onsiteFee, ageMin, ageMax
         {!isNativeApp && !full && money && price && (!r.asksCountry || form.lives) && price.reason !== 'usual' && (
           <p className="rounded-xl bg-emerald-500/10 px-4 py-3 text-sm text-foreground">
             <strong>{PRICE_REASON[price.reason]}: ₦{price.fee.toLocaleString('en-NG')}</strong>
-            {price.reason === 'abroad' && group.abroad_usd ? ` (about $${group.abroad_usd}). Your bank changes it to your own money.` : ` instead of ₦${price.usual.toLocaleString('en-NG')}.`}
+            {r.abroad ? ` (about ${sayMoney(group, price.fee, r.place)}). Your bank changes it to your own money.` : ` instead of ₦${price.usual.toLocaleString('en-NG')}.`}
           </p>
         )}
         {!isNativeApp && !full && money && (!r.asksCountry || form.lives) && (

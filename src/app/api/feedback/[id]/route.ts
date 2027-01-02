@@ -5,6 +5,7 @@ import { notificationsService } from '@/services/notifications.service';
 import { buildSupportTicketEmail } from '@/lib/email/rillcod-transactional-email';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
 import { deleteRequests, finishLinkedRequest } from '@/lib/communication/clear-requests';
+import { REVIEWERS } from '@/lib/reviews/reviews';
 import { logAudit } from '@/lib/audit/log';
 
 const RESPONSE_STATUSES = ['reopened', 'in_progress', 'resolved', 'closed'] as const;
@@ -45,7 +46,8 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
   if (!isAdmin && !isOwner && !isAssignedTeacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const { data: linked } = isAdmin ? await actor.admin.from('communication_case_events').select('case_id').eq('source_type', 'feedback').eq('source_id', id).limit(1).maybeSingle() : { data: null };
-  return NextResponse.json({ data: feedback, canRespond: isAdmin || isAssignedTeacher, canDelete: isAdmin, caseId: linked?.case_id ?? null });
+  const { data: shown } = (isAdmin || isOwner) && feedback.type === 'praise' ? await actor.admin.from('shown_reviews').select('words').eq('feedback_id', id).maybeSingle() : { data: null };
+  return NextResponse.json({ data: feedback, shown: shown?.words ?? null, canShow: isAdmin && feedback.type === 'praise' && feedback.user_role in REVIEWERS, canRespond: isAdmin || isAssignedTeacher, canDelete: isAdmin, caseId: linked?.case_id ?? null });
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {

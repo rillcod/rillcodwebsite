@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       teachers: free.map((t) => t.times),
       // First name only: this link may be passed on.
-      again: latest ? { id: latest.id, child: latest.child.trim().split(/\s+/)[0], times: latest.booking.times, until: latest.booking.until, abroad: latest.abroad, months: latest.booking.months } : null,
+      again: latest ? { id: latest.id, child: latest.child.trim().split(/\s+/)[0], times: latest.booking.times, until: latest.booking.until, place: latest.place, months: latest.booking.months } : null,
     });
   } catch (error) {
     console.error('[private times]', error);

@@ -5,6 +5,12 @@
  */
 export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs') {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL, serverKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (url && serverKey) {
+            const { nameTheAsker, tokenFromCookies } = await import('@/lib/audit/name-the-asker');
+            const { cookies } = await import('next/headers');
+            globalThis.fetch = nameTheAsker(globalThis.fetch, { url, serverKey }, async () => tokenFromCookies((await cookies()).getAll()));
+        }
         const { ensureR2Ready } = await import('@/lib/r2/client');
         await ensureR2Ready();
         const { readTermStarts } = await import('@/lib/server/term-starts');

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { ShowOnWebsite } from '@/components/reviews/ShowOnWebsite';
 import { isOpen, KIND_WORDS, STATE_FOR_OFFICE, STATE_FOR_WRITER } from '@/lib/feedback/words';
 
 export type FeedbackRow = {
   id: string; user_name: string; user_email: string | null; user_role: string | null; type: string; rating: number | null; subject: string; message: string;
-  status: string; admin_response: string | null; responded_at: string | null; created_at: string; satisfaction_score?: number | null; outcome?: string | null;
+  status: string; admin_response: string | null; responded_at: string | null; created_at: string; satisfaction_score?: number | null; outcome?: string | null; share_ok?: boolean;
 };
 const day = (iso: string) => new Date(iso).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const BOX = 'rounded-2xl border border-border bg-card p-4 text-foreground';
@@ -17,6 +18,8 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
   const [staff, setStaff] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
   const [caseId, setCaseId] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  const [canShow, setCanShow] = useState(false);
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -29,7 +32,7 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
       const res = await fetch(`/api/feedback/${id}`, { cache: 'no-store' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'This message did not open. Please try again.');
-      setRow(json.data); setStaff(json.canRespond === true); setCanDelete(json.canDelete === true); setCaseId(json.caseId ?? null); setAnswer(json.data.admin_response ?? '');
+      setRow(json.data); setStaff(json.canRespond === true); setCanDelete(json.canDelete === true); setCaseId(json.caseId ?? null); setShown(json.shown ?? null); setCanShow(json.canShow === true); setAnswer(json.data.admin_response ?? '');
     } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'This message did not open. Please try again.'); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
@@ -106,6 +109,7 @@ export function FeedbackThread({ id, onBack, onChanged, onOpenCase }: { id: stri
           )}
         </div>
       ))}
+      {(canShow || shown) && <ShowOnWebsite key={shown ?? ''} id={id} learner={row.user_role === 'student'} original={row.message} agreed={row.share_ok === true} shown={shown} office={canShow} onDone={(words) => { setShown(words); if (!words && !canShow) setRow({ ...row, share_ok: false }); }} />}
       {note && <p role="status" className="font-semibold">{note}</p>}
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
     </div>

@@ -103,7 +103,6 @@ export const PUBLIC_MARKETING_PATHS = new Set([
   '/events',
   '/student-projects',
   '/team',
-  '/careers',
   '/faq',
   '/gallery',
   '/privacy-policy',

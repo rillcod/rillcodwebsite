@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countClasses, countFigures, countSchools, countTeachers, missingFor, pileDrafts, resultsApart } from './figures';
+import { countClasses, countFigures, countSchools, countTeachers, expected, missingFor, pileDrafts, pointsOf, resultsApart } from './figures';
 import type { Person } from './types';
 
 let n = 0;
@@ -48,6 +48,18 @@ describe('one count for the whole page', () => {
     expect(schools.find((s) => s.id === 's2')?.todo).toEqual(['1 not checked yet']);
   });
 
+  it('asks for no result from a school that joined after the term ended', () => {
+    const late = learner({ after_term: true });
+    const f = countFigures([late]);
+    expect([f.here, f.none, f.fresh]).toEqual([1, 0, 1]);
+    // In a class (30) and no parent to reach (0), out of the 70 points that can be earned.
+    expect(f.score).toBe(43);
+    expect(missingFor(late)).not.toContain('no_report');
+    expect(countFigures([learner({ after_term: true, reports_published: 1 })]).published).toBe(1);
+    const both = countFigures([late, learner({ reports_published: 1 })]);
+    expect([expected(both), pointsOf('published', both)]).toEqual([1, 30]);
+  });
+
   it('names the year of an old term and keeps this term first', () => {
     const terms = new Map([['now', { label: 'First Term 2026/2027', current: true }], ['old', { label: 'Third Term 2025/2026', current: false }]]);
     const row = (term_id: string, student_id: string) => ({ student_id, teacher_id: 't1', instructor_name: null, course_name: 'Python', term_id, created_at: '2026-12-18T00:00:00Z' });
@@ -59,7 +71,7 @@ describe('one count for the whole page', () => {
     const line = (over: object) => ({ id: 'c', name: 'C', open: true, school_id: null, school: null, teacher_id: 't1', teacher: 'Amaka', ...countFigures([]), ...over });
     const now = Date.parse('2026-12-28T12:00:00Z');
     const list = countTeachers([line({ check: 3, here: 2, none: 2 }), line({ here: 1, waiting: 1 }), line({ open: false, check: 9 }), line({ teacher_id: 't2', teacher: 'Zoe' }), line({ teacher_id: null, teacher: null, check: 5 })], new Map([['t1', '2026-12-18T12:00:00Z']]), now, new Map([['t1', '0803']]), new Map([['t1', '2026-12-26T11:00:00Z']]));
-    expect(list).toEqual([{ id: 't1', name: 'Amaka', here: 3, check: 3, published: 0, waiting: 1, none: 2, days: 10, phone: '0803', reminded: 2 }, { id: 't2', name: 'Zoe', here: 0, check: 0, published: 0, waiting: 0, none: 0, days: null, phone: null, reminded: null }]);
+    expect(list).toEqual([{ id: 't1', name: 'Amaka', here: 3, check: 3, published: 0, waiting: 1, none: 2, fresh: 0, days: 10, phone: '0803', reminded: 2 }, { id: 't2', name: 'Zoe', here: 0, check: 0, published: 0, waiting: 0, none: 0, fresh: 0, days: null, phone: null, reminded: null }]);
   });
 
   it('accounts for every result saved, and says why some are not counted', () => {

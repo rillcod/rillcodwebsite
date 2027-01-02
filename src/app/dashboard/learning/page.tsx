@@ -75,6 +75,8 @@ export default function StudentLearningPage() {
 
     <ClassReplays heading="Watch a class again" />
 
+    <Link href="/dashboard/feedback?about=praise" className="flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">How are your classes? Tell us what you like</Link>
+
     {earlier.length > 0 && (
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Weeks before</h2>

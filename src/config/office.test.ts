@@ -15,7 +15,7 @@ describe('our office', () => {
 
   it('says the usual address and hours until something is saved', () => {
     expect(brandContact.address).toBe('No 26 Ogiesoba Avenue, Off Airport Road, GRA, Benin City, Edo State, Nigeria');
-    expect(brandContact.hours).toBe('Monday – Friday, 8am – 5pm');
+    expect(brandContact.hours).toBe('Monday – Friday, 8am – 4pm');
     expect(sectionProblem('lms.ops.office', readRules('lms.ops.office', null))).toBeNull();
   });
 
@@ -37,7 +37,8 @@ describe('our office', () => {
   });
 
   it('has every answer on the Settings page', () => {
-    expect(Object.keys(PLATFORM_RULES['lms.ops.office'].rules).sort()).toEqual(Object.keys(USUAL_OFFICE).sort());
+    // The Google page is asked for beside them, but it is not part of the address.
+    expect(Object.keys(PLATFORM_RULES['lms.ops.office'].rules).filter((key) => key !== 'google_review_link').sort()).toEqual(Object.keys(USUAL_OFFICE).sort());
   });
 
   it('is written in one place only', () => {

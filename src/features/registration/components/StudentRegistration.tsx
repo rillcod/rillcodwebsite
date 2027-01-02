@@ -33,7 +33,7 @@ import { useFeaturedSpecialProgram, type FeaturedSpecialCta } from '@/hooks/useF
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { useContactCapture } from '@/hooks/useContactCapture';
 import { consumeStudentPrefill } from '@/lib/whatsapp/mini-intake';
-import { classTimes, clockIsAbroad, placesWords } from '@/lib/special-programs/small-group';
+import { classTimes, placeOfClock, sayFee, type Place, placesWords } from '@/lib/special-programs/small-group';
 import { USUAL_OFFERS, type TermOffers } from '@/lib/registration/schedules';
 
 type EnrollmentType = TermEnrollmentType | '';
@@ -92,11 +92,10 @@ function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecial
   const group = cta.fees?.content.group;
   const lessons = cta.fees?.content.private;
   // The price for where they live, the same rule as on the page itself.
-  const [abroad, setAbroad] = useState(false);
-  useEffect(() => { setAbroad(clockIsAbroad()); }, []);
-  const away = abroad ? lessons?.plans[0] ?? group : undefined;
-  const fees = away?.abroad_usd ? [away.abroad_usd] : lessons ? lessons.plans.slice(0, 1).map((p) => p.fee) : [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
-  const tag = open && !app && fees.length ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? 'From ' : ''}${away?.abroad_usd ? '$' : '₦'}${Math.min(...fees).toLocaleString('en-NG')}${lessons?.plans[0]?.months === 1 ? ' a month' : ''}` : '';
+  const [place, setPlace] = useState<Place>('nigeria');
+  useEffect(() => { setPlace(placeOfClock()); }, []);
+  const fees = lessons ? lessons.plans.slice(0, 1).map((p) => p.fee) : [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
+  const tag = open && !app && fees.length ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? 'From ' : ''}${sayFee(group ?? {}, Math.min(...fees), group?.online_only ? place : 'nigeria')}${lessons?.plans[0]?.months === 1 ? ' a month' : ''}` : '';
   // Online classes are called what they are. "Special programme" is only for the ones with their own season.
   const words = lessons ? 'Online, one learner with one teacher. You choose the days and times.'
     : group?.online_only ? `Online classes${group.places ? ` in a small group of ${group.places}` : ' in a small group'}. ${classTimes(group) ? `${classTimes(group)}.` : ''}`
@@ -317,6 +316,12 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     if (!type) return;
     setForm((p) => p.enrollmentType === type ? p : { ...p, enrollmentType: type, preferredSchedule: type === 'school' ? 'Termly Programme' : '' });
   }, [defaultEnrollmentType, searchParams]);
+
+  // An older link may still ask for "online". Each online class has its own page now, so the parent picks one from the list.
+  const noPlainOnline = !offers?.online.length;
+  useEffect(() => {
+    if (noPlainOnline && form.enrollmentType === 'online') setForm((p) => ({ ...p, enrollmentType: '', preferredSchedule: '' }));
+  }, [noPlainOnline, form.enrollmentType]);
 
   const put = <K extends keyof Form>(name: K, value: Form[K]) => setForm((p) => ({ ...p, [name]: value }));
 
@@ -746,7 +751,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           <Choices label="Where will the learner join?" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
             options={[
               { value: 'school', label: 'At their own school', icon: <School className="size-5" />, tag: feeTag(offers?.school.slice(0, 1)), note: 'For schools that already work with Rillcod.' },
-              ...(offers && !offers.online.length ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
+              ...(noPlainOnline ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
             ]} />
           {specialLoaded && (openClasses.length
             ? openClasses.map((c) => <SpecialChoice key={c.slug ?? c.href} open cta={c} app={isNativeApp} />)
@@ -779,7 +784,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
                 options={[{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }]} />
               {et === 'school' && (
                 <Field label="School" problem={schoolsError || bad.partnerSchoolId}
-                  hint={!schoolsLoading ? <>School not in the list? Choose <button type="button" onClick={() => selectPath('online')} className="font-semibold text-primary underline underline-offset-2">Online, from home</button>, or <Link href="/school-registration" className="font-semibold text-primary underline underline-offset-2">tell us about the school</Link>.</> : undefined}>
+                  hint={!schoolsLoading ? <>School not in the list? {noPlainOnline ? (openClasses.length ? 'Choose an online class above, or ' : 'You can ') : <>Choose <button type="button" onClick={() => selectPath('online')} className="font-semibold text-primary underline underline-offset-2">Online, from home</button>, or </>}<Link href="/school-registration" className="font-semibold text-primary underline underline-offset-2">tell us about the school</Link>.</> : undefined}>
                   <select name="partnerSchoolId" value={form.partnerSchoolId} onChange={set} disabled={schoolsLoading} className={boxLook(!!bad.partnerSchoolId)}>
                     <option value="">{schoolsLoading ? 'Loading the schools…' : 'Choose'}</option>
                     {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

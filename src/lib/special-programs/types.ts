@@ -161,7 +161,7 @@ export type SpecialProgramPage = {
   finished?: boolean;
   /** How many places are gone and who is waiting. Only for the office. */
   places_taken?: number | null;
-  waiting?: Array<{ id: string; child: string; parent: string; phone: string; since: string }>;
+  waiting?: Array<{ id: string; child: string; parent: string; phone: string; email: string; since: string; wants: string }>;
   /** Private lessons booked on this page. Only for the office. */
   bookings?: BookedLearner[];
   /** Teachers of the linked school. Only for the office. */

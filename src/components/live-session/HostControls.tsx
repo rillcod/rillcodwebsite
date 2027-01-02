@@ -1,19 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParticipants } from '@livekit/components-react';
+import { useParticipants, useRoomContext } from '@livekit/components-react';
+import { CLASS_TOPIC } from './LiveClassroom';
+import { useClassRecording } from './useClassRecording';
 
-// Host-only in-call controls: mute-all, per-participant mute/remove, and record to R2.
+// Host-only in-call controls: mute-all, per-participant mute/remove, and the class recording.
 // Rendered INSIDE <LiveKitRoom> so it has the room context (participant list is live).
 // Mobile-first: a compact pill bar that expands into a bottom-sheet participants panel.
 type RemovedParticipant = { identity: string; name: string; removed_at: string };
 
-export default function HostControls({ sessionId }: { sessionId: string }) {
+export default function HostControls({ sessionId, title }: { sessionId: string; title: string }) {
   const participants = useParticipants();
+  const room = useRoomContext();
   const [panelOpen, setPanelOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [recBusy, setRecBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [removed, setRemoved] = useState<RemovedParticipant[]>([]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -34,23 +35,16 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
   useEffect(() => { void loadRemoved(); }, [loadRemoved]);
 
-  // Poll recording state so the button reflects reality (also across host devices).
-  const lastRecErrorRef = useRef<string | null>(null);
-  const loadRecState = useCallback(async () => {
-    try {
-      const r = await fetch(`/api/live-sessions/${sessionId}/recording`, { cache: 'no-store' });
-      if (!r.ok) return;
-      const j = await r.json();
-      setRecording(!!j.recording);
-      // Egress can abort minutes after accepting the job, so the failure arrives here rather
-      // than from the button press. Tell the host once instead of silently un-pressing it.
-      if (j.lastError && j.lastError !== lastRecErrorRef.current) {
-        lastRecErrorRef.current = j.lastError;
-        flash(j.lastError);
-      }
-    } catch { /* transient */ }
-  }, [sessionId, flash]);
-  useEffect(() => { void loadRecState(); const iv = setInterval(loadRecState, 20_000); return () => clearInterval(iv); }, [loadRecState]);
+  const remotes = participants.filter((p) => !p.isLocal);
+  const { on: recording, backup, busy: recBusy, press: toggleRecord } = useClassRecording(sessionId, title, remotes.length, flash);
+  // Everybody in the class can see that it is being recorded. Repeated, so a learner who comes in late sees it too.
+  useEffect(() => {
+    if (!recording) return;
+    const tell = () => void room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ kind: 'recording' })), { reliable: true, topic: CLASS_TOPIC }).catch(() => {});
+    tell();
+    const timer = setInterval(tell, 10_000);
+    return () => clearInterval(timer);
+  }, [recording, room]);
 
   const moderate = useCallback(async (body: Record<string, unknown>, key: string, okMsg: string) => {
     setBusy(key);
@@ -65,23 +59,6 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
     } catch (e: any) { flash(e.message ?? 'Action failed'); }
     finally { setBusy(null); }
   }, [sessionId, flash, loadRemoved]);
-
-  const toggleRecord = useCallback(async () => {
-    setRecBusy(true);
-    const next = recording ? 'stop' : 'start';
-    try {
-      const r = await fetch(`/api/live-sessions/${sessionId}/recording`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: next }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error ?? 'Recording failed');
-      setRecording(next === 'start');
-      flash(next === 'start' ? '● Recording — saving to the cloud' : 'Recording stopped — processing replay');
-    } catch (e: any) { flash(e.message ?? 'Recording failed'); }
-    finally { setRecBusy(false); }
-  }, [sessionId, recording, flash]);
-
-  const remotes = participants.filter((p) => !p.isLocal);
 
   return (
     <>
@@ -102,14 +79,15 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
           </button>
 
           <button
-            onClick={toggleRecord}
+            onClick={() => void toggleRecord()}
             disabled={recBusy}
+            title={recording ? `Your screen and your voice are being recorded${backup ? ' by the backup recorder' : ''}. Learners are not.` : 'Record your screen and your voice. Learners are not recorded.'}
             className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold transition-colors disabled:opacity-50 ${
               recording ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-white/10 text-white hover:bg-white/20'
             }`}
           >
             <span className={`inline-block h-2 w-2 rounded-full ${recording ? 'animate-pulse bg-white' : 'bg-rose-500'}`} />
-            {recBusy ? '…' : recording ? 'Stop rec' : 'Record'}
+            {recBusy ? '…' : recording ? 'Stop recording' : 'Record'}
           </button>
 
           <button

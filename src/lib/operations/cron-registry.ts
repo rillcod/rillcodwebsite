@@ -204,7 +204,7 @@ export const CRON_REGISTRY = [
     label: 'Monthly parent update',
     intervalMinutes: MONTHLY,
     trigger: 'external',
-    schedule: 'Monthly, 1st at 09:00, or in the weeks chosen under Automation (morning fan-out)',
+    schedule: 'Mornings of the 1st to the 7th, each parent once, or in the weeks chosen under Automation (morning fan-out)',
     purpose: 'Parent summary',
   },
 

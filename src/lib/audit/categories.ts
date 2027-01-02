@@ -11,6 +11,8 @@
  * so this adds no new query surface.
  */
 
+import { WATCHED, changeOf } from "./changes";
+
 export type AuditCategory = {
   id: string;
   label: string;
@@ -33,8 +35,8 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
   {
     id: "classes",
     label: "Class changes",
-    purpose: "Classes created, moved, synced, or roster enrollment changes.",
-    pattern: "class.*,class_*,create_class,delete_class",
+    purpose: "Classes made or changed, and learners added to a class or taken off it.",
+    pattern: "class.*,class_*,create_class,delete_class,student_direct_claimed_to_class,student_reinstated_to_class",
     accountable: true,
   },
   {
@@ -62,6 +64,18 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
     label: "Students",
     purpose: "Registrations, activations, bulk enrollments, communications and deletions.",
     pattern: "student*,students.*,students_*",
+  },
+  {
+    id: "lessons",
+    label: "Lessons and work",
+    purpose: "Lessons, plans, schemes, assignments and files written, changed or removed.",
+    pattern: "release_teaching_package,delete_lesson_plan_keep_learner_work",
+  },
+  {
+    id: "messages",
+    label: "Messages",
+    purpose: "Announcements, newsletters, class groups and feedback.",
+    pattern: "queue_class_broadcast,write_to_class",
   },
   {
     id: "parents",
@@ -94,6 +108,9 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
 /** The categories worth showing first: decisions, not traffic. */
 export const ACCOUNTABLE_CATEGORIES = AUDIT_CATEGORIES.filter((c) => c.accountable);
 
+/** What to ask the server for, with the lines the tables write by themselves. */
+export const askFor = (c: AuditCategory) => [c.pattern, ...WATCHED.filter((t) => changeOf(`${t}.added`)?.group === c.id).map((t) => `${t}.*`)].join(",");
+
 const MATCHERS: { id: string; test: (action: string) => boolean }[] =
   AUDIT_CATEGORIES.map((category) => {
     const parts = category.pattern.split(",").map((p) => p.trim()).filter(Boolean);
@@ -110,6 +127,8 @@ const MATCHERS: { id: string; test: (action: string) => boolean }[] =
 /** Which category an event belongs to, for labelling a row in the list. */
 export function categoryForAction(action: string | null | undefined): AuditCategory | null {
   if (!action) return null;
+  const own = changeOf(action)?.group;
+  if (own) return AUDIT_CATEGORIES.find((c) => c.id === own) ?? null;
   const hit = MATCHERS.find((m) => m.test(action));
   return hit ? AUDIT_CATEGORIES.find((c) => c.id === hit.id) ?? null : null;
 }

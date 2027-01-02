@@ -21,6 +21,8 @@ export type ClassTerm = {
   /** Who wrote this term's results for the class. */
   teachers: Array<{ name: string; n: number; /** False when the office typed them in for somebody. */ teaches: boolean }>;
   learners: ClassLearner[];
+  /** That term's scheme of work. Missing when the class had no topics then. */
+  weeks?: { taught: number; total: number; open: number };
 };
 export type ClassStory = {
   id: string; name: string; school_id: string | null; school: string | null; open: boolean; teacher_id: string | null; teacher: string | null;
@@ -28,6 +30,15 @@ export type ClassStory = {
   terms: ClassTerm[];
   changes: Array<{ at: string; from: string | null; to: string | null; by: string | null }>;
 };
+
+/** A whole session: results published and weeks taught in all its terms, each term's own work counted once. */
+export function sessionTotals(classes: readonly Pick<ClassStory, 'id' | 'terms'>[], termIds: readonly string[]): { published: number; taught: number; total: number } {
+  const sum = { published: 0, taught: 0, total: 0 };
+  for (const one of classes) for (const term of one.terms) if (termIds.includes(term.id)) {
+    sum.published += term.published; sum.taught += term.weeks?.taught ?? 0; sum.total += term.weeks?.total ?? 0;
+  }
+  return sum;
+}
 
 export type RegisterRow = { student_id: string; class_id: string | null; class_name: string | null; school_id: string | null; term_id: string | null; status: string | null; started_at: string | null; ended_at: string | null; reinstated_at: string | null; created_by: string | null; updated_by: string | null };
 type Raw = {

@@ -3,6 +3,8 @@
  * Prefer human names, schools, receipt/invoice numbers — never raw UUIDs / JSON dumps.
  */
 
+import { changeOf, sayChange, sayFields } from './changes';
+
 export type AuditLike = {
   action: string;
   user_id?: string | null;
@@ -14,6 +16,8 @@ export type AuditLike = {
   new_values?: Record<string, unknown> | null;
   ip_address?: string | null;
   user_agent?: string | null;
+  /** Names read from the records, for lines that saved only an id. */
+  about?: { learner?: string; school?: string; klass?: string; people?: string[] } | null;
 };
 
 /** Turn a raw User-Agent header into a concise device + browser label. */
@@ -53,6 +57,9 @@ const ACTION_PHRASES: Record<string, string> = {
   'class.teacher_changed': 'Gave a class to another teacher',
   delete_class: 'Deleted a class',
   class_students_enrolled: 'Enrolled students into a class',
+  class_learners_added: 'Added new learners',
+  student_direct_claimed_to_class: 'Put a learner in a class',
+  student_reinstated_to_class: 'Brought a learner back to a class',
   class_student_removed: 'Removed a student from a class',
   class_access_synced: 'Synced class learning access',
   student_registered: 'Registered a new student',
@@ -388,6 +395,8 @@ export function humanizeAuditAction(
     const words = action.replace(/^finance_reconciliation_/, '').replace(/[_.-]+/g, ' ').trim();
     return words ? `Reconciliation · ${words}` : 'Reconciliation repair';
   }
+  const own = sayChange(action, context?.new_values);
+  if (own) return own;
   const words = (action || 'action').replace(/[_.-]+/g, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -405,6 +414,10 @@ export function formatAuditDetail(log: AuditLike): string | null {
   const old = (log.old_values && typeof log.old_values === 'object' ? log.old_values : null) as Record<string, unknown> | null;
 
   if (typeof m?.summary === 'string' && m.summary.trim()) return m.summary.trim();
+  if (changeOf(action)) return sayFields(log.about?.people ? { ...m, names: log.about.people } : m, old);
+  if (/^student_(direct_claimed|reinstated)_to_class$/.test(action)) {
+    return [pickString(m, ['to_class_name']), log.about?.school].filter(Boolean).join(' at ') || null;
+  }
   if (nv && !looksTechnical(nv)) {
     if (ov && !looksTechnical(ov) && ov !== nv && /grade|score|mark/i.test(action)) {
       return `Score ${ov} → ${nv}`;
@@ -502,12 +515,17 @@ export function formatAuditItem(log: AuditLike): string {
     return 'Student report';
   }
 
+  if (changeOf(log.action)) return [log.about?.klass, log.about?.school].filter(Boolean).join(' at ') || log.about?.learner || '—';
+
   const name =
     pickString(m, ['student_name', 'full_name', 'school_name', 'name', 'invoice_number', 'receipt_number', 'class_name']) ||
     pickString(old, ['student_name', 'full_name', 'school_name', 'name']) ||
     (log.old_value && !looksTechnical(log.old_value) ? log.old_value.split('·')[0]?.trim() : null);
 
   if (name) return name;
+  if (log.about?.learner) return log.about.learner;
+  const place = [log.about?.klass, log.about?.school].filter(Boolean).join(' at ');
+  if (place) return place;
 
   const resource = (log.resource_type || log.table_name || '—').toString().replace(/[_./]+/g, ' ').trim();
   return resource.charAt(0).toUpperCase() + resource.slice(1);
@@ -598,7 +616,8 @@ export function formatAuditWho(
   if (/consent_submitted/i.test(log.action)) {
     return { title: 'Parent / guardian (public form)', subtitle: 'Not a staff login' };
   }
-  return { title: 'System / automatic', subtitle: null };
+  // An old line without a name may be a person's work. Calling it "automatic" would be a guess.
+  return { title: 'No name was saved', subtitle: 'The system did it, or it is from before every name was kept' };
 }
 
 export type AuditAccessMethod = 'qr' | 'typed' | 'link' | 'unknown' | null;

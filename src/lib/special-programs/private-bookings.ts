@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PLACE_HELD, RECENTLY_PAYING } from '@/lib/special-programs/places';
 import { asMeetings, clashes, classOf, isFree, isPaid, privateOf, readBooking, sayLessons, type Booking, type Busy } from '@/lib/special-programs/private-lessons';
-import { lagosToday, PRICE_REASON } from '@/lib/special-programs/small-group';
+import { lagosToday, PRICE_REASON, type Place } from '@/lib/special-programs/small-group';
 import { askOffice } from '@/lib/programmes/own-learner';
 import { saveClassTimes } from '@/lib/timetable/save-class-times';
 import { hhmm } from '@/lib/timetable/class-times';
@@ -9,7 +9,7 @@ import type { SpecialProgramPage } from '@/lib/special-programs/types';
 
 type Db = SupabaseClient<any>;
 type Page = Pick<SpecialProgramPage, 'id' | 'title' | 'content'>;
-export type BookedLearner = { id: string; child: string; parent: string; phone: string; email: string; status: string; abroad: boolean; booking: Booking };
+export type BookedLearner = { id: string; child: string; parent: string; phone: string; email: string; status: string; place: Place; booking: Booking };
 
 /** Every paid, or being paid, private booking of this page, and every free first lesson. `always` is read even when its payment took long. */
 export async function bookingsOf(db: Db, page: Pick<Page, 'id'>, always?: string): Promise<BookedLearner[]> {
@@ -22,7 +22,7 @@ export async function bookingsOf(db: Db, page: Pick<Page, 'id'>, always?: string
     const booking = readBooking(r.notes);
     // An enquiry holds a time only when it is a free first lesson.
     if (!booking || (r.status === 'enquiry') !== isFree(booking) || (r.status === 'unpaid' && r.id !== always && !RECENTLY_PAYING(r.updated_at))) return [];
-    return [{ id: r.id, child: r.full_name, parent: r.parent_name ?? '', phone: r.parent_phone ?? '', email: String(r.parent_email ?? '').toLowerCase(), status: r.status, abroad: String(r.notes).includes(`[${PRICE_REASON.abroad}]`), booking }];
+    return [{ id: r.id, child: r.full_name, parent: r.parent_name ?? '', phone: r.parent_phone ?? '', email: String(r.parent_email ?? '').toLowerCase(), status: r.status, place: (['uk', 'abroad'] as const).find((p) => String(r.notes).includes(`[${PRICE_REASON[p]}]`)) ?? 'nigeria', booking }];
   });
 }
 

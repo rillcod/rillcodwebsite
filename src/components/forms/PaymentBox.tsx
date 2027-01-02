@@ -7,6 +7,7 @@ import { Choices, boxLook, labelLook } from '@/components/forms/FormKit';
 import { BankTransferAmountField } from '@/components/summer-school/BankTransferAmountField';
 import { receiptAcceptAttribute } from '@/lib/summer-school/receipt-upload';
 import type { BankTransferSettlement } from '@/lib/summer-school/bank-transfer-amount';
+import { sayDue } from '@/lib/special-programs/small-group';
 
 export type BankAccount = { bank_name: string; account_number: string; account_name: string; label?: string | null };
 
@@ -32,19 +33,27 @@ export function PaymentBox(p: {
   uploading: boolean;
   onReceipt: (file: File) => void;
   attempted: boolean;
+  /** When the whole price can also be paid by the month. */
+  monthly?: { term: number; now: number; later: number; due?: string | null } | null;
+  /** Amounts in the money this family reads. */
+  say?: (amount: number) => string;
   /** A family outside Nigeria cannot send to our bank account. */
   cardOnly?: boolean;
 }) {
   const id = useId();
+  const say = p.say ?? naira;
   const sent = /^(https?:|\/)/.test(p.reference);
   const noProof = p.attempted && !p.reference.trim();
   return (
     <div className="space-y-5">
       {p.canSplit && (
-        <Choices label="How much will you pay now?" name="plan" value={p.plan} onChange={(v) => p.onPlan(v as 'full' | 'part')} columns={2}
-          options={[
-            { value: 'full', label: 'Full fee', note: naira(p.total) },
-            { value: 'part', label: 'Part now', note: `${naira(p.deposit)}, the rest later` },
+        <Choices label={p.monthly ? 'How would you like to pay?' : 'How much will you pay now?'} name="plan" value={p.plan} onChange={(v) => p.onPlan(v as 'full' | 'part')} columns={2}
+          options={p.monthly ? [
+            { value: 'full', label: 'For the term', note: `${say(p.monthly.term)}, once` },
+            { value: 'part', label: 'Monthly', note: `${say(p.monthly.now)} now, ${say(p.monthly.later)} ${p.monthly.due ? `on ${sayDue(p.monthly.due)}` : 'next month'}` },
+          ] : [
+            { value: 'full', label: 'Full fee', note: say(p.total) },
+            { value: 'part', label: 'Part now', note: `${say(p.deposit)}, the rest later` },
           ]} />
       )}
       {p.cardOnly ? <p className="text-sm text-muted-foreground">You pay by card on the next page.</p> : <Choices label="How will you pay?" name="method" value={p.method} onChange={(v) => p.onMethod(v as 'paystack' | 'bank_transfer')} columns={1}

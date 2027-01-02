@@ -1,7 +1,11 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { loadRules } from '@/lib/config/platform-rules';
+import { getParentLinkScope } from '@/lib/parents/links';
+import { helpHoursFor } from '@/lib/special-programs/help-hour-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { REVIEWERS } from '@/lib/reviews/reviews';
 import { sendFeedbackAutoResponseEmail } from '@/lib/email/feedback-autoresponder';
 import { validateFeedbackInput } from '@/lib/feedback/validation';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
@@ -48,7 +52,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
-    const { type, rating, subject, message } = parsed.data;
+    const { type, rating, subject, message, share_ok } = parsed.data;
 
     // Save feedback
     const { data: feedback, error: feedbackErr } = await admin
@@ -62,6 +66,7 @@ export async function POST(req: NextRequest) {
         rating,
         subject,
         message,
+        share_ok: share_ok && profile.role in REVIEWERS,
         status: 'new',
         created_at: new Date().toISOString(),
       })
@@ -246,7 +251,14 @@ export async function GET(req: NextRequest) {
     // Anybody reads what they wrote themselves, with our answers.
     if (profile?.is_active && searchParams.get('mine')) {
       const { data, error } = await allRows(admin.from('feedback').select('id, user_name, user_email, user_role, type, rating, subject, message, status, admin_response, responded_at, created_at, satisfaction_score').eq('user_id', user.id).order('created_at', { ascending: false }).order('id'));
-      return error ? NextResponse.json({ error: 'Your messages did not load.' }, { status: 500 }) : NextResponse.json({ data });
+      if (error) return NextResponse.json({ error: 'Your messages did not load.' }, { status: 500 });
+      // The family's own help hour, and where to review us. The page still opens when either cannot be read.
+      const learners = profile.role === 'student' ? [user.id] : profile.role === 'parent' ? (await getParentLinkScope(admin as any, { id: user.id, email: user.email }).catch(() => null))?.studentUserIds ?? [] : [];
+      const [help, google] = await Promise.all([
+        helpHoursFor(admin, learners).catch(() => []),
+        profile.role === 'parent' ? loadRules(admin as any, 'lms.ops.office').then((r) => (/^https:\/\/\S+$/.test(r.google_review_link.trim()) ? r.google_review_link.trim() : '')).catch(() => '') : '',
+      ]);
+      return NextResponse.json({ data, help, google });
     }
     if (!profile?.is_active || !['admin', 'teacher'].includes(profile.role)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });

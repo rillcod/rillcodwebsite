@@ -264,6 +264,8 @@ function RuleRow({ id, rule, value, onChange }: { id: string; rule: Rule; value:
         <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} className={INPUT}>
           {rule.options.map(([option, label]) => <option key={option} value={option}>{label}</option>)}
         </select>
+      ) : rule.kind === "text" && rule.lines ? (
+        <textarea id={id} rows={4} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} className={`${INPUT} py-2 sm:col-span-2`} />
       ) : (
         <input
           id={id}

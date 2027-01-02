@@ -582,12 +582,17 @@ async function placeInClass(
     await resyncClassCount(admin, prevClassId);
   }
 
-  await admin.from('audit_logs').insert({
+  // A learner already sitting in this class was not moved, so nothing is written down.
+  const moved = prevClassId !== classId || wasWithdrawn || Boolean(prevOwnerTeacherId && prevOwnerTeacherId !== effectiveOwnerId);
+  if (moved) await admin.from('audit_logs').insert({
     user_id: actor.id,
+    actor_id: actor.id,
     action: force ? 'student_direct_claimed_to_class' : 'student_reinstated_to_class',
     table_name: 'portal_users',
     record_id: studentId,
     new_values: {
+      student_name: student.full_name,
+      school_id: cls.school_id,
       from_class_id: prevClassId,
       to_class_id: classId,
       to_class_name: cls.name,

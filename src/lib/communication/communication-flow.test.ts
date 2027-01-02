@@ -33,12 +33,14 @@ describe('communication templates', () => {
     const { subject, html } = buildMonthlyParentUpdateEmail({
       parentFirstName: 'Ada',
       monthLabel: 'July 2026',
-      students: [{ name: 'Chidi', lessons: 3, assignments: 2, attendanceRate: 90, xp: 40 }],
+      students: [{ name: 'Chidi', taught: ['Loops', 'Lists'], next: 'Functions', attendance: null, onlineClasses: 0, homework: 2, tests: 0, newResult: false, lessonsOpened: 3, points: 40 }],
     });
     expect(subject).toContain('Chidi');
     expect(subject).toContain('July 2026');
-    expect(html).toContain('Lessons in the last 30 days: 3');
-    expect(html).toContain('Teen Developers');
+    expect(html).toContain('Loops; Lists');
+    expect(html).toContain('Functions');
+    // No register was marked, so nothing is said about coming to class.
+    expect(html).not.toContain('Came to class');
     expect(html).not.toMatch(/summer/i);
   });
 

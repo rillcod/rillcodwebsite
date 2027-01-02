@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { AbroadPreview } from '@/components/special-programs/SmallGroupFields';
+import type { SmallGroup } from '@/lib/special-programs/small-group';
 import { lessonsIn, perWeek, sayPlan, timesAWeek, toMinutes, type PrivateLessons, type PrivatePlan } from '@/lib/special-programs/private-lessons';
 import { sayTime, WEEK } from '@/lib/timetable/class-times';
 
@@ -16,7 +18,8 @@ function startsBetween(from: string, to: string, minutes: number): string[] {
 }
 
 /** Office settings for private lessons: the plans, and when each teacher is free. */
-export function PrivateLessonFields({ value, teachers, onChange, labelCls, fieldCls }: {
+export function PrivateLessonFields({ group, value, teachers, onChange, labelCls, fieldCls }: {
+  group: SmallGroup;
   value: PrivateLessons | undefined;
   teachers: Array<{ id: string; name: string }>;
   onChange: (value: PrivateLessons | undefined) => void;
@@ -55,9 +58,8 @@ export function PrivateLessonFields({ value, teachers, onChange, labelCls, field
                   <label className={labelCls}>Months<input type="number" min={1} max={12} value={p.months} onChange={(e) => putPlan(i, { months: Math.max(1, Number(e.target.value) || 1) })} className={fieldCls} /></label>
                   <label className={labelCls}>Lessons a week<input type="number" min={1} max={5} value={perWeek(lessons, p)} onChange={(e) => putPlan(i, { per_week: Math.min(5, Math.max(1, Number(e.target.value) || 1)) })} className={fieldCls} /></label>
                   <label className={`${labelCls} col-span-2`}>Price (₦)<input type="number" min={0} value={p.fee || ''} onChange={(e) => putPlan(i, { fee: Number(e.target.value) || 0 })} className={fieldCls} /></label>
-                  <label className={labelCls}>Outside Nigeria (₦ charged)<input type="number" min={0} value={p.abroad_fee ?? ''} onChange={(e) => putPlan(i, { abroad_fee: num(e.target.value) })} className={fieldCls} /></label>
-                  <label className={labelCls}>Shown to them as ($)<input type="number" min={0} value={p.abroad_usd ?? ''} onChange={(e) => putPlan(i, { abroad_usd: num(e.target.value) })} className={fieldCls} /></label>
                 </div>
+                <AbroadPreview group={group} fee={p.fee} />
               </div>
             ))}
             <button type="button" onClick={() => put({ plans: [...lessons.plans, { months: Math.max(0, ...lessons.plans.map((p) => p.months)) + 1, fee: 0 }] })} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary"><Plus className="h-4 w-4" /> Add a price</button>

@@ -10,7 +10,9 @@ import type { ClassFigures, DraftPile, Figures, TeacherFigures, Group, Person, S
 export const isLearner = (p: Pick<Person, 'role'>) => String(p.role ?? '').trim().toLowerCase() === 'student';
 /** What each part of the score is worth. Together they make 100. */
 export const WORTH = { placed: 30, published: 30, reach: 40 } as const;
-export const pointsOf = (part: keyof typeof WORTH, f: Figures) => (f.here ? (f[part] / f.here) * WORTH[part] : 0);
+/** How many learners a result is expected for this term. */
+export const expected = (f: Pick<Figures, 'here' | 'fresh'>) => f.here - f.fresh;
+export const pointsOf = (part: keyof typeof WORTH, f: Figures) => { const of = part === 'published' ? expected(f) : f.here; return of ? (f[part] / of) * WORTH[part] : 0; };
 export const inGroup = (people: readonly Person[], group: Group) => people.filter((p) => isLearner(p) && p.group === group);
 
 /** What is missing for one person. Someone who left is asked for nothing. Someone not checked yet is only asked about that. */
@@ -23,7 +25,7 @@ export function missingFor(p: Omit<Person, 'flags'> & { flags?: string[] | null 
   return [
     ...noClass,
     ...(p.flags ?? []).filter((f) => f === 'class_mismatch' || f === 'no_enrolment_type'),
-    ...(word === 'Draft' ? ['draft_pending'] : word === 'None' ? ['no_report'] : []),
+    ...(word === 'Draft' ? ['draft_pending'] : word === 'None' && !p.after_term ? ['no_report'] : []),
     ...(p.has_parent_contact ? [] : ['no_parent_phone']),
     ...(p.has_parent_email ? [] : ['no_parent_email']),
   ];
@@ -33,7 +35,7 @@ const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part /
 
 /** Counts learners, never papers, so results published, waiting and not written always add up to the learners here. */
 export function countFigures(people: readonly Person[]): Figures {
-  const f: Figures = { here: 0, check: 0, left: 0, placed: 0, published: 0, waiting: 0, none: 0, apart_published: 0, apart_waiting: 0, phone: 0, email: 0, reach: 0, score: null };
+  const f: Figures = { here: 0, check: 0, left: 0, placed: 0, published: 0, waiting: 0, none: 0, fresh: 0, apart_published: 0, apart_waiting: 0, phone: 0, email: 0, reach: 0, score: null };
   for (const p of people) {
     if (!isLearner(p)) continue;
     f[p.group] += 1;
@@ -43,13 +45,14 @@ export function countFigures(people: readonly Person[]): Figures {
       continue;
     }
     if (p.class_id || p.class_from_roster) f.placed += 1;
-    f[word === 'Published' ? 'published' : word === 'Draft' ? 'waiting' : 'none'] += 1;
+    f[word === 'Published' ? 'published' : word === 'Draft' ? 'waiting' : p.after_term ? 'fresh' : 'none'] += 1;
     if (p.has_parent_contact) f.phone += 1;
     if (p.has_parent_email) f.email += 1;
     if (p.has_parent_contact || p.has_parent_email) f.reach += 1;
   }
   // No learners means nothing to score. A made-up number would put an empty school among the poor ones.
-  if (f.here) f.score = Math.round(pointsOf('placed', f) + pointsOf('published', f) + pointsOf('reach', f));
+  // Where no result is due yet, the score is made from the other two parts alone.
+  if (f.here) f.score = Math.round((pointsOf('placed', f) + pointsOf('published', f) + pointsOf('reach', f)) * (expected(f) ? 1 : 100 / (100 - WORTH.published)));
   return f;
 }
 
@@ -88,8 +91,8 @@ export function countTeachers(classes: readonly ClassFigures[], lastLogin: Reado
   const sum = new Map<string, TeacherFigures>();
   for (const c of classes) {
     if (!c.open || !c.teacher_id || !c.teacher) continue;
-    const t = sum.get(c.teacher_id) ?? { id: c.teacher_id, name: c.teacher, here: 0, check: 0, published: 0, waiting: 0, none: 0, days: daysSince(lastLogin.get(c.teacher_id)), phone: phone.get(c.teacher_id) ?? null, reminded: daysSince(remindedAt.get(c.teacher_id)) };
-    for (const key of ['here', 'check', 'published', 'waiting', 'none'] as const) t[key] += c[key];
+    const t = sum.get(c.teacher_id) ?? { id: c.teacher_id, name: c.teacher, here: 0, check: 0, published: 0, waiting: 0, none: 0, fresh: 0, days: daysSince(lastLogin.get(c.teacher_id)), phone: phone.get(c.teacher_id) ?? null, reminded: daysSince(remindedAt.get(c.teacher_id)) };
+    for (const key of ['here', 'check', 'published', 'waiting', 'none', 'fresh'] as const) t[key] += c[key];
     sum.set(c.teacher_id, t);
   }
   return [...sum.values()].sort((a, b) => a.name.localeCompare(b.name));

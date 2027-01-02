@@ -7,7 +7,8 @@ import { Agree, Field, KeptNote, boxLook, goToFirstProblem } from '@/components/
 import { PaymentBox } from '@/components/forms/PaymentBox';
 import { LessonTimePicker, sayDay } from '@/components/special-programs/LessonTimePicker';
 import type { useSummerSchoolRegistration } from '@/hooks/useSummerSchoolRegistration';
-import { classTimes, PRICE_REASON } from '@/lib/special-programs/small-group';
+import { WhereYouLive } from '@/components/special-programs/WhereYouLive';
+import { classTimes, PRICE_REASON, sayFee, sayMoney } from '@/lib/special-programs/small-group';
 import { sayTime } from '@/lib/timetable/class-times';
 import { inZone, isFree, lessonDates, lessonsIn, perWeek, planKey, plansByLength, sayPlan, timesAWeek, sayLessons } from '@/lib/special-programs/private-lessons';
 
@@ -32,7 +33,6 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
   /** Their own clock, so lesson times are shown in it too. */
   const [zone, setZone] = useState(HOME);
   useEffect(() => { setZone(Intl.DateTimeFormat().resolvedOptions().timeZone || HOME); }, []);
-  const away = r.livesAbroad;
   const box = useRef<HTMLFormElement>(null);
   const moved = useRef(false);
   const step = steps.includes(at) ? at : steps[0];
@@ -42,9 +42,11 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
   const child = again?.child || firstName(form.studentName) || 'your child';
   const bad = tried === step || r.attempted ? r.problems : {};
   const inStep: Record<Step, Array<keyof typeof r.problems>> = { times: [], child: ['studentName', 'age'], you: ['parentName', 'phone', 'email', ...(noPay ? ['parentConsent' as const] : [])], pay: ['parentConsent', 'transferAmount', 'paymentReference'] };
-  const stuck = step === 'times' ? Boolean(lessons) && times.length !== r.need : inStep[step].some((k) => r.problems[k]);
+  const stuck = step === 'times' ? !r.waitsForTime && Boolean(lessons) && times.length !== r.need : inStep[step].some((k) => r.problems[k]);
 
-  const go = useCallback((to: Step) => { moved.current = true; setTried(null); setAt(to); }, []);
+  const { setWaitsForTime } = r;
+  // Back at the times, they are choosing again and no longer waiting.
+  const go = useCallback((to: Step) => { moved.current = true; setTried(null); if (to === 'times') setWaitsForTime(false); setAt(to); }, [setWaitsForTime]);
   // Each step starts at its own top, with the first box ready. The page does not jump when it is first opened.
   useEffect(() => {
     if (!moved.current) return;
@@ -67,7 +69,7 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
   const heading: Record<Step, ReactNode> = {
     times: again ? `More lessons for ${again.child}?` : r.need === 1 ? 'Pick your lesson time' : 'Pick your lesson times',
     child: 'Who is joining?',
-    you: r.freeLesson ? 'Where do we send the lesson link?' : full ? 'Where do we write when a place opens?' : `Who do we write to about ${child}?`,
+    you: r.freeLesson ? 'Where do we send the lesson link?' : r.waitsForTime ? 'Where do we write when a time opens?' : full ? 'Where do we write when a place opens?' : `Who do we write to about ${child}?`,
     pay: `Almost there. This is ${child}'s place`,
   };
   const payNow = money ? (form.paymentPlan === 'installment' ? money.deposit : money.total) : 0;
@@ -96,12 +98,11 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
                   {group.plans.map((p) => {
                     const id = planKey(lessons, p);
                     const on = plan != null && id === planKey(lessons, plan);
-                    const abroad = away && p.abroad_fee;
                     return (
                       <button key={id} type="button" aria-pressed={on} onClick={() => r.setPlan(id)}
                         className={`min-h-16 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${on ? 'border-primary bg-primary/10' : 'border-border bg-background hover:border-primary/50'}`}>
                         <span className="block text-base font-bold text-foreground">{isFree(p) ? sayPlan(p) : capital(timesAWeek(perWeek(lessons, p)))}</span>
-                        <span className="block text-sm text-muted-foreground">{isFree(p) ? `${lessons.trial_minutes} minutes, nothing to pay` : `${lessonsIn(lessons, p)} lessons`}{r.isNativeApp || isFree(p) ? '' : `, ${abroad && p.abroad_usd ? `$${p.abroad_usd}` : naira(abroad || p.fee)}`}</span>
+                        <span className="block text-sm text-muted-foreground">{isFree(p) ? `${lessons.trial_minutes} minutes, nothing to pay` : `${lessonsIn(lessons, p)} lessons`}{r.isNativeApp || isFree(p) ? '' : `, ${sayFee(r.pageGroup, p.fee, r.place)}`}</span>
                       </button>
                     );
                   })}
@@ -111,7 +112,7 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
                 </div>
               </fieldset>
             )}
-            <LessonTimePicker registration={r} attempted={tried === 'times'} />
+            <LessonTimePicker registration={r} attempted={tried === 'times'} onWait={again ? undefined : () => { r.setTimes([]); r.setWaitsForTime(true); go('child'); }} />
           </>
         )}
 
@@ -153,6 +154,11 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
                 <button type="button" onClick={() => { put('email', r.emailHint!); r.setEmailHint(null); }} className="min-h-11 text-left text-sm font-semibold text-primary">Did you mean {r.emailHint}? Tap to use it.</button>
               )}
             </Field>
+            {r.waitsForTime && (
+              <Field label="Days and times that suit you" hint="Your choice. It helps us find the right teacher.">
+                <input name="wants" value={r.wants} maxLength={120} onChange={(e) => r.setWants(e.target.value)} placeholder="Weekdays after 5pm" className={boxLook(false)} />
+              </Field>
+            )}
           </>
         )}
 
@@ -163,17 +169,15 @@ export function OnlineSteps({ registration: r, title, ageMin, ageMax, other }: {
               <Row label="When" value={lessons ? sayLessons(times, lessons.minutes) : classTimes(r.group).replace(', Nigerian time', '')} note={theirs ? `Nigerian time. For you that is ${theirs}` : 'Nigerian time'} />
               {dates && <Row label="First lesson" value={sayDay(dates.from)} note={`Last lesson ${sayDay(dates.until)}`} />}
               {!r.isNativeApp && price && (
-                <Row label={PRICE_REASON[price.reason] || 'Price'} value={naira(price.fee)}
-                  note={price.reason === 'abroad' ? (r.group.abroad_usd ? `About $${r.group.abroad_usd}. Your bank changes it to your own money.` : undefined) : price.fee < price.usual ? `Instead of ${naira(price.usual)}` : undefined} />
+                <Row label={PRICE_REASON[price.reason] || 'Price'} value={r.abroad ? `About ${sayMoney(r.group, price.fee, r.place)}` : naira(price.fee)}
+                  note={r.abroad ? `We charge ${naira(price.fee)}, and your bank changes it to your own money.` : price.fee < price.usual ? `Instead of ${naira(price.usual)}` : undefined} />
               )}
             </dl>
             {r.asksCountry && !again && (
-              <button type="button" onClick={() => r.setLivesAbroad(!r.abroad)} className="min-h-11 text-left text-sm font-semibold text-primary underline underline-offset-4">
-                {r.abroad ? 'We live in Nigeria' : 'We live outside Nigeria'}
-              </button>
+              <WhereYouLive place={r.place} onChange={r.setPlace} />
             )}
             {!r.isNativeApp && money && (
-              <PaymentBox total={money.total} deposit={money.deposit} depositPercent={money.depositPercent} canSplit={money.deposit < money.total}
+              <PaymentBox total={money.total} deposit={money.deposit} depositPercent={money.depositPercent} canSplit={money.deposit < money.total} monthly={r.monthly} say={(n) => sayMoney(r.group, n, r.place)}
                 plan={form.paymentPlan === 'installment' ? 'part' : 'full'}
                 onPlan={(p) => setForm((f) => ({ ...f, paymentPlan: p === 'part' ? 'installment' : 'full', transferAmount: '' }))}
                 method={form.paymentMethod} onMethod={(m) => put('paymentMethod', m)} accounts={r.bankAccounts} amount={form.transferAmount}

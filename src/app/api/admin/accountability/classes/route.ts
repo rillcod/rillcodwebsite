@@ -3,6 +3,7 @@ import { loadStandings } from '@/lib/academic/standing';
 import { classStories, type RegisterRow } from '@/lib/accountability/class-story';
 import { isOpenClass } from '@/lib/accountability/figures';
 import { roleHasCapability } from '@/lib/auth/capabilities';
+import { weeksByTerm } from '@/lib/server/scheme-overview';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
@@ -45,10 +46,11 @@ export async function GET(req: Request) {
     ]);
     const hands = [...new Set([...classes.map((c) => c.teacher_id), ...register.flatMap((r) => [r.created_by, r.updated_by]), ...reports.map((r) => r.teacher_id), ...audit.flatMap((a) => [a.actor_id, a.old_values?.teacher_id, a.new_values?.teacher_id])].filter(Boolean))] as string[];
     const rooms = [...new Set(register.map((r) => r.class_id).filter(Boolean))] as string[];
-    const [staff, roomNames, standings] = await Promise.all([
+    const [staff, roomNames, standings, weeks] = await Promise.all([
       fetchRowsByIds<any>(hands, (some) => db.from('portal_users').select('id, full_name, role').in('id', some)).then(must),
       fetchRowsByIds<any>(rooms, (some) => db.from('classes').select('id, name').in('id', some)).then(must),
       loadStandings(db, people),
+      weeksByTerm(db, ids),
     ]);
     return reply({ terms: terms.map((t) => ({ id: t.id, term: t.term_label, year: t.academic_year, current: !!t.is_current })), classes: classStories({
       classes: classes.map((c) => ({ id: c.id, name: c.name, school_id: c.school_id, school: [c.schools].flat()[0]?.name ?? null, open: isOpenClass(c), teacher_id: c.teacher_id, created_at: c.created_at })),
@@ -60,7 +62,7 @@ export async function GET(req: Request) {
       staff: new Map(staff.map((s) => [s.id, { name: s.full_name || 'No name', role: s.role }])),
       classNames: new Map(roomNames.map((r) => [r.id, r.name])),
       audit: audit.map((a) => ({ action: a.action, class_id: a.resource_id, at: a.created_at, actor: a.actor_id, from: a.old_values?.teacher_id ?? null, to: a.new_values?.teacher_id ?? null })),
-    }) });
+    }).map((c) => ({ ...c, terms: c.terms.map((t) => ({ ...t, weeks: weeks.get(`${c.id}:${t.id}`) })) })) });
   } catch (cause) {
     console.error('[accountability/classes]', cause);
     return reply({ error: 'These classes could not be read. Please try again.' }, 500);

@@ -8,6 +8,7 @@ import {
   requireLiveSessionStaff as requireStaff,
 } from '@/lib/live-sessions/authz';
 import { notifySessionLive } from '@/lib/live-sessions/notify';
+import { closeLiveRoom } from '@/lib/live-sessions/close-rooms';
 import { ensureLiveKitRoom } from '@/lib/live-sessions/livekit-server';
 import { recordCompletedLiveTeaching } from '@/lib/live-sessions/teaching-delivery';
 import { LiveSessionDestinationError, normalizeLiveSessionUrl } from '@/lib/live-sessions/destination';
@@ -120,6 +121,9 @@ export async function PATCH(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // Over means over: the room is emptied now, or everybody still in it goes on using LiveKit minutes.
+  if (data?.status === 'completed' || data?.status === 'cancelled') await closeLiveRoom(id);
+
   let teachingDelivery: Awaited<ReturnType<typeof recordCompletedLiveTeaching>> | null = null;
 
   // Auto-log to CRM and record reliable teaching evidence when a linked
@@ -185,5 +189,6 @@ export async function DELETE(
 
   const { error } = await admin.from('live_sessions').delete().eq('id', id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  await closeLiveRoom(id);
   return NextResponse.json({ success: true });
 }

@@ -59,17 +59,18 @@ export async function wasSentThisMonth(
   return false;
 }
 
+/** True when the mark is in the database. Without it a later run could write to the same parent again. */
 export async function markSentThisMonth(
   event: string,
   recipient: string,
   periodKey = monthlyPeriodKey(),
-): Promise<void> {
+): Promise<boolean> {
   const cleanEmail = recipient.trim().toLowerCase();
   const redisKey = monthlySendGuardKey(event, cleanEmail, periodKey);
   await redisCache.set(redisKey, '1', MONTHLY_SEND_TTL_SEC);
 
   const db = adminClient();
-  if (!db) return;
+  if (!db) return false;
   const campaignKey = monthlyCampaignKey(event, periodKey);
   try {
     const { data: existing } = await db
@@ -78,9 +79,9 @@ export async function markSentThisMonth(
       .eq('recipient', cleanEmail)
       .eq('campaign_key', campaignKey)
       .limit(1);
-    if (existing && existing.length > 0) return;
+    if (existing && existing.length > 0) return true;
 
-    await db.from('communication_delivery_log').insert({
+    const { error } = await db.from('communication_delivery_log').insert({
       channel: 'email',
       recipient: cleanEmail,
       status: 'sent',
@@ -91,7 +92,10 @@ export async function markSentThisMonth(
       sent_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
+    if (error) throw new Error(error.message);
+    return true;
   } catch (err) {
     console.error('[monthly-send-guard] durable mark failed:', err);
+    return false;
   }
 }

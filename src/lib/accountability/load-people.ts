@@ -8,7 +8,10 @@ import type { Group, Person } from './types';
 const GROUP: Record<Standing, Group> = { confirmed_current: 'here', carryover_unconfirmed: 'check', withdrawn: 'left' };
 
 export type AccountRow = { id: string; full_name?: string | null; email?: string | null; role: string; school_id: string | null; class_id: string | null; is_active: boolean | null; enrollment_type: string | null; created_at: string | null; last_login: string | null; phone: string | null; metadata: unknown; grade: string | null; gender: string | null; date_of_birth: string | null };
-export type SchoolRecord = { id: string; name: string; city: string | null; state: string | null; status: string | null };
+export type SchoolRecord = { id: string; name: string; city: string | null; state: string | null; status: string | null; created_at?: string | null };
+
+/** A school that joined when the term was already over owes nothing for it. */
+export const joinedAfter = (joined: string | null | undefined, termEnd: string | null | undefined) => Boolean(joined && termEnd && new Date(Date.parse(joined) + 3_600_000).toISOString().slice(0, 10) > termEnd);
 export type ClassRecord = { id: string; name: string; school_id: string | null; teacher_id: string | null; status: string | null };
 
 type TermMeta = { id: string; term_label: string; academic_year: string; is_current: boolean | null; start_date: string | null; end_date: string | null };
@@ -128,7 +131,7 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
   const [saved, live, schoolRows, classRows, termRows, reportRows, contactRows, linkRows] = await Promise.all([
     all<any>('accountability_people_mv', '*'),
     all<AccountRow>('portal_users', 'id, full_name, email, role, school_id, class_id, is_active, enrollment_type, created_at, last_login, phone, metadata, grade, gender, date_of_birth', (q) => q.not('is_deleted', 'is', true)),
-    all<SchoolRecord>('schools', 'id, name, city, state, status', (q) => q.not('is_deleted', 'is', true)),
+    all<SchoolRecord>('schools', 'id, name, city, state, status, created_at', (q) => q.not('is_deleted', 'is', true)),
     all<ClassRecord>('classes', 'id, name, school_id, teacher_id, status'),
     db.from('academic_terms').select('id, term_label, academic_year, is_current, start_date, end_date'),
     all<LiveReportRow>('student_progress_reports', 'id, student_id, term_id, report_term, report_period, report_date, created_at, is_published'),
@@ -147,6 +150,7 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
   const termsList = need(termRows as { data: TermMeta[] | null; error: { message: string } | null }, 'the terms');
   const termsById = new Map(termsList.map((t) => [t.id, t]));
   const currentTerm = termsList.find((t) => t.is_current === true) ?? null;
+  const newSchools = new Set(schools.filter((s) => joinedAfter(s.created_at, currentTerm?.end_date)).map((s) => s.id));
   const liveReports = new Map<string, { published: number; draft: number }>();
   /** Every result a learner ever had. An account with one is never an empty account. */
   const everReports = new Map<string, number>();
@@ -198,6 +202,7 @@ export async function loadAccountabilityPeople(db: any): Promise<{ people: Perso
       reports_draft: liveSlot?.draft ?? 0,
       flags: [...(mismatch ? ['class_mismatch'] : []), ...(isLearner(account) && !account.enrollment_type ? ['no_enrolment_type'] : [])],
     };
+    if (schoolId && newSchools.has(schoolId)) person.after_term = true;
     return { ...person, flags: missingFor(person) };
   };
 

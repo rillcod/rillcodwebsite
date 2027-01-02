@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
+import { WaitingList } from '@/components/special-programs/WaitingList';
 import { PrivateBookings } from '@/components/special-programs/PrivateBookings';
 import { toast } from 'sonner';
 import {
@@ -384,7 +385,7 @@ export default function SpecialProgramsAdminPage() {
                   </div>
                 </div>
 
-                {p.content?.private && <PrivateBookings lessons={p.content.private} bookings={p.bookings ?? []} link={`${window.location.origin}${specialProgramPublicPath(p.slug)}`} />}
+                {p.content?.private && <PrivateBookings lessons={p.content.private} bookings={p.bookings ?? []} waiting={p.waiting ?? []} link={`${window.location.origin}${specialProgramPublicPath(p.slug)}`} />}
 
                 {p.content?.group?.places ? (
                   <div className="rounded-xl border border-border p-3 text-sm">
@@ -392,19 +393,7 @@ export default function SpecialProgramsAdminPage() {
                       <strong className="tabular-nums">{p.places_taken ?? 0} of {p.content.group.places} places taken</strong>
                       {(p.places_taken ?? 0) > p.content.group.places ? <span className="text-amber-700 dark:text-amber-300"> (more than the group holds)</span> : null}
                     </p>
-                    {p.waiting?.length ? (
-                      <details>
-                        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-primary">{p.waiting.length} waiting for a place</summary>
-                        <ol className="divide-y divide-border">
-                          {p.waiting.map((w) => (
-                            <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                              <span><strong className="text-foreground">{w.child}</strong> <span className="text-muted-foreground">{w.parent}</span></span>
-                              <a href={`tel:${w.phone}`} className="flex min-h-11 items-center font-semibold text-primary">{w.phone}</a>
-                            </li>
-                          ))}
-                        </ol>
-                      </details>
-                    ) : null}
+                    <WaitingList waiting={p.waiting ?? []} what="place" link={`${window.location.origin}${specialProgramPublicPath(p.slug)}`} />
                   </div>
                 ) : null}
 

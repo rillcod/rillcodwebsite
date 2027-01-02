@@ -1,3 +1,6 @@
+/** Sent in the browser when a class ends, so its recording is closed at once. */
+export const CLASS_ENDED = 'rillcod:class-ended';
+
 /** Ends a live class and says, in one line, what the system recorded. Used inside the class and on the list. */
 export async function endLiveClass(sessionId: string): Promise<{ ok: boolean; message: string }> {
   const response = await fetch(`/api/live-sessions/${sessionId}`, {
@@ -7,6 +10,7 @@ export async function endLiveClass(sessionId: string): Promise<{ ok: boolean; me
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || 'The session could not be ended.');
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CLASS_ENDED, { detail: sessionId }));
   return {
     ok: !payload.warning,
     message: payload.warning

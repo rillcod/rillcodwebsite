@@ -8,6 +8,7 @@ import { loadOfficeAutomationControls } from '@/lib/communication/automation-con
 import { goesNow } from '@/lib/communication/message-timing';
 import { joinFormFamilies, straightenForms } from '@/lib/parents/form-families';
 import { inviteParents, joinEmailsToPeople, loadParentSetup } from '@/lib/parents/parent-setup';
+import { removeOldRecordings } from '@/lib/live-sessions/recording-store';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 import { carryClassOffering, FOLLOWS } from '@/lib/reports/class-offering';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
@@ -210,6 +211,7 @@ export async function runNightOffice(db: any, now = new Date()): Promise<{ note:
   await attempt(() => joinEmailsToPeople(db), 0);
   await attempt(() => updateEveryGoogle(db), undefined);
   await attempt(async () => { await db.from('email_copies').delete().lt('created_at', new Date(now.getTime() - 60 * DAY).toISOString()); }, undefined);
+  await attempt(() => removeOldRecordings(db, now), 0);
   const callParents = await attempt(async () => (await loadParentSetup(db, now.getTime())).rows.filter((r) => r.step === 'call' || r.step === 'not_delivered').length, 0);
   // The tidy-up job has just run; its own count is used, but never an old one.
   const { data: tidy } = await db.from('cron_job_health').select('last_success_at, last_result').eq('job_name', 'integrity-sweep').maybeSingle();

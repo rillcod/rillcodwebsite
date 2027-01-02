@@ -5,6 +5,7 @@ import {
   EncodedFileType,
   EgressStatus,
   S3Upload,
+  TrackSource,
 } from 'livekit-server-sdk';
 
 // Central LiveKit server config — one place so token issuing, moderation (mute/kick) and
@@ -87,14 +88,21 @@ export function egressClient() {
   return new EgressClient(httpUrl(env.url), env.apiKey, env.apiSecret);
 }
 
-/** True when R2 (S3-compatible) credentials are present so Egress can upload there. */
-export function r2EgressConfigured() {
-  return !!(process.env.R2_ENDPOINT && process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY);
-}
-
-/** Deterministic R2 object key for a recording take. */
-export function recordingR2Key(sessionId: string, stamp = Date.now()) {
-  return `live-recordings/${sessionId}/${stamp}.mp4`;
+/**
+ * The backup recorder, for a teacher whose browser cannot use ours. It uses LiveKit's recording minutes.
+ * It takes this one person's shared screen and microphone by name, so no child's camera or voice is in it.
+ */
+export async function startBackupRecording(sessionId: string, teacherId: string): Promise<{ egressId: string; key: string } | { problem: string }> {
+  const eg = egressClient(), rooms = roomServiceClient();
+  if (!eg || !rooms || !process.env.R2_ENDPOINT || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY) return { problem: 'This browser cannot record, and there is no backup recorder. The class goes on.' };
+  const room = roomNameForSession(sessionId);
+  const { tracks } = await rooms.getParticipant(room, teacherId);
+  const sid = (source: TrackSource) => tracks.find((t) => t.source === source)?.sid;
+  const video = sid(TrackSource.SCREEN_SHARE), audio = sid(TrackSource.MICROPHONE);
+  if (!video || !audio) return { problem: 'Share your screen and switch on your microphone first, then press Record again.' };
+  const key = `live-recordings/${sessionId}/${Date.now()}.mp4`;
+  const info = await eg.startTrackCompositeEgress(room, { file: r2FileOutput(key) }, { audioTrackId: audio, videoTrackId: video });
+  return { egressId: info.egressId, key };
 }
 
 /**
@@ -143,7 +151,7 @@ export async function reconcilePendingRecordings(admin: any, sessionId: string):
  * An MP4 file output that lands directly in Cloudflare R2 via its S3-compatible API.
  * R2 needs region:'auto', the account endpoint, and path-style addressing.
  */
-export function r2FileOutput(r2Key: string) {
+function r2FileOutput(r2Key: string) {
   return new EncodedFileOutput({
     fileType: EncodedFileType.MP4,
     filepath: r2Key,

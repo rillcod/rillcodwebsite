@@ -9,6 +9,7 @@ import { findAnswers } from '@/lib/help/answers';
 import { useAuth } from '@/contexts/auth-context';
 import { KINDS, STATE_FOR_WRITER, subjectFrom } from '@/lib/feedback/words';
 import type { FeedbackType } from '@/lib/feedback/validation';
+import type { FamilyHelp } from '@/lib/special-programs/help-hour-server';
 import { FeedbackThread, type FeedbackRow } from './FeedbackThread';
 
 type Answer = { q: string; a: string };
@@ -46,20 +47,30 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
   const [problem, setProblem] = useState('');
   const [sent, setSent] = useState(false);
   const [mine, setMine] = useState<FeedbackRow[]>([]);
+  const [rating, setRating] = useState(0);
+  const [share, setShare] = useState(false);
+  const [help, setHelp] = useState<FamilyHelp[]>([]);
+  const [google, setGoogle] = useState('');
+  const learner = profile?.role === 'student';
+  const review = kind === 'praise' && (learner || profile?.role === 'parent');
+  // The monthly note leads straight to the right box.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('about') === 'praise') setKind('praise'); }, []);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/feedback?mine=1', { cache: 'no-store' }).catch(() => null);
-    if (res?.ok) setMine((await res.json()).data ?? []);
+    if (!res?.ok) return;
+    const json = await res.json();
+    setMine(json.data ?? []); setHelp(json.help ?? []); setGoogle(json.google ?? '');
   }, []);
   useEffect(() => { if (profile?.id) void load(); }, [load, profile?.id]);
 
   const send = async () => {
     setBusy(true); setProblem('');
     try {
-      const res = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: kind, subject: subjectFrom(message), message: message.trim() }) });
+      const res = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: kind, subject: subjectFrom(message), message: message.trim(), ...(review ? { rating: rating || null, share_ok: share } : {}) }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'It was not sent. Your words are still here. Please try again.');
-      setMessage(''); setSent(true); void load();
+      setMessage(''); setRating(0); setShare(false); setSent(true); void load();
     } catch (cause) { setProblem(cause instanceof Error ? cause.message : 'It was not sent. Your words are still here. Please try again.'); } finally { setBusy(false); }
   };
 
@@ -76,7 +87,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
       <div className="space-y-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">Help</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">Write to the Rillcod office and read our answers here.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">Write to the Rillcod office and read our answers here. We are open {brandContact.hours}.</p>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <a
@@ -108,6 +119,14 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
         </div>
       </div>
 
+      {help.map((h) => (
+        <div key={h.title} className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-sm font-black">Your help hour</p>
+          <p className="mt-0.5 text-sm text-foreground">{h.title}: {h.when}. Ask your teacher anything about the lessons.</p>
+          <a href={h.link} {...(h.where === 'whatsapp' ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-primary underline underline-offset-2">{h.where === 'whatsapp' ? 'Ask on WhatsApp' : 'Ask in the app'}</a>
+        </div>
+      ))}
+
       {/* Send a Message Form */}
       {sent ? (
         <div role="status" className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-1.5">
@@ -115,6 +134,7 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
             <CheckCircle2 className="h-5 w-5 shrink-0" />
             <span>Message received</span>
           </div>
+          {google && review && !learner && <p className="text-sm text-foreground">Other parents read Google before they choose. <a href={google} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-bold text-primary underline underline-offset-2">Review us on Google</a></p>}
           <p className="text-sm text-foreground">Our reply will appear under <strong>Your requests</strong> below, and we will notify you as soon as we answer.</p>
           <button type="button" className="mt-1 min-h-11 pr-4 text-sm font-bold text-primary hover:underline" onClick={() => setSent(false)}>Send another message</button>
         </div>
@@ -135,11 +155,25 @@ export function HelpAndFeedback({ openId = null }: { openId?: string | null }) {
               rows={4}
               maxLength={5000}
               value={message}
-              placeholder="Say the child’s name and school if it is about one child"
+              placeholder={learner ? (kind === 'praise' ? 'What do you like about your classes? What did you make?' : 'Write it in your own words') : 'Say the child’s name and school if it is about one child'}
               onChange={(event) => setMessage(event.target.value)}
               className="mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base font-normal text-foreground outline-none focus:border-primary"
             />
           </label>
+          {review && (
+            <div className="space-y-1">
+              <p className="text-sm font-bold">How many stars? <span className="font-normal text-muted-foreground">(if you want)</span></p>
+              <div role="group" aria-label="How many stars?" className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" aria-label={`${n} out of 5`} aria-pressed={rating === n} onClick={() => setRating(rating === n ? 0 : n)} className={`grid h-11 w-11 place-items-center rounded-xl text-2xl ${n <= rating ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground/40'}`}>★</button>
+                ))}
+              </div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input type="checkbox" checked={share} onChange={(event) => setShare(event.target.checked)} className="h-5 w-5 shrink-0 accent-primary" />
+                {learner ? 'You may show my words on the Rillcod website. Only my class level will be there, never my name' : 'You may show my words on the Rillcod website with my first name'}
+              </label>
+            </div>
+          )}
           {ready.length > 0 && <div className="space-y-1.5"><p className="text-sm font-bold">Maybe this answers it</p><AnswerList answers={ready} /></div>}
           {problem && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{problem}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">

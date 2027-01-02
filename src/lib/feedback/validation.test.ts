@@ -17,8 +17,14 @@ describe('validateFeedbackInput', () => {
         rating: 2,
         subject: 'Billing concern',
         message: 'Please review this invoice.',
+        share_ok: false,
       },
     });
+  });
+
+  it('shares nothing unless the parent ticked it, and never a complaint', () => {
+    const ask = (type: string, share_ok: unknown) => { const r = validateFeedbackInput({ type, subject: 'S', message: 'M', share_ok }); return r.success && (r.data as { share_ok?: boolean }).share_ok; };
+    expect([ask('praise', true), ask('praise', 'yes'), ask('praise', undefined), ask('complaint', true)]).toEqual([true, false, false, false]);
   });
 
   it.each([

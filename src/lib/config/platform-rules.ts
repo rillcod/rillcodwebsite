@@ -14,7 +14,7 @@ export type Rule = RuleBase & (
   | { kind: 'switch'; usual: boolean }
   | { kind: 'number'; usual: number; min: number; max: number }
   | { kind: 'time'; usual: string }
-  | { kind: 'text'; usual: string }
+  | { kind: 'text'; usual: string; /** Typed on several lines. */ lines?: boolean }
   | { kind: 'choice'; usual: string; options: ReadonlyArray<readonly [value: string, label: string]> }
 );
 
@@ -40,18 +40,20 @@ export const PLATFORM_RULES = {
   },
   'lms.ops.registration': {
     title: 'Registration and fees',
-    about: 'What families can join on the website, and what it costs. Special programmes keep their own fees and dates.',
+    about: 'What families can join on the website, and what it costs at school. Online classes and special programmes keep their own times and fees on the Special programmes page.',
     rules: {
-      school_term_fee: { kind: 'number', usual: 30_000, min: 500, max: 1_000_000, label: 'Partner school, one term (₦)' },
+      school_term_fee: { kind: 'number', usual: 20_000, min: 500, max: 1_000_000, label: 'Partner school, one term (₦)' },
       school_holiday_open: { kind: 'switch', usual: true, label: 'Partner school holiday classes are open' },
       school_holiday_fee: { kind: 'number', usual: 30_000, min: 500, max: 1_000_000, label: 'Partner school, one holiday (₦)' },
-      online_live_open: { kind: 'switch', usual: true, label: 'Online evening classes are open' },
-      online_live_fee: { kind: 'number', usual: 35_000, min: 500, max: 1_000_000, label: 'Online evening classes, one term (₦)' },
-      online_live_times: { kind: 'text', usual: 'Wednesday and Friday, 8:00pm to 9:00pm', label: 'Days and times of the evening classes', help: 'Families read this on the form.' },
-      online_weekend_open: { kind: 'switch', usual: true, label: 'Online weekend classes are open' },
-      online_weekend_fee: { kind: 'number', usual: 25_000, min: 500, max: 1_000_000, label: 'Online weekend classes, one term (₦)' },
-      online_weekend_times: { kind: 'text', usual: 'Saturday 9:00am to 1:00pm, Sunday 12:00pm to 1:00pm', label: 'Days and times of the weekend classes', help: 'Families read this on the form.' },
       part_payment_percent: { kind: 'number', usual: 50, min: 10, max: 90, label: 'Paid first when a family pays in parts (%)', help: 'Only for programmes that allow paying in parts.' },
+    },
+  },
+  'lms.ops.online': {
+    title: 'Online classes',
+    about: 'The recording holds the teacher’s screen and voice only. No learner is seen or heard in it.',
+    rules: {
+      record_classes: { kind: 'switch', usual: true, label: 'Record every online class by itself', help: 'It starts when the first learner comes in. The teacher can stop it. A learner who missed the class can watch it.' },
+      recording_keep_days: { kind: 'number', usual: 60, min: 7, max: 180, label: 'Days a recording is kept', help: 'Then it is deleted for good, so our free storage never fills up. A change is for new recordings.' },
     },
   },
   'lms.ops.office': {
@@ -63,6 +65,14 @@ export const PLATFORM_RULES = {
       office_days: { kind: 'choice', usual: USUAL_OFFICE.office_days, options: OFFICE_DAYS, label: 'Open on' },
       office_opens: { kind: 'time', usual: USUAL_OFFICE.office_opens, label: 'Opens at' },
       office_closes: { kind: 'time', usual: USUAL_OFFICE.office_closes, label: 'Closes at' },
+      google_review_link: { kind: 'text', usual: '', label: 'Google review link', help: 'In your Google Business Profile, press “Ask for reviews” and copy the link here. Parents then see it. Leave it empty to hide it.' },
+    },
+  },
+  'lms.ops.careers': {
+    title: 'Jobs',
+    about: 'Shown on the Careers page of the website. Applications come to Help requests, and to your email.',
+    rules: {
+      open_jobs: { kind: 'text', lines: true, usual: '', label: 'Open jobs', help: 'One job on each line: the name, a colon, then what the person does. Leave it empty when no job is open.' },
     },
   },
   'lms.ops.social': {

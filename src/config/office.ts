@@ -12,7 +12,7 @@ export const USUAL_OFFICE: Office = {
   office_city: 'Benin City, Edo State, Nigeria',
   office_days: 'mon-fri',
   office_opens: '08:00',
-  office_closes: '17:00',
+  office_closes: '16:00',
 };
 
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

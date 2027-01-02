@@ -593,7 +593,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
           connectOptions={CONNECT_OPTIONS}
           style={ROOM_STYLE}
         >
-          <LiveClassroom sessionId={sessionId} isModerator={isModerator} host={<HostControls sessionId={sessionId} />}>
+          <LiveClassroom sessionId={sessionId} isModerator={isModerator} host={<HostControls sessionId={sessionId} title={sessionTitle} />}>
             <VideoConference />
             <ConnectionStateToast />
           </LiveClassroom>

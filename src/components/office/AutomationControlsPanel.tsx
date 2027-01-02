@@ -19,6 +19,8 @@ type Controls = {
   newsletter_auto_publish_enabled: boolean;
   parent_update_enabled: boolean;
   week_done_enabled: boolean;
+  missed_class_enabled: boolean;
+  help_hour_enabled: boolean;
   assignment_reminders_enabled: boolean;
   timings: Record<TimedMessage, Timing>;
 };
@@ -36,8 +38,10 @@ const GROUPS: Array<{ title: string; description: string; rows: Array<{ key?: Sw
     title: 'News and reminders',
     description: '',
     rows: [
-      { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'Lessons, home practice and attendance of the last 30 days, by email.' },
+      { key: 'parent_update_enabled', timing: 'parent_update', label: 'How your child is doing', detail: 'What was taught, attendance, home practice and tests of the last 30 days, by email.' },
       { key: 'week_done_enabled', timing: 'week_done', label: 'Your child finished a week', detail: 'Goes when the teacher marks that week as taught.' },
+      { key: 'missed_class_enabled', timing: 'missed_class', label: 'A class your child missed', detail: 'In the app only, to the learner and the parent, when the recording is ready.' },
+      { key: 'help_hour_enabled', timing: 'help_hour', label: 'The help hour is starting', detail: 'In the app only, to the learners of that online class.' },
       { key: 'assignment_reminders_enabled', timing: 'assignment_reminders', label: 'Assignment and exam reminders', detail: 'To learners, in the app and on the phone, the day before. Nobody who has already handed in or sat the exam is told.' },
       { timing: 'family_fees', label: 'Fee reminders to families', detail: 'On or off is chosen in Finance.' },
       { timing: 'school_fees', label: 'Fee reminders to schools', detail: 'On or off is chosen in Finance. Up to three weeks.' },

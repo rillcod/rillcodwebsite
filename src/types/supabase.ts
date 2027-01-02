@@ -12,31 +12,6 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.1"
   }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
-  }
   public: {
     Tables: {
       academic_assessment_evidence: {
@@ -2418,6 +2393,7 @@ export type Database = {
       }
       audit_logs: {
         Row: {
+          about_school: string | null
           action: string
           actor_id: string | null
           created_at: string | null
@@ -2436,6 +2412,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          about_school?: string | null
           action: string
           actor_id?: string | null
           created_at?: string | null
@@ -2453,6 +2430,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          about_school?: string | null
           action?: string
           actor_id?: string | null
           created_at?: string | null
@@ -8578,6 +8556,7 @@ export type Database = {
           responded_at: string | null
           responded_by: string | null
           satisfaction_score: number | null
+          share_ok: boolean
           status: string
           subject: string
           type: string
@@ -8607,6 +8586,7 @@ export type Database = {
           responded_at?: string | null
           responded_by?: string | null
           satisfaction_score?: number | null
+          share_ok?: boolean
           status?: string
           subject: string
           type: string
@@ -8635,6 +8615,7 @@ export type Database = {
           responded_at?: string | null
           responded_by?: string | null
           satisfaction_score?: number | null
+          share_ok?: boolean
           status?: string
           subject?: string
           type?: string
@@ -17925,6 +17906,7 @@ export type Database = {
       }
       session_recordings: {
         Row: {
+          absent_told_at: string | null
           class_id: string | null
           created_at: string
           duration_seconds: number | null
@@ -17932,6 +17914,7 @@ export type Database = {
           ended_at: string | null
           error: string | null
           id: string
+          keep_until: string | null
           lesson_id: string | null
           program_id: string | null
           r2_key: string | null
@@ -17943,9 +17926,11 @@ export type Database = {
           status: string
           title: string | null
           updated_at: string
+          upload_id: string | null
         }
         ComputedFields: never
         Insert: {
+          absent_told_at?: string | null
           class_id?: string | null
           created_at?: string
           duration_seconds?: number | null
@@ -17953,6 +17938,7 @@ export type Database = {
           ended_at?: string | null
           error?: string | null
           id?: string
+          keep_until?: string | null
           lesson_id?: string | null
           program_id?: string | null
           r2_key?: string | null
@@ -17964,8 +17950,10 @@ export type Database = {
           status?: string
           title?: string | null
           updated_at?: string
+          upload_id?: string | null
         }
         Update: {
+          absent_told_at?: string | null
           class_id?: string | null
           created_at?: string
           duration_seconds?: number | null
@@ -17973,6 +17961,7 @@ export type Database = {
           ended_at?: string | null
           error?: string | null
           id?: string
+          keep_until?: string | null
           lesson_id?: string | null
           program_id?: string | null
           r2_key?: string | null
@@ -17984,6 +17973,7 @@ export type Database = {
           status?: string
           title?: string | null
           updated_at?: string
+          upload_id?: string | null
         }
         Relationships: [
           {
@@ -18165,6 +18155,76 @@ export type Database = {
           {
             foreignKeyName: "showcase_items_student_id_fkey"
             columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      shown_reviews: {
+        Row: {
+          feedback_id: string
+          first_name: string
+          rating: number | null
+          said_by: string
+          shown_at: string
+          shown_by: string | null
+          words: string
+          written_on: string
+        }
+        ComputedFields: never
+        Insert: {
+          feedback_id: string
+          first_name: string
+          rating?: number | null
+          said_by?: string
+          shown_at?: string
+          shown_by?: string | null
+          words: string
+          written_on: string
+        }
+        Update: {
+          feedback_id?: string
+          first_name?: string
+          rating?: number | null
+          said_by?: string
+          shown_at?: string
+          shown_by?: string | null
+          words?: string
+          written_on?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shown_reviews_feedback_id_fkey"
+            columns: ["feedback_id"]
+            isOneToOne: true
+            referencedRelation: "feedback"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shown_reviews_shown_by_fkey"
+            columns: ["shown_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "shown_reviews_shown_by_fkey"
+            columns: ["shown_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shown_reviews_shown_by_fkey"
+            columns: ["shown_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shown_reviews_shown_by_fkey"
+            columns: ["shown_by"]
             isOneToOne: false
             referencedRelation: "student_performance_summary"
             referencedColumns: ["student_id"]
@@ -20462,6 +20522,91 @@ export type Database = {
         }
         Relationships: []
       }
+      teacher_checks: {
+        Row: {
+          checked_by: string | null
+          done_on: string
+          kind: string
+          note: string | null
+          teacher_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_by?: string | null
+          done_on: string
+          kind: string
+          note?: string | null
+          teacher_id: string
+          updated_at?: string
+        }
+        Update: {
+          checked_by?: string | null
+          done_on?: string
+          kind?: string
+          note?: string | null
+          teacher_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "teacher_checks_checked_by_fkey"
+            columns: ["checked_by"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_checked_by_fkey"
+            columns: ["checked_by"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_checked_by_fkey"
+            columns: ["checked_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_checked_by_fkey"
+            columns: ["checked_by"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "academic_enrollment_pathway_issues"
+            referencedColumns: ["student_id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "accountability_people_mv"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teacher_checks_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "student_performance_summary"
+            referencedColumns: ["student_id"]
+          },
+        ]
+      }
       teacher_delivery_patterns: {
         Row: {
           content: Json
@@ -22393,6 +22538,11 @@ export type Database = {
         Args: { p_assignment_term_id: string; p_term_id: string }
         Returns: boolean
       }
+      audit_actor: { Args: Record<PropertyKey, never>; Returns: string }
+      audit_school_of: {
+        Args: { p_new: Json; p_old: Json; p_record: string; p_resource: string }
+        Returns: string
+      }
       can_read_released_lesson: {
         Args: { p_lesson_id: string }
         Returns: boolean
@@ -23389,9 +23539,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },

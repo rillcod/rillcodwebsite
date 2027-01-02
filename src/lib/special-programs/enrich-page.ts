@@ -1,7 +1,8 @@
 import { specialProgramsAdminClient } from '@/lib/special-programs/queries';
 import { mapSpecialProgramRow } from '@/lib/special-programs/types';
 import { placesTaken, waitingFor } from '@/lib/special-programs/places';
-import { bookingsOf } from '@/lib/special-programs/private-bookings';
+import { bookingsOf, ofChild } from '@/lib/special-programs/private-bookings';
+import { lagosToday } from '@/lib/special-programs/small-group';
 import { readTeachingLaunchStatus } from '@/lib/special-programs/teaching-launch-status';
 import { buildTeachingReadiness } from '@/lib/special-programs/teaching-readiness';
 import {
@@ -43,8 +44,14 @@ export async function enrichPageForAdmin(page: ReturnType<typeof mapSpecialProgr
     cohortClass: cohort_class,
   });
   const grouped = Boolean(page.content.group?.places);
-  const [places_taken, waiting] = grouped ? await Promise.all([placesTaken(sb, page), waitingFor(sb, page)]) : [null, []];
-  const bookings = page.content.private ? await bookingsOf(sb, page) : [];
+  const [places_taken, asked, bookings] = await Promise.all([
+    grouped ? placesTaken(sb, page) : null,
+    grouped || page.content.private ? waitingFor(sb, page) : [],
+    page.content.private ? bookingsOf(sb, page) : [],
+  ]);
+  // A child who has since booked is no longer waiting.
+  const today = lagosToday();
+  const waiting = asked.filter((w) => !ofChild(bookings, w).some((b) => b.booking.until >= today));
   const { data: links } = schoolId ? await sb.from('teacher_schools').select('teacher_id').eq('school_id', schoolId) : { data: [] };
   const linked = (links ?? []).map((l) => l.teacher_id).filter(Boolean);
   const { data: people } = linked.length

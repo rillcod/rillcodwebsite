@@ -52,6 +52,7 @@ describe('weeks chosen for automatic messages', () => {
       school_fees: ['src/app/api/cron/billing-reminders/route.ts'],
       assignment_reminders: ['src/app/api/cron/assignment-reminders/route.ts'], streaks: ['src/app/api/cron/streak-reminder/route.ts'],
       parent_invites: ['src/lib/server/night-office.ts'], lead_nurture: ['src/app/api/cron/lead-nurture/route.ts'], form_followup: ['src/app/api/cron/form-followup/route.ts'],
+      missed_class: ['src/lib/live-sessions/recording-store.ts'], help_hour: ['src/lib/special-programs/help-hour-server.ts'],
     };
     expect(Object.keys(at).sort()).toEqual([...TIMED_KEYS].sort());
     for (const [key, files] of Object.entries(at)) for (const file of files) expect(readFileSync(file, 'utf8')).toContain(`timings.${key}`);

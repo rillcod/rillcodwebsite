@@ -13,6 +13,7 @@ import {
 import { RadialRing, GaugeBar, CHART_COLORS } from '@/components/charts';
 import { parentInactiveLearnerHint } from '@/lib/parents/enrollment-label';
 import { accessCardCodeForStudent, formatAccessCardCodeInput, resolveResultCheckTarget } from '@/lib/access-card-code';
+import ClassReplays from '@/components/live-session/ClassReplays';
 import { LearnerDetails } from '@/components/people/LearnerDetails';
 import { fetchActionJson } from '@/lib/async-timeout';
 
@@ -987,6 +988,7 @@ export default function MyChildrenPage() {
           <span>to link their account to yours.</span>
         </div>
       )}
+      <ClassReplays heading="Lessons to watch again" />
     </div>
   );
 }

@@ -818,7 +818,8 @@ export default function SchoolsPage() {
                             </a>
                           )}
                           {(s.lga || s.state) && <span className="flex items-center gap-1"><MapPinIcon className="w-3.5 h-3.5" />{[s.lga, s.state].filter(Boolean).join(', ')}</span>}
-                          {s.student_count > 0 && <span className="flex items-center gap-1"><UsersIcon className="w-3.5 h-3.5" />{s.student_count} students</span>}
+                          {typeof s.learners_here === 'number' && <span className="flex items-center gap-1"><UsersIcon className="w-3.5 h-3.5" />{s.learners_here} on Rillcod</span>}
+                          {s.student_count > 0 && <span>The school told us {s.student_count}</span>}
                         </div>
                         {(s.enrollment_types?.length > 0 || s.program_interest?.length > 0) && (
                           <div className="flex gap-1.5 mt-2 flex-wrap">
@@ -943,7 +944,8 @@ export default function SchoolsPage() {
                       { label: 'Phone', value: detail.phone },
                       { label: 'Address', value: detail.address },
                       { label: 'LGA / State', value: [detail.lga, detail.state].filter(Boolean).join(', ') },
-                      { label: 'Student Count', value: detail.student_count ? `${detail.student_count} students` : null },
+                      { label: 'Learners on Rillcod', value: typeof detail.learners_here === 'number' ? String(detail.learners_here) : null },
+                      { label: 'Children the school told us', value: detail.student_count ? String(detail.student_count) : null },
                       { label: 'Programme interests', value: detail.program_interest?.join(', ') },
                       { label: 'Registered', value: detail.created_at ? new Date(detail.created_at).toLocaleDateString() : null },
                     ].map(({ label, value, change }) => value ? (
@@ -1398,7 +1400,7 @@ export default function SchoolsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Student Count</label>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Children in the school</label>
                     <input
                       type="number"
                       value={createForm.studentCount}

@@ -4,6 +4,7 @@ import { Mail, Phone, MapPin, Clock, Send, MessageSquare, Building2, User, Check
 import Link from "next/link";
 import { brandContact } from '@/config/brand';
 import { HelpFinder } from '@/components/help/HelpFinder';
+import { isJobSubject } from '@/lib/careers/jobs';
 
 const PRESET_SUBJECTS = [
   "School Partnership",
@@ -323,7 +324,7 @@ export default function Contact() {
                     <MessageSquare className="absolute left-4 top-4 w-4 h-4 text-muted-foreground/60" />
                     <textarea
                       name="message" value={formData.message} onChange={handleChange} required rows={5}
-                      placeholder="Please let us know how we can assist you..."
+                      placeholder={isJobSubject(formData.subject) ? "What can you teach or do? Where have you worked? When are you free? You can paste a link to your CV." : "Please let us know how we can assist you..."}
                       className="w-full bg-background border border-border pl-11 pr-4 py-3.5 rounded-xl text-foreground font-medium text-xs focus:outline-none focus:border-primary transition-all placeholder:text-muted-foreground/50 resize-none"
                     ></textarea>
                   </div>

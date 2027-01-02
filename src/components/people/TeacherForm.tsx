@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MAIN_BUTTON, PLAIN_BUTTON } from './PeopleList';
 import { Sheet } from './Sheet';
 import { generateTempPassword } from '@/lib/utils/password';
 import { shortClass } from '@/lib/timetable/class-times';
 import { whoTakes, worksIn } from '@/lib/teachers/who-takes';
 import { matchesPerson } from '@/lib/people/search';
+import type { Check } from '@/lib/teachers/checks';
+import { TeacherChecks } from './TeacherChecks';
 
 export type Teacher = { id: string; full_name: string; email: string; phone: string | null; is_active: boolean; school_id: string | null; places: Array<{ id: string; school_id: string; name: string }> };
 type School = { id: string; name: string };
@@ -37,6 +39,20 @@ export function TeacherForm({ teacher, schools, rooms, teachers, onClose, onSave
   const [owner, setOwner] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  /** Null until they are read, so a list that did not load can never be saved over the real one. */
+  const [checks, setChecks] = useState<Check[] | null>(teacher ? null : []);
+  const [checksSaid, setChecksSaid] = useState('');
+  const teacherId = teacher?.id;
+  useEffect(() => {
+    if (!teacherId) return;
+    let on = true;
+    void fetch(`/api/teacher-checks?teacher=${teacherId}`, { cache: 'no-store' }).then(async (r) => {
+      const json = await r.json().catch(() => ({}));
+      if (!on) return;
+      if (r.ok) setChecks((json.data ?? []).map((c: Check) => ({ ...c, note: c.note ?? '' }))); else setChecksSaid(r.status === 403 ? '' : json.error || 'The safety checks did not load.');
+    }).catch(() => { if (on) setChecksSaid('The safety checks did not load.'); });
+    return () => { on = false; };
+  }, [teacherId]);
   const set = (change: Partial<typeof form>) => setForm((f) => ({ ...f, ...change }));
   const name = form.name.trim(), email = form.email.trim(), phone = form.phone.trim(), subject = form.subject.trim();
   const me = teacher?.id ?? ME;
@@ -68,6 +84,7 @@ export function TeacherForm({ teacher, schools, rooms, teachers, onClose, onSave
       const given = places.flatMap((s) => s.rooms).filter((r) => ownerOf(r) && ownerOf(r) !== r.teacher_id).map((r) => ({ id: r.id, teacher_id: ownerOf(r) === ME ? id : ownerOf(r) }));
       if (given.length) moves.push(...await Promise.allSettled([send('/api/teacher-schools', 'PATCH', { classes: given }, 'The classes were not changed.')]));
       moves.push(...await Promise.allSettled(before.filter((p) => !chosen.includes(p.school_id)).map((p) => send('/api/teacher-schools', 'DELETE', { id: p.id }, `${p.name} could not be taken off.`))));
+      if (checks && (teacher || checks.length)) moves.push(...await Promise.allSettled([send('/api/teacher-checks', 'PUT', { teacher: id, checks }, 'The safety checks were not saved.')]));
       const missed = moves.flatMap((m) => (m.status === 'rejected' ? [m.reason instanceof Error ? m.reason.message : 'A school could not be saved.'] : []));
       onSaved({ name, ...(teacher ? {} : { login: { name, email: email.toLowerCase(), password: form.password.trim(), phone: phone || null } }), ...(missed.length ? { problem: missed.join(' ') } : {}) });
     } catch (error) {
@@ -119,6 +136,7 @@ export function TeacherForm({ teacher, schools, rooms, teachers, onClose, onSave
           ); })}
         </div>)}
       </fieldset>}
+      {checks ? <TeacherChecks value={checks} onChange={setChecks} field={FIELD} /> : checksSaid ? <p className="text-sm text-muted-foreground">{checksSaid} Everything else can be saved.</p> : null}
       {problem && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-3">{problem}</p>}
     </Sheet>
   );

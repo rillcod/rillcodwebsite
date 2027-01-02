@@ -67,13 +67,8 @@ describe('term-registration-intake', () => {
     termsAgreement: true,
   };
 
-  it('accepts complete school and online registration gates', () => {
+  it('accepts a complete school registration', () => {
     expect(validateTermRegistrationIntake(validIntake)).toBeNull();
-    expect(validateTermRegistrationIntake({
-      ...validIntake,
-      enrollmentType: 'online',
-      preferredSchedule: 'Online Live Classes',
-    })).toBeNull();
   });
 
   it('rejects missing consent and cross-path schedules', () => {

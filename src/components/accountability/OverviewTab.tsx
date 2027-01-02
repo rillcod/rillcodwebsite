@@ -21,7 +21,7 @@ function LastDays({ week, teachers }: { week: Week; teachers: TeacherFigures[] }
     { key: 'came', label: 'Teachers who signed in', value: `${came.length} of ${teachers.length}`, before: away.length ? `Not yet: ${away.map((t) => t.name).join(', ')}` : '', who: came.map((t) => t.name).join(', '), bad: came.length < teachers.length },
     ...week.facts.map((f) => ({
       key: f.key, label: f.label, value: f.now.toLocaleString(), before: `The 7 days before: ${f.before.toLocaleString()}.`,
-      who: f.who.map((w) => `${w.name} ${w.n}`).join(', '), bad: f.key === 'missed' ? f.now > 0 : !f.calm && f.now === 0 && !(week.holiday && f.key === 'registers'),
+      who: [...f.who.map((w) => `${w.name} ${w.n}${w.at ? ` (${w.at.map((s) => `${s.name} ${s.n}`).join(', ')})` : ''}`), ...(f.unnamed ? [`${f.unnamed} came in by a form, or no name was saved`] : [])].join(', '), bad: f.key === 'missed' ? f.now > 0 : !f.calm && f.now === 0 && !(week.holiday && f.key === 'registers'),
     })),
   ];
   return (
@@ -57,6 +57,7 @@ export default function OverviewTab({ totals: f, schools, classes, teachers, rec
           <Tile value={f.waiting.toLocaleString()} label="Written" sub="Not published yet" tone={f.waiting ? 'warn' : 'plain'} href={traceLink({ show: 'waiting' })} />
           <Tile value={f.none.toLocaleString()} label="Not written" sub="No result yet" tone={f.none ? 'bad' : 'plain'} href={traceLink({ show: 'none' })} />
         </div>
+        {f.fresh > 0 && <p className="rounded-xl bg-sky-500/10 p-3 text-sm text-foreground">{learners(f.fresh)} in a school that joined after this term ended. No result is expected from them, so they are not in “Not written”.</p>}
       </Section>
 
       {(f.check > 0 || f.left > 0) && (

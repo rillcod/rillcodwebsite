@@ -503,7 +503,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 {report.show_payment_notice && (
                     <div style={{ flex: 1, background: C.white, border: `2px solid ${C.black}`, padding: '10px 16px', textAlign: 'center', alignSelf: 'stretch', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
                         <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.12em' }}>School Fees Payment Account</p>
-                        <p style={{ fontSize: '14px', fontWeight: 900, color: C.black, letterSpacing: '0.03em' }}>₦{report.fee_amount || '30,000'} &nbsp;&middot;&nbsp; {brandContact.bankAccount.accountName.toUpperCase()}</p>
+                        <p style={{ fontSize: '14px', fontWeight: 900, color: C.black, letterSpacing: '0.03em' }}>{report.fee_amount ? `₦${report.fee_amount} · ` : ''}{brandContact.bankAccount.accountName.toUpperCase()}</p>
                         <p style={{ fontSize: '12.5px', fontWeight: 900, color: C.black }}>{brandContact.bankAccount.bankName} &nbsp;&middot;&nbsp; {brandContact.bankAccount.accountNumber}</p>
                         <p style={{ fontSize: '9px', fontWeight: 700, color: C.slate600 }}>Use student name as reference &nbsp;·&nbsp; Send proof to admin</p>
                     </div>

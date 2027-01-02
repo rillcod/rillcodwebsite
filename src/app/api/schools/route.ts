@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
@@ -85,7 +86,11 @@ export async function GET(request: Request) {
 
   const { data, error } = await listQuery;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  // What the school told us and what is really on Rillcod are two numbers. Both are sent, so neither is taken for the other.
+  const learners = await allRows<any>(admin.from('portal_users').select('id, school_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true));
+  const real = new Map<string, number>();
+  for (const one of learners.data ?? []) if (one.school_id) real.set(one.school_id, (real.get(one.school_id) ?? 0) + 1);
+  return NextResponse.json({ data: (data ?? []).map((s: any) => ({ ...s, learners_here: learners.error ? null : real.get(s.id) ?? 0 })) });
 }
 
 export async function POST(request: Request) {

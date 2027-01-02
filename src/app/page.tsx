@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Hero, FollowUs, About, NigerianSTEMShowcase, Contact, ProgramExplorer } from '@/components/landing';
 import SummerSchoolPopup from '@/components/SummerSchoolPopup';
+import { ParentWords } from '@/components/reviews/ParentWords';
 import { SPECIAL_LEGACY_PUBLIC_PATH } from '@/lib/registration/enrollment-types';
 
 export default function Home() {
@@ -92,6 +93,7 @@ export default function Home() {
       <About />
       <ProgramExplorer />
       <NigerianSTEMShowcase />
+      <ParentWords className="mx-auto max-w-6xl px-5 py-12 sm:px-6" />
       <Contact />
 
       {/* Summer School registration popup modal */}

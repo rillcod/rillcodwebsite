@@ -13,7 +13,8 @@ import { assertDispatched } from '@/lib/communication/flood-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
-import { computeBalanceSnapshot } from '@/lib/summer-school/balance-prospect';
+import { computeBalanceSnapshot, taggedSpecialPageId } from '@/lib/summer-school/balance-prospect';
+import { lagosToday, restDueOn, sayDue } from '@/lib/special-programs/small-group';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { SPECIAL_BALANCE_PATH } from '@/lib/registration/enrollment-types';
 import { resolveApprovedTemplate } from '@/lib/communication/template-registry';
@@ -148,7 +149,7 @@ async function handle(req: NextRequest) {
   // prospects sink to the back and each run advances to fresh ones (resumable batching).
   const { data: prospects, error: prospectsError } = await admin
     .from('prospective_students')
-    .select('id, full_name, parent_name, parent_email, email, parent_phone, notes, preferred_schedule, course_interest')
+    .select('id, full_name, parent_name, parent_email, email, parent_phone, notes, preferred_schedule, course_interest, created_at')
     .eq('status', 'partially_paid')
     .eq('is_active', true)
     .order('updated_at', { ascending: true })
@@ -164,9 +165,18 @@ async function handle(req: NextRequest) {
   const { notificationsService } = await import('@/services/notifications.service');
   const { buildRillcodTransactionalEmailHtml, escapeHtml } = await import('@/lib/email/rillcod-transactional-email');
 
+  const { data: pages, error: pagesError } = await admin.from('special_program_pages').select('id, starts_on, ends_on, content');
+  if (pagesError) return NextResponse.json({ success: false, error: `Could not load the programme dates: ${pagesError.message}` }, { status: 500 });
+  const pageById = new Map((pages ?? []).map((page: any) => [String(page.id).toLowerCase(), page]));
+
   for (const p of (prospects ?? []) as any[]) {
     if (Date.now() > DEADLINE) break; // resume on next scheduled run
     report.scanned++;
+
+    // A family paying by the month was promised a day. Nobody asks for the rest until three days before it.
+    const page = pageById.get(taggedSpecialPageId(p.notes) ?? '');
+    const due = page ? restDueOn(page, lagosToday(new Date(p.created_at))) : null;
+    if (due && lagosToday(new Date(Date.now() + 3 * 86400000)) < due) { report.skipped++; continue; }
 
     // Paused by an admin from the control panel → never remind.
     if (/\[BalanceRemindPaused\]/i.test(p.notes || '')) { report.skipped++; continue; }
@@ -234,7 +244,7 @@ async function handle(req: NextRequest) {
             bodyHtml: governedEmail
               ? `<p style="margin:0 0 16px;">${escapeHtml(governedEmail.body)}</p>`
               : `<p style="margin:0 0 10px;">Dear ${escapeHtml(parentName)}, thank you for enrolling <strong>${escapeHtml(p.full_name)}</strong> in ${escapeHtml(programmeLabel)}.</p>
-          <p style="margin:0 0 16px;">This is a friendly reminder that <strong>${amountStr}</strong> remains on your installment plan. You can pay all of it or part of it. Thank you.</p>
+          <p style="margin:0 0 16px;">This is a friendly reminder that <strong>${amountStr}</strong> is still to be paid${due ? `. It is due on ${sayDue(due)}` : ''}. You can pay all of it or part of it. Thank you.</p>
           <div style="text-align:center;margin:0 0 8px;"><a href="${payLink}" style="display:inline-block;padding:13px 28px;background:#7c3aed;color:#fff;font-size:14px;font-weight:800;text-decoration:none;border-radius:8px;">Pay Balance Online →</a></div>`,
             summaryRows: [
               { label: 'Student', value: p.full_name },
@@ -276,7 +286,7 @@ async function handle(req: NextRequest) {
             const { sendWhatsApp } = await import('@/lib/whatsapp/send');
             const ok = await sendWhatsApp(p.parent_phone, [
               `Hello ${parentName}! 👋`,
-              `Friendly reminder: ${amountStr} is still due on ${p.full_name}'s Rillcod Summer School installment plan.`,
+              `Friendly reminder: ${amountStr} is still to be paid for ${p.full_name}, ${registeredProgrammeName({ notes: p.notes, courseInterest: p.course_interest, fallback: 'your Rillcod programme' })}${due ? `, due on ${sayDue(due)}` : ''}.`,
               `Pay online: ${payLink}`,
               'Thank you!',
             ].join('\n'));

@@ -18,11 +18,16 @@ describe('how a teacher is doing', () => {
     expect(waitingFor({ ...t, drafts: 1, missing: 2, attendance_days_14d: 0, classes_without_content: 0 }))
       .toEqual(['2 learners with no result', '1 result written but not published', 'no register marked in the last 14 days']);
   });
+  it('counts past weeks of the scheme that nobody ticked, and classes with no topics', () => {
+    expect(paceOf({ ...t, weeks_open: 8 })).toBe('working');
+    expect(paceOf({ ...t, classes_without_topics: 1 })).toBe('working');
+    expect(waitingFor({ ...t, weeks_open: 8, classes_without_topics: 1 }, true)).toEqual(['8 past weeks of the scheme not ticked as taught', '1 class with no topics for the term']);
+  });
   it('asks for no register in the holiday', () => {
     expect(waitingFor({ ...t, attendance_days_14d: 0 }, true)).toEqual([]);
   });
   it('puts whoever went quiet first, then the most work, and leaves out who has finished', () => {
-    const one = { id: '', here: 1, check: 0, published: 0, waiting: 0, none: 0, days: 0 as number | null, phone: null, reminded: null };
+    const one = { id: '', here: 1, check: 0, published: 0, waiting: 0, none: 0, fresh: 0, days: 0 as number | null, phone: null, reminded: null };
     const list = [{ ...one, name: 'Busy', none: 90 }, { ...one, name: 'Small', check: 2 }, { ...one, name: 'Quiet', check: 5, days: 30 }, { ...one, name: 'Done' }];
     expect(whoToAsk(list).map((x) => x.name)).toEqual(['Quiet', 'Busy', 'Small']);
   });

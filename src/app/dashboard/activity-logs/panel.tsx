@@ -25,7 +25,8 @@ import {
   ClipboardIcon,
 } from "@/lib/icons";
 import { toast } from "sonner";
-import { ACCOUNTABLE_CATEGORIES, categoryForAction } from "@/lib/audit/categories";
+import { AUDIT_CATEGORIES, askFor, categoryForAction } from "@/lib/audit/categories";
+import { foldLines, sayLine } from "@/lib/audit/fold";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   formatAuditDetail,
@@ -57,6 +58,10 @@ interface AuditLog {
   user_agent?: string | null;
   created_at: string;
   portal_users?: { full_name: string; email: string; role: string } | null;
+  about_school?: string | null;
+  about?: { learner?: string; school?: string; klass?: string; people?: string[] } | null;
+  /** The other lines saved by the same press. */
+  more?: AuditLog[];
 }
 
 function CategoryChip({ action }: { action: string }) {
@@ -146,7 +151,7 @@ function ViewerRoleChip({
       Icon: UserIcon,
     },
     system: {
-      label: "System",
+      label: "No name",
       className: "bg-muted text-muted-foreground border-border",
       Icon: ShieldCheckIcon,
     },
@@ -163,95 +168,17 @@ function ViewerRoleChip({
   );
 }
 
-const AUDIT_QUICK_FILTERS: Array<{
-  id: string;
-  label: string;
-  eventType: string;
-  accessMethod: string;
-}> = [
-  { id: "all", label: "All", eventType: "", accessMethod: "" },
-  {
-    id: "results",
-    label: "Result checks",
-    eventType: "result_check_*",
-    accessMethod: "",
-  },
-  {
-    id: "opened",
-    label: "Report opened",
-    eventType: "result_check_verified",
-    accessMethod: "",
-  },
-  {
-    id: "qr",
-    label: "QR scans",
-    eventType: "result_check_*",
-    accessMethod: "qr",
-  },
-  {
-    id: "typed",
-    label: "Typed numbers",
-    eventType: "result_check_*",
-    accessMethod: "typed",
-  },
-  {
-    id: "reports",
-    label: "Progress reports",
-    eventType: "*progress_report*",
-    accessMethod: "",
-  },
-  { id: "cards", label: "ID cards", eventType: "card_*", accessMethod: "" },
-  {
-    id: "finance",
-    label: "Finance",
-    eventType:
-      "*payment*,*refund*,mark_paid,*marked_paid*,*reconciliation*,*settlement*,*billing*,*instalment*,*proof*,*receipt*",
-    accessMethod: "",
-  },
-  {
-    id: "invoices",
-    label: "Invoices",
-    eventType: "*invoice*",
-    accessMethod: "",
-  },
-  {
-    id: "classes_roster",
-    label: "Classes & Roster",
-    eventType: "class.*,class_*,create_class,delete_class",
-    accessMethod: "",
-  },
-  {
-    id: "scores_grading",
-    label: "Scores & Grading",
-    eventType: "reports_*,grade_*,override_grade,finalize_written_exam_grade,record_paper_cbt_scores",
-    accessMethod: "",
-  },
-  {
-    id: "students",
-    label: "Students",
-    eventType: "student*,students.*,students_*",
-    accessMethod: "",
-  },
-  {
-    id: "schools_settings",
-    label: "Schools & Settings",
-    eventType: "school_*,delete_school,academic_year_*,update_platform*",
-    accessMethod: "",
-  },
-  { id: "consent", label: "Consent", eventType: "consent_*", accessMethod: "" },
-  {
-    id: "blocked",
-    label: "Blocked",
-    eventType: "result_check_blocked",
-    accessMethod: "",
-  },
-  {
-    id: "pending",
-    label: "Not published",
-    eventType: "result_check_pending",
-    accessMethod: "",
-  },
+/** Ways to look closer at result checks. They show only while that group is open. */
+const CHECK_FILTERS: Array<{ id: string; label: string; eventType: string; accessMethod: string }> = [
+  { id: "checks", label: "Every check", eventType: "result_check_*", accessMethod: "" },
+  { id: "opened", label: "Report opened", eventType: "result_check_verified", accessMethod: "" },
+  { id: "qr", label: "QR scans", eventType: "result_check_*", accessMethod: "qr" },
+  { id: "typed", label: "Typed numbers", eventType: "result_check_*", accessMethod: "typed" },
+  { id: "blocked", label: "Blocked", eventType: "result_check_blocked", accessMethod: "" },
+  { id: "pending", label: "Not published", eventType: "result_check_pending", accessMethod: "" },
 ];
+
+const lagosDay = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 
 function resolveAuditResourceLink(log: AuditLog): { href: string; label: string } | null {
   const resType = (log.resource_type || log.table_name || "").toLowerCase();
@@ -398,10 +325,10 @@ function AuditInspectorModal({
           <div className="bg-muted/40 border border-border rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                Opened by
+                Who
               </span>
               <p className="font-bold text-foreground">
-                {who?.title || "System / automatic"}
+                {who?.title || "No name was saved"}
               </p>
               {who?.subtitle && (
                 <p className="text-muted-foreground mt-0.5">{who.subtitle}</p>
@@ -468,6 +395,19 @@ function AuditInspectorModal({
             </div>
           )}
 
+          {log.more && log.more.length > 0 && (
+            <div>
+              <p className="text-sm font-semibold text-foreground">Saved by the same press ({log.more.length})</p>
+              <ul className="mt-2 divide-y divide-border rounded-xl border border-border text-sm">
+                {log.more.map((one) => (
+                  <li key={one.id} className="px-3 py-2">
+                    <span className="block font-semibold text-foreground">{humanizeAuditActionBase(one.action, one)}</span>
+                    {sayLine(one) && <span className="block break-words text-muted-foreground">{sayLine(one)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {!isResult && (log.old_values || log.new_values) && (
             <details className="group">
               <summary className="cursor-pointer text-xs font-bold text-muted-foreground hover:text-foreground">
@@ -533,16 +473,19 @@ export default function ActivityLogsPage({
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
-  const [eventFilter, setEventFilter] = useState("result_check_*");
+  const [eventFilter, setEventFilter] = useState("");
   const [accessMethodFilter, setAccessMethodFilter] = useState("");
-  const [quickFilterId, setQuickFilterId] = useState("results");
+  const [quickFilterId, setQuickFilterId] = useState("all");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
-  const LIMIT = 50;
+  const LIMIT = 100;
+  const [words, setWords] = useState("");
+  const [schoolId, setSchoolId] = useState("");
+  const [schools, setSchools] = useState<Array<{ id: string; name: string }>>([]);
 
   // This screen reads audit_logs, and audit_logs has no school_id — there is no
   // column to scope a tenant by, so it cannot be shown to anyone but an admin.
@@ -566,6 +509,8 @@ export default function ActivityLogsPage({
       if (accessMethodFilter) params.set("access_method", accessMethodFilter);
       if (from) params.set("from", from);
       if (to) params.set("to", to);
+      if (words) params.set("q", words);
+      if (schoolId) params.set("school_id", schoolId);
 
       const res = await fetch(`/api/activity-logs?${params}`);
       if (!res.ok) throw new Error("Failed to load");
@@ -584,7 +529,18 @@ export default function ActivityLogsPage({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [canViewAuditTrail, page, eventFilter, accessMethodFilter, from, to]);
+  }, [canViewAuditTrail, page, eventFilter, accessMethodFilter, from, to, words, schoolId]);
+
+  // The whole record is searched, not only the lines on the screen.
+  useEffect(() => {
+    const wait = setTimeout(() => { setWords(search.trim()); setPage(1); }, 400);
+    return () => clearTimeout(wait);
+  }, [search]);
+
+  useEffect(() => {
+    if (!canViewAuditTrail) return;
+    fetch("/api/schools").then((res) => (res.ok ? res.json() : null)).then((json) => setSchools([...(json?.data ?? [])].sort((a: any, b: any) => a.name.localeCompare(b.name)))).catch(() => {});
+  }, [canViewAuditTrail]);
 
   useEffect(() => {
     if (!authLoading) load();
@@ -599,11 +555,10 @@ export default function ActivityLogsPage({
   }, [autoRefresh, canViewAuditTrail, load]);
 
   const applyQuickFilter = (id: string) => {
-    const chip = AUDIT_QUICK_FILTERS.find((f) => f.id === id);
-    if (!chip) return;
+    const category = AUDIT_CATEGORIES.find((c) => c.id === id), check = CHECK_FILTERS.find((f) => f.id === id);
     setQuickFilterId(id);
-    setEventFilter(chip.eventType);
-    setAccessMethodFilter(chip.accessMethod);
+    setEventFilter(check ? check.eventType : category ? askFor(category) : "");
+    setAccessMethodFilter(check?.accessMethod ?? "");
     setPage(1);
   };
 
@@ -613,6 +568,8 @@ export default function ActivityLogsPage({
     if (accessMethodFilter) params.set("access_method", accessMethodFilter);
     if (from) params.set("from", from);
     if (to) params.set("to", to);
+    if (words) params.set("q", words);
+    if (schoolId) params.set("school_id", schoolId);
     window.open(`/api/activity-logs/export?${params.toString()}`, "_blank");
     toast.success("Downloading audit trail CSV export…");
   };
@@ -640,33 +597,8 @@ export default function ActivityLogsPage({
     );
   }
 
-  const filteredLogs = search
-    ? logs.filter((l) => {
-        const u = l.portal_users;
-        const detail = formatAuditDetail(l);
-        const item = formatAuditItem(l);
-        const who = formatAuditWho(l);
-        const access = getAuditAccessMethod(l);
-        const nv = l.new_values;
-        const hay = [
-          l.action,
-          humanizeAuditAction(l.action || "", l),
-          u?.full_name,
-          u?.email,
-          detail,
-          item,
-          who?.title,
-          who?.subtitle,
-          access?.label,
-          nv && typeof nv === "object" ? JSON.stringify(nv) : "",
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return hay.includes(search.toLowerCase());
-      })
-    : logs;
-
+  const filteredLogs: AuditLog[] = foldLines(logs);
+  const inChecks = CHECK_FILTERS.some((f) => f.id === quickFilterId);
   const totalPages = Math.ceil(total / LIMIT);
 
   return (
@@ -720,22 +652,11 @@ export default function ActivityLogsPage({
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
-        <div className={embedded ? "hidden" : "mb-6 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden"}>
-          <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-          <div className="relative z-10 flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 shrink-0">
-              <ClipboardDocumentListIcon className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-2">
-                Audit Trail &amp; Security Logs
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-foreground leading-none">System Activity Logs</h1>
-              <p className="text-muted-foreground text-xs sm:text-sm mt-1.5 font-medium">
-                {total.toLocaleString()} records · page {page} of {totalPages || 1} · Complete audit history of actions, reports, cards, and access logs
-              </p>
-            </div>
-          </div>
+        <div className={embedded ? "hidden" : "min-w-0"}>
+          <h1 className="text-2xl font-bold text-foreground">Activity</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Who did what, where and when. {total.toLocaleString()} saved line{total === 1 ? "" : "s"}{words || schoolId || from || to || quickFilterId !== "all" ? " match what you picked" : ""}.
+          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap print:hidden">
@@ -791,96 +712,40 @@ export default function ActivityLogsPage({
         </label>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
-        <div className="rounded-2xl border border-border bg-card p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Matching Events</p>
-          <p className="text-xl font-black text-foreground tabular-nums mt-1">{total.toLocaleString()}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Across current filter</p>
-        </div>
-        <div className="rounded-2xl border border-border bg-card p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-widest text-primary">Accountable Decisions</p>
-          <p className="text-xl font-black text-foreground tabular-nums mt-1">
-            {filteredLogs.filter((l) => categoryForAction(l.action)?.accountable).length}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">On this page</p>
-        </div>
-        <div className="rounded-2xl border border-border bg-card p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Staff Actions</p>
-          <p className="text-xl font-black text-foreground tabular-nums mt-1">
-            {filteredLogs.filter((l) => ["admin", "teacher", "school", "staff"].includes(getAuditViewerRole(l))).length}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            vs {filteredLogs.filter((l) => !["admin", "teacher", "school", "staff"].includes(getAuditViewerRole(l))).length} parent / public / auto
-          </p>
-        </div>
-        <div className="rounded-2xl border border-border bg-card p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Unique Actors</p>
-          <p className="text-xl font-black text-foreground tabular-nums mt-1">
-            {new Set(filteredLogs.map((l) => l.user_id || formatAuditWho(l).title)).size}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">On this page</p>
-        </div>
-      </div>
-
       <div className="rounded-2xl border border-border bg-card/60 p-3 sm:p-4 space-y-3 print:hidden mobile-page-root">
-        {/* Decisions first. Result look-ups and parent links dwarf everything
-           else by volume, so without this the answerable actions are
-           unfindable. */}
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-            Decisions the school answers for
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {ACCOUNTABLE_CATEGORIES.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                title={category.purpose}
-                onClick={() => {
-                  setQuickFilterId(category.id);
-                  setEventFilter(category.pattern);
-                  setAccessMethodFilter("");
-                  setPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
-                  quickFilterId === category.id
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "bg-primary/5 text-primary border-primary/25 hover:bg-primary/10"
-                }`}
-              >
-                {category.label}
-              </button>
-            ))}
-          </div>
-          {ACCOUNTABLE_CATEGORIES.some((c) => c.id === quickFilterId) && (
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              {
-                ACCOUNTABLE_CATEGORIES.find((c) => c.id === quickFilterId)
-                  ?.purpose
-              }
-            </p>
-          )}
-        </div>
-
-        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-          Everything else
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {AUDIT_QUICK_FILTERS.map((chip) => (
+        <select value={inChecks ? "checks" : quickFilterId} onChange={(e) => applyQuickFilter(e.target.value)} aria-label="What to show"
+          className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-semibold text-foreground sm:hidden">
+          <option value="all">Everything</option>
+          {AUDIT_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <div className="hidden flex-wrap gap-2 sm:flex">
+          {[{ id: "all", label: "Everything", purpose: "Everything that was recorded." }, ...AUDIT_CATEGORIES].map((c) => (
             <button
-              key={chip.id}
+              key={c.id}
               type="button"
-              onClick={() => applyQuickFilter(chip.id)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
-                quickFilterId === chip.id
-                  ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                  : "bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted"
+              title={c.purpose}
+              aria-pressed={quickFilterId === c.id || (c.id === "checks" && inChecks)}
+              onClick={() => applyQuickFilter(c.id)}
+              className={`min-h-11 rounded-lg border px-3 text-sm font-semibold sm:min-h-9 ${
+                quickFilterId === c.id || (c.id === "checks" && inChecks)
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-background text-foreground border-border hover:bg-muted"
               }`}
             >
-              {chip.label}
+              {c.label}
             </button>
           ))}
         </div>
+        {inChecks && (
+          <div className="flex flex-wrap gap-2 border-l-2 border-primary pl-3">
+            {CHECK_FILTERS.map((f) => (
+              <button key={f.id} type="button" aria-pressed={quickFilterId === f.id} onClick={() => applyQuickFilter(f.id)}
+                className={`min-h-11 rounded-lg border px-3 text-sm font-semibold sm:min-h-9 ${quickFilterId === f.id ? "border-primary text-primary" : "border-border text-foreground hover:bg-muted"}`}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Range:</span>
           {([
@@ -892,11 +757,8 @@ export default function ActivityLogsPage({
               key={preset.label}
               type="button"
               onClick={() => {
-                const end = new Date();
-                const start = new Date();
-                start.setDate(end.getDate() - preset.days);
-                setFrom(start.toISOString().split("T")[0]);
-                setTo(end.toISOString().split("T")[0]);
+                setFrom(lagosDay(preset.days));
+                setTo(lagosDay());
                 setPage(1);
               }}
               className="px-2.5 py-1 rounded-lg border border-border bg-background hover:border-primary/40 hover:text-primary font-bold transition-colors"
@@ -918,13 +780,18 @@ export default function ActivityLogsPage({
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <select value={schoolId} onChange={(e) => { setSchoolId(e.target.value); setPage(1); }} aria-label="School"
+            className="min-h-11 rounded-xl border border-input bg-background px-3 text-sm text-foreground">
+            <option value="">Every school</option>
+            {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
           <div className="relative sm:col-span-1">
             <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, admin, school…"
+              placeholder="Name of a person, class or school"
               className="w-full pl-10 pr-4 py-2.5 bg-background text-foreground border border-input rounded-xl text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           </div>
@@ -959,7 +826,7 @@ export default function ActivityLogsPage({
         <div className="flex flex-col items-center justify-center py-20 gap-3 border border-dashed border-border rounded-xl bg-card/40">
           <DocumentTextIcon className="w-12 h-12 text-muted-foreground/30" />
           <p className="text-muted-foreground text-sm font-semibold">
-            No records match this filter.
+            {words ? `Nothing was found for “${words}”.` : "Nothing was recorded for what you picked."}
           </p>
           {quickFilterId !== "all" && (
             <button
@@ -967,7 +834,7 @@ export default function ActivityLogsPage({
               onClick={() => applyQuickFilter("all")}
               className="text-xs font-bold text-primary hover:underline"
             >
-              Show all audit events
+              Show everything
             </button>
           )}
         </div>
@@ -981,7 +848,7 @@ export default function ActivityLogsPage({
               const access = getAuditAccessMethod(log);
               const role = getAuditViewerRole(log);
               const isResult = isResultCheckAction(log.action);
-              const change = formatAuditDetail(log);
+              const change = sayLine(log);
               const summaryText =
                 isResult && change
                   ? change
@@ -1054,7 +921,7 @@ export default function ActivityLogsPage({
                     )}
                     {student && (
                       <p className="text-[11px] text-foreground/80 break-words [overflow-wrap:anywhere]">
-                        <span className="text-muted-foreground">Student: </span>
+                        <span className="text-muted-foreground">About: </span>
                         {student}
                       </p>
                     )}
@@ -1088,10 +955,10 @@ export default function ActivityLogsPage({
                     Role
                   </th>
                   <th className="px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground w-[150px]">
-                    Who opened
+                    Who
                   </th>
                   <th className="px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground w-[140px]">
-                    Student / target
+                    About
                   </th>
                   <th className="px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
                     Summary
@@ -1108,7 +975,7 @@ export default function ActivityLogsPage({
                   const access = getAuditAccessMethod(log);
                   const role = getAuditViewerRole(log);
                   const isResult = isResultCheckAction(log.action);
-                  const change = formatAuditDetail(log);
+                  const change = sayLine(log);
                   const summaryText =
                     isResult && change
                       ? change
@@ -1227,8 +1094,7 @@ export default function ActivityLogsPage({
           </div>
           <div className="px-3 py-2 border-t border-border bg-muted/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground print:hidden">
             <span>
-              {filteredLogs.length} row{filteredLogs.length === 1 ? "" : "s"} on
-              this page
+              {filteredLogs.length} on this page, made from {logs.length} saved line{logs.length === 1 ? "" : "s"}
             </span>
             <span className="hidden sm:inline">
               Tap a row for full details · CSV export available above

@@ -138,13 +138,15 @@ export async function getLockedTuitionFromPayments(prospectId: string): Promise<
   const supabase = getSummerSchoolAdminClient();
   const { data: txs, error } = await supabase
     .from('payment_transactions')
-    .select('payment_gateway_response, created_at')
+    .select('payment_gateway_response, payment_status, created_at')
     .contains('payment_gateway_response', { prospect_id: prospectId })
     .order('created_at', { ascending: true })
     .limit(20);
   if (error) throw new Error(`Could not read the agreed price: ${error.message}`);
 
-  for (const tx of txs ?? []) {
+  // The price they really paid on comes first. Then their latest try: a family may look at one plan and choose another.
+  const paid = (txs ?? []).filter((tx) => ['completed', 'success', 'paid'].includes(String(tx.payment_status || '').toLowerCase()));
+  for (const tx of [...paid, ...[...(txs ?? [])].reverse()]) {
     const meta = (tx.payment_gateway_response || {}) as Record<string, unknown>;
     const locked = Number(meta.total_tuition);
     if (Number.isFinite(locked) && locked > 0) return locked;

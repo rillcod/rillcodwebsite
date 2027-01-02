@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { WORTH, pointsOf, resultsApart } from '@/lib/accountability/figures';
+import { WORTH, expected, pointsOf, resultsApart } from '@/lib/accountability/figures';
 import type { Figures, LearnerRecords, SchoolFigures } from '@/lib/accountability/types';
 import { ChevronDownIcon } from '@/lib/icons';
 import { CARD, SplitBar, TONE, learners, toneOf } from './look';
@@ -24,10 +24,11 @@ function Head({ label, have, of }: { label: string; have: number; of: number }) 
 function Part({ label, have, f, schools, bar, next, note, missing, schoolLink }: {
   label: string; have: Have; f: Figures; schools: SchoolFigures[]; bar: ReactNode; next: string; note?: string; missing?: string; schoolLink: (s: SchoolFigures) => string;
 }) {
-  const short = schools.filter((s) => s[have] < s.here).sort((a, b) => b.here - b[have] - (a.here - a[have]) || a.name.localeCompare(b.name));
+  const due = (s: Figures) => (have === 'published' ? expected(s) : s.here);
+  const short = schools.filter((s) => s[have] < due(s)).sort((a, b) => due(b) - b[have] - (due(a) - a[have]) || a.name.localeCompare(b.name));
   return (
     <li className={`${CARD} flex flex-col gap-3 p-4`}>
-      <Head label={label} have={f[have]} of={f.here} />
+      <Head label={label} have={f[have]} of={due(f)} />
       {bar}
       <p className="text-sm text-foreground"><b className="tabular-nums">{points(pointsOf(have, f))} of {WORTH[have]} points.</b> {next}</p>
       {note && <p className="rounded-xl bg-sky-500/10 p-3 text-sm text-foreground">{note}</p>}
@@ -41,8 +42,8 @@ function Part({ label, have, f, schools, bar, next, note, missing, schoolLink }:
             {short.map((s) => (
               <li key={s.id}>
                 <Link href={schoolLink(s)} className="block px-3 py-2.5 hover:bg-muted/50">
-                  <span className="flex items-baseline justify-between gap-3 text-sm"><span className="min-w-0 break-words font-semibold text-primary">{s.name}</span><span className="shrink-0 tabular-nums text-foreground">{s[have]} of {s.here}</span></span>
-                  <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded bg-muted"><span className={`block h-full rounded ${GOOD}`} style={{ width: `${share(s[have], s.here)}%` }} /></span>
+                  <span className="flex items-baseline justify-between gap-3 text-sm"><span className="min-w-0 break-words font-semibold text-primary">{s.name}</span><span className="shrink-0 tabular-nums text-foreground">{s[have]} of {due(s)}</span></span>
+                  <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded bg-muted"><span className={`block h-full rounded ${GOOD}`} style={{ width: `${share(s[have], due(s))}%` }} /></span>
                 </Link>
               </li>
             ))}
@@ -61,7 +62,7 @@ export default function TermBreakdown({ f, schools, records, peopleLink }: {
   const here = schools.filter((s) => s.here > 0);
   const at = (s: SchoolFigures) => (s.id ? s.name : 'none');
   const both = f.phone + f.email - f.reach;
-  const gain = (n: number, part: Have) => points((n / f.here) * WORTH[part]);
+  const gain = (n: number, part: Have) => points((n / (part === 'published' ? expected(f) : f.here)) * WORTH[part]);
   return (
     <details className="group/score space-y-3">
       <summary className="flex min-h-11 cursor-pointer list-none items-end justify-between gap-4 [&::-webkit-details-marker]:hidden">
@@ -73,7 +74,7 @@ export default function TermBreakdown({ f, schools, records, peopleLink }: {
       </summary>
       <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         <Part label="Can see their result" have="published" f={f} note={resultsApart(f)} schools={here} schoolLink={(s) => peopleLink('current_term', s.waiting ? 'draft' : 'no_result', at(s))}
-          bar={<SplitBar of={f.here} parts={[{ says: 'published', n: f.published, fill: GOOD }, { says: 'written, not published', n: f.waiting, fill: WAIT }, { says: 'no result yet', n: f.none, fill: BAD }]} />}
+          bar={<SplitBar of={f.here} parts={[{ says: 'published', n: f.published, fill: GOOD }, { says: 'written, not published', n: f.waiting, fill: WAIT }, { says: 'no result yet', n: f.none, fill: BAD }, { says: 'joined after the term, none expected', n: f.fresh, fill: INFO }]} />}
           next={f.waiting ? `Publishing the ${f.waiting} already written adds ${gain(f.waiting, 'published')}.` : f.none ? `Writing the other ${f.none} adds ${gain(f.none, 'published')}.` : 'Everyone has one.'} />
         <Part label="Parent we can reach" have="reach" f={f} schools={here} schoolLink={(s) => peopleLink('current_term', 'no_contact', at(s))}
           missing={f.reach < f.here ? peopleLink('current_term', 'no_contact') : undefined}

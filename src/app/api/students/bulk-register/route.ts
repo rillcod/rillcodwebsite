@@ -863,6 +863,23 @@ export async function POST(request: Request) {
       }
     }
 
+    // Who added whom, and where. A learner brought back has a line of their own already.
+    const created = results.filter((r) => r.status === 'created' && r.userId);
+    const classOf = new Map([...rosterAssignments].flatMap(([id, a]) => [...a.studentIds].map((who) => [who, { id, name: a.cls.name }] as const)));
+    const piles = new Map<string, typeof created>();
+    for (const r of created) { const at = classOf.get(r.userId!)?.id ?? ''; piles.set(at, [...(piles.get(at) ?? []), r]); }
+    for (const [classId, list] of piles) {
+      const into = classOf.get(list[0].userId!)?.name;
+      await logAudit(supabaseAdmin, {
+        action: 'class_learners_added', actorId: user.id, request,
+        resourceType: classId ? 'class' : 'school', resourceId: classId || resolvedSchoolId, tableName: classId ? 'classes' : 'schools',
+        newValues: {
+          summary: `Added ${list.length} new learner${list.length === 1 ? '' : 's'} to ${[into, resolvedSchoolName].filter(Boolean).join(' at ')}`,
+          school_id: resolvedSchoolId, school_name: resolvedSchoolName, class_name: into ?? null, added: list.length, names: list.map((r) => r.full_name),
+        },
+      });
+    }
+
     // Include portal_user_id so frontend can display RC-XXXXXXXX student codes
     const publicResults = results.map(({ userId, ...rest }) => ({
       ...rest,

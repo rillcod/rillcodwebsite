@@ -4,6 +4,7 @@ import { brandContact } from '@/config/brand';
 import { validateDeliverableAuthEmail } from '@/lib/auth/email-deliverability';
 import { buildRillcodTransactionalEmailHtml } from '@/lib/email/rillcod-transactional-email';
 import { recordCommunicationCaseEvent } from '@/lib/communication/cases';
+import { isJobSubject } from '@/lib/careers/jobs';
 import { upsertBookParent } from '@/lib/crm/contact-book';
 import { RateLimitError } from '@/lib/errors';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -77,14 +78,16 @@ export async function POST(req: NextRequest) {
           : /\b(login|password|portal|exam|cbt|report|result|student|class|bug|error|help)\b/.test(combinedLower)
             ? 'support'
             : 'general';
+    const forWork = isJobSubject(subjectLine);
     const categoryLabel =
-      autoCategory === 'billing' ? 'Billing & Fees'
+      forWork ? 'Job Application' : autoCategory === 'billing' ? 'Billing & Fees'
         : autoCategory === 'partnership' ? 'School Partnership'
           : autoCategory === 'support' ? 'Student / Portal Support'
             : 'General Inquiry';
     const admin = createAdminClient();
 
-    try {
+    // Somebody asking for work must never receive our messages to parents.
+    if (!forWork) try {
       await upsertBookParent(admin as any, {
         fullName: name,
         email,

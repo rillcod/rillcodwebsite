@@ -28,6 +28,7 @@ import { finishForgottenSittings } from '@/lib/cbt/finish-sitting';
 import { inviteParentsIfOn, runNightOffice } from '@/lib/server/night-office';
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
 import { goesNow } from '@/lib/communication/message-timing';
+import { watToday } from '@/lib/notifications/term-window';
 import { isQuietTime, loadRules } from '@/lib/config/platform-rules';
 import {
   retryPaidCredentialDelivery,
@@ -65,10 +66,9 @@ const FANOUT_RESULT_KEY = 'cron_onboarding_sweep_last_fanout';
 const HOURLY_FANOUT = ['auto-generate-content', 'communication-followup'];
 const HOURLY_FANOUT_GUARD_KEY = 'cron_onboarding_sweep_hourly_fanout_hour';
 const HOURLY_FANOUT_RESULT_KEY = 'cron_onboarding_sweep_last_hourly_fanout';
-// NOTE: Do NOT fan out `weekly-summary` here. That job sends the monthly parent update
-// and must run at most once per month (see cron-registry.ts), unless the office picked weeks:
-// then the once-a-day morning block below starts it. Fanning it from this 15-minute
-// sweep re-mailed parents every run whenever Redis fell back to in-memory.
+// NOTE: `weekly-summary` sends the monthly parent update. Only the once-a-day morning block below may
+// start it, never this 15-minute sweep, which once re-mailed parents on every run. The job itself
+// writes to each parent once for a month, and sends nothing when it cannot record that it did.
 
 function adminClient() {
   return createClient(
@@ -126,10 +126,12 @@ async function handle(req: NextRequest) {
       const { timings, parent_update_enabled } = await loadOfficeAutomationControls(admin as any);
       const claim = await claimDailyGuard(admin as any, MORNING_FANOUT_GUARD_KEY);
       if (!claim) return;
-      // The parent update has its own monthly entry. When the office picked weeks it is started
-      // here instead, and only then; each parent still gets it once in a picked week.
-      const updateToday = parent_update_enabled && timings.parent_update.weeks.length > 0
-        && await goesNow(admin as any, 'parent_update', timings.parent_update);
+      // The parent update is started here: in the weeks the office picked, else in the first seven days of
+      // the month. Its own entry on cron-job.org went quiet after September 2026 and nobody was told.
+      // Each parent still gets it once, and a run that was too short goes on the next morning.
+      const updateToday = parent_update_enabled && (timings.parent_update.weeks.length > 0
+        ? await goesNow(admin as any, 'parent_update', timings.parent_update)
+        : Number(watToday().slice(8)) <= 7);
       const fan = await fanoutCrons(req.url, updateToday ? [...MORNING_FANOUT, 'weekly-summary'] : MORNING_FANOUT);
       await recordFanoutResult(admin as any, MORNING_FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
       console.log('[onboarding-sweep] morning messages:', fan);

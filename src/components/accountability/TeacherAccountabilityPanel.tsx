@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import type { TeacherClassDetail, TeacherWorkloadCard } from '@/app/api/admin/accountability/teachers/route';
 import { createClient } from '@/lib/supabase/client';
+import { buildSchemeHref } from '@/lib/curriculum/href';
 import { ArrowPathIcon, ChevronDownIcon } from '@/lib/icons';
 import type { TraceLink } from './OverviewTab';
 import type { TermAddress } from './TermExplorer';
@@ -12,21 +13,22 @@ import { BTN, CARD, FIELD, ResultBar, TONE, learners } from './look';
 
 type Payload = { term_context?: { academic_year: string; term_label: string } | null; teachers: TeacherWorkloadCard[] };
 type Show = 'all' | 'quiet' | 'working' | 'done' | 'idle';
-type Order = 'work' | 'signin' | 'results' | 'register' | 'name';
+type Order = 'work' | 'signin' | 'results' | 'scheme' | 'register' | 'name';
 
 const QUIET_DAYS = 7;
-const bar = (t: { true_students: number; published: number; drafts: number; missing: number }) => ({ here: t.true_students, published: t.published, waiting: t.drafts, none: t.missing });
+const bar = (t: { true_students: number; published: number; drafts: number; missing: number }) => ({ here: t.true_students, published: t.published, waiting: t.drafts, none: t.missing, fresh: t.true_students - t.published - t.drafts - t.missing });
 const quiet = (t: Pick<TeacherWorkloadCard, 'days_since_active'>) => t.days_since_active === null || t.days_since_active >= QUIET_DAYS;
-const work = (t: Pick<TeacherWorkloadCard, 'to_check' | 'missing' | 'drafts'>) => t.to_check + t.missing + t.drafts;
+type Waiting = Pick<TeacherWorkloadCard, 'to_check' | 'missing' | 'drafts'> & Partial<Pick<TeacherWorkloadCard, 'weeks_open' | 'classes_without_topics'>>;
+const work = (t: Waiting) => t.to_check + t.missing + t.drafts + (t.weeks_open ?? 0) + (t.classes_without_topics ?? 0);
 /** Every teacher is in exactly one: gone quiet with work waiting, working through it, finished, or given nobody to teach. */
-export function paceOf(t: Pick<TeacherWorkloadCard, 'to_check' | 'missing' | 'drafts' | 'days_since_active' | 'true_students'>): Exclude<Show, 'all'> {
+export function paceOf(t: Waiting & Pick<TeacherWorkloadCard, 'days_since_active' | 'true_students'>): Exclude<Show, 'all'> {
   if (work(t) > 0) return quiet(t) ? 'quiet' : 'working';
   return t.true_students > 0 ? 'done' : 'idle';
 }
 const SHOWS: Record<Show, { label: string; about: string; tone: string }> = {
   quiet: { label: 'Behind and quiet', about: `Work is waiting, not signed in for ${QUIET_DAYS} days or more`, tone: 'text-rose-700 dark:text-rose-300' },
   working: { label: 'Working, not finished', about: 'Signed in this week, work still waiting', tone: 'text-amber-800 dark:text-amber-300' },
-  done: { label: 'Up to date', about: 'Everyone checked, every result published', tone: 'text-emerald-700 dark:text-emerald-300' },
+  done: { label: 'Up to date', about: 'Everyone checked, results published, every past week ticked as taught', tone: 'text-emerald-700 dark:text-emerald-300' },
   idle: { label: 'Nobody to teach', about: 'No learners in their classes', tone: 'text-foreground' },
   all: { label: 'Every teacher', about: '', tone: 'text-foreground' },
 };
@@ -35,19 +37,22 @@ const ORDERS: Record<Order, { label: string; by: (a: TeacherWorkloadCard, b: Tea
   work: { label: 'Most work waiting first', by: (a, b) => work(b) - work(a) },
   signin: { label: 'Longest away first', by: (a, b) => (b.days_since_active ?? 99999) - (a.days_since_active ?? 99999) },
   results: { label: 'Fewest results published first', by: (a, b) => share(a) - share(b) },
+  scheme: { label: 'Most weeks not ticked first', by: (a, b) => b.weeks_open - a.weeks_open },
   register: { label: 'Fewest registers marked first', by: (a, b) => a.attendance_days_14d - b.attendance_days_14d },
   name: { label: 'By name', by: () => 0 },
 };
 export const lastSeen = (days: number | null) => (days === null ? 'Never signed in' : days === 0 ? 'Signed in today' : days === 1 ? 'Signed in yesterday' : `Signed in ${days} days ago`);
-const RESULT = { published: ['Published', TONE.good], draft: ['Written, not published', TONE.warn], missing: ['No result yet', TONE.bad] } as const;
+const RESULT = { not_due: ['None expected yet', 'text-muted-foreground'], published: ['Published', TONE.good], draft: ['Written, not published', TONE.warn], missing: ['No result yet', TONE.bad] } as const;
 
 /** What this teacher still has to do, in the words the reminder uses. No register is asked for in the holiday. */
-export function waitingFor(t: Pick<TeacherWorkloadCard, 'to_check' | 'missing' | 'drafts'> & Partial<Pick<TeacherWorkloadCard, 'attendance_days_14d' | 'classes_without_content' | 'true_students'>>, holiday = false): string[] {
+export function waitingFor(t: Pick<TeacherWorkloadCard, 'to_check' | 'missing' | 'drafts'> & Partial<Pick<TeacherWorkloadCard, 'attendance_days_14d' | 'classes_without_content' | 'true_students' | 'weeks_open' | 'classes_without_topics'>>, holiday = false): string[] {
   const some = (n: number, one: string, many: string) => (n > 0 ? [`${n} ${n === 1 ? one : many}`] : []);
   return [
     ...some(t.to_check, 'learner from last session to check', 'learners from last session to check'),
     ...some(t.missing, 'learner with no result', 'learners with no result'),
     ...some(t.drafts, 'result written but not published', 'results written but not published'),
+    ...some(t.weeks_open ?? 0, 'past week of the scheme not ticked as taught', 'past weeks of the scheme not ticked as taught'),
+    ...some(t.classes_without_topics ?? 0, 'class with no topics for the term', 'classes with no topics for the term'),
     ...some(t.classes_without_content ?? 0, 'class with no lesson prepared', 'classes with no lesson prepared'),
     ...(!holiday && (t.true_students ?? 0) > 0 && t.attendance_days_14d === 0 ? ['no register marked in the last 14 days'] : []),
   ];
@@ -69,6 +74,7 @@ function ClassBlock({ one }: { one: TeacherClassDetail }) {
         <span className="min-w-0">
           <span className="block break-words font-semibold text-foreground">{one.class_name}</span>
           <span className="block text-xs text-muted-foreground">{[one.school_name ?? 'No school', `${learners(one.true_students)} here`, one.to_check ? `${one.to_check} to check` : null].filter(Boolean).join(', ')}</span>
+          {one.scheme && <span className={`block text-xs font-semibold ${one.scheme.no_topics || one.scheme.open ? TONE.bad : TONE.good}`}>{one.scheme.no_topics ? 'Scheme: no topics for the term' : `Scheme: ${one.scheme.taught} of ${one.scheme.total} weeks ticked as taught`}</span>}
           <span className="block text-xs text-muted-foreground">{one.content.verdict}</span>
         </span>
         <ResultBar f={bar(one)} />
@@ -86,6 +92,7 @@ function ClassBlock({ one }: { one: TeacherClassDetail }) {
         )}
         <p className="flex flex-wrap gap-x-4 border-t border-border px-3 text-sm font-semibold">
           <Link href={`/dashboard/classes/${one.class_id}`} className="inline-flex min-h-11 items-center text-primary hover:underline">Open the class</Link>
+          <Link href={buildSchemeHref({ schoolId: one.school_id, classId: one.class_id })} className="inline-flex min-h-11 items-center text-primary hover:underline">Scheme of work</Link>
           {one.to_check > 0 && <Link href={`/dashboard/classes/${one.class_id}?operation=roster`} className="inline-flex min-h-11 items-center text-primary hover:underline">Check {one.to_check}</Link>}
           <Link href={`/dashboard/attendance?class_id=${one.class_id}`} className="inline-flex min-h-11 items-center text-primary hover:underline">Register</Link>
         </p>
@@ -108,9 +115,10 @@ function TeacherCard({ teacher: t, holiday, remind, sending, traceLink, termsLin
         </div>
         <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${{ done: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300', quiet: 'bg-rose-500/10 text-rose-700 dark:text-rose-300', working: 'bg-amber-500/10 text-amber-900 dark:text-amber-200', idle: 'bg-muted text-foreground' }[paceOf(t)]}`}>{SHOWS[paceOf(t)].label}</span>
       </div>
-      <dl className="my-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-5">
+      <dl className="my-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-6">
         {([
           [t.true_students, 'learners here'], [t.class_count, t.class_count === 1 ? 'class' : 'classes'],
+          [t.weeks_taught === null ? '?' : `${t.weeks_taught}/${t.weeks_total}`, t.weeks_taught === null ? 'weeks taught, not read' : 'weeks taught'],
           [t.attendance_days_14d, 'days marked, last 14'], [t.cbt_exams_count, 'exams open'],
           [`${t.content_released_pct}%`, 'of lessons opened'],
         ] as const).map(([value, label]) => (
@@ -174,8 +182,8 @@ export default function TeacherAccountabilityPanel({ holiday = false, traceLink,
   };
 
   const download = () => {
-    const head = ['Teacher', 'How they stand', 'Email', 'Classes', 'Learners here', 'Learners to check', 'Left', 'Results published', 'Written, not published', 'No result yet', 'Lesson work prepared (%)', 'Lesson work opened (%)', 'Days of register, last 14', 'Exams open', 'Slides', 'Days since sign-in'];
-    const rows = list.map((t) => [t.full_name, SHOWS[paceOf(t)].label, t.email, t.class_count, t.true_students, t.to_check, t.withdrawn, t.published, t.drafts, t.missing, t.content_prepared_pct, t.content_released_pct, t.attendance_days_14d, t.cbt_exams_count, t.study_materials_count, t.days_since_active ?? 'Never']);
+    const head = ['Teacher', 'How they stand', 'Email', 'Classes', 'Learners here', 'Learners to check', 'Left', 'Results published', 'Written, not published', 'No result yet', 'Weeks taught', 'Weeks in the scheme', 'Past weeks not ticked', 'Classes with no topics', 'Lesson work prepared (%)', 'Lesson work opened (%)', 'Days of register, last 14', 'Exams open', 'Slides', 'Days since sign-in'];
+    const rows = list.map((t) => [t.full_name, SHOWS[paceOf(t)].label, t.email, t.class_count, t.true_students, t.to_check, t.withdrawn, t.published, t.drafts, t.missing, t.weeks_taught ?? 'not read', t.weeks_total, t.weeks_open, t.classes_without_topics, t.content_prepared_pct, t.content_released_pct, t.attendance_days_14d, t.cbt_exams_count, t.study_materials_count, t.days_since_active ?? 'Never']);
     const url = URL.createObjectURL(new Blob([`\uFEFF${[head, ...rows].map((row) => row.map(cell).join(',')).join('\n')}`], { type: 'text/csv;charset=utf-8;' }));
     Object.assign(document.createElement('a'), { href: url, download: `rillcod-teachers-work-${new Date().toISOString().slice(0, 10)}.csv` }).click();
     URL.revokeObjectURL(url);
@@ -186,7 +194,7 @@ export default function TeacherAccountabilityPanel({ holiday = false, traceLink,
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">{data.term_context ? `${data.term_context.term_label} ${data.term_context.academic_year}. ` : ''}Results are counted only for learners who are here this session.</p>
+      <p className="text-sm text-muted-foreground">{data.term_context ? `${data.term_context.term_label} ${data.term_context.academic_year}. ` : ''}Results, lessons, exams and weeks taught are only for this term. Older terms are under “Other years and terms”.</p>
       <div role="group" aria-label="How teachers are doing" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(['quiet', 'working', 'done', 'idle'] as const).map((key) => (
           <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(show === key ? 'all' : key)} className={`${CARD} p-3 text-left hover:border-primary/50 sm:p-4 ${show === key ? 'border-primary ring-1 ring-primary/40' : ''}`}>

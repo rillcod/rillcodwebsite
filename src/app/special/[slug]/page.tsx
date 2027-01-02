@@ -5,6 +5,9 @@ import { getSpecialProgramBySlug, listOpenSpecialPrograms, specialProgramsAdminC
 import { publicPage } from '@/lib/special-programs/private-lessons';
 import { specialProgramPublicPath } from '@/lib/special-programs/types';
 import { leftIn } from '@/lib/special-programs/places';
+import { loadRules } from '@/lib/config/platform-rules';
+import { shownReviews } from '@/lib/reviews/reviews';
+import { checksForPage } from '@/lib/teachers/page-checks';
 
 // Places left change with every registration, so this page is made fresh each time.
 export const dynamic = 'force-dynamic';
@@ -32,5 +35,12 @@ export default async function SpecialProgramPageRoute({ params }: Props) {
     ? (await listOpenSpecialPrograms()).filter((p) => p.id !== page.id && p.content.group?.online_only)
       .map((p) => ({ title: p.title, href: specialProgramPublicPath(p.slug), isPrivate: Boolean(p.content.private), ages: [p.content.age_min ?? 8, p.content.age_max ?? 99] as [number, number] }))
     : [];
-  return <SpecialProgramLanding page={publicPage(page)} placesLeft={left} other={others[0]} />;
+  const sb = specialProgramsAdminClient() as any;
+  // Only what is on record. When it cannot be read, the page says nothing about it.
+  const [checks, reviews, recorded] = await Promise.all([
+    checksForPage(sb, page).catch((error) => { console.error('[special page] checks', error); return []; }),
+    shownReviews(),
+    page.content.group?.online_only ? loadRules(sb, 'lms.ops.online').then((r) => (r.record_classes ? r.recording_keep_days : 0)).catch(() => 0) : 0,
+  ]);
+  return <SpecialProgramLanding page={publicPage(page)} placesLeft={left} other={others[0]} checks={checks} reviews={reviews} recordedDays={recorded} />;
 }

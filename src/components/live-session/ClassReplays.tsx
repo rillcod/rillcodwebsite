@@ -19,6 +19,10 @@ type Replay = {
   duration_seconds: number | null;
   can_manage?: boolean;
   playback_url: string | null;
+  /** The day it is removed. */
+  keep_until?: string | null;
+  missed?: boolean;
+  children?: string[];
 };
 
 type LessonOpt = { id: string; title: string };
@@ -36,6 +40,14 @@ function fmtDate(d: string | null) {
 
 // Student replays + teacher management (rename / attach-to-lesson / delete), all host-scoped
 // server-side. Mobile-first grid + inline player. Renders nothing when there are no replays.
+/** A lesson recorded in a browser does not say how long it is. Looking at its far end once makes the player find out, so the bar can be dragged. */
+function findLength(video: HTMLVideoElement) {
+  if (Number.isFinite(video.duration)) return;
+  const back = () => { video.removeEventListener('durationchange', back); if (Number.isFinite(video.duration)) video.currentTime = 0; };
+  video.addEventListener('durationchange', back);
+  video.currentTime = 1e7;
+}
+
 export default function ClassReplays({ heading = 'Class Replays' }: { heading?: string }) {
   const [replays, setReplays] = useState<Replay[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,6 +156,8 @@ export default function ClassReplays({ heading = 'Class Replays' }: { heading?: 
                 <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                   {[r.program_name, fmtDate(r.session_date)].filter(Boolean).join(' · ') || 'Recorded class'}
                 </p>
+                {r.missed && <p className="mt-1 text-sm font-semibold text-foreground">{r.children?.length ? `${r.children.join(' and ')} missed this one` : 'You missed this one'}</p>}
+                {r.keep_until && <p className="text-sm text-muted-foreground">You can watch it until {fmtDate(r.keep_until)}</p>}
 
                 {/* Teacher / admin management */}
                 {r.can_manage && (
@@ -198,7 +212,7 @@ export default function ClassReplays({ heading = 'Class Replays' }: { heading?: 
             </button>
           </div>
           <div className="w-full max-w-4xl px-0 sm:px-4" onClick={(e) => e.stopPropagation()}>
-            <video src={active.playback_url} controls autoPlay playsInline controlsList="nodownload" className="h-auto max-h-[75dvh] w-full bg-black sm:rounded-xl" />
+            <video src={active.playback_url} onLoadedMetadata={(e) => findLength(e.currentTarget)} controls autoPlay playsInline controlsList="nodownload" className="h-auto max-h-[75dvh] w-full bg-black sm:rounded-xl" />
           </div>
         </div>
       )}

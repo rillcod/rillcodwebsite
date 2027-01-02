@@ -3,6 +3,9 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { AppError } from '@/lib/errors';
 import { resolveSessionStudents } from '@/lib/live-sessions/notify';
+import { closeForgotten, tellWhoMissed } from '@/lib/live-sessions/recording-store';
+import { closeLeftOverRooms, closeLiveRoom } from '@/lib/live-sessions/close-rooms';
+import { remindHelpHours } from '@/lib/special-programs/help-hour-server';
 import { recordCompletedLiveTeaching } from '@/lib/live-sessions/teaching-delivery';
 import { notificationsService } from './notifications.service';
 import { sendPushNotification, buildNotificationUrl } from '@/lib/push';
@@ -83,6 +86,7 @@ export class LiveSessionService {
 
         if (error) throw new AppError(error.message, 500);
 
+        if (status === 'completed' || status === 'cancelled') await closeLiveRoom(sessionId);
         if (status === 'completed' && data) {
             await this.logCompletionInteractions(data);
         }
@@ -126,6 +130,7 @@ export class LiveSessionService {
 
         if (error) throw new AppError(error.message, 500);
 
+        if (updates.status === 'completed' || updates.status === 'cancelled') await closeLiveRoom(sessionId);
         if (updates.status === 'completed' && data) {
             await this.logCompletionInteractions(data);
         }
@@ -349,7 +354,14 @@ export class LiveSessionService {
         }
 
         const closed = await this.closeOverdueSessions();
+        // Each on its own: one that fails never stops the next.
+        const attempt = async (what: string, work: () => Promise<number>) => { try { return await work(); } catch (e) { console.error(`[live-sessions] ${what}`, e); return 0; } };
+        const roomsClosed = await attempt('rooms not closed', () => closeLeftOverRooms(supabase));
+        const recordingsSaved = await attempt('recordings not closed', () => closeForgotten(supabase, now));
+        const missedTold = await attempt('missed class not told', () => tellWhoMissed(supabase, now));
+        const helpHours = await attempt('help hour not told', () => remindHelpHours(supabase, now));
         return {
+            roomsClosed, recordingsSaved, missedTold, helpHours,
             processed: sessions?.length ?? 0,
             closed: closed.length,
             materialised: materialised.created,
@@ -396,6 +408,7 @@ export class LiveSessionService {
                 continue;
             }
             closed.push(session.id);
+            await closeLiveRoom(session.id);
             // Same bookkeeping a host-pressed End would do — but a CRM hiccup must not stop
             // the sweep from closing the rest.
             try { await this.logCompletionInteractions(session); }

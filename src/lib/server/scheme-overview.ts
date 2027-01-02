@@ -4,6 +4,23 @@ import { isClosedClass } from '@/lib/classes/naming';
 import { partOfPlan } from '@/lib/academic/course-part';
 import { byNeed, fromLastTerm, nextTermGaps, planProgress, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow, type NextTermGap } from '@/lib/academic/term-scheme';
 
+/** Weeks taught by each class in each term it had a plan, keyed "class:term". The same count as the scheme itself. */
+export async function weeksByTerm(admin: any, classIds: readonly string[]): Promise<Map<string, { taught: number; total: number; open: number }>> {
+  const out = new Map<string, { taught: number; total: number; open: number }>();
+  const plans = await fetchRowsByIds<any>(classIds, (some) => allRows<any>(admin.from('lesson_plans').select('id, class_id, term_id, term_start, sessions_per_week, plan_data, academic_terms!lesson_plans_term_id_fkey(start_date)').eq('status', 'published').not('term_id', 'is', null).in('class_id', some).order('id')), 40);
+  if (plans.error) throw plans.error;
+  const held = await fetchRowsByIds<any>(plans.data.map((p) => p.id), (some) => admin.from('class_lesson_delivery').select('lesson_plan_id, week_number, session_number').eq('status', 'delivered').in('lesson_plan_id', some));
+  if (held.error) throw held.error;
+  for (const plan of plans.data) {
+    const start = plan.term_start ?? [plan.academic_terms].flat()[0]?.start_date ?? null;
+    const weeks = schemeWeeks(plan.plan_data, start, taughtWeeks(held.data.filter((row) => row.lesson_plan_id === plan.id), plan));
+    const one = planProgress({ weeks, ...schemePosition(weeks, start) }, lessonsInWeek(plan.plan_data, plan.sessions_per_week));
+    const key = `${plan.class_id}:${plan.term_id}`, sum = out.get(key) ?? { taught: 0, total: 0, open: 0 };
+    out.set(key, { taught: sum.taught + one.taught, total: sum.total + one.total, open: sum.open + one.confirm.length });
+  }
+  return out;
+}
+
 /**
  * Every open class this term and how much of its scheme is covered, most urgent first.
  * Give school ids to see only those schools. It reads the same plans and the same taught weeks as the scheme itself.

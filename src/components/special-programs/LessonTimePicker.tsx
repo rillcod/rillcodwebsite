@@ -12,7 +12,7 @@ const same = (a: LessonTime, b: LessonTime) => a.day === b.day && a.start === b.
 const inZoneOrder = (a: { here: LessonTime }, b: { here: LessonTime }) => WEEK.indexOf(a.here.day as never) - WEEK.indexOf(b.here.day as never) || a.here.start.localeCompare(b.here.start);
 
 /** Only free times are shown, in the family's own clock. Times one teacher cannot do together are not offered. */
-export function LessonTimePicker({ registration: r, attempted }: { registration: ReturnType<typeof useSummerSchoolRegistration>; attempted: boolean }) {
+export function LessonTimePicker({ registration: r, attempted, onWait }: { registration: ReturnType<typeof useSummerSchoolRegistration>; attempted: boolean; /** Leaves their name instead. Not for a family carrying on, who has a teacher to write to. */ onWait?: () => void }) {
   const { lessons, times, setTimes, setAgain, timesGone, slug } = r;
   const [lists, setLists] = useState<LessonTime[][] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -55,9 +55,15 @@ export function LessonTimePicker({ registration: r, attempted }: { registration:
   if (failed) return <p role="alert" className="text-base text-foreground">The free times did not load. <button type="button" onClick={() => void load()} className="min-h-11 font-bold text-primary underline underline-offset-4">Try again</button></p>;
   if (!lists) return <p className="py-6 text-base text-muted-foreground">Finding the free times…</p>;
   if (!days.length) {
+    if (onWait) return (
+      <div className="space-y-3">
+        <p className="text-base text-foreground">No lesson time is open just now. Leave your details and we will write to you when one opens. You pay nothing now.</p>
+        <button type="button" onClick={onWait} className="min-h-12 w-full rounded-xl border border-primary px-5 text-base font-bold text-primary hover:bg-primary/5">Join the waiting list</button>
+      </div>
+    );
     return (
       <p className="text-base text-foreground">
-        Every time is taken just now. <a className="font-bold text-primary underline underline-offset-4" target="_blank" rel="noopener noreferrer" href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. Please tell me when a private lesson time opens.')}>Ask us to tell you when one opens</a>
+        No lesson time is open just now. <a className="font-bold text-primary underline underline-offset-4" target="_blank" rel="noopener noreferrer" href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. Please tell me when a private lesson time opens.')}>Ask us to tell you when one opens</a>
       </p>
     );
   }
@@ -89,6 +95,7 @@ export function LessonTimePicker({ registration: r, attempted }: { registration:
           </div>
         ))}
       </div>
+      {onWait && <button type="button" onClick={onWait} className="min-h-11 text-left text-sm font-semibold text-primary underline underline-offset-4">None of these suit you? Join the waiting list</button>}
     </div>
   );
 }

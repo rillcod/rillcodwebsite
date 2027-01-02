@@ -57,13 +57,15 @@ export async function isFamily(db: Db, page: Page, who: { email: string; phoneTa
   return found.some(Boolean);
 }
 
-export type Waiting = { id: string; child: string; parent: string; phone: string; since: string };
+export type Waiting = { id: string; child: string; parent: string; phone: string; email: string; since: string; wants: string };
+/** What a family waiting for a private lesson asked for, kept beside their name. */
+export const wantsMark = (text: unknown) => { const t = String(text ?? '').replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); return t ? `[Wants: ${t}]` : ''; };
 
 /** Who asked to be told when a place opens, first come first. */
 export async function waitingFor(db: Db, page: Page): Promise<Waiting[]> {
   const { data, error } = await db
     .from('prospective_students')
-    .select('id, full_name, parent_name, parent_phone, created_at, notes')
+    .select('id, full_name, parent_name, parent_phone, parent_email, created_at, notes')
     .ilike('notes', tagOf(page))
     .eq('status', 'enquiry')
     .eq('is_deleted', false)
@@ -71,5 +73,5 @@ export async function waitingFor(db: Db, page: Page): Promise<Waiting[]> {
     .limit(200);
   if (error) throw new Error(`Could not read the waiting list: ${error.message}`);
   return (data ?? []).filter((r) => String(r.notes).includes(WAITING_TAG))
-    .map((r) => ({ id: r.id, child: r.full_name, parent: r.parent_name ?? '', phone: r.parent_phone ?? '', since: r.created_at }));
+    .map((r) => ({ id: r.id, child: r.full_name, parent: r.parent_name ?? '', phone: r.parent_phone ?? '', email: String(r.parent_email ?? '').toLowerCase(), since: r.created_at, wants: [...String(r.notes).matchAll(/\[Wants:\s*([^\]]+)\]/g)].at(-1)?.[1].trim() ?? '' }));
 }

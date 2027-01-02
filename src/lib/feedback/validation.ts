@@ -7,6 +7,8 @@ export type ValidFeedbackInput = {
   rating: number | null;
   subject: string;
   message: string;
+  /** The writer said we may show these words on our website. Only ever asked of a parent's thank you. */
+  share_ok: boolean;
 };
 
 export type FeedbackValidationResult =
@@ -47,6 +49,7 @@ export function validateFeedbackInput(value: unknown): FeedbackValidationResult 
       rating,
       subject,
       message,
+      share_ok: type === 'praise' && input.share_ok === true,
     },
   };
 }
