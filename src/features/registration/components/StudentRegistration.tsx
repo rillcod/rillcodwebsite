@@ -77,17 +77,17 @@ const DRAFT = 'rillcod-registration-draft';
 type Form = typeof defaultForm;
 
 const PROMISES = [
-  { icon: Laptop, title: 'They make real things', say: 'Code, AI and robots on screen, with a teacher to guide them.' },
-  { icon: Award, title: 'You see how they are doing', say: 'A result each term, and a certificate when they earn it.' },
-  { icon: UserRound, title: 'They have their own account', say: 'To practise at home and keep their work.' },
+  { icon: Laptop, title: 'Hands-On Project Learning', say: 'Students build real code, AI, and robotics projects with live instructor guidance.' },
+  { icon: Award, title: 'Termly Reports & Certificates', say: 'Clear progress evaluations every term plus verified certificates upon completion.' },
+  { icon: UserRound, title: 'Dedicated Student Portal', say: 'Personal account for interactive lessons, coding labs, and project portfolios.' },
 ] as const;
 
 function Welcome({ app }: { app: boolean }) {
-  const steps = ['Fill in this form', ...(app ? [] : ['Pay online or by bank transfer']), 'The login details come to your email'];
-  return <FormWelcome tone="learner" title="Register a learner" say="Coding, AI and robotics, taught by our own teachers. It takes about two minutes." points={PROMISES} steps={steps} />;
+  const steps = ['Complete the enrolment form', ...(app ? [] : ['Complete payment online or via bank transfer']), 'Receive student portal login details by email'];
+  return <FormWelcome tone="learner" title="Student Enrolment" say="Live coding, AI, and robotics taught by vetted Rillcod instructors. Takes under two minutes." points={PROMISES} steps={steps} />;
 }
 
-/** The third way to join. It has its own page and dates, so it opens that page. With none open, a parent can ask for the next one. */
+/** Direct-entry live online & seasonal programmes with their own landing page and dates. */
 function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecialCta; app: boolean }) {
   const group = cta.fees?.content.group;
   const lessons = cta.fees?.content.private;
@@ -95,35 +95,46 @@ function SpecialChoice({ open, cta, app }: { open: boolean; cta: FeaturedSpecial
   const [place, setPlace] = useState<Place>('nigeria');
   useEffect(() => { setPlace(placeOfClock()); }, []);
   const fees = lessons ? lessons.plans.slice(0, 1).map((p) => p.fee) : [cta.fees?.onsite_fee, cta.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
-  const tag = open && !app && fees.length ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? 'From ' : ''}${sayFee(group ?? {}, Math.min(...fees), group?.online_only ? place : 'nigeria')}${lessons?.plans[0]?.months === 1 ? ' a month' : ''}` : '';
-  // Online classes are called what they are. "Special programme" is only for the ones with their own season.
-  const words = lessons ? 'Online, one learner with one teacher. You choose the days and times.'
-    : group?.online_only ? `Online classes${group.places ? ` in a small group of ${group.places}` : ' in a small group'}. ${classTimes(group) ? `${classTimes(group)}.` : ''}`
-      : 'Special programme, online or at our centre. Any school can join.';
-  const dates = cta.startsLabel && cta.endsLabel ? `${cta.startsLabel} to ${cta.endsLabel}` : '';
-  const look = '-mt-2 flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-4 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-3.5';
+  const tag = open && !app && fees.length ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? 'From ' : ''}${sayFee(group ?? {}, Math.min(...fees), group?.online_only ? place : 'nigeria')}${lessons?.plans[0]?.months === 1 ? ' / mo' : ''}` : '';
+  const badge = !open
+    ? 'Seasonal Cohort'
+    : lessons
+      ? '1-on-1 Live Online'
+      : group?.online_only
+        ? 'Small-Group Live Online'
+        : 'Hybrid Programme';
+  const words = lessons
+    ? 'Dedicated 1-on-1 instructor online — choose the days and times that fit your family.'
+    : group?.online_only
+      ? `Live online cohort${group.places ? ` (max ${group.places} learners)` : ''}.${classTimes(group) ? ` ${classTimes(group)}.` : ''}`
+      : 'Intensive seasonal programme available online or at our centre. Open to all schools.';
+  const dates = cta.startsLabel && cta.endsLabel ? `${cta.startsLabel} – ${cta.endsLabel}` : '';
+  const look = 'group flex items-start gap-3.5 rounded-2xl border border-border bg-background/80 px-4 py-4 transition-all hover:border-primary/60 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:px-5';
   const inside = (
     <>
-      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 sm:size-12"><Sparkles className="size-5" /></span>
+      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary sm:size-11"><Sparkles className="size-5" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-bold text-foreground">{open ? cta.title : 'A special programme'}</span>
-        <span className="block text-sm text-muted-foreground">
-          {open ? `${words}${dates ? ` ${dates}.` : ''}` : 'Short courses with their own dates, open to every school. None is open today.'}
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-base font-bold text-foreground">{open ? cta.title : 'Seasonal STEM Programmes'}</span>
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{badge}</span>
         </span>
-        <span className="mt-2 flex flex-wrap gap-2 text-sm font-bold">
+        <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+          {open ? `${words}${dates ? ` ${dates}.` : ''}` : 'Short-term holiday and bootcamp cohorts open to every school. None is currently enrolling.'}
+        </span>
+        <span className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-bold">
           {tag && <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 tabular-nums text-emerald-800 dark:text-emerald-200">{tag}</span>}
-          {open && lessons?.trial_minutes ? <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-primary">Free first lesson</span> : null}
+          {open && lessons?.trial_minutes ? <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-primary">Free trial lesson</span> : null}
           {open && cta.placesLeft != null && <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-primary">{placesWords(cta.placesLeft)}</span>}
           {open && cta.deadlineLabel && <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200">Closes {cta.deadlineLabel}</span>}
-          {!open && <span className="text-primary">Tell me when the next one opens</span>}
+          {!open && <span className="text-primary">Notify me when the next cohort opens</span>}
         </span>
       </span>
-      <ArrowRight aria-hidden className="mt-1 hidden size-5 shrink-0 text-muted-foreground sm:block" />
+      <ArrowRight aria-hidden className="mt-1 hidden size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary sm:block" />
     </>
   );
   return open
     ? <Link href={cta.registerHref} className={look}>{inside}</Link>
-    : <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. Please tell me when the next special programme opens.')} target="_blank" rel="noopener noreferrer" className={look}>{inside}</a>;
+    : <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. Please notify me when the next seasonal programme opens.')} target="_blank" rel="noopener noreferrer" className={look}>{inside}</a>;
 }
 
 // ─── Main component ───────────────────────────────────────────────
@@ -525,26 +536,26 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
     });
   }, [paymentMethod, transferAmount, paymentPlan, tuitionTotal, partPercent]);
 
-  /** What still needs an answer, each beside its own box. */
+  /** Validation feedback shown beside each incomplete field. */
   const problems = useMemo(() => {
     const p: Partial<Record<keyof Form | 'payment', string>> = {};
-    if (!form.enrollmentType) p.enrollmentType = 'Choose one.';
-    if (!form.fullName.trim()) p.fullName = "Type the learner's full name.";
-    if (!form.grade) p.grade = 'Choose the class.';
-    if (!form.dateOfBirth) p.dateOfBirth = 'Choose the date of birth.';
-    else if (new Date(form.dateOfBirth).getTime() > Date.now()) p.dateOfBirth = 'This date has not come yet.';
-    if (!form.gender) p.gender = 'Choose one.';
-    if (et === 'school' && !form.partnerSchoolId) p.partnerSchoolId = 'Choose the school.';
-    if (!isAdult && !form.parentName.trim()) p.parentName = "Type the parent's or guardian's name.";
-    if (!form.parentPhone.trim()) p.parentPhone = 'Type a phone number.';
-    else if (!isValidWhatsApp(formatWhatsApp(form.parentPhone))) p.parentPhone = 'Check this number. A Nigerian number has 11 digits, such as 08012345678.';
-    if (!form.parentEmail.trim()) p.parentEmail = 'Type an email. The login details are sent there.';
-    else if (!validateEmail(form.parentEmail)) p.parentEmail = 'This email does not look complete.';
-    if (!programme) p.courseInterest = 'Choose what to learn.';
-    if (!selectedSchedule) p.preferredSchedule = 'Choose the class time.';
-    if (form.preferredSchedule === 'Holiday Programme' && !form.rcCode.trim()) p.rcCode = "Type the number on the learner's ID card.";
-    if (!isNativeApp && paymentMethod === 'bank_transfer' && (bankTransferSettlement?.ok !== true || !paymentReference.trim() || uploadingReceipt)) p.payment = 'Finish the payment part.';
-    if (!form.termsAgreement) p.termsAgreement = 'Please tick this to go on.';
+    if (!form.enrollmentType) p.enrollmentType = 'Please select an enrolment pathway.';
+    if (!form.fullName.trim()) p.fullName = "Please enter the student's full name.";
+    if (!form.grade) p.grade = 'Please select a class or grade.';
+    if (!form.dateOfBirth) p.dateOfBirth = 'Please enter the date of birth.';
+    else if (new Date(form.dateOfBirth).getTime() > Date.now()) p.dateOfBirth = 'Date of birth cannot be in the future.';
+    if (!form.gender) p.gender = 'Please select gender.';
+    if (et === 'school' && !form.partnerSchoolId) p.partnerSchoolId = 'Please select a partner school.';
+    if (!isAdult && !form.parentName.trim()) p.parentName = "Please enter the parent or guardian's full name.";
+    if (!form.parentPhone.trim()) p.parentPhone = 'Please enter a WhatsApp phone number.';
+    else if (!isValidWhatsApp(formatWhatsApp(form.parentPhone))) p.parentPhone = 'Enter a valid phone number (e.g., 08012345678 for Nigeria or include your country code).';
+    if (!form.parentEmail.trim()) p.parentEmail = 'Please enter an email address for receipts and login details.';
+    else if (!validateEmail(form.parentEmail)) p.parentEmail = 'Please enter a valid email address.';
+    if (!programme) p.courseInterest = 'Please select a learning track.';
+    if (!selectedSchedule) p.preferredSchedule = 'Please select a programme schedule.';
+    if (form.preferredSchedule === 'Holiday Programme' && !form.rcCode.trim()) p.rcCode = "Please enter the student's Rillcod ID code.";
+    if (!isNativeApp && paymentMethod === 'bank_transfer' && (bankTransferSettlement?.ok !== true || !paymentReference.trim() || uploadingReceipt)) p.payment = 'Please complete the bank transfer details and upload your receipt.';
+    if (!form.termsAgreement) p.termsAgreement = 'Please agree to the terms to continue.';
     return p;
   }, [form, et, isAdult, programme, selectedSchedule, isNativeApp, paymentMethod, bankTransferSettlement, paymentReference, uploadingReceipt]);
 
@@ -652,7 +663,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
   }, [paymentStatus, paymentRef, forget]);
 
   const bigButton = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-6 text-base font-bold transition-opacity hover:opacity-90 disabled:opacity-60 sm:text-sm';
-  const again = <button type="button" onClick={nextLearner} className={`${bigButton} bg-primary text-primary-foreground`}>Register another child</button>;
+  const again = <button type="button" onClick={nextLearner} className={`${bigButton} bg-primary text-primary-foreground`}>Enrol Another Student</button>;
 
   if (submitted) {
     return (
@@ -660,9 +671,9 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
         <div className="flex items-start gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"><Check className="h-6 w-6" /></span>
           <div>
-            <h2 className="text-xl font-bold text-foreground">{form.fullName}&rsquo;s registration is saved</h2>
+            <h2 className="text-xl font-bold text-foreground">Enrolment Saved for {form.fullName}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {bankTransferSubmitted ? 'We check your transfer first. Then the login details are sent to your email.' : 'The next step is in your email. The login details come after the payment is confirmed.'}
+              {bankTransferSubmitted ? 'Once our team verifies your bank transfer, student portal login details will be emailed to you.' : 'Check your email for the next steps. Student portal login details are sent as soon as payment is confirmed.'}
             </p>
           </div>
         </div>
@@ -670,24 +681,24 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
           <p className="text-sm text-muted-foreground">Reference: <span className="select-all break-all font-semibold text-foreground">{registrationReference}</span></p>
         )}
         {paymentEmailSent ? (
-          <p className="rounded-xl bg-muted/40 p-4 text-sm text-foreground">We wrote to <strong className="break-all">{form.parentEmail}</strong>. If you do not see it, look in Spam.</p>
+          <p className="rounded-xl bg-muted/40 p-4 text-sm text-foreground">A confirmation email was sent to <strong className="break-all">{form.parentEmail}</strong>. Please check your spam folder if you do not see it.</p>
         ) : (
           <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-            <p className="text-sm text-foreground">Our email to <strong className="break-all">{form.parentEmail}</strong> did not go. {emailDeliveryError && !/email/i.test(emailDeliveryError) ? emailDeliveryError : 'Your registration is safe.'}</p>
+            <p className="text-sm text-foreground">We could not deliver the confirmation email to <strong className="break-all">{form.parentEmail}</strong>. {emailDeliveryError && !/email/i.test(emailDeliveryError) ? emailDeliveryError : 'Your enrolment has been saved safely.'}</p>
             <button type="button" onClick={resendPaymentEmail} disabled={resendingPaymentEmail} className={`${bigButton} bg-amber-700 text-white`}>
-              {resendingPaymentEmail && <Loader2 className="h-4 w-4 animate-spin" />} Send the email again
+              {resendingPaymentEmail && <Loader2 className="h-4 w-4 animate-spin" />} Resend Confirmation Email
             </button>
           </div>
         )}
         {submittedBalanceDue != null && submittedBalanceDue > 0 && (
           <p className="text-sm text-muted-foreground">
-            {submittedAmountPaid ? <>You sent ₦{submittedAmountPaid.toLocaleString()}. </> : null}
-            <strong className="text-foreground">₦{submittedBalanceDue.toLocaleString()}</strong> is left to pay before week 3.{' '}
-            <Link href={`${TERM_BALANCE_PATH}?email=${encodeURIComponent(form.parentEmail.trim().toLowerCase())}`} className="font-semibold text-primary underline underline-offset-2">Pay the balance</Link>
+            {submittedAmountPaid ? <>Amount received: ₦{submittedAmountPaid.toLocaleString()}. </> : null}
+            Remaining balance of <strong className="text-foreground">₦{submittedBalanceDue.toLocaleString()}</strong> is due before Week 3.{' '}
+            <Link href={`${TERM_BALANCE_PATH}?email=${encodeURIComponent(form.parentEmail.trim().toLowerCase())}`} className="font-semibold text-primary underline underline-offset-2">Pay balance</Link>
           </p>
         )}
         {again}
-        <Link href={isNativeApp ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp ? 'Go to sign in' : 'Back to the home page'}</Link>
+        <Link href={isNativeApp ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp ? 'Go to Sign In' : 'Return to Home'}</Link>
       </div>
     );
   }
@@ -700,24 +711,24 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
             {verifyingPayment ? <Loader2 className="h-6 w-6 animate-spin" /> : paymentVerified ? <Check className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
           </span>
           <div>
-            <h2 className="text-xl font-bold text-foreground">{verifyingPayment ? 'Checking your payment' : paymentVerified ? 'Payment received. Thank you' : 'We could not confirm the payment yet'}</h2>
+            <h2 className="text-xl font-bold text-foreground">{verifyingPayment ? 'Verifying Your Payment' : paymentVerified ? 'Payment Confirmed' : 'Payment Verification Pending'}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {verifyingPayment
-                ? 'This takes a few seconds.'
+                ? 'Please wait a few seconds while we confirm your transaction.'
                 : paymentVerified
                   ? autoOnboarded
-                    ? 'The login details have been sent to your email. The learner can start now.'
-                    : 'Our team will open the learner’s account, then the login details are sent to your email.'
-                  : paymentError || 'If money left your account, do not pay again. Send us the reference below.'}
+                    ? 'Student portal login credentials have been sent to your email. You can sign in right away.'
+                    : 'Our admissions team will activate the student account and email the login credentials shortly.'
+                  : paymentError || 'If your account was debited, please do not pay again — share the reference below with our support team.'}
             </p>
           </div>
         </div>
         {paymentRef && <p className="text-sm text-muted-foreground">Reference: <span className="select-all break-all font-semibold text-foreground">{paymentRef}</span></p>}
         {!verifyingPayment && !paymentVerified && (
-          <button type="button" onClick={() => window.location.reload()} className={`${bigButton} bg-primary text-primary-foreground`}>Check again</button>
+          <button type="button" onClick={() => window.location.reload()} className={`${bigButton} bg-primary text-primary-foreground`}>Retry Verification</button>
         )}
         {paymentVerified && again}
-        {!verifyingPayment && <Link href={isNativeApp || autoOnboarded ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp || autoOnboarded ? 'Go to sign in' : 'Back to the home page'}</Link>}
+        {!verifyingPayment && <Link href={isNativeApp || autoOnboarded ? '/login' : '/'} className={`${bigButton} border border-border text-foreground`}>{isNativeApp || autoOnboarded ? 'Go to Sign In' : 'Return to Home'}</Link>}
       </div>
     );
   }
@@ -747,103 +758,116 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
       <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-7 rounded-3xl border border-border bg-card p-5 shadow-xl sm:p-8">
         {kept && <KeptNote onClear={() => { forget(); setForm({ ...defaultForm, enrollmentType: et, preferredSchedule: et === 'school' ? 'Termly Programme' : '' }); setOwnProgramme(false); setAttempted(false); }} />}
 
-        <FormPart step={1} done={answered('enrollmentType')} title="Where will the learner join?">
-          {/* The school fee is left out here on purpose, so it is not compared with the online classes. It shows where the family pays. */}
-          <Choices label="Where will the learner join?" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
+        <FormPart step={1} done={answered('enrollmentType')} title="Choose an Enrolment Pathway">
+          {/* The school fee is intentionally omitted here so it is not compared beside online classes; it appears at checkout. */}
+          <Choices label="Choose an Enrolment Pathway" hideLabel name="where" columns={1} value={et} onChange={(v) => selectPath(v as TermEnrollmentType)} problem={bad.enrollmentType}
             options={[
-              { value: 'school', label: 'At their own school', icon: <School className="size-5" />, note: 'For schools that already work with Rillcod.' },
-              ...(noPlainOnline ? [] : [{ value: 'online', label: 'Online, from home', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live classes on fixed days, for children, teenagers and grown-ups.' }]),
+              { value: 'school', label: 'Partner School Programme', icon: <School className="size-5" />, note: 'For students enrolled at a Rillcod partner school.' },
+              ...(noPlainOnline ? [] : [{ value: 'online', label: 'Online Termly Classes', icon: <House className="size-5" />, tag: feeTag(offers?.online), note: 'Live scheduled classes for children, teenagers, and adult learners.' }]),
             ]} />
-          {specialLoaded && (openClasses.length
-            ? openClasses.map((c) => <SpecialChoice key={c.slug ?? c.href} open cta={c} app={isNativeApp} />)
-            : <SpecialChoice open={false} cta={specialCta} app={isNativeApp} />)}
+          {specialLoaded && (
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center gap-3">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {openClasses.length ? 'Or join a Live Online Programme' : 'Seasonal Programmes'}
+                </span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              <div className="space-y-3">
+                {openClasses.length
+                  ? openClasses.map((c) => <SpecialChoice key={c.slug ?? c.href} open cta={c} app={isNativeApp} />)
+                  : <SpecialChoice open={false} cta={specialCta} app={isNativeApp} />}
+              </div>
+            </div>
+          )}
         </FormPart>
 
         {et && (
           <>
-            <FormPart step={2} done={answered('fullName', 'grade', 'dateOfBirth', 'gender', 'partnerSchoolId')} title="The learner">
-              <Field label="Full name" problem={bad.fullName}>
+            <FormPart step={2} done={answered('fullName', 'grade', 'dateOfBirth', 'gender', 'partnerSchoolId')} title="Student Information">
+              <Field label="Full Name" problem={bad.fullName}>
                 <input name="fullName" value={form.fullName} onChange={set} onBlur={captureOnBlur} autoComplete="off" className={boxLook(!!bad.fullName)} />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Class in school" problem={bad.grade}>
+                <Field label="Class / Grade" problem={bad.grade}>
                   <select name="grade" value={form.grade} onChange={set} className={boxLook(!!bad.grade)}>
-                    <option value="">Choose</option>
+                    <option value="">Select class</option>
                     <SchoolClassOptions />
                     {et === 'online' && (
-                      <optgroup label="Not in school">
-                        <option value="Adult">Grown-up learner</option>
+                      <optgroup label="Post-Secondary / Adult">
+                        <option value="Adult">Adult Learner</option>
                       </optgroup>
                     )}
                   </select>
                 </Field>
-                <Field label="Date of birth" problem={bad.dateOfBirth}>
+                <Field label="Date of Birth" problem={bad.dateOfBirth}>
                   <input type="date" name="dateOfBirth" value={form.dateOfBirth} onChange={set} className={boxLook(!!bad.dateOfBirth)} />
                 </Field>
               </div>
-              <Choices label="Male or female" name="gender" value={form.gender} onChange={(v) => put('gender', v)} problem={bad.gender}
+              <Choices label="Gender" name="gender" value={form.gender} onChange={(v) => put('gender', v)} problem={bad.gender}
                 options={[{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }]} />
               {et === 'school' && (
-                <Field label="School" problem={schoolsError || bad.partnerSchoolId}
-                  hint={!schoolsLoading ? <>School not in the list? {noPlainOnline ? (openClasses.length ? 'Choose an online class above, or ' : 'You can ') : <>Choose <button type="button" onClick={() => selectPath('online')} className="font-semibold text-primary underline underline-offset-2">Online, from home</button>, or </>}<Link href="/school-registration" className="font-semibold text-primary underline underline-offset-2">tell us about the school</Link>.</> : undefined}>
+                <Field label="Partner School" problem={schoolsError || bad.partnerSchoolId}
+                  hint={!schoolsLoading ? <>School not listed? {noPlainOnline ? (openClasses.length ? 'Select a live online programme above, or ' : 'You can ') : <>Select <button type="button" onClick={() => selectPath('online')} className="font-semibold text-primary underline underline-offset-2">Online Termly Classes</button>, or </>}<Link href="/school-registration" className="font-semibold text-primary underline underline-offset-2">register your school as a partner</Link>.</> : undefined}>
                   <select name="partnerSchoolId" value={form.partnerSchoolId} onChange={set} disabled={schoolsLoading} className={boxLook(!!bad.partnerSchoolId)}>
-                    <option value="">{schoolsLoading ? 'Loading the schools…' : 'Choose'}</option>
+                    <option value="">{schoolsLoading ? 'Loading partner schools…' : 'Select partner school'}</option>
                     {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </Field>
               )}
             </FormPart>
 
-            <FormPart step={3} done={answered('parentName', 'parentPhone', 'parentEmail')} title={isAdult ? 'How we reach you' : 'Parent or guardian'}>
+            <FormPart step={3} done={answered('parentName', 'parentPhone', 'parentEmail')} title={isAdult ? 'Contact Information' : 'Parent / Guardian Contact'}>
               {!isAdult && (
                 <>
-                  <Field label="Full name" problem={bad.parentName}>
+                  <Field label="Parent / Guardian Full Name" problem={bad.parentName}>
                     <input name="parentName" value={form.parentName} onChange={set} onBlur={captureOnBlur} autoComplete="name" className={boxLook(!!bad.parentName)} />
                   </Field>
-                  <Choices label="You are the learner's" name="relation" columns={3} value={form.parentRelationship} onChange={(v) => put('parentRelationship', v)}
+                  <Choices label="Relationship to Student" name="relation" columns={3} value={form.parentRelationship} onChange={(v) => put('parentRelationship', v)}
                     options={[{ value: 'Mother', label: 'Mother' }, { value: 'Father', label: 'Father' }, { value: 'Guardian', label: 'Guardian' }]} />
                 </>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="WhatsApp number" problem={bad.parentPhone}>
+                <Field label="WhatsApp Number" problem={bad.parentPhone}>
                   <input type="tel" inputMode="tel" name="parentPhone" value={form.parentPhone} onChange={set} onBlur={captureOnBlur} autoComplete="tel" placeholder="08012345678" className={boxLook(!!bad.parentPhone)} />
                 </Field>
-                <Field label="Email" problem={bad.parentEmail} hint="The receipt and login details go here.">
+                <Field label="Email Address" problem={bad.parentEmail} hint="Receipts and student portal login details will be sent here.">
                   <input type="email" inputMode="email" name="parentEmail" value={form.parentEmail} onChange={set} onBlur={() => { setEmailHint(suggestEmail(form.parentEmail)); captureOnBlur(); }} autoComplete="email" className={boxLook(!!bad.parentEmail)} />
                   {emailHint && (
-                    <button type="button" onClick={() => { put('parentEmail', emailHint); setEmailHint(null); }} className="min-h-11 text-left text-sm font-semibold text-primary">Did you mean {emailHint}? Tap to use it.</button>
+                    <button type="button" onClick={() => { put('parentEmail', emailHint); setEmailHint(null); }} className="min-h-11 text-left text-sm font-semibold text-primary">Did you mean {emailHint}? Click to apply.</button>
                   )}
                 </Field>
               </div>
             </FormPart>
 
-            <FormPart step={4} done={answered('courseInterest', 'preferredSchedule', 'rcCode', 'payment')} title={isNativeApp ? 'Classes' : 'Classes and payment'}>
+            <FormPart step={4} done={answered('courseInterest', 'preferredSchedule', 'rcCode', 'payment')} title={isNativeApp ? 'Programme Selection' : 'Programme & Payment'}>
               {followsClass ? (
-                <p className="text-sm text-foreground">
-                  {form.grade} learners join <strong>{programme}</strong>.{' '}
-                  <button type="button" onClick={() => { put('courseInterest', programme); setOwnProgramme(true); }} className="min-h-11 font-semibold text-primary underline underline-offset-2">Choose another</button>
+                <p className="rounded-xl border border-border/80 bg-muted/30 px-4 py-3 text-sm text-foreground">
+                  Recommended track for {form.grade}: <strong>{programme}</strong>.{' '}
+                  <button type="button" onClick={() => { put('courseInterest', programme); setOwnProgramme(true); }} className="font-semibold text-primary underline underline-offset-2">Change track</button>
                 </p>
               ) : (
-                <Field label="What to learn" problem={bad.courseInterest}>
+                <Field label="Learning Track" problem={bad.courseInterest}>
                   <select name="courseInterest" value={form.courseInterest} onChange={(e) => { setOwnProgramme(true); set(e); }} className={boxLook(!!bad.courseInterest)}>
-                    <option value="">Choose</option>
+                    <option value="">Select learning track</option>
                     {programmes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </Field>
               )}
-              <Choices label={et === 'school' ? 'When?' : 'Class time'} name="time" columns={1} value={form.preferredSchedule} onChange={(v) => { put('preferredSchedule', v); setTransferAmount(''); }} problem={bad.preferredSchedule}
+              <Choices label="Programme Schedule" name="time" columns={1} value={form.preferredSchedule} onChange={(v) => { put('preferredSchedule', v); setTransferAmount(''); }} problem={bad.preferredSchedule}
                 options={schedules.map((s) => {
                   const price = isNativeApp || et === 'school' ? '' : `₦${(fromCourse?.price || s.fee).toLocaleString('en-NG')}`;
-                  const covers = s.value === 'Termly Programme' ? 'It covers the lessons at school and the learner’s online account.' : s.value === 'Holiday Programme' ? 'Only for learners who already have a Rillcod ID card.' : '';
-                  return { value: s.value, label: s.label, note: [price && (covers ? `${price}.` : `${price} for a term`), covers].filter(Boolean).join(' ') || undefined };
+                  const covers = s.value === 'Termly Programme' ? 'Includes in-school practical sessions and full access to the student portal.' : s.value === 'Holiday Programme' ? 'Exclusively for existing students with a Rillcod ID code.' : '';
+                  return { value: s.value, label: s.label, note: [price && (covers ? `${price}.` : `${price} per term`), covers].filter(Boolean).join(' ') || undefined };
                 })} />
               {offersFailed && !offers && (
                 <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">
-                  The class times and fees did not load. <button type="button" onClick={() => void loadOffers()} className="min-h-11 font-bold underline underline-offset-2">Try again</button>
+                  Could not load programme schedules. <button type="button" onClick={() => void loadOffers()} className="min-h-11 font-bold underline underline-offset-2">Retry</button>
                 </p>
               )}
               {et === 'school' && form.preferredSchedule === 'Holiday Programme' && (
-                <Field label="Number on the learner's ID card" problem={rcError || bad.rcCode} hint={rcVerified === 'verifying' ? 'Checking…' : rcVerified === 'valid' ? 'Found. Thank you.' : 'It starts with RC-'}>
+                <Field label="Rillcod Student ID Code" problem={rcError || bad.rcCode} hint={rcVerified === 'verifying' ? 'Verifying…' : rcVerified === 'valid' ? 'ID verified.' : 'Starts with RC- (printed on the student ID card)'}>
                   <input name="rcCode" value={form.rcCode} onChange={(e) => { set(e); setRcVerified('idle'); setRcError(''); setErr(''); }} autoCapitalize="characters" autoComplete="off" placeholder="RC-7K2M9QXA" className={boxLook(!!(rcError || bad.rcCode))} />
                 </Field>
               )}
@@ -857,24 +881,24 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
 
             <MoreQuestions>
               {et === 'online' && (
-                <Field label={isAdult ? 'Where you work or study' : 'Present school'}>
+                <Field label={isAdult ? 'Workplace or Institution' : 'Current School'}>
                   <input name="currentSchool" value={form.currentSchool} onChange={set} className={boxLook()} />
                 </Field>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Town or city">
+                <Field label="City / Town">
                   <input name="city" value={form.city} onChange={set} className={boxLook()} />
                 </Field>
                 <Field label="State">
                   <select name="state" value={form.state} onChange={set} className={boxLook()}>
-                    <option value="">Choose</option>
+                    <option value="">Select state</option>
                     {NIGERIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </Field>
               </div>
-              <Field label="How did you hear about us?">
+              <Field label="How did you hear about Rillcod?">
                 <select name="hearAboutUs" value={form.hearAboutUs} onChange={set} className={boxLook()}>
-                  <option value="">Choose</option>
+                  <option value="">Select an option</option>
                   {REGISTRATION_HEAR_ABOUT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </Field>
@@ -882,7 +906,7 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
 
             <div className="space-y-4 border-t border-border pt-6">
               <Agree name="termsAgreement" checked={form.termsAgreement} onChange={(on) => put('termsAgreement', on)} problem={bad.termsAgreement}>
-                These details are correct and I agree to the <Link href="/terms-of-service" target="_blank" className="font-semibold text-primary underline underline-offset-2">terms</Link>.
+                I confirm these details are accurate and agree to the <Link href="/terms-of-service" target="_blank" className="font-semibold text-primary underline underline-offset-2">Terms of Service</Link>.
               </Agree>
               {err && (
                 <div role="alert" className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm font-medium text-rose-700 dark:text-rose-300">
@@ -892,18 +916,18 @@ export function StudentRegistration({ defaultEnrollmentType }: { defaultEnrollme
               )}
               <button type="submit" disabled={loading || uploadingReceipt} className={`${bigButton} min-h-14 bg-primary text-primary-foreground sm:text-base`}>
                 {loading
-                  ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</>
-                  : <>{isNativeApp || paymentMethod === 'bank_transfer' ? 'Send registration' : tuitionTotal ? `Continue to pay ₦${suggestedDeposit.toLocaleString('en-NG')}` : 'Continue to payment'} <ArrowRight className="h-5 w-5" /></>}
+                  ? <><Loader2 className="h-5 w-5 animate-spin" /> Submitting…</>
+                  : <>{isNativeApp || paymentMethod === 'bank_transfer' ? 'Submit Enrolment' : tuitionTotal ? `Proceed to Pay ₦${suggestedDeposit.toLocaleString('en-NG')}` : 'Proceed to Payment'} <ArrowRight className="h-5 w-5" /></>}
               </button>
             </div>
           </>
         )}
       </form>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-1 text-sm text-muted-foreground">
-      <p>What you type is kept on this device until you finish.</p>
-      <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. I am registering a learner and I have a question.')} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"><MessageCircle className="size-5" aria-hidden /> Ask us on WhatsApp</a>
+      <p>Your progress is saved automatically on this device.</p>
+      <a href={manualWhatsAppUrl(brandContact.phone, 'Hello Rillcod. I am enrolling a student and have a question.')} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"><MessageCircle className="size-5" aria-hidden /> Need help? Chat on WhatsApp</a>
       <p>
-        Registered before? <Link href="/login" className="font-semibold text-primary underline underline-offset-2">Sign in</Link> or <Link href={TERM_BALANCE_PATH} className="font-semibold text-primary underline underline-offset-2">pay a balance</Link>.
+        Already enrolled? <Link href="/login" className="font-semibold text-primary underline underline-offset-2">Sign in</Link> or <Link href={TERM_BALANCE_PATH} className="font-semibold text-primary underline underline-offset-2">pay a balance</Link>.
       </p>
       </div>
       </div>

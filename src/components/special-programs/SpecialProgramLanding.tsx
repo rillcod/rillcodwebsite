@@ -207,20 +207,20 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
   }
 
   const facts = lessons ? [
-    { label: 'Lessons', value: `${[...new Set(lessons.plans.map((p) => perWeek(lessons, p)))].sort().map(timesAWeek).join(' or ').replace(/^o/, 'O').replace(/^t/, 'T')}, ${lessons.minutes / 60} hours each`, icon: Clock },
-    { label: 'Days and times', value: 'You choose from the free ones', icon: Calendar },
-    { label: 'Who teaches', value: 'One teacher, only for your child', icon: ShieldCheck },
-    { label: 'Who it is for', value: content.ages_label || `Ages ${ageMin} to ${ageMax}`, icon: Users },
-    { label: 'What you need', value: group.needs ?? '', icon: Laptop },
-    { label: 'Where', value: 'Online, from home', icon: MapPin },
+    { label: 'Session Frequency', value: `${[...new Set(lessons.plans.map((p) => perWeek(lessons, p)))].sort().map(timesAWeek).join(' or ').replace(/^o/, 'O').replace(/^t/, 'T')}, ${lessons.minutes / 60} hours each`, icon: Clock },
+    { label: 'Schedule', value: 'Flexible — choose available slots', icon: Calendar },
+    { label: 'Instruction Format', value: 'Dedicated 1-on-1 instructor', icon: ShieldCheck },
+    { label: 'Age Group', value: content.ages_label || `Ages ${ageMin}–${ageMax}`, icon: Users },
+    { label: 'Requirements', value: group.needs ?? '', icon: Laptop },
+    { label: 'Delivery', value: 'Live online from anywhere', icon: MapPin },
   ].filter((f) => f.value) : [
-    { label: 'Class times', value: classTimes(group), icon: Clock },
-    { label: 'Dates', value: page.starts_on ? `${shortDay(page.starts_on)} to ${shortDay(page.ends_on)}` : '', icon: Calendar },
-    { label: 'How long', value: content.duration_label ?? '', icon: BookOpen },
-    { label: 'Who it is for', value: content.ages_label || `Ages ${ageMin} to ${ageMax}`, icon: Users },
-    { label: 'Group size', value: group.places ? `${group.places} learners, no more` : '', icon: ShieldCheck },
-    { label: 'What you need', value: group.needs ?? '', icon: Laptop },
-    { label: 'Where', value: group.online_only ? 'Online, from home' : 'Online, or at our centre', icon: MapPin },
+    { label: 'Class Schedule', value: classTimes(group), icon: Clock },
+    { label: 'Cohort Dates', value: page.starts_on ? `${shortDay(page.starts_on)} – ${shortDay(page.ends_on)}` : '', icon: Calendar },
+    { label: 'Duration', value: content.duration_label ?? '', icon: BookOpen },
+    { label: 'Age Group', value: content.ages_label || `Ages ${ageMin}–${ageMax}`, icon: Users },
+    { label: 'Class Size', value: group.places ? `Small group — max ${group.places} learners` : '', icon: ShieldCheck },
+    { label: 'Requirements', value: group.needs ?? '', icon: Laptop },
+    { label: 'Delivery', value: group.online_only ? 'Live online from anywhere' : 'Live online or at our centre', icon: MapPin },
   ].filter((f) => f.value);
   const abroadTimes = ABROAD.map((c) => ({ city: c.city, at: startElsewhere(group, page.starts_on, page.ends_on, c.zone) })).filter((c) => c.at);
   const earlyOn = Boolean(group.early_fee && group.early_until && lagosToday() <= group.early_until);
@@ -242,13 +242,13 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
   const lowest = lessons ? (lessons.plans[0] ? `${own(lessons.plans[0].fee)}${lessons.plans[0].months === 1 ? ' a month' : ''}` : '') : group.online_only ? (away ? prices[0].fee : onlineLabels.total) : [onsiteLabels, onlineLabels].map((l) => l.total).sort((x, y) => x.length - y.length || x.localeCompare(y))[0];
   const help = readHelp(group.help);
   const care = [
-    ...(recordedDays ? [{ icon: PlayCircle, title: 'Missed a class? Watch it', text: `Classes are recorded and kept for ${recordedDays} days. The recording has only the teacher’s screen and voice. Your child is not in it.` }] : []),
-    ...(help ? [{ icon: MessageCircle, title: 'Help between classes', text: `${sayHelp(help)}, ${HELP_WHERE[help.where]}. Your child can ask the teacher anything about the lessons.` }]
-      : group.online_only ? [{ icon: MessageCircle, title: 'Help between classes', text: `${brandContact.hours}, Nigerian time, ${HELP_WHERE.whatsapp}. Ask us anything about the lessons.` }] : []),
-    ...(checks.length ? [{ icon: ShieldCheck, title: lessons ? 'Teachers we have checked' : 'A teacher we have checked', text: `${checks.join('. ')}.` }] : []),
-    ...(group.online_only ? [{ icon: BookOpen, title: 'A note to you every month', text: 'You read what your child learnt, the classes they joined and what comes next.' }] : []),
+    ...(recordedDays ? [{ icon: PlayCircle, title: 'On-Demand Class Recordings', text: `Every live session is recorded and available for ${recordedDays} days. Recordings capture only the instructor’s screen and voice — never students on camera.` }] : []),
+    ...(help ? [{ icon: MessageCircle, title: 'Between-Class Instructor Support', text: `${sayHelp(help)}, ${HELP_WHERE[help.where]}. Students can ask questions and get guidance between live sessions.` }]
+      : group.online_only ? [{ icon: MessageCircle, title: 'Between-Class Support', text: `${brandContact.hours}, West Africa Time (WAT), ${HELP_WHERE.whatsapp}. Reach our team anytime with questions about lessons.` }] : []),
+    ...(checks.length ? [{ icon: ShieldCheck, title: lessons ? 'Vetted & Verified Instructors' : 'Vetted & Verified Instructor', text: `${checks.join('. ')}.` }] : []),
+    ...(group.online_only ? [{ icon: BookOpen, title: 'Monthly Parent Progress Reports', text: 'Receive structured monthly summaries covering skills mastered, attendance, and upcoming milestones.' }] : []),
   ];
-  const callToAction = full ? 'Join the waiting list' : lessons ? (lessons.trial_minutes ? 'Book a free lesson' : 'Pick your times') : 'Register now';
+  const callToAction = full ? 'Join the Waitlist' : lessons ? (lessons.trial_minutes ? 'Book a Free Trial Lesson' : 'Choose Your Schedule') : 'Enrol Now';
   const mainButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2';
   const heading = 'text-2xl font-bold tracking-tight text-foreground sm:text-3xl';
 
@@ -376,12 +376,14 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
 
         {care.length > 0 && (
           <section className="no-print">
-            <h2 className={heading}>How we look after your child</h2>
-            <dl className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+            <h2 className={heading}>Student Support &amp; Safety</h2>
+            <dl className="mt-6 grid gap-5 sm:grid-cols-2">
               {care.map((c) => (
-                <div key={c.title} className="flex gap-3">
-                  <c.icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                  <div><dt className="font-semibold text-foreground">{c.title}</dt><dd className="text-sm leading-relaxed text-muted-foreground">{c.text}</dd></div>
+                <div key={c.title} className="flex gap-3.5 rounded-2xl border border-border/80 bg-card p-5 shadow-sm">
+                  <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                    <c.icon className="h-5 w-5" />
+                  </span>
+                  <div><dt className="font-bold text-foreground">{c.title}</dt><dd className="mt-1 text-sm leading-relaxed text-muted-foreground">{c.text}</dd></div>
                 </div>
               ))}
             </dl>
@@ -394,15 +396,15 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
           {verifyingPayment ? (
             <div className="flex items-center justify-center gap-3 rounded-2xl border border-border bg-card py-16 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <p className="text-base font-semibold">Checking your payment…</p>
+              <p className="text-base font-semibold">Verifying your payment…</p>
             </div>
           ) : (
             <div className="min-w-0 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
               {ticket ?? (registrationOpen ? (
                 <>
-                  <h2 className="text-2xl font-bold text-foreground">{reg.waitsForTime ? 'Join the waiting list' : full ? 'This group is full' : registerHeading}</h2>
+                  <h2 className="text-2xl font-bold text-foreground">{reg.waitsForTime ? 'Join the Waitlist' : full ? 'Cohort Currently Full' : registerHeading}</h2>
                   <p className="mb-6 mt-1 text-base text-muted-foreground">
-                    {reg.waitsForTime ? 'Leave your details and we will write to you when a time opens. You pay nothing now.' : full ? 'Leave your details and we will write to you when a place opens. You pay nothing now.' : reg.again ? 'Check the times, then pay.' : lessons?.trial_minutes ? 'Start with a free lesson, or pay by the month or the term.' : group.online_only ? 'A few short questions, then you pay.' : 'It takes about two minutes.'}
+                    {reg.waitsForTime ? 'Leave your details and we will notify you as soon as a slot opens. No payment required now.' : full ? 'Leave your details and we will notify you as soon as a seat opens. No payment required now.' : reg.again ? 'Confirm your preferred times, then complete payment.' : lessons?.trial_minutes ? 'Start with a free trial lesson, or choose a monthly or termly plan.' : group.online_only ? 'Complete the short enrolment form below to reserve your seat.' : 'Complete enrolment in under two minutes.'}
                   </p>
                   {registerForm}
                 </>
@@ -412,26 +414,29 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
 
           <aside className="no-print space-y-6 lg:sticky lg:top-24">
             {registrationOpen && (
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <h2 className="text-lg font-bold text-foreground">What it costs</h2>
-                {group.online_only && !lessons && <p className="text-sm text-muted-foreground">For the whole course{content.duration_label ? `: ${content.duration_label}` : ''}</p>}
-                <dl className="mt-3 divide-y divide-border">
-                  {prices.map((p) => (
-                    <div key={p.label} className="flex items-start justify-between gap-4 py-3">
-                      <dt className="text-sm text-foreground">{p.label}</dt>
-                      <dd className="text-right text-base font-bold tabular-nums text-foreground">{p.fee}{p.note && <span className="block text-xs font-normal text-muted-foreground">{p.note}</span>}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {hasAbroad && !reg.again && (
-                  <div className="border-t border-border pt-3"><WhereYouLive place={reg.place} onChange={reg.setPlace} /></div>
-                )}
-                {(group.family_fee || group.early_fee) && !away ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">You get the lowest price that fits you. The form works it out.</p> : null}
+              <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+                <div className="h-1 bg-gradient-to-r from-brand-red-600 via-primary to-brand-red-600" />
+                <div className="p-5">
+                  <h2 className="text-lg font-bold text-foreground">Tuition &amp; Fees</h2>
+                  {group.online_only && !lessons && <p className="text-sm text-muted-foreground">Full programme tuition{content.duration_label ? ` (${content.duration_label})` : ''}</p>}
+                  <dl className="mt-3 divide-y divide-border">
+                    {prices.map((p) => (
+                      <div key={p.label} className="flex items-start justify-between gap-4 py-3">
+                        <dt className="text-sm text-foreground">{p.label}</dt>
+                        <dd className="text-right text-base font-bold tabular-nums text-foreground">{p.fee}{p.note && <span className="block text-xs font-normal text-muted-foreground">{p.note}</span>}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {hasAbroad && !reg.again && (
+                    <div className="border-t border-border pt-3"><WhereYouLive place={reg.place} onChange={reg.setPlace} /></div>
+                  )}
+                  {(group.family_fee || group.early_fee) && !away ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">Eligible early-bird or sibling discounts are applied automatically at checkout.</p> : null}
+                </div>
               </div>
             )}
             {(content.rules ?? []).some((r) => r.title && r.text) && (
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <h2 className="text-lg font-bold text-foreground">Our rules, in plain words</h2>
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+                <h2 className="text-lg font-bold text-foreground">Enrolment Policies</h2>
                 <dl className="mt-3 space-y-3">
                   {content.rules!.filter((r) => r.title && r.text).map((r) => (
                     <div key={r.title}><dt className="text-sm font-semibold text-foreground">{r.title}</dt><dd className="text-sm leading-relaxed text-muted-foreground">{r.text}</dd></div>
@@ -439,34 +444,34 @@ export default function SpecialProgramLanding({ page, placesLeft = null, other, 
                 </dl>
               </div>
             )}
-            <details className="group rounded-2xl border border-border bg-card px-5">
-              <summary className="flex min-h-14 cursor-pointer items-center justify-between text-base font-semibold text-foreground">Share this page <QrCode aria-hidden className="h-5 w-5 text-primary" /></summary>
+            <details className="group rounded-2xl border border-border bg-card px-5 shadow-sm">
+              <summary className="flex min-h-14 cursor-pointer items-center justify-between text-base font-semibold text-foreground">Share This Programme <QrCode aria-hidden className="h-5 w-5 text-primary" /></summary>
               <div className="space-y-4 pb-5">
                 <div className="mx-auto w-fit max-w-full overflow-hidden rounded-xl border border-border bg-white p-3">
                   <HdQrCode id="summer-school-page-qr-svg" value={appUrl} size={HD_QR_DISPLAY_PX} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={downloadQRCode} className="min-h-12 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted">Save the code</button>
-                  <button type="button" onClick={copyRegisterLink} className="min-h-12 rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90">Copy the link</button>
+                  <button type="button" onClick={downloadQRCode} className="min-h-12 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted">Download QR</button>
+                  <button type="button" onClick={copyRegisterLink} className="min-h-12 rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90">Copy Link</button>
                 </div>
               </div>
             </details>
           </aside>
         </section>
 
-        <section className="no-print rounded-3xl border border-border bg-card p-6 sm:p-8">
+        <section className="no-print rounded-3xl border border-border bg-card p-6 sm:p-8 shadow-sm">
           <h2 className="text-xl font-bold text-foreground sm:text-2xl">{nextPathHeading}</h2>
           <p className="mt-2 max-w-3xl text-base leading-relaxed text-muted-foreground">{nextPathIntro}</p>
           <dl className="mt-5 grid gap-4 sm:grid-cols-3">
             {[
-              { who: 'Children, 8 to 10', path: 'Young Innovators, then Teen Developers' },
-              { who: 'Teenagers', path: 'Teen Developers, then web, AI, design or robotics' },
-              { who: 'Grown-ups', path: 'The basics first, or straight to one skill' },
+              { who: 'Ages 8–10', path: 'Young Innovators → Teen Developers' },
+              { who: 'Teenagers', path: 'Teen Developers → Web, AI, Design or Robotics' },
+              { who: 'Adult Learners', path: 'Foundations or Direct Specialised Track' },
             ].map((row) => (
-              <div key={row.who}><dt className="text-sm text-muted-foreground">{row.who}</dt><dd className="font-semibold text-foreground">{row.path}</dd></div>
+              <div key={row.who} className="rounded-2xl border border-border/70 bg-muted/20 p-4"><dt className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{row.who}</dt><dd className="mt-1 font-semibold text-foreground">{row.path}</dd></div>
             ))}
           </dl>
-          <Link href="/student-registration" className="mt-5 inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary underline underline-offset-4">See the term classes</Link>
+          <Link href="/student-registration" className="mt-5 inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary underline underline-offset-4">Explore Termly Programmes <ArrowRight className="h-4 w-4" /></Link>
         </section>
       </div>
 

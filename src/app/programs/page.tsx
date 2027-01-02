@@ -6,21 +6,24 @@ import Link from "next/link";
 import { slugify } from "@/lib/utils";
 import {
   ArrowRight,
+  Calendar,
   Clock,
   Users,
   Search,
   Filter,
   BookOpen,
   GraduationCap,
+  Laptop,
   MapPin,
   ChevronDown,
   TrendingUp,
   Sparkles,
   Award,
   CheckCircle2,
+  ShieldCheck,
 } from "lucide-react";
 import { useFeaturedSpecialProgram } from "@/hooks/useFeaturedSpecialProgram";
-import { classTimes } from "@/lib/special-programs/small-group";
+import { classTimes, placeOfClock, placesWords, sayFee, type Place } from "@/lib/special-programs/small-group";
 import { STUDENT_REGISTRATION_PATH } from "@/lib/registration/enrollment-types";
 
 const LEVEL_MAP: Record<string, { label: string; color: string; bar: string }> = {
@@ -102,7 +105,11 @@ export default function ProgramsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedLevel, setSelectedLevel] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [place, setPlace] = useState<Place>("nigeria");
   const { all: joinable } = useFeaturedSpecialProgram();
+  useEffect(() => {
+    setPlace(placeOfClock());
+  }, []);
   useEffect(() => {
     fetch("/api/programs?is_active=true", { cache: "no-store" })
       .then((r) => r.json())
@@ -143,25 +150,123 @@ export default function ProgramsPage() {
           </div>
         </div>
 
-        {/* What a family can join today, in each programme's own words */}
+        {/* Live Online Programmes — Open for Enrolment */}
         {joinable.length > 0 && (
-          <section aria-label="Open now" className="grid gap-4 md:grid-cols-2">
-            {joinable.map((p) => {
-              const group = p.fees?.content.group, lessons = p.fees?.content.private;
-              const facts = [
-                lessons ? 'One teacher, only for your child' : group?.places ? `${group.places} learners, no more` : null,
-                lessons ? 'You choose the days and times' : group ? classTimes(group) : null,
-                p.startsLabel && p.endsLabel ? `${p.startsLabel} to ${p.endsLabel}` : null,
-                group?.online_only ? 'Online, from home' : 'Online, or at our centre',
-              ].filter(Boolean);
-              return (
-                <div key={p.href} className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-8">
-                  <h2 className="text-xl font-bold text-foreground sm:text-2xl">{p.title}</h2>
-                  <ul className="mt-3 flex-1 space-y-1 text-base text-muted-foreground">{facts.map((f) => <li key={f}>{f}</li>)}</ul>
-                  <Link href={p.href} className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground hover:opacity-90 sm:self-start">See it and register</Link>
-                </div>
-              );
-            })}
+          <section aria-label="Open for enrolment" className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest">
+                  <Sparkles className="w-3 h-3" />
+                  Enrolling Now
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">
+                  Live Online Programmes
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-muted-foreground font-medium max-w-md">
+                Join an upcoming live cohort or book 1-on-1 coaching with a vetted Rillcod instructor from anywhere.
+              </p>
+            </div>
+
+            <div className="grid gap-6 md:grid-cols-2">
+              {joinable.map((p) => {
+                const group = p.fees?.content.group;
+                const lessons = p.fees?.content.private;
+                const fees = lessons
+                  ? lessons.plans.slice(0, 1).map((plan) => plan.fee)
+                  : [p.fees?.onsite_fee, p.fees?.online_fee].filter((fee): fee is number => Boolean(fee));
+                const priceTag = fees.length
+                  ? `${(lessons?.plans.length ?? 0) > 1 || (fees.length > 1 && fees[0] !== fees[1]) ? "From " : ""}${sayFee(group ?? {}, Math.min(...fees), group?.online_only ? place : "nigeria")}${lessons?.plans[0]?.months === 1 ? " / mo" : ""}`
+                  : "";
+                const formatBadge = lessons
+                  ? "1-on-1 Private Coaching"
+                  : group?.online_only
+                    ? "Live Small-Group Cohort"
+                    : "Hybrid • Online & Centre";
+                const highlights = [
+                  lessons
+                    ? { icon: ShieldCheck, text: "Dedicated 1-on-1 instructor tailored to your child" }
+                    : group?.places
+                      ? { icon: Users, text: `Small group — capped at ${group.places} learners` }
+                      : null,
+                  lessons
+                    ? { icon: Clock, text: "Flexible schedule — choose your preferred days & times" }
+                    : group && classTimes(group)
+                      ? { icon: Clock, text: classTimes(group) }
+                      : null,
+                  p.startsLabel && p.endsLabel
+                    ? { icon: Calendar, text: `${p.startsLabel} – ${p.endsLabel}` }
+                    : null,
+                  { icon: Laptop, text: group?.online_only ? "Live online from anywhere" : "Live online or in-person at our centre" },
+                ].filter((item): item is { icon: typeof Clock; text: string } => Boolean(item));
+
+                return (
+                  <article
+                    key={p.href}
+                    className="group relative flex flex-col justify-between rounded-3xl border border-border/80 bg-card/95 backdrop-blur-2xl p-6 sm:p-8 shadow-xl hover:border-brand-red-500/40 transition-all overflow-hidden"
+                  >
+                    <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-red-600 via-primary to-brand-red-600 opacity-85" />
+
+                    <div className="space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 text-[10px] font-black uppercase tracking-wider">
+                          {formatBadge}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {lessons?.trial_minutes ? (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-black uppercase tracking-wider">
+                              Free Trial Lesson
+                            </span>
+                          ) : null}
+                          {p.placesLeft != null && (
+                            <span className="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20 text-[10px] font-black uppercase tracking-wider">
+                              {placesWords(p.placesLeft)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-4">
+                        <h3 className="text-xl sm:text-2xl font-black text-foreground tracking-tight leading-snug">
+                          {p.title}
+                        </h3>
+                        {priceTag && (
+                          <div className="shrink-0 text-right">
+                            <span className="inline-block rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 text-sm font-black tabular-nums text-emerald-700 dark:text-emerald-300">
+                              {priceTag}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <ul className="space-y-2.5 pt-1">
+                        {highlights.map(({ icon: Icon, text }) => (
+                          <li key={text} className="flex items-start gap-2.5 text-xs sm:text-sm font-medium text-muted-foreground">
+                            <Icon className="w-4 h-4 text-brand-red-500 shrink-0 mt-0.5" />
+                            <span>{text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="mt-6 pt-5 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <Link
+                        href={p.href}
+                        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-brand-red-600 hover:bg-brand-red-500 px-6 text-xs font-black uppercase tracking-[0.14em] text-white shadow-md shadow-brand-red-950/30 transition-all"
+                      >
+                        <span>View Programme &amp; Enrol</span>
+                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                      </Link>
+                      {p.deadlineLabel && (
+                        <span className="text-[11px] font-bold text-muted-foreground">
+                          Enrolment closes {p.deadlineLabel}
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </section>
         )}
 
